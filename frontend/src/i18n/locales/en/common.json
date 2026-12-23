@@ -302,7 +302,9 @@
     "templateInstanceAdmin": "Only an instance admin can offer a template to every workspace or change what it says there.",
     "writingNoModel": "No AI model is connected: an admin can add one in the workspace settings.",
     "writingCeiling": "This content is above the level that may be sent to the AI model. Nothing was sent.",
-    "writingFailed": "The AI model could not finish. Try again in a moment."
+    "writingFailed": "The AI model could not finish. Try again in a moment.",
+    "placeSearchFailed": "The address service did not answer. Try again in a moment.",
+    "placeSearchOff": "Looking up addresses is off on this instance."
   },
   "load": {
     "chunk": "This part of the app couldn’t load.",

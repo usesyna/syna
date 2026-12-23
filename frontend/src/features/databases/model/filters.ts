@@ -66,6 +66,7 @@ export const OPERATORS: Record<PropertyType, string[]> = {
   url: TEXT_OPS,
   email: TEXT_OPS,
   phone: TEXT_OPS,
+  place: TEXT_OPS,
   number: NUMBER_OPS,
   unique_id: NUMBER_OPS,
   select: OPTION_OPS,
@@ -146,6 +147,7 @@ export function valueKind(type: PropertyType, operator: string): ValueKind {
     case 'url':
     case 'email':
     case 'phone':
+    case 'place':
       return 'text'
     case 'number':
     case 'unique_id':
@@ -390,6 +392,7 @@ export function valuesForFilter(
       case 'url':
       case 'email':
       case 'phone':
+      case 'place':
         if (operator === 'equals' && typeof value === 'string') values[prop.id] = value
         break
       case 'number':
@@ -425,6 +428,7 @@ export function quickFilter(prop: Property, value: unknown, exclude = false): Fi
     case 'url':
     case 'email':
     case 'phone':
+    case 'place':
       return typeof value === 'string'
         ? { property: prop.id, operator: exclude ? 'does_not_equal' : 'equals', value }
         : null

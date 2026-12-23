@@ -33,6 +33,7 @@ const BULK_TYPES = new Set([
   'url',
   'email',
   'phone',
+  'place',
   'person',
   'relation',
   'page',

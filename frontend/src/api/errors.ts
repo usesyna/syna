@@ -22,6 +22,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.locked': 'pageLocked',
   'page.writing_no_model': 'writingNoModel',
   'page.writing_ceiling': 'writingCeiling',
+  'place.search_failed': 'placeSearchFailed',
+  'place.search_off': 'placeSearchOff',
+  'place.ceiling': 'writingCeiling',
   'page.writing_failed': 'writingFailed',
   'mention_group.invalid_name': 'mentionGroupInvalidName',
   'database_row.merge_confidential': 'mergeConfidential',
@@ -133,6 +136,8 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
 }
 
 type ErrorKey =
+  | 'placeSearchFailed'
+  | 'placeSearchOff'
   | 'writingNoModel'
   | 'writingCeiling'
   | 'writingFailed'

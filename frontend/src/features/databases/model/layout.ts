@@ -14,6 +14,7 @@ const DEFAULT_WIDTHS: Record<PropertyType, number> = {
   url: 200,
   email: 210,
   phone: 150,
+  place: 220,
   files: 200,
   relation: 220,
   page: 220,

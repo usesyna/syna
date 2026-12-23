@@ -282,6 +282,7 @@ export function cellText(prop: Property, value: unknown, ctx: CellContext): stri
     case 'url':
     case 'email':
     case 'phone':
+    case 'place':
       return typeof value === 'string' ? value : ''
     case 'number':
       return typeof value === 'number' ? formatNumber(value, prop.config, ctx.locale) : ''
@@ -391,6 +392,8 @@ export function parseCellText(
       return trimmed.length <= 320 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(trimmed)
         ? { value: trimmed }
         : undefined
+    case 'place':
+      return trimmed.length > 330 ? undefined : { value: trimmed || null }
     case 'phone':
       if (!trimmed) return { value: null }
       return /^\+?[0-9 ().\-/]{3,40}( ?(ext|x)\.? ?[0-9]{1,6})?$/.test(trimmed) &&

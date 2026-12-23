@@ -33,6 +33,7 @@ const TEMPLATE_TYPES = new Set([
   'url',
   'email',
   'phone',
+  'place',
   'person',
 ])
 

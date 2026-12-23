@@ -13,6 +13,7 @@ import {
   RelationEditor,
 } from './editors'
 import type { Direction, EditorProps } from './editors'
+import { PlaceEditor } from './PlaceEditor'
 
 interface CellEditorProps extends EditorProps {
   rowLevel: number
@@ -83,6 +84,9 @@ export function CellEditor(props: CellEditorProps) {
       break
     case 'page':
       editor = <PageEditor prop={prop} onClose={onClose} {...rest} />
+      break
+    case 'place':
+      editor = <PlaceEditor prop={prop} onClose={onClose} {...rest} />
       break
     case 'files':
       editor = (

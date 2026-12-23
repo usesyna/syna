@@ -229,6 +229,8 @@ export interface ViewConfig {
   hide_empty_groups: boolean
   show_empty_no_value: boolean
   date_property: string | null
+  /** The place that puts each row on a map. */
+  place_property: string | null
   /** What a gallery card shows: a files property, `PAGE_COVER`, `'body'` or nothing (null). */
   cover: string | null
   card_size: 'small' | 'medium' | 'large'
@@ -268,6 +270,7 @@ export const DEFAULT_CONFIG: ViewConfig = {
   hide_empty_groups: false,
   show_empty_no_value: false,
   date_property: null,
+  place_property: null,
   cover: null,
   card_size: 'medium',
   wrap_cells: false,
@@ -306,6 +309,7 @@ export const EDITABLE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
   'url',
   'email',
   'phone',
+  'place',
   'person',
   'files',
   'relation',
@@ -366,6 +370,7 @@ export const PICKABLE_TYPES: PropertyType[] = [
   'url',
   'email',
   'phone',
+  'place',
   'files',
   'relation',
   'page',

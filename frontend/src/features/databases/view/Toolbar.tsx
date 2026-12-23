@@ -582,6 +582,7 @@ function SettingsMenu() {
   }
   const dates = database.properties.filter((prop) => DATE_TYPES.has(prop.type))
   const files = database.properties.filter((prop) => prop.type === 'files')
+  const places = database.properties.filter((prop) => prop.type === 'place')
   return (
     <>
       {coloring ? <ColorRulesDialog onClose={() => setColoring(false)} /> : null}
@@ -735,6 +736,24 @@ function SettingsMenu() {
               >
                 <option value="">{t('settings.chooseDate')}</option>
                 {dates.map((prop) => (
+                  <option key={prop.id} value={prop.id}>
+                    {prop.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          ) : null}
+          {view.layout === 'map' && places.length > 1 ? (
+            <label className="grid gap-1 text-sm">
+              <span className="text-xs font-semibold text-fg-subtle">
+                {t('settings.placeProperty')}
+              </span>
+              <Select
+                value={saved.place_property ?? places[0]!.id}
+                onChange={(event) => controls.saveConfig({ place_property: event.target.value })}
+                className="[&_select]:h-(--control-sm) [&_select]:text-sm"
+              >
+                {places.map((prop) => (
                   <option key={prop.id} value={prop.id}>
                     {prop.name}
                   </option>

@@ -37,7 +37,8 @@
     "timeline": "Timeline",
     "chart": "Chart",
     "form": "Form",
-    "feed": "Feed"
+    "feed": "Feed",
+    "map": "Map"
   },
   "forms": {
     "fields": "Form fields",
@@ -238,7 +239,8 @@
     "lanes": "Lanes by",
     "noLanes": "No lanes",
     "defaultTemplate": "New rows start from",
-    "emptyRow": "An empty row"
+    "emptyRow": "An empty row",
+    "placeProperty": "Place on the map"
   },
   "coloring": {
     "title": "Conditional colors",
@@ -416,7 +418,8 @@
     "last_edited_time": "Last edited time",
     "last_edited_by": "Last edited by",
     "unique_id": "ID",
-    "button": "Button"
+    "button": "Button",
+    "place": "Place"
   },
   "subpages": {
     "description": "The pages inside each row. Use + to create one.",
@@ -1237,5 +1240,28 @@
     "moved_zero": "No tasks to move.",
     "moved_one": "{{count}} task moved.",
     "moved_other": "{{count}} tasks moved."
+  },
+  "place": {
+    "name": "Place",
+    "placeholder": "An address or a name",
+    "search": "Find on the map",
+    "results": "Places found",
+    "nothing": "Nothing found by that name. Try with the city.",
+    "asWritten": "Keep “{{text}}” as written"
+  },
+  "map": {
+    "label": "Map of {{name}}",
+    "setupTitle": "No place to show",
+    "setup": "Add a place property: each row with an address becomes a pin.",
+    "offTitle": "Maps are off",
+    "off": "Whoever runs this instance has turned maps off.",
+    "lost_one": "{{count}} row has an address but no position yet.",
+    "lost_other": "{{count}} rows have an address but no position yet.",
+    "locate": "Find them on the map",
+    "missed_one": "{{count}} address was not found. Open the row and try with the city.",
+    "missed_other": "{{count}} addresses were not found. Open the rows and try with the city.",
+    "group_one": "{{count}} row here",
+    "group_other": "{{count}} rows here",
+    "chosen": "Rows of this pin"
   }
 }

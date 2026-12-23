@@ -302,7 +302,9 @@
     "templateInstanceAdmin": "Solo un amministratore dell'istanza può offrire un modello a tutti gli spazi o cambiare ciò che dice lì.",
     "writingNoModel": "Nessun modello AI collegato: un amministratore può aggiungerlo nelle impostazioni del workspace.",
     "writingCeiling": "Questo contenuto è sopra il livello che si può inviare al modello AI. Non è stato inviato nulla.",
-    "writingFailed": "Il modello AI non ha finito. Riprova tra poco."
+    "writingFailed": "Il modello AI non ha finito. Riprova tra poco.",
+    "placeSearchFailed": "Il servizio degli indirizzi non ha risposto. Riprova tra poco.",
+    "placeSearchOff": "La ricerca degli indirizzi è spenta su questa istanza."
   },
   "load": {
     "chunk": "Impossibile caricare questa parte dell’app.",

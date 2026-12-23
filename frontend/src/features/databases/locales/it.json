@@ -37,7 +37,8 @@
     "timeline": "Cronologia",
     "chart": "Grafico",
     "form": "Modulo",
-    "feed": "Feed"
+    "feed": "Feed",
+    "map": "Mappa"
   },
   "forms": {
     "fields": "Campi del modulo",
@@ -238,7 +239,8 @@
     "lanes": "Corsie per",
     "noLanes": "Nessuna corsia",
     "defaultTemplate": "Le nuove righe partono da",
-    "emptyRow": "Riga vuota"
+    "emptyRow": "Riga vuota",
+    "placeProperty": "Luogo sulla mappa"
   },
   "coloring": {
     "title": "Colori condizionali",
@@ -416,7 +418,8 @@
     "last_edited_time": "Ultima modifica",
     "last_edited_by": "Modificato da",
     "unique_id": "ID",
-    "button": "Pulsante"
+    "button": "Pulsante",
+    "place": "Luogo"
   },
   "subpages": {
     "description": "Le pagine dentro ogni riga, con + per crearne una.",
@@ -1237,5 +1240,28 @@
     "moved_zero": "Nessuna attività da spostare.",
     "moved_one": "{{count}} attività spostata.",
     "moved_other": "{{count}} attività spostate."
+  },
+  "place": {
+    "name": "Luogo",
+    "placeholder": "Un indirizzo o un nome",
+    "search": "Cerca sulla mappa",
+    "results": "Luoghi trovati",
+    "nothing": "Nessun risultato con questo nome. Prova aggiungendo la città.",
+    "asWritten": "Tieni «{{text}}» com'è scritto"
+  },
+  "map": {
+    "label": "Mappa di {{name}}",
+    "setupTitle": "Nessun luogo da mostrare",
+    "setup": "Aggiungi una proprietà Luogo: ogni riga con un indirizzo diventa un segnaposto.",
+    "offTitle": "Le mappe sono spente",
+    "off": "Chi gestisce questa istanza ha spento le mappe.",
+    "lost_one": "{{count}} riga ha un indirizzo ma non ancora una posizione.",
+    "lost_other": "{{count}} righe hanno un indirizzo ma non ancora una posizione.",
+    "locate": "Trovale sulla mappa",
+    "missed_one": "{{count}} indirizzo non è stato trovato. Apri la riga e prova aggiungendo la città.",
+    "missed_other": "{{count}} indirizzi non sono stati trovati. Apri le righe e prova aggiungendo la città.",
+    "group_one": "{{count}} riga qui",
+    "group_other": "{{count}} righe qui",
+    "chosen": "Righe di questo segnaposto"
   }
 }

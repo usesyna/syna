@@ -1,4 +1,4 @@
-import { FileText, Info, Paperclip, TriangleAlert } from 'lucide-react'
+import { FileText, Info, MapPin, MapPinOff, Paperclip, TriangleAlert } from 'lucide-react'
 import { memo } from 'react'
 import type { ReactNode } from 'react'
 import type { TFunction } from 'i18next'
@@ -7,6 +7,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { attachmentUrl } from '@/features/pages/page/upload'
 import { cn } from '@/lib/cn'
+import { parsePlace, placeLabel } from '../model/places'
 import type { CellContext } from '../model/values'
 import { cellText, formatDate, formatNumber, isEmptyValue, optionById } from '../model/values'
 import type {
@@ -244,6 +245,20 @@ export const CellDisplay = memo(function CellDisplay({
           {cellText(prop, value, ctx)}
         </span>
       ) : null
+    case 'place': {
+      const place = parsePlace(value)
+      if (!place) return null
+      const Pin = place.lat === null ? MapPinOff : MapPin
+      return (
+        <span
+          title={typeof value === 'string' ? value : undefined}
+          className={cn('flex min-w-0 items-center gap-1.5', className)}
+        >
+          <Pin aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
+          <span className={wrap ? 'break-words' : 'truncate'}>{placeLabel(value)}</span>
+        </span>
+      )
+    }
     case 'url':
     case 'email':
     case 'phone': {

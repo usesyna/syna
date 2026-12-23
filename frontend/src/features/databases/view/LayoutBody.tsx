@@ -26,6 +26,9 @@ const FeedView = lazyWithRecovery(() =>
 const ListView = lazyWithRecovery(() =>
   import('../list/ListView').then(({ ListView }) => ({ default: ListView })),
 )
+const MapView = lazyWithRecovery(() =>
+  import('../map/MapView').then(({ MapView }) => ({ default: MapView })),
+)
 const TimelineView = lazyWithRecovery(() =>
   import('../timeline/TimelineView').then(({ TimelineView }) => ({ default: TimelineView })),
 )
@@ -76,6 +79,8 @@ function View({
       return <CalendarView />
     case 'chart':
       return <ChartView {...chartSettings} />
+    case 'map':
+      return <MapView />
     case 'timeline':
       return <TimelineView />
     default:

@@ -48,6 +48,7 @@ export const CONVERTIBLE: PropertyType[] = [
   'url',
   'email',
   'phone',
+  'place',
 ]
 
 interface PropertyMenuProps {

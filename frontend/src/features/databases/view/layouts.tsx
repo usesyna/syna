@@ -6,6 +6,7 @@ import {
   Kanban,
   LayoutGrid,
   List,
+  Map,
   Newspaper,
   Table2,
 } from 'lucide-react'
@@ -27,6 +28,7 @@ export const LAYOUTS: Layout[] = [
   'feed',
   'calendar',
   'timeline',
+  'map',
   'chart',
   'form',
 ]
@@ -39,6 +41,7 @@ export const LAYOUT_ICONS: Record<Layout, LucideIcon> = {
   feed: Newspaper,
   calendar: CalendarDays,
   timeline: ChartGantt,
+  map: Map,
   chart: BarChart3,
   form: ClipboardList,
 }
@@ -84,6 +87,13 @@ export function initialConfig(layout: Layout, database: Database): Partial<ViewC
   if (layout === 'calendar' || layout === 'timeline') {
     const prop = dateProperty(database.properties)
     return prop ? { date_property: prop.id } : {}
+  }
+  if (layout === 'map') {
+    const place = database.properties.find((prop) => prop.type === 'place')
+    return {
+      place_property: place?.id ?? null,
+      visible_properties: cardProperties(database.properties, null),
+    }
   }
   if (layout === 'gallery') {
     const files = database.properties.find((prop) => prop.type === 'files')
