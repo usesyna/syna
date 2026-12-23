@@ -3,7 +3,9 @@ import {
   Bookmark,
   BookmarkCheck,
   Copy,
+  Forward,
   Link2,
+  ListPlus,
   MailOpen,
   MessageSquareText,
   MoreHorizontal,
@@ -52,8 +54,12 @@ import { QuestionLine } from '../assistant/AnsweringRow'
 import { CallCard } from '@/features/calls/CallCard'
 import { Attachments } from './Attachments'
 import { AuthorAvatar, AuthorTag, authorOf } from './author'
+import { ForwardDialog } from './ForwardDialog'
+import { ForwardedQuote } from './ForwardedQuote'
 import { LinkPreviews } from './LinkPreviews'
+import { MakeRowDialog } from './MakeRowDialog'
 import { MessageBody } from './MessageBody'
+import { MessageRows } from './MessageRows'
 import { Reactions } from './Reactions'
 import { ReminderDialog } from './ReminderDialog'
 import { SystemLine } from './SystemLine'
@@ -125,6 +131,7 @@ function MessageRowContent({
   const [picking, setPicking] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [reminding, setReminding] = useState(false)
+  const [takingOut, setTakingOut] = useState<'forward' | 'row' | null>(null)
   const menuTrigger = useRef<HTMLButtonElement>(null)
   if (message.author_kind === 'system' && message.system) {
     const source = context.origin?.(message)
@@ -157,6 +164,8 @@ function MessageRowContent({
   const canAct = !outgoing && !deleted && !context.readOnly
   // A call message has no text of its own to edit or copy.
   const editable = mine && !message.call
+  // Neither a call nor an answer written from sources each reader is checked for.
+  const takeable = !message.call && !message.withheld && writer.kind !== 'assistant'
 
   function onKeyDown(event: React.KeyboardEvent) {
     if (event.target !== event.currentTarget || !canAct || event.metaKey || event.ctrlKey) return
@@ -255,7 +264,7 @@ function MessageRowContent({
             align="end"
             className="w-56"
             onCloseAutoFocus={(event) => {
-              if (reminding) event.preventDefault()
+              if (reminding || takingOut) event.preventDefault()
             }}
           >
             {editable ? (
@@ -281,6 +290,22 @@ function MessageRowContent({
               >
                 {t('actions.copyText')}
               </DropdownMenuItem>
+            ) : null}
+            {takeable ? (
+              <>
+                <DropdownMenuItem
+                  icon={<ListPlus aria-hidden />}
+                  onSelect={() => setTakingOut('row')}
+                >
+                  {t('rows.make')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<Forward aria-hidden />}
+                  onSelect={() => setTakingOut('forward')}
+                >
+                  {t('forward.title')}
+                </DropdownMenuItem>
+              </>
             ) : null}
             <DropdownMenuItem
               icon={saved ? <BookmarkCheck aria-hidden /> : <Bookmark aria-hidden />}
@@ -333,6 +358,25 @@ function MessageRowContent({
             restoreFocus={() => menuTrigger.current?.focus()}
           />
         )}
+        {takingOut === 'forward' ? (
+          <ForwardDialog
+            message={message}
+            conversation={conversation}
+            people={people}
+            onClose={() => setTakingOut(null)}
+            onDone={context.say}
+            restoreFocus={() => menuTrigger.current?.focus()}
+          />
+        ) : null}
+        {takingOut === 'row' ? (
+          <MakeRowDialog
+            message={message}
+            workspaceId={context.workspaceFor?.(message)?.id ?? conversation.workspace_id}
+            onClose={() => setTakingOut(null)}
+            onDone={context.say}
+            restoreFocus={() => menuTrigger.current?.focus()}
+          />
+        ) : null}
       </div>
     ) : null
 
@@ -452,6 +496,7 @@ function MessageRowContent({
                 {message.edited_at ? <EditedMark message={message} /> : null}
               </div>
             ) : null}
+            {message.forwarded ? <ForwardedQuote quote={message.forwarded} me={people.me} /> : null}
             <LinkPreviews
               previews={message.link_previews}
               compact={compact}
@@ -465,6 +510,7 @@ function MessageRowContent({
                 attachments={message.attachments}
               />
             ) : null}
+            <MessageRows rowIds={message.row_ids ?? []} />
             <Reactions
               reactions={message.reactions}
               people={people}

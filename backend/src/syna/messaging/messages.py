@@ -30,6 +30,7 @@ name of a channel or the title of a page its readers may not see.
 import enum
 import uuid
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -43,15 +44,18 @@ from sqlalchemy import (
     cast,
     delete,
     func,
+    literal,
     or_,
     select,
     tuple_,
+    update,
 )
-from sqlalchemy.dialects.postgresql import distinct_on, insert
+from sqlalchemy.dialects.postgresql import JSONB, distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import events, permissions, realtime
+from syna.databases.access import Reader as ContentReader
 from syna.errors import ApiError
 from syna.messaging import conversations, notifications, throttle, unread
 from syna.messaging.access import (
@@ -80,6 +84,7 @@ from syna.messaging.models import (
     MessageReaction,
     MessageReminder,
     MessageRevision,
+    MessageRow,
     Notification,
     SavedMessage,
     ThreadFollower,
@@ -94,6 +99,7 @@ from syna.messaging.references import (
 )
 from syna.messaging.schemas import (
     CallOut,
+    ForwardedOut,
     IntegrationOut,
     LinkPreviewOut,
     MentionOut,
@@ -108,6 +114,7 @@ from syna.messaging.schemas import (
     ThreadSummaryOut,
     ThreadSummaryPage,
 )
+from syna.pages.models import Page
 from syna.permissions import Principal
 from syna.storage import service as storage
 from syna.storage.models import Attachment
@@ -438,6 +445,7 @@ def message_out(
     *,
     hidden: bool = False,
     from_global: bool = False,
+    row_ids: Sequence[uuid.UUID] = (),
 ) -> MessageOut:
     """``hidden``: an answer of the assistant withheld from the reader (:func:`withheld`)."""
     deleted = message.deleted_at is not None
@@ -459,6 +467,10 @@ def message_out(
         call=CallOut(url=message.system_event["url"], host=message.system_event["host"])
         if message.system_event and message.author_kind is not AuthorKind.SYSTEM and not deleted
         else None,
+        forwarded=ForwardedOut(message_id=message.forwarded_from_id, **message.forwarded)
+        if message.forwarded and not deleted
+        else None,
+        row_ids=[] if deleted else list(row_ids),
         body=None if deleted else "" if hidden else message.body,
         mentions=[]
         if hidden
@@ -541,6 +553,28 @@ async def merged_message_ids(
     }
 
 
+async def _rows_of(
+    session: AsyncSession, message_ids: Sequence[uuid.UUID], reader: Reader
+) -> dict[uuid.UUID, list[uuid.UUID]]:
+    """The rows made from each message, only those the person can read when there is one."""
+    statement = (
+        select(MessageRow.message_id, MessageRow.row_id)
+        .join(Page, Page.id == MessageRow.row_id)
+        .where(MessageRow.message_id.in_(message_ids), Page.trashed_at.is_(None))
+        .order_by(MessageRow.created_at, MessageRow.id)
+    )
+    if isinstance(reader, Principal):
+        if reader.is_bot:
+            return {}
+        statement = statement.where(
+            ContentReader(reader).can_read(Page.project_id, Page.level_rank, Page.audience_id)
+        )
+    found: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for message_id, row_id in await session.execute(statement):
+        found.setdefault(message_id, []).append(row_id)
+    return found
+
+
 async def serialize(
     session: AsyncSession, messages: Sequence[Message], reader: Reader
 ) -> list[MessageOut]:
@@ -556,6 +590,7 @@ async def serialize(
     reactions: dict[uuid.UUID, dict[str, list[uuid.UUID]]] = {}
     custom: dict[uuid.UUID, dict[str, uuid.UUID]] = {}
     attachments: dict[uuid.UUID, list[Attachment]] = {}
+    made: dict[uuid.UUID, list[uuid.UUID]] = {}
     if ids:
         for message_id, emoji, user_id, custom_id in await session.execute(
             select(
@@ -577,6 +612,7 @@ async def serialize(
             .order_by(MessageAttachment.position)
         ):
             attachments.setdefault(message_id, []).append(attachment)
+        made = await _rows_of(session, ids, reader)
     results = [
         message_out(
             message,
@@ -585,6 +621,7 @@ async def serialize(
             custom.get(message.id),
             hidden=message.id in hidden,
             from_global=message.id in merged,
+            row_ids=made.get(message.id, ()),
         )
         for message in messages
     ]
@@ -1000,6 +1037,13 @@ async def publish_updated(
     await _publish_message(session, conversation, "message.updated", message)
 
 
+async def publish_update(
+    session: AsyncSession, conversation: Conversation, message: Message
+) -> None:
+    """Tell the readers that what a message shows changed."""
+    await _publish_message(session, conversation, "message.updated", message)
+
+
 async def _publish_thread(session: AsyncSession, conversation: Conversation, root: Message) -> None:
     await _publish(
         session,
@@ -1095,6 +1139,14 @@ async def _attach(
     await session.flush()
 
 
+@dataclass(frozen=True, slots=True)
+class Forwarded:
+    """The original of a forwarded message and what of it is quoted (``Message.forwarded``)."""
+
+    message_id: uuid.UUID
+    quote: dict[str, Any]
+
+
 async def create_message(
     session: AsyncSession,
     conversation: Conversation,
@@ -1109,6 +1161,7 @@ async def create_message(
     wakes_assistant: bool = False,
     readers: Collection[uuid.UUID] | None = None,
     call: dict[str, str] | None = None,
+    forwarded: Forwarded | None = None,
 ) -> Message:
     """Add a message to a conversation on behalf of ``author_id``.
 
@@ -1126,7 +1179,7 @@ async def create_message(
     if author_kind is AuthorKind.BOT:
         # A bot mentions people, never everyone: nothing documents a broadcast from one.
         body = without_broadcasts(body)
-    if not body and not attachment_ids:
+    if not body and not attachment_ids and forwarded is None:
         raise _empty()
     # Posting locks the conversation: sequences follow the commit order.
     await session.refresh(conversation, with_for_update=ROW_LOCK)
@@ -1143,6 +1196,8 @@ async def create_message(
         author_kind=author_kind,
         integration=integration,
         system_event={"event": "call.started", **call} if call else None,
+        forwarded_from_id=forwarded.message_id if forwarded else None,
+        forwarded=forwarded.quote if forwarded else None,
         body=body,
         mentions=await _mentions(session, conversation, body),
         thread_root_id=root.id if root is not None else None,
@@ -1211,6 +1266,7 @@ async def post_message(
     call: dict[str, str] | None = None,
     posted_in_messages: bool = False,
     admitted: bool = False,
+    forwarded: Forwarded | None = None,
 ) -> Message:
     """Post as the caller. Posting in a public channel joins it; a bot never joins.
 
@@ -1244,6 +1300,7 @@ async def post_message(
         attachment_ids=attachment_ids,
         wakes_assistant=wakes_assistant,
         call=call,
+        forwarded=forwarded,
         integration={"posted_in_messages": True} if posted_in_messages else None,
     )
     if joining and access.member is not None:
@@ -1362,6 +1419,8 @@ async def remove_content(
     message.body = ""
     message.mentions = []
     message.link_previews = []
+    message.forwarded = None
+    message.forwarded_from_id = None
     if message.author_kind is not AuthorKind.SYSTEM:
         # The link of a call goes with the text.
         message.system_event = None
@@ -1371,6 +1430,13 @@ async def remove_content(
     for table in (MessageRevision, MessageReaction, Notification, SavedMessage, MessageReminder):
         await session.execute(delete(table).where(table.message_id == message.id))
     await notifications.forget_reminder(session, conversation.id, message.id)
+    # The quotes of it in other conversations lose their text too.
+    await session.execute(
+        update(Message)
+        .where(Message.forwarded_from_id == message.id)
+        .values(forwarded=Message.forwarded.op("||")(literal({"body": None}, JSONB)))
+        .execution_options(synchronize_session=False)
+    )
     # The files are hidden at once and deleted by the blob store, blob first.
     files = await session.scalars(
         select(MessageAttachment.attachment_id).where(MessageAttachment.message_id == message.id)

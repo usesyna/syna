@@ -6594,6 +6594,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/messages/{message_id}/forward': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Forward Message
+     * @description Post a message that quotes this one in another conversation of the workspace, not in
+     *     a channel less confidential than its own. Its files stay with the original.
+     */
+    post: operations['forward_message']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/messages/{message_id}/pin': {
     parameters: {
       query?: never
@@ -6709,6 +6730,27 @@ export interface paths {
     get: operations['list_message_revisions']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/messages/{message_id}/rows': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Make Row Of Message
+     * @description Make a row of a database from this message: its page quotes the message, at the level
+     *     of the conversation or above, and the message lists it in ``row_ids``.
+     */
+    post: operations['make_row_of_message']
     delete?: never
     options?: never
     head?: never
@@ -18468,6 +18510,36 @@ export interface components {
         [key: string]: unknown
       }
     }
+    /**
+     * ForwardedOut
+     * @description The message a forwarded message quotes, as it was when it was forwarded.
+     */
+    ForwardedOut: {
+      /** Author Id */
+      author_id: string | null
+      /** Author Name */
+      author_name: string
+      /**
+       * Body
+       * @description Plain text with names written out. Null once the original is deleted.
+       */
+      body: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Files
+       * @description How many files stayed with the original.
+       */
+      files: number
+      /**
+       * Message Id
+       * @description The original: open it only if the caller can read it (404 otherwise).
+       */
+      message_id: string | null
+    }
     /** GainedProject */
     GainedProject: {
       /**
@@ -21389,6 +21461,20 @@ export interface components {
        */
       thread_root_id?: string | null
     }
+    /** MessageForward */
+    MessageForward: {
+      /**
+       * Body
+       * @description What the caller adds above the quote.
+       */
+      body?: string
+      /**
+       * Conversation Id
+       * Format: uuid
+       * @description Where to forward it.
+       */
+      conversation_id: string
+    }
     /** MessageOut */
     MessageOut: {
       /** Attachments */
@@ -21426,6 +21512,8 @@ export interface components {
       deleted_at: string | null
       /** Edited At */
       edited_at: string | null
+      /** @description Set on a forwarded message: what it quotes. */
+      forwarded: components['schemas']['ForwardedOut'] | null
       /**
        * From Global
        * @default false
@@ -21460,6 +21548,12 @@ export interface components {
        * @description Who replied in the thread.
        */
       reply_user_ids: string[]
+      /**
+       * Row Ids
+       * @description The database rows made from this message.
+       * @default []
+       */
+      row_ids: string[]
       /**
        * Seq
        * @description Position in the conversation: the cursor of the history.
@@ -21513,6 +21607,25 @@ export interface components {
        * @description The whiteboards the message links to, resolved like the pages.
        */
       whiteboards: components['schemas']['PageWhiteboard'][]
+    }
+    /** MessageRowCreate */
+    MessageRowCreate: {
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /** Template Id */
+      template_id?: string | null
+      /** Title */
+      title?: string
+      /**
+       * Values
+       * @description Keyed by property id or name.
+       */
+      values?: {
+        [key: string]: unknown
+      }
     }
     /** MessageSearchPage */
     MessageSearchPage: {
@@ -30950,6 +31063,11 @@ export interface components {
        * @description Derived from the name when omitted.
        */
       slug?: string | null
+      /**
+       * Time Zone
+       * @description IANA time zone (`Europe/Rome`); the instance's when omitted.
+       */
+      time_zone?: string | null
     }
     /**
      * WorkspaceKind
@@ -31240,7 +31358,7 @@ export interface components {
       stale_page_days: number
       /**
        * Time Zone
-       * @description IANA time zone of the workspace (`Europe/Rome`), used by scheduled rules.
+       * @description IANA time zone of the workspace (`Europe/Rome`): scheduled rules run in it, and times an agent writes without an offset are read in it.
        * @default UTC
        */
       time_zone: string
@@ -31337,7 +31455,7 @@ export interface components {
       stale_page_days?: number
       /**
        * Time Zone
-       * @description IANA time zone of the workspace (`Europe/Rome`), used by scheduled rules.
+       * @description IANA time zone of the workspace (`Europe/Rome`): scheduled rules run in it, and times an agent writes without an offset are read in it.
        */
       time_zone?: string
     }
@@ -52607,6 +52725,86 @@ export interface operations {
       }
     }
   }
+  forward_message: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        message_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['MessageForward']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MessageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   pin_message: {
     parameters: {
       query?: never
@@ -53074,6 +53272,77 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  make_row_of_message: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        message_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['MessageRowCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MessageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

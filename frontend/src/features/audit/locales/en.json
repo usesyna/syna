@@ -242,6 +242,8 @@
       "add_property": "Added a database property",
       "update_property": "Updated a database property",
       "delete_property": "Removed a database property",
+      "forward_message": "Forwarded a message",
+      "create_row_from_message": "Created a row from a message",
       "save_row_template": "Saved a row as a template",
       "restore_view": "Restored a database view",
       "restore_property": "Restored a database property",

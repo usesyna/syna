@@ -137,6 +137,31 @@
     "discard": "Scarta",
     "withheld": "Questa risposta non viene mostrata perché non puoi leggere tutte le fonti da cui è nata."
   },
+  "rows": {
+    "make": "Crea task o decisione…",
+    "lead": "Diventa una riga di un database, con il messaggio citato e il link per tornare qui. La vede chi può leggere quel database.",
+    "database": "Dove",
+    "choose": "Scegli un database",
+    "title": "Titolo",
+    "confirm": "Crea",
+    "made": "Creata in {{name}}",
+    "untitled": "Senza titolo",
+    "status": "{{name}} di {{title}}",
+    "noStatus": "Nessuno",
+    "changeFailed": "Non è stato possibile cambiare la riga"
+  },
+  "forward": {
+    "title": "Inoltra…",
+    "lead": "Il messaggio arriva citato, e lo legge chi è in quella conversazione. I file restano qui.",
+    "where": "A chi",
+    "choose": "Scegli una conversazione",
+    "note": "Aggiungi un messaggio",
+    "confirm": "Inoltra",
+    "done": "Inoltrato in {{name}}",
+    "from": "Inoltrato da {{name}}",
+    "files_one": "{{count}} file nell'originale",
+    "files_other": "{{count}} file nell'originale"
+  },
   "reminder": {
     "title": "Ricordamelo",
     "description": "All’orario scelto riceverai un promemoria privato nelle notifiche.",

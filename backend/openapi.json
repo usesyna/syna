@@ -16918,6 +16918,72 @@
         "title": "FormSubmission",
         "type": "object"
       },
+      "ForwardedOut": {
+        "description": "The message a forwarded message quotes, as it was when it was forwarded.",
+        "properties": {
+          "author_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Id"
+          },
+          "author_name": {
+            "title": "Author Name",
+            "type": "string"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plain text with names written out. Null once the original is deleted.",
+            "title": "Body"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "files": {
+            "description": "How many files stayed with the original.",
+            "title": "Files",
+            "type": "integer"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The original: open it only if the caller can read it (404 otherwise).",
+            "title": "Message Id"
+          }
+        },
+        "required": [
+          "message_id",
+          "author_id",
+          "author_name",
+          "body",
+          "created_at",
+          "files"
+        ],
+        "title": "ForwardedOut",
+        "type": "object"
+      },
       "GainedProject": {
         "properties": {
           "id": {
@@ -23895,6 +23961,27 @@
         "title": "MessageCreate",
         "type": "object"
       },
+      "MessageForward": {
+        "properties": {
+          "body": {
+            "description": "What the caller adds above the quote.",
+            "maxLength": 40000,
+            "title": "Body",
+            "type": "string"
+          },
+          "conversation_id": {
+            "description": "Where to forward it.",
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversation_id"
+        ],
+        "title": "MessageForward",
+        "type": "object"
+      },
       "MessageOut": {
         "properties": {
           "attachments": {
@@ -23982,6 +24069,17 @@
               }
             ],
             "title": "Edited At"
+          },
+          "forwarded": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForwardedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on a forwarded message: what it quotes."
           },
           "from_global": {
             "default": false,
@@ -24075,6 +24173,16 @@
             "title": "Reply User Ids",
             "type": "array"
           },
+          "row_ids": {
+            "default": [],
+            "description": "The database rows made from this message.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Row Ids",
+            "type": "array"
+          },
           "seq": {
             "description": "Position in the conversation: the cursor of the history.",
             "title": "Seq",
@@ -24133,6 +24241,8 @@
           "integration",
           "system",
           "call",
+          "forwarded",
+          "row_ids",
           "body",
           "mentions",
           "withheld",
@@ -24214,6 +24324,43 @@
           "whiteboards"
         ],
         "title": "MessageReferences",
+        "type": "object"
+      },
+      "MessageRowCreate": {
+        "properties": {
+          "database_id": {
+            "format": "uuid",
+            "title": "Database Id",
+            "type": "string"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Id"
+          },
+          "title": {
+            "maxLength": 255,
+            "title": "Title",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": true,
+            "description": "Keyed by property id or name.",
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "database_id"
+        ],
+        "title": "MessageRowCreate",
         "type": "object"
       },
       "MessageSearchPage": {
@@ -46270,6 +46417,19 @@
             ],
             "description": "Derived from the name when omitted.",
             "title": "Slug"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IANA time zone (`Europe/Rome`); the instance's when omitted.",
+            "title": "Time Zone"
           }
         },
         "required": [
@@ -46835,7 +46995,7 @@
           },
           "time_zone": {
             "default": "UTC",
-            "description": "IANA time zone of the workspace (`Europe/Rome`), used by scheduled rules.",
+            "description": "IANA time zone of the workspace (`Europe/Rome`): scheduled rules run in it, and times an agent writes without an offset are read in it.",
             "maxLength": 64,
             "title": "Time Zone",
             "type": "string"
@@ -47007,7 +47167,7 @@
             "type": "integer"
           },
           "time_zone": {
-            "description": "IANA time zone of the workspace (`Europe/Rome`), used by scheduled rules.",
+            "description": "IANA time zone of the workspace (`Europe/Rome`): scheduled rules run in it, and times an agent writes without an offset are read in it.",
             "maxLength": 64,
             "title": "Time Zone",
             "type": "string"
@@ -79901,6 +80061,118 @@
         ]
       }
     },
+    "/api/v1/messages/{message_id}/forward": {
+      "post": {
+        "description": "Post a message that quotes this one in another conversation of the workspace, not in\na channel less confidential than its own. Its files stay with the original.",
+        "operationId": "forward_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageForward"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Forward Message",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/messages/{message_id}/pin": {
       "delete": {
         "operationId": "unpin_message",
@@ -80593,6 +80865,108 @@
           }
         ],
         "summary": "List Message Revisions",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messages/{message_id}/rows": {
+      "post": {
+        "description": "Make a row of a database from this message: its page quotes the message, at the level\nof the conversation or above, and the message lists it in ``row_ids``.",
+        "operationId": "make_row_of_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageRowCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Make Row Of Message",
         "tags": [
           "messaging"
         ]

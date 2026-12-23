@@ -397,6 +397,8 @@ INTERNAL_TOOLS = {
     "read_thread",
     "search_messages",
     "post_message",
+    "forward_message",
+    "create_row_from_message",
     "get_message",
     "edit_message",
     "delete_message",

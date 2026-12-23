@@ -7,7 +7,7 @@ saved messages) lives in separate fields that events leave empty.
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
@@ -211,6 +211,21 @@ class CallOut(BaseModel):
     host: str = Field(description="Where the link leads, to show next to it (`meet.jit.si`).")
 
 
+class ForwardedOut(BaseModel):
+    """The message a forwarded message quotes, as it was when it was forwarded."""
+
+    message_id: uuid.UUID | None = Field(
+        description="The original: open it only if the caller can read it (404 otherwise)."
+    )
+    author_id: uuid.UUID | None
+    author_name: str
+    body: str | None = Field(
+        description="Plain text with names written out. Null once the original is deleted."
+    )
+    created_at: datetime
+    files: int = Field(description="How many files stayed with the original.")
+
+
 class SystemEventOut(BaseModel):
     """What happened to the conversation, as data to translate. It carries no text: names
     of channels are never kept in a history."""
@@ -302,6 +317,12 @@ class MessageOut(BaseModel):
         description="Set on a call message (`body` is then the fixed text `started a call`): "
         "the link to open in a new tab and its host. Null once the message is deleted.",
     )
+    forwarded: ForwardedOut | None = Field(
+        default=None, description="Set on a forwarded message: what it quotes."
+    )
+    row_ids: list[uuid.UUID] = Field(
+        default=[], description="The database rows made from this message."
+    )
     body: str | None = Field(
         description="Markdown. References are written `[[user:<id>]]`, `[[everyone]]`, "
         "`[[here]]`, `[[syna]]`, `[[channel:<id>]]`, `[[page:<id>]]` and `[[memory:<id>]]`. "
@@ -351,6 +372,18 @@ class MessageCreate(BaseModel):
         max_length=10,
         description="Files the caller uploaded to this conversation and has not posted yet.",
     )
+
+
+class MessageForward(BaseModel):
+    conversation_id: uuid.UUID = Field(description="Where to forward it.")
+    body: MessageBody = Field(default="", description="What the caller adds above the quote.")
+
+
+class MessageRowCreate(BaseModel):
+    database_id: uuid.UUID
+    title: str = Field(default="", max_length=255)
+    values: dict[str, Any] = Field(default={}, description="Keyed by property id or name.")
+    template_id: uuid.UUID | None = None
 
 
 class MessageUpdate(BaseModel):

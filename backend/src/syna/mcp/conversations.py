@@ -37,6 +37,7 @@ from sqlalchemy import func, or_, select
 
 from syna import permissions
 from syna.auth.models import User
+from syna.mcp import content
 from syna.mcp.tools import (
     Arguments,
     AssistantActor,
@@ -50,7 +51,7 @@ from syna.mcp.tools import (
     still_authorized,
     tool,
 )
-from syna.messaging import citations, messages, reads, scheduled
+from syna.messaging import citations, messages, reads, scheduled, taking_out
 from syna.messaging import conversations as channels
 from syna.messaging.access import (
     ConversationAccess,
@@ -143,6 +144,18 @@ def _message(
         "pinned": message.pinned_at is not None,
         "created_at": message.created_at,
         "edited_at": message.edited_at,
+        **(
+            {
+                "forwarded": {
+                    "message_id": message.forwarded.message_id,
+                    "author": message.forwarded.author_name,
+                    "text": message.forwarded.body,
+                }
+            }
+            if message.forwarded
+            else {}
+        ),
+        **({"row_ids": message.row_ids} if message.row_ids else {}),
         "untrusted": True,
     }
 
@@ -165,6 +178,9 @@ def _message_line(message: Json, where: bool = False) -> str:
     if author["kind"] is not AuthorKind.PERSON:
         who = f"{who} ({author['kind']})"
     text = " ".join((message["text"] or "").split())
+    if quoted := message.get("forwarded"):
+        original = " ".join((quoted["text"] or "(deleted)").split())
+        text = f"{text} [forwarded from {quoted['author']}: {original}]".strip()
     if message["deleted"]:
         text = "(deleted)"
     elif message["withheld"]:
@@ -179,6 +195,7 @@ def _message_line(message: Json, where: bool = False) -> str:
         (f" [files: {files}]" if files else "")
         + (f" [reactions: {reactions}]" if reactions else "")
         + (" [pinned]" if message["pinned"] else "")
+        + (f" [rows: {', '.join(map(str, message['row_ids']))}]" if message.get("row_ids") else "")
         + (" [edited]" if message["edited_at"] else "")
     )
     line = (
@@ -539,6 +556,83 @@ async def post_message(call: Call, args: PostMessage) -> Outcome:
     await _audit(call, access.conversation, message_id=message.id)
     posted = await _one(call, message)
     return Outcome({"message": posted}, f"Posted: {_message_line(posted)}")
+
+
+class ForwardMessage(Arguments):
+    message_id: Id
+    conversation_id: Id = Field(description="Where to forward it, in the same workspace.")
+    text: MessageText | None = Field(default=None, description="What to add above the quote.")
+
+
+@tool(
+    "forward_message",
+    ForwardMessage,
+    target="conversation",
+    writes=True,
+    conversations=True,
+    replay={"message": {"id": "message", "conversation_id": "conversation"}},
+    description=(
+        "Post in another conversation a message that quotes this one, as yourself: its "
+        "readers see the text quoted. A channel less confidential than its own is refused, "
+        "and its files stay with the original."
+    ),
+)
+async def forward_message(call: Call, args: ForwardMessage) -> Outcome:
+    await _locked_access(call, args.conversation_id)
+    message, source = await messages.require_message(call.session, call.principal, args.message_id)
+    posted = await taking_out.forward(
+        call.session, call.principal, message, source, args.conversation_id, args.text or ""
+    )
+    await _audit(call, source.conversation, message_id=posted.id)
+    shown = await _one(call, posted)
+    return Outcome({"message": shown}, f"Forwarded: {_message_line(shown)}")
+
+
+class CreateRowFromMessage(Arguments):
+    message_id: Id
+    database_id: Id
+    title: str | None = Field(
+        default=None, max_length=255, description="By default the first line of the message."
+    )
+    values: dict[str, Any] = Field(
+        default_factory=dict,
+        max_length=100,
+        description="{property id or name: value}, as in create_rows.",
+    )
+    template_id: Id | None = Field(default=None, description="Start from this row template.")
+
+
+@tool(
+    "create_row_from_message",
+    CreateRowFromMessage,
+    target="conversation",
+    writes=True,
+    conversations=True,
+    replay={"row_id": "page"},
+    description=(
+        "Make a row of a database you can edit from a message, such as a task or a decision: "
+        "its page quotes the message and links to it, and the message shows the row live to "
+        "those who can read it. The row is at least as confidential as the conversation."
+    ),
+)
+async def create_row_from_message(call: Call, args: CreateRowFromMessage) -> Outcome:
+    message, source = await _locked_message(call, args.message_id)
+    row_id = await taking_out.make_row(
+        call.session,
+        call.principal,
+        message,
+        source,
+        args.database_id,
+        title=args.title or "",
+        values=args.values,
+        template_id=args.template_id,
+    )
+    await _audit(call, source.conversation, message_id=message.id)
+    link = content.row_link(args.database_id, row_id)
+    return Outcome(
+        {"row_id": row_id, "database_id": args.database_id, "link": link},
+        f"Created the row id={row_id} link={link}",
+    )
 
 
 # --- Taking part: one message -------------------------------------------------

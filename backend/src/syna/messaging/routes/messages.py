@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep, allow_guests
 from syna.db import SessionDep
 from syna.errors import ApiError, declares, responses
-from syna.messaging import messages, reminders
+from syna.messaging import messages, reminders, taking_out
 from syna.messaging.access import (
     ConversationAccess,
     ConversationDep,
@@ -21,8 +21,10 @@ from syna.messaging.models import Message
 from syna.messaging.schemas import (
     MessageAttachmentOut,
     MessageCreate,
+    MessageForward,
     MessageOut,
     MessagePage,
+    MessageRowCreate,
     MessageUpdate,
     RevisionOut,
     SavedMessageOut,
@@ -203,6 +205,49 @@ async def delete_message(found: MessageDep, session: SessionDep) -> None:
     message, access = found
     await messages.delete_message(session, access, message)
     await session.commit()
+
+
+@router.post(
+    "/messages/{message_id}/forward",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(404, 409, 429),
+)
+async def forward_message(
+    payload: MessageForward, found: MessageDep, principal: PrincipalDep, session: SessionDep
+) -> MessageOut:
+    """Post a message that quotes this one in another conversation of the workspace, not in
+    a channel less confidential than its own. Its files stay with the original."""
+    message, access = found
+    posted = await taking_out.forward(
+        session, principal, message, access, payload.conversation_id, payload.body
+    )
+    await session.commit()
+    return await messages.serialize_one(session, posted, principal)
+
+
+@router.post(
+    "/messages/{message_id}/rows",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(404, 409, 422),
+)
+async def make_row_of_message(
+    payload: MessageRowCreate, found: MessageDep, principal: PrincipalDep, session: SessionDep
+) -> MessageOut:
+    """Make a row of a database from this message: its page quotes the message, at the level
+    of the conversation or above, and the message lists it in ``row_ids``."""
+    message, access = found
+    await taking_out.make_row(
+        session,
+        principal,
+        message,
+        access,
+        payload.database_id,
+        title=payload.title,
+        values=payload.values,
+        template_id=payload.template_id,
+    )
+    await session.commit()
+    return await messages.serialize_one(session, message, principal)
 
 
 @router.get("/messages/{message_id}/revisions")

@@ -284,6 +284,12 @@ class Message(Base):
     pinned_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    # A forwarded message: the original it quotes, and the quote as it was then, {"author_id",
+    # "author_name", "body", "created_at", "files"}. The text goes when the original is deleted.
+    forwarded_from_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL"), index=True
+    )
+    forwarded: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # No stemming: conversations mix languages.
     search: Mapped[Any] = mapped_column(
         TSVECTOR, Computed("to_tsvector('simple', body)", persisted=True)
@@ -336,6 +342,21 @@ class MessageAttachment(Base):
         ForeignKey("attachments.id", ondelete="CASCADE"), unique=True
     )
     position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+
+class MessageRow(Base):
+    """A row of a database made from a message, shown live under it."""
+
+    __tablename__ = "message_rows"
+    __table_args__ = (UniqueConstraint("message_id", "row_id"),)
+
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
+    row_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pages.id", ondelete="CASCADE"), index=True
+    )
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
 
 
 class SavedMessage(Base):

@@ -137,6 +137,31 @@
     "discard": "Discard",
     "withheld": "This answer is not shown because you cannot read everything it was built from."
   },
+  "rows": {
+    "make": "Create a task or decision…",
+    "lead": "It becomes a row of a database, with the message quoted and a link back here. Those who can read that database see it.",
+    "database": "Where",
+    "choose": "Choose a database",
+    "title": "Title",
+    "confirm": "Create",
+    "made": "Created in {{name}}",
+    "untitled": "Untitled",
+    "status": "{{name}} of {{title}}",
+    "noStatus": "None",
+    "changeFailed": "The row couldn't be changed"
+  },
+  "forward": {
+    "title": "Forward…",
+    "lead": "The message arrives quoted, and those in that conversation read it. Its files stay here.",
+    "where": "To",
+    "choose": "Choose a conversation",
+    "note": "Add a message",
+    "confirm": "Forward",
+    "done": "Forwarded to {{name}}",
+    "from": "Forwarded from {{name}}",
+    "files_one": "{{count}} file in the original",
+    "files_other": "{{count}} files in the original"
+  },
   "reminder": {
     "title": "Remind me",
     "description": "A private reminder will appear in your notifications at the time you choose.",

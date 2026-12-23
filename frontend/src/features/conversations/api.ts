@@ -16,7 +16,12 @@ import { globalKeys, openGlobalDirect } from './global/api'
 
 export type Conversation = Schemas['ConversationOut']
 export type Membership = Schemas['MembershipOut']
-export type Message = Schemas['MessageOut'] & { realtimeSnapshot?: string }
+export type Message = Omit<Schemas['MessageOut'], 'forwarded' | 'row_ids'> & {
+  /** Missing on a message still being sent. */
+  forwarded?: Schemas['ForwardedOut'] | null
+  row_ids?: string[]
+  realtimeSnapshot?: string
+}
 export type MessagePage = Omit<Schemas['MessagePage'], 'items'> & { items: Message[] }
 export type Thread = Omit<Schemas['ThreadOut'], 'root' | 'replies'> & {
   root: Message
@@ -26,7 +31,7 @@ export type Attachment = Schemas['MessageAttachmentOut']
 export type Reaction = Schemas['ReactionOut']
 export type Member = Schemas['ConversationMemberOut']
 export type Revision = Schemas['RevisionOut']
-export type SavedMessage = Schemas['SavedMessageOut']
+export type SavedMessage = Omit<Schemas['SavedMessageOut'], 'message'> & { message: Message }
 export type PresenceEntry = Schemas['PresenceOut']
 export type UserStatus = Schemas['StatusOut']
 export type NotifyLevel = Schemas['NotifyLevel']
