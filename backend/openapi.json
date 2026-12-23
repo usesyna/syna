@@ -12535,6 +12535,50 @@
         "title": "DatabasePropertyCreate",
         "type": "object"
       },
+      "DatabasePropertyFill": {
+        "description": "Rows whose value the model writes from the instructions of the property.",
+        "properties": {
+          "row_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "These rows, over what they hold; without it, the rows still empty.",
+            "title": "Row Ids"
+          }
+        },
+        "title": "DatabasePropertyFill",
+        "type": "object"
+      },
+      "DatabasePropertyFilling": {
+        "properties": {
+          "queued": {
+            "title": "Queued",
+            "type": "integer"
+          },
+          "remaining": {
+            "description": "Empty rows left for another request.",
+            "title": "Remaining",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "queued",
+          "remaining"
+        ],
+        "title": "DatabasePropertyFilling",
+        "type": "object"
+      },
       "DatabasePropertyMove": {
         "properties": {
           "before_id": {
@@ -13274,6 +13318,23 @@
           "users"
         ],
         "title": "DatabaseRowDetail",
+        "type": "object"
+      },
+      "DatabaseRowFilled": {
+        "properties": {
+          "filled": {
+            "title": "Filled",
+            "type": "boolean"
+          },
+          "row": {
+            "$ref": "#/components/schemas/DatabaseRowDetail"
+          }
+        },
+        "required": [
+          "filled",
+          "row"
+        ],
+        "title": "DatabaseRowFilled",
         "type": "object"
       },
       "DatabaseRowMove": {
@@ -65658,6 +65719,87 @@
         ]
       }
     },
+    "/api/v1/database-rows/{row_id}/fill/{property_id}": {
+      "post": {
+        "description": "Have a model write one property of a row now. ``filled`` is false when the row does\nnot say enough, or when the value changed meanwhile.",
+        "operationId": "fill_database_row_property",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "row_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Row Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseRowFilled"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Fill Database Row Property",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/database-rows/{row_id}/move": {
       "post": {
         "description": "Place the row before or after another one in the manual order, or last.",
@@ -68402,6 +68544,97 @@
           }
         ],
         "summary": "Convert Database Property",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/databases/{database_id}/properties/{property_id}/fill": {
+      "post": {
+        "description": "Have a model write the property on many rows, in the background.",
+        "operationId": "fill_database_property",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabasePropertyFill"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabasePropertyFilling"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Fill Database Property",
         "tags": [
           "databases"
         ]

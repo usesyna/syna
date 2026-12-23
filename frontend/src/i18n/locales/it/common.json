@@ -299,7 +299,10 @@
     "projectTemplatePart": "Alcuni elementi di questo modello non si possono più escludere. Torna indietro, controlla gli elementi da includere e riprova.",
     "templateTooLarge": "Questo progetto è più grande di quanto un modello possa contenere (al massimo {{limit}}). Salvalo senza contenuto, oppure dividilo prima.",
     "templateSourceGone": "Il progetto da cui è stato salvato questo modello non esiste più: il modello non si può più aggiornare da lì.",
-    "templateInstanceAdmin": "Solo un amministratore dell'istanza può offrire un modello a tutti gli spazi o cambiare ciò che dice lì."
+    "templateInstanceAdmin": "Solo un amministratore dell'istanza può offrire un modello a tutti gli spazi o cambiare ciò che dice lì.",
+    "writingNoModel": "Nessun modello AI collegato: un amministratore può aggiungerlo nelle impostazioni del workspace.",
+    "writingCeiling": "Questo contenuto è sopra il livello che si può inviare al modello AI. Non è stato inviato nulla.",
+    "writingFailed": "Il modello AI non ha finito. Riprova tra poco."
   },
   "load": {
     "chunk": "Impossibile caricare questa parte dell’app.",

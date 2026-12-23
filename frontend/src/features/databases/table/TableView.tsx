@@ -97,6 +97,7 @@ import { orderGroups } from '../model/viewState'
 import { AddProperty, uniquePropertyName } from '../properties/AddProperty'
 import type { PropertySetup } from '../properties/AddProperty'
 import { ConvertDialog } from '../properties/ConvertDialog'
+import { AiPropertyDialog } from '../properties/AiPropertyDialog'
 import { PropertyDialog } from '../properties/PropertyDialog'
 import { PropertyMenu } from '../properties/PropertyMenu'
 import { useDefaultTemplate } from '../useNewRow'
@@ -1414,6 +1415,7 @@ export function TableView({
   // --- Property dialogs ------------------------------------------------------
 
   const [editing, setEditing] = useState<Property | null>(null)
+  const [instructing, setInstructing] = useState<Property | null>(null)
   const [converting, setConverting] = useState<{ prop: Property; type: PropertyType } | null>(null)
   const [adding, setAdding] = useState<{
     beforeId: string | null
@@ -1653,6 +1655,7 @@ export function TableView({
                             })
                           }
                           onConvert={(type) => setConverting({ prop: column.prop, type })}
+                          onInstructions={() => setInstructing(column.prop)}
                           onInsert={(side) => insert(column.prop, side)}
                         />
                       </DropdownMenu>
@@ -1969,6 +1972,9 @@ export function TableView({
         <SelectionBar rows={selectedRows} onClear={() => setSelected(new Set())} />
       ) : null}
       {editing ? <PropertyDialog target={editing} onClose={() => setEditing(null)} /> : null}
+      {instructing ? (
+        <AiPropertyDialog prop={instructing} onClose={() => setInstructing(null)} />
+      ) : null}
       {converting ? (
         <ConvertDialog
           prop={converting.prop}

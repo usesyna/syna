@@ -566,6 +566,23 @@
     },
     "dependencyDate": "Data che si sposta"
   },
+  "ai": {
+    "set": "Compila con l'AI",
+    "change": "Istruzioni per l'AI",
+    "title": "Compila «{{name}}» con l'AI",
+    "prompt": "Che cosa deve scrivere?",
+    "promptHelp": "Il modello legge il resto della riga e la sua pagina. Lascia la cella vuota quando non dicono abbastanza.",
+    "placeholder": "Per esempio: una frase su che cosa ha chiesto il cliente",
+    "auto": "Compila da sola le righe nuove, poco dopo che sono state scritte",
+    "fillEmpty": "Compila le righe che ora sono vuote",
+    "queued_one": "Sto compilando {{count}} riga. Il valore compare appena è pronto.",
+    "queued_other": "Sto compilando {{count}} righe. I valori compaiono appena sono pronti.",
+    "nothingEmpty": "Nessuna riga ha «{{name}}» vuota",
+    "remaining_one": "Resta {{count}} riga vuota per la prossima volta.",
+    "remaining_other": "Restano {{count}} righe vuote per la prossima volta.",
+    "fill": "Compila {{name}} con l'AI",
+    "notEnough": "La riga non dice abbastanza per compilare «{{name}}»"
+  },
   "convert": {
     "title": "Cambia il tipo di «{{name}}»",
     "checking": "Controllo di cosa succede ai valori",

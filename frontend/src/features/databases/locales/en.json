@@ -566,6 +566,23 @@
     },
     "dependencyDate": "Date that moves"
   },
+  "ai": {
+    "set": "Fill with AI",
+    "change": "AI instructions",
+    "title": "Fill “{{name}}” with AI",
+    "prompt": "What should it write?",
+    "promptHelp": "The model reads the rest of the row and its page. It leaves the cell empty when they don't say enough.",
+    "placeholder": "For example: one sentence on what the client asked for",
+    "auto": "Fill new rows by itself, shortly after they are written",
+    "fillEmpty": "Fill the rows that are empty now",
+    "queued_one": "Filling {{count}} row. The value appears as soon as it is ready.",
+    "queued_other": "Filling {{count}} rows. The values appear as they are ready.",
+    "nothingEmpty": "No row has “{{name}}” empty",
+    "remaining_one": "{{count}} more empty row is left for the next time.",
+    "remaining_other": "{{count}} more empty rows are left for the next time.",
+    "fill": "Fill {{name}} with AI",
+    "notEnough": "The row doesn't say enough to fill “{{name}}”"
+  },
   "convert": {
     "title": "Change the type of “{{name}}”",
     "checking": "Checking what happens to the values",

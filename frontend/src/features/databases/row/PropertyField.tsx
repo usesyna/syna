@@ -1,6 +1,8 @@
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight, Sparkles } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { IconButton } from '@/components/ui/Button'
+import { Spinner } from '@/components/ui/Spinner'
 import { cn } from '@/lib/cn'
 import { RowButton } from '../automation/RowButton'
 import { CellDisplay } from '../components/CellDisplay'
@@ -12,6 +14,7 @@ import { isEditable } from '../model/types'
 import type { Property, RelationValue, Row } from '../model/types'
 import { isEmptyValue, rowAgent } from '../model/values'
 import type { CellContext } from '../model/values'
+import { hasInstructions, useFillProperty } from '../properties/AiPropertyDialog'
 import { PropertyLabel } from './PropertyLabel'
 
 /** Longer relations are folded to their first rows. */
@@ -75,6 +78,7 @@ export function PropertyField({
             <span className="truncate">{prop.name}</span>
           </>
         )}
+        {canChange && row && hasInstructions(prop) ? <FillButton row={row} prop={prop} /> : null}
       </div>
       <div
         ref={target}
@@ -148,6 +152,28 @@ export function PropertyField({
         ) : null}
       </div>
     </div>
+  )
+}
+
+/** Has the model write the property from what the row says. */
+function FillButton({ row, prop }: { row: Pick<Row, 'id'>; prop: Property }) {
+  const { t } = useTranslation('databases')
+  const fill = useFillProperty(row, prop)
+  return (
+    <IconButton
+      size="sm"
+      label={t('ai.fill', { name: prop.name })}
+      disabled={fill.isPending}
+      icon={
+        fill.isPending ? (
+          <Spinner className="size-3.5" />
+        ) : (
+          <Sparkles aria-hidden className="size-3.5" />
+        )
+      }
+      onClick={() => fill.mutate()}
+      className="ml-auto shrink-0"
+    />
   )
 }
 

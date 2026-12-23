@@ -7,6 +7,7 @@ writes without calling a real provider:
 * a summary: the first sentence of the first source;
 * facts: the first sentence of each source, with that source as evidence;
 * labels: the first allowed label named in the sources, else the first one;
+* a property of a row: the option its text names, or its first sentence;
 * statements (living blocks, digests): one per source, its title, citing it.
 
     python fake_model.py <port>
@@ -46,6 +47,13 @@ def answer(body: dict) -> dict:
         text = " ".join(f"{title} {body_text}" for _, title, body_text in sources).casefold()
         named = [label for label in allowed if label.casefold() in text]
         return {"labels": (named or allowed)[:1]}
+    if "value" in properties and prompt.startswith("{"):
+        record = json.loads(prompt)
+        written = " ".join([*record["row"]["values"].values(), record["row"]["body"]]).strip()
+        named = [name for name in record.get("options", ()) if name.casefold() in written.casefold()]
+        if "options" in record:
+            return {"value": named[0] if named else None}
+        return {"value": _first_sentence(written) if written else None}
     return {
         "statements": [
             {"text": (title or _first_sentence(text)).strip(), "source_ids": [source_id]}

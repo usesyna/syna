@@ -20,6 +20,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.private_files': 'pagePrivateFiles',
   'page.cover_unsupported': 'pageCoverUnsupported',
   'page.locked': 'pageLocked',
+  'page.writing_no_model': 'writingNoModel',
+  'page.writing_ceiling': 'writingCeiling',
+  'page.writing_failed': 'writingFailed',
   'mention_group.invalid_name': 'mentionGroupInvalidName',
   'database_row.merge_confidential': 'mergeConfidential',
   'mention_group.name_taken': 'mentionGroupNameTaken',
@@ -130,6 +133,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
 }
 
 type ErrorKey =
+  | 'writingNoModel'
+  | 'writingCeiling'
+  | 'writingFailed'
   | 'conversationReadOnly'
   | 'conversationParticipantsChanged'
   | 'conversationWriteTargetChanged'

@@ -3579,6 +3579,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/database-rows/{row_id}/fill/{property_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Fill Database Row Property
+     * @description Have a model write one property of a row now. ``filled`` is false when the row does
+     *     not say enough, or when the value changed meanwhile.
+     */
+    post: operations['fill_database_row_property']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/database-rows/{row_id}/move': {
     parameters: {
       query?: never
@@ -4025,6 +4046,26 @@ export interface paths {
      * @description Change the type of a property, or preview the change with ``dry_run``.
      */
     post: operations['convert_database_property']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/databases/{database_id}/properties/{property_id}/fill': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Fill Database Property
+     * @description Have a model write the property on many rows, in the background.
+     */
+    post: operations['fill_database_property']
     delete?: never
     options?: never
     head?: never
@@ -17026,6 +17067,27 @@ export interface components {
       name: string
       type: components['schemas']['PropertyType']
     }
+    /**
+     * DatabasePropertyFill
+     * @description Rows whose value the model writes from the instructions of the property.
+     */
+    DatabasePropertyFill: {
+      /**
+       * Row Ids
+       * @description These rows, over what they hold; without it, the rows still empty.
+       */
+      row_ids?: string[] | null
+    }
+    /** DatabasePropertyFilling */
+    DatabasePropertyFilling: {
+      /** Queued */
+      queued: number
+      /**
+       * Remaining
+       * @description Empty rows left for another request.
+       */
+      remaining: number
+    }
     /** DatabasePropertyMove */
     DatabasePropertyMove: {
       /**
@@ -17312,6 +17374,12 @@ export interface components {
        * @description Pass it as base_version when updating the row.
        */
       version: number
+    }
+    /** DatabaseRowFilled */
+    DatabaseRowFilled: {
+      /** Filled */
+      filled: boolean
+      row: components['schemas']['DatabaseRowDetail']
     }
     /** DatabaseRowMove */
     DatabaseRowMove: {
@@ -43903,6 +43971,56 @@ export interface operations {
       }
     }
   }
+  fill_database_row_property: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        property_id: string
+        row_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseRowFilled']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   move_database_row: {
     parameters: {
       query?: never
@@ -45510,6 +45628,60 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['DatabasePropertyConversion']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  fill_database_property: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        property_id: string
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DatabasePropertyFill']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabasePropertyFilling']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

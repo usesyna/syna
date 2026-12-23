@@ -12,6 +12,7 @@ import {
   Pin,
   Repeat,
   Settings2,
+  Sparkles,
   Trash2,
   WrapText,
 } from 'lucide-react'
@@ -31,6 +32,7 @@ import { useCanEditView, useDatabaseContext } from '../context'
 import { columnWrapLimit, GROUPABLE_TYPES, NOT_SORTABLE, WRAP_LIMITS } from '../model/types'
 import type { Property, PropertyType } from '../model/types'
 import { useViewControls } from '../viewContext'
+import { FILLABLE, hasInstructions } from './AiPropertyDialog'
 import { CONFIGURABLE } from './PropertyDialog'
 
 /** Types a property can change into without new settings. */
@@ -53,6 +55,7 @@ interface PropertyMenuProps {
   onEdit: () => void
   onAggregate: () => void
   onConvert: (type: PropertyType) => void
+  onInstructions: () => void
   onInsert: (side: 'left' | 'right') => void
   align?: 'start' | 'end'
 }
@@ -63,6 +66,7 @@ export function PropertyMenu({
   onEdit,
   onAggregate,
   onConvert,
+  onInstructions,
   onInsert,
   align = 'start',
 }: PropertyMenuProps) {
@@ -134,6 +138,11 @@ export function PropertyMenu({
       {canEdit && CONFIGURABLE.has(prop.type) ? (
         <DropdownMenuItem icon={<Settings2 aria-hidden />} onSelect={onEdit}>
           {t('property.edit')}
+        </DropdownMenuItem>
+      ) : null}
+      {canEdit && FILLABLE.has(prop.type) ? (
+        <DropdownMenuItem icon={<Sparkles aria-hidden />} onSelect={onInstructions}>
+          {t(hasInstructions(prop) ? 'ai.change' : 'ai.set')}
         </DropdownMenuItem>
       ) : null}
       {canEdit && prop.type === 'relation' ? (
