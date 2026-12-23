@@ -447,11 +447,19 @@ RowStep = Annotated[
 
 class RuleDatabaseAction(RuleRowScope):
     type: Literal["database_action"] = "database_action"
-    operation: Literal["notify", "create_tasks_from_actions", "create_onboarding_project", "steps"]
+    operation: Literal[
+        "notify", "create_tasks_from_actions", "create_onboarding_project", "steps", "create_row"
+    ]
     recipient_property: str | None = None
     date_property: str | None = None
     offset_days: int = 0
     filter: dict[str, Any] | None = None
+    template_id: uuid.UUID | None = Field(
+        default=None, description="For `create_row`: the template the new row starts from."
+    )
+    title: str | None = Field(
+        default=None, max_length=255, description="For `create_row`: instead of the template's."
+    )
     steps: list[RowStep] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode="after")
@@ -462,6 +470,8 @@ class RuleDatabaseAction(RuleRowScope):
             self.filters or self.date_property or self.recipient_property
         ):
             raise ValueError("Use the view filter and row steps for this rule")
+        if self.operation != "create_row" and (self.template_id or self.title):
+            raise ValueError("A template and a title are for the rules that create a row")
         return self
 
 
@@ -519,6 +529,12 @@ class RuleDefinition(_Shape):
             and self.trigger.type == "schedule"
         ):
             raise ValueError("A row rule requires a row trigger")
+        if (
+            self.action.type == "database_action"
+            and self.action.operation == "create_row"
+            and (self.trigger.type != "schedule" or self.trigger.every == "interval")
+        ):
+            raise ValueError("A recurring row is created every day or every week")
         low, high = self.conditions.min_level_rank, self.conditions.max_level_rank
         if low is not None and high is not None and low > high:
             raise ValueError("min_level_rank is above max_level_rank")

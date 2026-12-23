@@ -837,6 +837,7 @@
     "notify": "notify the people in the recipient property",
     "create_tasks_from_actions": "create tasks for assigned actions",
     "create_onboarding_project": "create a private onboarding project",
+    "create_row": "create a row in the database",
     "rowCreated": "a row is created",
     "dateReached": "a date is reached",
     "buttonClicked": "a row button is clicked",

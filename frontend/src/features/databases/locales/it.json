@@ -1167,5 +1167,18 @@
     "done": "Righe unite in «{{title}}»",
     "doneHelp_one": "{{count}} riga è nel cestino per 30 giorni.",
     "doneHelp_other": "{{count}} righe sono nel cestino per 30 giorni."
+  },
+  "recurring": {
+    "action": "Riga ricorrente",
+    "name": "Crea «{{title}}»",
+    "when": "Quando",
+    "daily": "Ogni giorno",
+    "weekly": "Ogni {{day}}",
+    "time": "Ora",
+    "template": "Modello",
+    "noTemplate": "Nessun modello",
+    "title": "Titolo",
+    "date": "Metti la data di oggi in",
+    "noDate": "Nessuna proprietà"
   }
 }

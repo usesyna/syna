@@ -1167,5 +1167,18 @@
     "done": "Rows merged into “{{title}}”",
     "doneHelp_one": "{{count}} row is in the trash for 30 days.",
     "doneHelp_other": "{{count}} rows are in the trash for 30 days."
+  },
+  "recurring": {
+    "action": "Recurring row",
+    "name": "Create “{{title}}”",
+    "when": "When",
+    "daily": "Every day",
+    "weekly": "Every {{day}}",
+    "time": "Time",
+    "template": "Template",
+    "noTemplate": "No template",
+    "title": "Title",
+    "date": "Put today's date in",
+    "noDate": "No property"
   }
 }

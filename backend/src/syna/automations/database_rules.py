@@ -11,6 +11,7 @@ from syna import permissions
 from syna.automations import actions, engine
 from syna.automations.models import AutomationMeetingTask, AutomationOnboardingProject
 from syna.automations.schemas import RuleDefinition, RuleRowScope, RuleTrigger
+from syna.databases import rows
 from syna.databases.access import DatabaseAccess, get_database
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import PropertyType, Schema
@@ -47,6 +48,8 @@ async def validate(
     if action.type == "database_action" and action.date_property:
         prop = schema.get(action.date_property)
         valid &= prop is not None and prop.type is PropertyType.DATE
+    if action.type == "database_action" and action.template_id is not None:
+        await rows.get_template(session, database, action.template_id)
     if action.type == "database_action" and action.operation == "steps":
         from syna.automations.row_steps import validate_steps
 
@@ -103,6 +106,9 @@ async def execute(ctx: actions.RunContext, row_id: uuid.UUID | None) -> None:
 
         await execute_steps(ctx, row_id)
         return
+    if action.operation == "create_row":
+        await _create_row(ctx)
+        return
     # Row changes take this same lock before changing a property or the page tree.
     await pages.lock_tree(ctx.session, ctx.rule.project_id)
     database = await validate(
@@ -146,6 +152,33 @@ async def execute(ctx: actions.RunContext, row_id: uuid.UUID | None) -> None:
             await _create_tasks(ctx, database, page)
         elif action.operation == "create_onboarding_project":
             await _create_project(ctx, page)
+
+
+async def _create_row(ctx: actions.RunContext) -> None:
+    """The recurring row of a schedule, with today in the date property chosen."""
+    action = ctx.definition.action
+    assert action.type == "database_action"
+    try:
+        database = await validate(
+            ctx.session, ctx.principal, ctx.workspace.id, ctx.rule.project_id, ctx.definition
+        )
+        ctx.read += 1
+        if not ctx.dry_run:
+            zone = ZoneInfo(get_settings(ctx.workspace).time_zone)
+            today = datetime.now(UTC).astimezone(zone).date().isoformat()
+            await rows.create_row(
+                ctx.session,
+                ctx.principal,
+                database,
+                title=action.title or "",
+                values={action.date_property: {"start": today}} if action.date_property else None,
+                template_id=action.template_id,
+            )
+    except ApiError as error:
+        raise actions.ActionFailed(
+            "The database, its template or its date property is unavailable."
+        ) from error
+    ctx.written += 1
 
 
 async def _notify(

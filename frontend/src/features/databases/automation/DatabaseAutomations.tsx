@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import {
   ArrowLeft,
   ArrowRight,
+  CalendarSync,
   Expand,
   FlaskConical,
   Pause,
@@ -50,12 +51,13 @@ import { countLeaves } from '../model/filters'
 import type { Database, FilterNode } from '../model/types'
 import { FilterBuilder } from '../view/FilterBuilder'
 import { useDatabaseRules } from './api'
+import { isRecurringRow, RecurringRowEditor } from './RecurringRowEditor'
 import { adaptRule, newStep, presets, stepText, triggerText, writableProperties } from './rules'
 import type { PreviewRow, RowActionDraft, RowStep, Trigger } from './rules'
 import { StepFields, TriggerFields } from './RuleFields'
 
 type Mode = 'panel' | 'rules' | 'history'
-type Selection = { type: 'new' } | { type: 'edit' | 'history'; id: string } | null
+type Selection = { type: 'new' | 'recurring' } | { type: 'edit' | 'history'; id: string } | null
 type RuleQuery = ReturnType<typeof useDatabaseRules>
 
 export function DatabaseAutomations({
@@ -141,7 +143,11 @@ export function DatabaseAutomations({
             full ? 'font-display text-2xl tracking-heading' : 'text-sm',
           )}
         >
-          {selection?.type === 'new' ? t('automation.newRule') : t('automation.title')}
+          {selection?.type === 'new'
+            ? t('automation.newRule')
+            : selection?.type === 'recurring'
+              ? t('recurring.action')
+              : t('automation.title')}
         </h2>
         {!selection && !full && rules.data && (
           <span className="text-xs text-fg-subtle">
@@ -150,10 +156,16 @@ export function DatabaseAutomations({
         )}
         <div className="ms-auto flex items-center gap-1">
           {canEdit && !selection && mode !== 'history' && (
-            <Button size="sm" onClick={() => choose({ type: 'new' })}>
-              <Plus aria-hidden className="size-4" />
-              {t('automation.new')}
-            </Button>
+            <>
+              <Button size="sm" variant="ghost" onClick={() => choose({ type: 'recurring' })}>
+                <CalendarSync aria-hidden className="size-4" />
+                {t('recurring.action')}
+              </Button>
+              <Button size="sm" onClick={() => choose({ type: 'new' })}>
+                <Plus aria-hidden className="size-4" />
+                {t('automation.new')}
+              </Button>
+            </>
           )}
           {!full && (
             <IconButton
@@ -223,6 +235,15 @@ export function DatabaseAutomations({
               <p className="text-sm text-fg-subtle">{t('automation.noRules')}</p>
             )}
           </div>
+        ) : selection?.type === 'recurring' ||
+          (selection?.type === 'edit' && selectedRule && isRecurringRow(selectedRule)) ? (
+          <RecurringRowEditor
+            key={selectedRule?.id ?? 'recurring'}
+            workspace={workspace}
+            database={database}
+            rule={selectedRule}
+            onClose={() => choose(null)}
+          />
         ) : selection?.type === 'new' || (selection?.type === 'edit' && selectedRule) ? (
           <RuleEditor
             key={selectedRule?.id ?? 'new'}
@@ -383,7 +404,7 @@ function RuleListItem({
       </div>
       <div className="flex flex-wrap items-center gap-1">
         {rule.can_edit &&
-          (adapted ? (
+          (adapted || isRecurringRow(rule) ? (
             <Button size="xs" variant="ghost" onClick={onEdit}>
               {t('automation.edit')}
             </Button>

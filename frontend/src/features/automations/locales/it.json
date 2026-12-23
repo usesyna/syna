@@ -837,6 +837,7 @@
     "notify": "avvisa le persone indicate nella proprietà destinatario",
     "create_tasks_from_actions": "crea attività per le azioni assegnate",
     "create_onboarding_project": "crea un progetto privato di onboarding",
+    "create_row": "crea una riga nel database",
     "rowCreated": "viene creata una riga",
     "dateReached": "arriva una data",
     "buttonClicked": "si preme un pulsante sulla riga",
