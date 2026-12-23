@@ -3535,6 +3535,30 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/database-rows/{row_id}/carry-over': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Preview Carry Over
+     * @description The open tasks that closing this row, such as a sprint, would carry over.
+     */
+    get: operations['preview_carry_over']
+    put?: never
+    /**
+     * Close And Carry Over
+     * @description Close a row, such as a sprint, and move its open tasks to the next one.
+     */
+    post: operations['close_and_carry_over']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/database-rows/{row_id}/duplicate': {
     parameters: {
       query?: never
@@ -16559,6 +16583,58 @@ export interface components {
        */
       total: number
     }
+    /**
+     * DatabaseCarry
+     * @description What closing a row, such as a sprint, would carry over.
+     */
+    DatabaseCarry: {
+      /**
+       * Available
+       * @description Whether tasks of another database link to this one.
+       */
+      available: boolean
+      /**
+       * Next Title
+       * @description The title of the row created when none is chosen.
+       */
+      next_title: string
+      /** Open Tasks */
+      open_tasks: number
+      /**
+       * Targets
+       * @description Open rows that can take the tasks.
+       */
+      targets: components['schemas']['DatabaseCarryTarget'][]
+    }
+    /** DatabaseCarryIn */
+    DatabaseCarryIn: {
+      /**
+       * Into Id
+       * @description The row that takes the open tasks. Null creates the next one.
+       */
+      into_id?: string | null
+    }
+    /** DatabaseCarryOut */
+    DatabaseCarryOut: {
+      /** Carried */
+      carried: number
+      /**
+       * Row Id
+       * Format: uuid
+       * @description The row that took the open tasks.
+       */
+      row_id: string
+    }
+    /** DatabaseCarryTarget */
+    DatabaseCarryTarget: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Title */
+      title: string
+    }
     /** DatabaseCreate */
     DatabaseCreate: {
       /** Description */
@@ -26718,7 +26794,12 @@ export interface components {
        * Operation
        * @enum {string}
        */
-      operation: 'notify' | 'create_tasks_from_actions' | 'create_onboarding_project' | 'steps'
+      operation:
+        | 'notify'
+        | 'create_tasks_from_actions'
+        | 'create_onboarding_project'
+        | 'steps'
+        | 'create_row'
       /** Recipient Property */
       recipient_property?: string | null
       /** Steps */
@@ -26731,6 +26812,16 @@ export interface components {
         | components['schemas']['RowConnectionStep']
         | components['schemas']['RowWebhookStep']
       )[]
+      /**
+       * Template Id
+       * @description For `create_row`: the template the new row starts from.
+       */
+      template_id?: string | null
+      /**
+       * Title
+       * @description For `create_row`: instead of the template's.
+       */
+      title?: string | null
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
@@ -26761,7 +26852,12 @@ export interface components {
        * Operation
        * @enum {string}
        */
-      operation: 'notify' | 'create_tasks_from_actions' | 'create_onboarding_project' | 'steps'
+      operation:
+        | 'notify'
+        | 'create_tasks_from_actions'
+        | 'create_onboarding_project'
+        | 'steps'
+        | 'create_row'
       /** Recipient Property */
       recipient_property: string | null
       /** Steps */
@@ -26774,6 +26870,16 @@ export interface components {
         | components['schemas']['RowConnectionStepOut']
         | components['schemas']['RowWebhookStepOut']
       )[]
+      /**
+       * Template Id
+       * @description For `create_row`: the template the new row starts from.
+       */
+      template_id: string | null
+      /**
+       * Title
+       * @description For `create_row`: instead of the template's.
+       */
+      title: string | null
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
@@ -43573,6 +43679,99 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  preview_carry_over: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        row_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseCarry']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  close_and_carry_over: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        row_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DatabaseCarryIn']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseCarryOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }

@@ -1180,5 +1180,19 @@
     "title": "Titolo",
     "date": "Metti la data di oggi in",
     "noDate": "Nessuna proprietà"
+  },
+  "carry": {
+    "action": "Chiudi e passa al prossimo",
+    "title": "Chiudere «{{title}}»?",
+    "lead_zero": "Non ha attività aperte da spostare. Quelle finite restano dove sono.",
+    "lead_one": "{{count}} attività aperta passa al prossimo. Quelle finite restano dove sono.",
+    "lead_other": "{{count}} attività aperte passano al prossimo. Quelle finite restano dove sono.",
+    "into": "Sposta in",
+    "create": "Nuova riga «{{title}}»",
+    "confirm": "Chiudi e sposta",
+    "done": "«{{title}}» è chiuso",
+    "moved_zero": "Nessuna attività da spostare.",
+    "moved_one": "{{count}} attività spostata.",
+    "moved_other": "{{count}} attività spostate."
   }
 }

@@ -11517,6 +11517,99 @@
         "title": "DatabaseCalculations",
         "type": "object"
       },
+      "DatabaseCarry": {
+        "description": "What closing a row, such as a sprint, would carry over.",
+        "properties": {
+          "available": {
+            "description": "Whether tasks of another database link to this one.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "next_title": {
+            "description": "The title of the row created when none is chosen.",
+            "title": "Next Title",
+            "type": "string"
+          },
+          "open_tasks": {
+            "title": "Open Tasks",
+            "type": "integer"
+          },
+          "targets": {
+            "description": "Open rows that can take the tasks.",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseCarryTarget"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "available",
+          "open_tasks",
+          "next_title",
+          "targets"
+        ],
+        "title": "DatabaseCarry",
+        "type": "object"
+      },
+      "DatabaseCarryIn": {
+        "properties": {
+          "into_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The row that takes the open tasks. Null creates the next one.",
+            "title": "Into Id"
+          }
+        },
+        "title": "DatabaseCarryIn",
+        "type": "object"
+      },
+      "DatabaseCarryOut": {
+        "properties": {
+          "carried": {
+            "title": "Carried",
+            "type": "integer"
+          },
+          "row_id": {
+            "description": "The row that took the open tasks.",
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row_id",
+          "carried"
+        ],
+        "title": "DatabaseCarryOut",
+        "type": "object"
+      },
+      "DatabaseCarryTarget": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "DatabaseCarryTarget",
+        "type": "object"
+      },
       "DatabaseCreate": {
         "properties": {
           "description": {
@@ -35902,7 +35995,8 @@
               "notify",
               "create_tasks_from_actions",
               "create_onboarding_project",
-              "steps"
+              "steps",
+              "create_row"
             ],
             "title": "Operation",
             "type": "string"
@@ -35959,6 +36053,32 @@
             "maxItems": 12,
             "title": "Steps",
             "type": "array"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `create_row`: the template the new row starts from.",
+            "title": "Template Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `create_row`: instead of the template's.",
+            "title": "Title"
           },
           "type": {
             "const": "database_action",
@@ -36021,7 +36141,8 @@
               "notify",
               "create_tasks_from_actions",
               "create_onboarding_project",
-              "steps"
+              "steps",
+              "create_row"
             ],
             "title": "Operation",
             "type": "string"
@@ -36078,6 +36199,32 @@
             "title": "Steps",
             "type": "array"
           },
+          "template_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `create_row`: the template the new row starts from.",
+            "title": "Template Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `create_row`: instead of the template's.",
+            "title": "Title"
+          },
           "type": {
             "const": "database_action",
             "default": "database_action",
@@ -36094,6 +36241,8 @@
           "date_property",
           "offset_days",
           "filter",
+          "template_id",
+          "title",
           "steps"
         ],
         "title": "RuleDatabaseActionOut",
@@ -65207,6 +65356,148 @@
         "summary": "Click Database Row Button",
         "tags": [
           "automations"
+        ]
+      }
+    },
+    "/api/v1/database-rows/{row_id}/carry-over": {
+      "get": {
+        "description": "The open tasks that closing this row, such as a sprint, would carry over.",
+        "operationId": "preview_carry_over",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "row_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Row Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseCarry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Preview Carry Over",
+        "tags": [
+          "databases"
+        ]
+      },
+      "post": {
+        "description": "Close a row, such as a sprint, and move its open tasks to the next one.",
+        "operationId": "close_and_carry_over",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "row_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Row Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseCarryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseCarryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Close And Carry Over",
+        "tags": [
+          "databases"
         ]
       }
     },

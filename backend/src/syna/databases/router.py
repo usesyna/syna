@@ -15,6 +15,7 @@ from syna import change_history, permissions
 from syna.auth.principal import PrincipalDep
 from syna.databases import (
     calculations,
+    carrying,
     csvio,
     formula,
     merging,
@@ -56,6 +57,9 @@ from syna.databases.schemas import (
     DatabaseBulkUpdate,
     DatabaseCalculationQuery,
     DatabaseCalculations,
+    DatabaseCarry,
+    DatabaseCarryIn,
+    DatabaseCarryOut,
     DatabaseCreate,
     DatabaseFormulaCheck,
     DatabaseFormulaCheckResult,
@@ -1086,6 +1090,24 @@ async def move_database_row(
     )
     await session.commit()
     return await _row_out(session, principal, found.id)
+
+
+@router.get("/database-rows/{row_id}/carry-over")
+async def preview_carry_over(
+    found: EditableRow, principal: PrincipalDep, session: SessionDep
+) -> DatabaseCarry:
+    """The open tasks that closing this row, such as a sprint, would carry over."""
+    return await carrying.preview(session, principal, found)
+
+
+@router.post("/database-rows/{row_id}/carry-over")
+async def close_and_carry_over(
+    payload: DatabaseCarryIn, found: EditableRow, principal: PrincipalDep, session: SessionDep
+) -> DatabaseCarryOut:
+    """Close a row, such as a sprint, and move its open tasks to the next one."""
+    row_id, carried = await carrying.close_and_carry(session, principal, found, payload.into_id)
+    await session.commit()
+    return DatabaseCarryOut(row_id=row_id, carried=carried)
 
 
 @router.post("/database-rows/{row_id}/duplicate", status_code=status.HTTP_201_CREATED)

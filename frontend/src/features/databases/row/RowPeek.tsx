@@ -39,6 +39,7 @@ import { useToast } from '@/lib/toast'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
 import { databaseKeys, invalidateRows, useRow } from '../api'
 import { databaseUndoScope, useDatabaseContext } from '../context'
+import { CarryOverDialog, CarryOverItem } from './CarryOverItem'
 import { SaveAsTemplateItem } from '../templates/SaveAsTemplateItem'
 import { RowProperties } from './RowProperties'
 
@@ -114,6 +115,7 @@ export default function RowPeek({
     (row.isError && (isApiError(row.error, 404) || isApiError(row.error, 403))) ||
     (page.isError && (isApiError(page.error, 404) || isApiError(page.error, 403)))
   const [chatOpen, setChatOpen] = useState(false)
+  const [carrying, setCarrying] = useState(false)
   const chats = Boolean(
     !gone &&
     page.data &&
@@ -207,6 +209,10 @@ export default function RowPeek({
                 databaseId={row.data.database_id}
                 title={row.data.title}
               />
+              <CarryOverItem
+                rowId={row.data.id}
+                onOpen={() => setTimeout(() => setCarrying(true))}
+              />
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 danger
@@ -223,6 +229,13 @@ export default function RowPeek({
         ) : null}
         {mode === 'center' ? closeButton : null}
       </div>
+      {carrying && row.data ? (
+        <CarryOverDialog
+          rowId={row.data.id}
+          title={row.data.title}
+          onClose={() => setCarrying(false)}
+        />
+      ) : null}
       {chats && chatOpen ? (
         <Suspense fallback={<Skeleton className="m-4 h-24" />}>
           <RowChat rowId={rowId} workspace={workspace} onClose={() => setChatOpen(false)} />

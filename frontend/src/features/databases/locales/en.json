@@ -1180,5 +1180,19 @@
     "title": "Title",
     "date": "Put today's date in",
     "noDate": "No property"
+  },
+  "carry": {
+    "action": "Close and move to the next",
+    "title": "Close “{{title}}”?",
+    "lead_zero": "It has no open tasks to move. Finished ones stay where they are.",
+    "lead_one": "{{count}} open task moves to the next. Finished ones stay where they are.",
+    "lead_other": "{{count}} open tasks move to the next. Finished ones stay where they are.",
+    "into": "Move to",
+    "create": "New row “{{title}}”",
+    "confirm": "Close and move",
+    "done": "“{{title}}” is closed",
+    "moved_zero": "No tasks to move.",
+    "moved_one": "{{count}} task moved.",
+    "moved_other": "{{count}} tasks moved."
   }
 }

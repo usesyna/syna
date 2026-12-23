@@ -444,6 +444,31 @@ class DatabaseBulkTrash(BaseModel):
     undo_tokens: dict[uuid.UUID, str] | None = None
 
 
+class DatabaseCarryTarget(BaseModel):
+    id: uuid.UUID
+    title: str
+
+
+class DatabaseCarry(BaseModel):
+    """What closing a row, such as a sprint, would carry over."""
+
+    available: bool = Field(description="Whether tasks of another database link to this one.")
+    open_tasks: int
+    next_title: str = Field(description="The title of the row created when none is chosen.")
+    targets: list[DatabaseCarryTarget] = Field(description="Open rows that can take the tasks.")
+
+
+class DatabaseCarryIn(BaseModel):
+    into_id: uuid.UUID | None = Field(
+        default=None, description="The row that takes the open tasks. Null creates the next one."
+    )
+
+
+class DatabaseCarryOut(BaseModel):
+    row_id: uuid.UUID = Field(description="The row that took the open tasks.")
+    carried: int
+
+
 class DatabaseMerge(BaseModel):
     keep_id: uuid.UUID
     row_ids: list[uuid.UUID] = Field(

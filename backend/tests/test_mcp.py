@@ -82,6 +82,7 @@ WRITE_TOOLS = {
     "update_rows",
     "trash_rows",
     "merge_rows",
+    "close_sprint",
     "restore_rows",
     "trash_files",
     "restore_files",
@@ -718,6 +719,7 @@ async def test_no_tool_reaches_a_privilege_path(
             "duplicate_row": {"row_id": row_id},
             "trash_rows": {"database_id": database_id, "row_ids": [row_id]},
             "restore_rows": {"database_id": database_id, "row_ids": [row_id]},
+            "close_sprint": {"row_id": row_id},
             "merge_rows": {
                 "database_id": database_id,
                 "keep_id": row_id,

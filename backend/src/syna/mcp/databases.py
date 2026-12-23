@@ -29,7 +29,17 @@ from sqlalchemy import Text, Uuid, any_, cast, func, literal, literal_column, se
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 
 from syna import permissions
-from syna.databases import calculations, csvio, forms, merging, presets, rows, service, views
+from syna.databases import (
+    calculations,
+    carrying,
+    csvio,
+    forms,
+    merging,
+    presets,
+    rows,
+    service,
+    views,
+)
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -1713,6 +1723,43 @@ async def trash_rows(call: Call, args: RowBatch) -> Outcome:
     return Outcome(
         {"database_id": found.id, "row_ids": row_ids},
         f"Moved {len(row_ids)} rows to the trash.",
+    )
+
+
+class CloseSprint(Arguments):
+    row_id: Id = Field(description="The sprint, or other period, to close.")
+    into_id: Id | None = Field(
+        default=None,
+        description="The row of the same database that takes the open tasks. Omit to create "
+        "the next one: its title counts up and its dates follow.",
+    )
+
+
+@tool(
+    "close_sprint",
+    CloseSprint,
+    target="database_row",
+    writes=True,
+    description=(
+        "Close a row that tasks link to, such as a sprint: it gets the complete status, and "
+        "the tasks linked to it that are not complete move to the next one, which starts. "
+        "Finished tasks stay with it."
+    ),
+)
+async def close_sprint(call: Call, args: CloseSprint) -> Outcome:
+    found = await get_row_access(call.session, call.principal, args.row_id, Role.EDITOR)
+    row_id, carried = await carrying.close_and_carry(
+        call.session, call.principal, found, args.into_id
+    )
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database_row",
+        target_id=found.id,
+    )
+    return Outcome(
+        {"closed_row_id": found.id, "row_id": row_id, "carried": carried},
+        f"Closed {found.id}; {carried} open tasks moved to {row_id}.",
     )
 
 

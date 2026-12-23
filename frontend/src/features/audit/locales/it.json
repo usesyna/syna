@@ -240,6 +240,7 @@
       "update_rows": "Ha aggiornato righe di un database",
       "trash_rows": "Ha spostato righe nel cestino",
       "merge_rows": "Ha unito righe doppie",
+      "close_sprint": "Ha chiuso uno sprint",
       "restore_rows": "Ha ripristinato righe di un database",
       "duplicate_row": "Ha duplicato una riga di un database",
       "create_database": "Ha creato un database",
