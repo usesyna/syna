@@ -242,7 +242,12 @@
     "failed": "No transcript for this recording.",
     "silent": "No words in this recording.",
     "more": "Show all",
-    "less": "Show less"
+    "less": "Show less",
+    "title": "Voice message",
+    "pause": "Pause",
+    "position": "Position",
+    "positionOf": "{{at}} of {{length}}",
+    "speed": "Speed {{speed}}×, change"
   },
   "composer": {
     "placeholderChannel": "Message #{{name}}",

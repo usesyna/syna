@@ -242,7 +242,12 @@
     "failed": "Nessuna trascrizione per questa registrazione.",
     "silent": "Nessuna parola in questa registrazione.",
     "more": "Mostra tutto",
-    "less": "Mostra meno"
+    "less": "Mostra meno",
+    "title": "Messaggio vocale",
+    "pause": "Pausa",
+    "position": "Posizione",
+    "positionOf": "{{at}} di {{length}}",
+    "speed": "Velocità {{speed}}×, cambia"
   },
   "composer": {
     "placeholderChannel": "Scrivi in #{{name}}",

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { attachmentUrl } from '../api'
 import type { Attachment } from '../api'
+import { VoicePlayer } from './VoicePlayer'
 
 // Longer transcripts are folded: a voice message is read at a glance.
 const FOLD_AT = 280
@@ -40,24 +41,22 @@ export function MediaCard({ conversationId, file }: { conversationId: string; fi
   const text = file.transcript ?? ''
   const folded = text.length > FOLD_AT && !whole
   return (
-    <div className="grid w-96 max-w-full gap-2 rounded-md border border-border bg-surface p-3">
-      {source ? (
-        mediaKind(file) === 'audio' ? (
-          <audio controls autoPlay src={source} aria-label={file.file_name} className="w-full" />
-        ) : (
-          <video
-            controls
-            autoPlay
-            src={source}
-            aria-label={file.file_name}
-            className="max-h-80 w-full rounded-sm"
-          />
-        )
+    <div className="grid w-96 max-w-full gap-2 rounded-xl border border-border bg-surface p-3">
+      {mediaKind(file) === 'audio' ? (
+        <VoicePlayer conversationId={conversationId} file={file} />
+      ) : source ? (
+        <video
+          controls
+          autoPlay
+          src={source}
+          aria-label={file.file_name}
+          className="max-h-80 w-full rounded-sm"
+        />
       ) : (
         <div className="flex items-center gap-2">
           <Button size="sm" loading={state === 'loading'} onClick={() => void load()}>
             <Play aria-hidden />
-            {t(mediaKind(file) === 'audio' ? 'voice.listen' : 'voice.watch')}
+            {t('voice.watch')}
           </Button>
           <span className="min-w-0 truncate text-xs text-fg-subtle">{file.file_name}</span>
         </div>

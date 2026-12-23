@@ -38,5 +38,20 @@ test('a voice message is recorded, sent and played', async ({ page }) => {
     .toBeGreaterThan(0)
   expect(await audio.evaluate((node: HTMLAudioElement) => node.error)).toBeNull()
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-play.png` })
+
+  // It can be moved along its wave, and starts again from the beginning once it ends.
+  const position = page.getByRole('slider', { name: 'Position' })
+  await page.getByRole('button', { name: 'Pause' }).click()
+  await position.focus()
+  await page.keyboard.press('Home')
+  await expect.poll(() => audio.evaluate((node: HTMLAudioElement) => node.currentTime)).toBe(0)
+  await position.click()
+  await expect
+    .poll(() => audio.evaluate((node: HTMLAudioElement) => node.currentTime))
+    .toBeGreaterThan(0.5)
+  await page.getByRole('button', { name: /^Speed 1×/ }).click()
+  await page.getByRole('button', { name: 'Listen' }).click()
+  await expect(page.getByRole('button', { name: 'Listen' })).toBeVisible()
+  await expect(position).toHaveValue('0')
   expect(problems).toEqual([])
 })
