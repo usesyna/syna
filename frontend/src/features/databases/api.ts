@@ -23,12 +23,12 @@ import type {
   DateValue,
   GroupKey,
   Property,
-  QueryGroup,
   QueryResult,
   Row,
   RowDetail,
   View,
 } from './model/types'
+import { groupKeys } from './model/groups'
 import type { QuerySpec } from './model/viewState'
 import { cellValue } from './model/values'
 
@@ -241,6 +241,7 @@ function queryBody(spec: QuerySpec, group: GroupKey | undefined): Schemas['Datab
     ...scopeOf(spec),
     sorts: spec.sorts,
     group_by: spec.group_by,
+    group_dates_by: spec.group_dates_by,
     group: group === undefined || !spec.group_by ? null : { key: group },
     search: spec.search || null,
   }
@@ -274,6 +275,7 @@ export function useCalculations(
               ...scopeOf(spec),
               search: spec.search || null,
               group_by: spec.group_by,
+              group_dates_by: spec.group_dates_by,
               calculations,
             },
           }),
@@ -526,32 +528,18 @@ export function removeRows(queryClient: QueryClient, databaseId: string, rowIds:
   refreshCalculations(queryClient, databaseId)
 }
 
-function groupItemKey(item: unknown): string {
-  return item && typeof item === 'object' && 'id' in item ? String(item.id) : String(item)
-}
-
-function groupKeys(value: unknown): Set<GroupKey> {
-  return new Set(
-    Array.isArray(value)
-      ? value.length
-        ? value.map(groupItemKey)
-        : [null]
-      : [value == null ? null : String(value)],
-  )
-}
-
 function adjustGroups(
   groups: QueryResult['groups'],
   rows: Row[],
   key: readonly unknown[],
   delta: number,
 ): QueryResult['groups'] {
-  const spec = key[3] as { group_by?: string | null } | undefined
+  const spec = key[3] as Partial<QuerySpec> | undefined
   const groupBy = spec?.group_by
   if (!groups || !groupBy) return groups
   const counts = new Map<string | null, number>()
   for (const row of rows) {
-    for (const item of groupKeys(row.values[groupBy])) {
+    for (const item of groupKeys(row.values[groupBy], spec?.group_dates_by)) {
       counts.set(item, (counts.get(item) ?? 0) + 1)
     }
   }
@@ -574,10 +562,11 @@ export function insertRow(
   for (const [key, data] of rowLists(queryClient, databaseId)) {
     if (!data || data.pages.length === 0) continue
     if (data.pages.some((page) => page.rows.some((item) => item.id === row.id))) continue
-    const spec = key[3] as { group_by?: string | null } | undefined
+    const spec = key[3] as Partial<QuerySpec> | undefined
     const group = key[4]
     if (group !== '*' && spec?.group_by) {
-      if (!groupKeys(row.values[spec.group_by]).has(group as GroupKey)) continue
+      if (!groupKeys(row.values[spec.group_by], spec.group_dates_by).has(group as GroupKey))
+        continue
     }
     let placed = false
     let pages = data.pages.map((page) => {
@@ -1120,8 +1109,8 @@ export function relocateRow(
   view: QuerySpec,
 ) {
   const row = localRow(queryClient, previous)
-  const before = groupKeys(previous.values[groupBy])
-  const after = groupKeys(row.values[groupBy])
+  const before = groupKeys(previous.values[groupBy], view.group_dates_by)
+  const after = groupKeys(row.values[groupBy], view.group_dates_by)
   const affected = new Set<string>()
   const viewHash = hashKey([view])
   // The server rechecks membership in the other views using their own filters and search.
@@ -1198,20 +1187,4 @@ export function relocateRow(
       type: 'inactive',
       predicate: (query) => affected.has(query.queryHash),
     })
-}
-
-/** The value a row takes when it moves from one group of a property to another. */
-export function groupValue(
-  type: string,
-  current: unknown,
-  fromKey: GroupKey,
-  destination: QueryGroup,
-): unknown {
-  const { key, relation } = destination
-  if (type === 'select' || type === 'status') return key
-  const list = Array.isArray(current) ? current : []
-  const without = list.filter((item) => groupItemKey(item) !== fromKey)
-  if (key === null) return type === 'relation' ? without : []
-  if (without.some((item) => groupItemKey(item) === key)) return without
-  return [...without, relation ?? key]
 }

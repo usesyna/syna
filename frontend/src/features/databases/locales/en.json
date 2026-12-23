@@ -302,7 +302,8 @@
     "on_or_before": "is on or before",
     "on_or_after": "is on or after",
     "between": "is between",
-    "overlaps": "overlaps"
+    "overlaps": "overlaps",
+    "is_within": "is within"
   },
   "relative": {
     "today": "Today",
@@ -313,6 +314,20 @@
     "one_month_ago": "One month ago",
     "one_month_from_now": "One month from now",
     "exact": "Exact date"
+  },
+  "periods": {
+    "this_week": "This week",
+    "last_week": "Last week",
+    "next_week": "Next week",
+    "this_month": "This month",
+    "last_month": "Last month",
+    "next_month": "Next month",
+    "this_year": "This year",
+    "last_year": "Last year",
+    "next_year": "Next year",
+    "past": "The past days",
+    "next": "The next days",
+    "days": "Number of days, today included"
   },
   "sort": {
     "title": "Sort",
@@ -334,12 +349,21 @@
   },
   "group": {
     "title": "Group by",
-    "nothing": "Add a select, multi-select, status, person or relation property to group by it.",
+    "nothing": "Add a property such as a select, a date, a number or a person to group by.",
     "remove": "Don't group",
     "byProperty": "Group by this",
     "none": "No {{name}}",
     "noRelatedRows": "No related rows",
-    "unknown": "Removed option"
+    "unknown": "Removed option",
+    "checked": "Checked",
+    "unchecked": "Not checked",
+    "datesBy": "Dates by",
+    "dates": {
+      "day": "Day",
+      "week": "Week",
+      "month": "Month",
+      "year": "Year"
+    }
   },
   "types": {
     "title": "Title",

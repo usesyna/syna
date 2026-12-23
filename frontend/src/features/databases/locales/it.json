@@ -302,7 +302,8 @@
     "on_or_before": "è entro il",
     "on_or_after": "è dal",
     "between": "è tra",
-    "overlaps": "si sovrappone a"
+    "overlaps": "si sovrappone a",
+    "is_within": "è in"
   },
   "relative": {
     "today": "Oggi",
@@ -313,6 +314,20 @@
     "one_month_ago": "Un mese fa",
     "one_month_from_now": "Tra un mese",
     "exact": "Data precisa"
+  },
+  "periods": {
+    "this_week": "Questa settimana",
+    "last_week": "La settimana scorsa",
+    "next_week": "La settimana prossima",
+    "this_month": "Questo mese",
+    "last_month": "Il mese scorso",
+    "next_month": "Il mese prossimo",
+    "this_year": "Quest'anno",
+    "last_year": "L'anno scorso",
+    "next_year": "L'anno prossimo",
+    "past": "Negli ultimi giorni",
+    "next": "Nei prossimi giorni",
+    "days": "Numero di giorni, oggi compreso"
   },
   "sort": {
     "title": "Ordinamento",
@@ -334,12 +349,21 @@
   },
   "group": {
     "title": "Raggruppa per",
-    "nothing": "Aggiungi una proprietà di selezione, selezione multipla, stato, persona o relazione per raggruppare.",
+    "nothing": "Aggiungi una proprietà come una selezione, una data, un numero o una persona per raggruppare.",
     "remove": "Non raggruppare",
     "byProperty": "Raggruppa per questa",
     "none": "Senza {{name}}",
     "noRelatedRows": "Nessuna riga collegata",
-    "unknown": "Opzione rimossa"
+    "unknown": "Opzione rimossa",
+    "checked": "Selezionate",
+    "unchecked": "Non selezionate",
+    "datesBy": "Date per",
+    "dates": {
+      "day": "Giorno",
+      "week": "Settimana",
+      "month": "Mese",
+      "year": "Anno"
+    }
   },
   "types": {
     "title": "Titolo",

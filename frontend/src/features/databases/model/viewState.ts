@@ -7,7 +7,16 @@ import {
   toApiFilter,
   namesThisPage,
 } from './filters'
-import type { FilterNode, GroupKey, Property, QueryGroup, Sort, ViewConfig } from './types'
+import type {
+  FilterNode,
+  GroupKey,
+  Property,
+  QueryGroup,
+  Sort,
+  ViewConfig,
+  GroupDatesBy,
+} from './types'
+import { datesByOf } from './groups'
 import { GROUPABLE_TYPES, NOT_SORTABLE } from './types'
 
 /**
@@ -202,6 +211,8 @@ export interface QuerySpec {
   filter?: FilterNode | null
   sorts: Sort[]
   group_by: string | null
+  /** Only when the groups are dates. */
+  group_dates_by?: GroupDatesBy
   search: string
   /**
    * The view the rows are read for. When it is set, `filter` takes the place of the
@@ -241,6 +252,7 @@ export function querySpec(
     return leafFits(prop, node) || hidesOperand(prop, node) ? node : null
   }
   const groupProp = config.group_by ? known.get(config.group_by) : undefined
+  const datesBy = datesByOf(groupProp, config)
   return {
     ...(suspended ? { filter_suspended: true } : { filter: toApiFilter(prune(config.filter)) }),
     sorts: config.sorts.filter((sort) => {
@@ -248,6 +260,7 @@ export function querySpec(
       return prop && !NOT_SORTABLE.has(prop.type)
     }),
     group_by: groupProp && GROUPABLE_TYPES.has(groupProp.type) ? groupProp.id : null,
+    ...(datesBy ? { group_dates_by: datesBy } : {}),
     search: search.trim(),
     view_id: viewId,
     filter_revision: filterRevision,

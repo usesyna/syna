@@ -74,7 +74,8 @@ describe('unsaved view changes', () => {
     expect(spec).toEqual({
       filter: { and: [{ property: 'c', operator: 'is_empty' }] },
       sorts: [{ property: 'c', direction: 'descending' }],
-      group_by: null,
+      group_by: 'c',
+      group_dates_by: 'month',
       search: 'plan',
       view_id: 'view-1',
       filter_revision: 0,

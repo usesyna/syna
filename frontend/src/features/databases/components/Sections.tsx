@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { useRows } from '../api'
 import { useDatabaseContext } from '../context'
 import type { GroupKey, Property, QueryGroup, Row } from '../model/types'
+import { newRowInGroup } from '../model/groups'
 import { orderGroups } from '../model/viewState'
 import { useNewRow } from '../useNewRow'
 import { useViewControls } from '../viewContext'
@@ -223,12 +224,6 @@ function Section({
     if (users.length) learnUsers(users)
   }, [query.data, learnUsers])
   const Chevron = open ? ChevronDown : ChevronRight
-  const value =
-    groupKey === null
-      ? undefined
-      : groupProp.type === 'select' || groupProp.type === 'status'
-        ? groupKey
-        : [groupKey]
   return (
     <section ref={groupRef} aria-label={String(count)}>
       <div className="mb-2 flex items-center gap-1 px-4 sm:px-0">
@@ -246,9 +241,7 @@ function Section({
           <button
             type="button"
             aria-label={t('rows.newIn')}
-            onClick={() =>
-              void newRow({ values: value === undefined ? {} : { [groupProp.id]: value } })
-            }
+            onClick={() => void newRow({ values: newRowInGroup(groupProp, groupKey) })}
             className="grid size-6 cursor-pointer place-items-center rounded-sm text-fg-subtle hover:bg-muted hover:text-fg"
           >
             <Plus aria-hidden className="size-3.5" />

@@ -206,6 +206,9 @@ export type RowOpenMode = (typeof ROW_OPEN_MODES)[number]
 export const ROW_LIMITS = [10, 25, 50, 100] as const
 export type RowLimit = (typeof ROW_LIMITS)[number] | null
 
+export const GROUP_DATES_BY = ['day', 'week', 'month', 'year'] as const
+export type GroupDatesBy = (typeof GROUP_DATES_BY)[number]
+
 export interface ViewConfig {
   visible_properties: string[] | null
   property_widths: Record<string, number>
@@ -213,6 +216,8 @@ export interface ViewConfig {
   filter: FilterNode | null
   sorts: Sort[]
   group_by: string | null
+  /** How the dates of the property the rows are grouped by make groups. */
+  group_dates_by: GroupDatesBy
   group_order: GroupKey[]
   hidden_groups: GroupKey[]
   hide_empty_groups: boolean
@@ -241,6 +246,7 @@ export const DEFAULT_CONFIG: ViewConfig = {
   filter: null,
   sorts: [],
   group_by: null,
+  group_dates_by: 'month',
   group_order: [],
   hidden_groups: [],
   hide_empty_groups: false,
@@ -297,6 +303,12 @@ export const GROUPABLE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>(
   'status',
   'person',
   'relation',
+  'checkbox',
+  'number',
+  'text',
+  'date',
+  'created_time',
+  'last_edited_time',
 ])
 
 export const DATE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([

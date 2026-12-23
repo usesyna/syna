@@ -17,13 +17,14 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Select } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
-import { flattenRows, groupValue, relocateRow, useRows } from '../api'
+import { flattenRows, relocateRow, useRows } from '../api'
 import { useAnnounce } from '../components/Announcer'
 import { GroupLabel, groupName } from '../components/GroupLabel'
 import { RowCard } from '../components/RowCard'
 import { useCanEditView, useDatabaseContext } from '../context'
 import { ListView } from '../list/ListView'
 import { BOARD_COLUMN_WIDTHS } from '../model/layout'
+import { groupValue, newRowInGroup } from '../model/groups'
 import { GROUPABLE_TYPES } from '../model/types'
 import type { GroupKey, Property, QueryGroup, Row } from '../model/types'
 import { orderGroups } from '../model/viewState'
@@ -92,9 +93,9 @@ export function BoardView({ scroller = null }: { scroller?: HTMLElement | null }
   const nameOf = useCallback(
     (key: GroupKey) => {
       const group = groups.find((item) => item.key === key)
-      return groupProp && group ? groupName(groupProp, group, cells.userName, t) : ''
+      return groupProp && group ? groupName(groupProp, group, cells, t, config.group_dates_by) : ''
     },
-    [groupProp, groups, cells.userName, t],
+    [groupProp, groups, cells, t, config.group_dates_by],
   )
 
   /** The cards of a column as the DOM shows them, the moved one left out. */
@@ -122,7 +123,8 @@ export function BoardView({ scroller = null }: { scroller?: HTMLElement | null }
       if (sameSpot) return
       const current = actions.currentCellValue(row, groupProp)
       const value =
-        fromKey === target.key ? current : groupValue(groupProp.type, current, fromKey, destination)
+        fromKey === target.key ? current : groupValue(groupProp, current, fromKey, destination)
+      if (value === undefined) return
       if (fromKey !== target.key || !sorted) {
         const saving = actions.editCell(
           row,
@@ -519,9 +521,9 @@ const BoardColumn = memo(function BoardColumn({
   const { t } = useTranslation('databases')
   const { database, canEdit, actions, cells, learnUsers, openRow } = useDatabaseContext()
   const canEditView = useCanEditView()
-  const name = groupName(groupProp, group, cells.userName, t)
+  const { spec, config } = useViewControls()
+  const name = groupName(groupProp, group, cells, t, config.group_dates_by)
   const titleProperty = database.properties.find((prop) => prop.type === 'title')
-  const { spec } = useViewControls()
   const newRow = useNewRow()
   const query = useRows(database.id, spec, { group: group.key, pageSize: PAGE })
   const rows = useMemo(() => flattenRows(query.data), [query.data])
@@ -544,14 +546,8 @@ const BoardColumn = memo(function BoardColumn({
   const settled = placed.filter((entry) => !entry.moving).length
 
   async function addCard() {
-    const value =
-      group.key === null
-        ? undefined
-        : groupProp.type === 'select' || groupProp.type === 'status'
-          ? group.key
-          : [group.key]
     const row = await newRow({
-      values: value === undefined ? {} : { [groupProp.id]: value },
+      values: newRowInGroup(groupProp, group.key),
       open: false,
     })
     if (row) setNaming(row.id)

@@ -1293,7 +1293,7 @@ async def test_views_are_saved_changed_and_deleted(api: Api, world: World, tasks
             "update_view",
             database_id=database_id,
             view_id=view_id,
-            config={"group_by": "Points"},
+            config={"group_by": "title"},
         )
         missing_view = await call(
             client, "update_view", database_id=database_id, view_id=str(uuid.uuid4()), name="x"

@@ -37,6 +37,7 @@ const DATE_OPS = [
   'on_or_after',
   'between',
   'overlaps',
+  'is_within',
   'is_empty',
   'is_not_empty',
 ]
@@ -95,6 +96,25 @@ export const RELATIVE_DATES = [
   'one_month_from_now',
 ] as const
 
+/** Periods a date can fall in; besides these, `past_30_days` and `next_7_days` for any number. */
+export const PERIODS = [
+  'this_week',
+  'last_week',
+  'next_week',
+  'this_month',
+  'last_month',
+  'next_month',
+  'this_year',
+  'last_year',
+  'next_year',
+] as const
+const DAY_SPAN = /^(past|next)_([1-9]\d{0,3})_days$/
+
+export function daySpan(value: unknown): { side: 'past' | 'next'; days: number } | null {
+  const match = typeof value === 'string' ? DAY_SPAN.exec(value) : null
+  return match ? { side: match[1] as 'past' | 'next', days: Number(match[2]) } : null
+}
+
 /** A relation condition on the page the view is shown in, whichever that is. */
 export const THIS_PAGE = 'this_page'
 
@@ -110,6 +130,7 @@ export type ValueKind =
   | 'checkbox'
   | 'date'
   | 'dateRange'
+  | 'period'
   | 'any'
 
 export function needsValue(operator: string): boolean {
@@ -147,6 +168,7 @@ export function valueKind(type: PropertyType, operator: string): ValueKind {
     case 'date':
     case 'created_time':
     case 'last_edited_time':
+      if (operator === 'is_within') return 'period'
       return operator === 'between' || operator === 'overlaps' ? 'dateRange' : 'date'
     default:
       return 'any'
@@ -169,6 +191,8 @@ function defaultValue(kind: ValueKind): unknown {
       return 'today'
     case 'dateRange':
       return ['today', 'today']
+    case 'period':
+      return 'this_week'
   }
 }
 
@@ -190,10 +214,10 @@ export function withOperator(prop: Property, leaf: FilterLeaf, operator: string)
     return { property: leaf.property, operator, value: leaf.value[0] }
   }
   if (after === 'dateRange') {
-    const day = typeof leaf.value === 'string' ? leaf.value : 'today'
+    const day = before === 'date' && typeof leaf.value === 'string' ? leaf.value : 'today'
     return { property: leaf.property, operator, value: [day, day] }
   }
-  if (after === 'date' && Array.isArray(leaf.value)) {
+  if (after === 'date' && before === 'dateRange' && Array.isArray(leaf.value)) {
     return { property: leaf.property, operator, value: leaf.value[0] }
   }
   return { property: leaf.property, operator, value: defaultValue(after) }
@@ -524,6 +548,8 @@ export function leafFits(prop: Property | undefined, leaf: FilterLeaf): boolean 
       return isDay(value)
     case 'dateRange':
       return Array.isArray(value) && value.length === 2 && value.every(isDay)
+    case 'period':
+      return (PERIODS as readonly unknown[]).includes(value) || daySpan(value) !== null
     default:
       return ['string', 'number', 'boolean'].includes(typeof value)
   }

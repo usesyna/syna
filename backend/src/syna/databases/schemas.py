@@ -485,6 +485,9 @@ class DatabaseQuery(BaseModel):
     group_by: str | None = Field(
         default=None, description="Omit to inherit the view grouping. Null disables grouping."
     )
+    group_dates_by: Literal["day", "week", "month", "year"] | None = Field(
+        default=None, description="How dates are grouped. Omit to follow the view."
+    )
     group: DatabaseGroupKey | None = Field(
         default=None, description="Return only the rows of this group (counts cover all)."
     )
@@ -550,6 +553,9 @@ class DatabaseCalculationQuery(BaseModel):
     search: str | None = Field(default=None, max_length=200, description="Matches titles.")
     group_by: str | None = Field(
         default=None, description="Omit to inherit the view grouping. Null disables grouping."
+    )
+    group_dates_by: Literal["day", "week", "month", "year"] | None = Field(
+        default=None, description="How dates are grouped. Omit to follow the view."
     )
     calculations: dict[str, str] | None = Field(
         default=None,

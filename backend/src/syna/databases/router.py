@@ -863,6 +863,7 @@ async def _run_query(
             if payload.sorts is not None
             else None,
             group_by=payload.group_by,
+            group_dates_by=payload.group_dates_by,
             use_view_group="group_by" not in payload.model_fields_set,
             group=payload.group.model_dump() if payload.group is not None else None,
             search=payload.search,
@@ -944,6 +945,7 @@ async def _run_calculations(
             filter_mode=payload.filter_mode,
             search=payload.search,
             group_by=payload.group_by,
+            group_dates_by=payload.group_dates_by,
             use_view_group="group_by" not in payload.model_fields_set,
         ),
         payload.calculations,

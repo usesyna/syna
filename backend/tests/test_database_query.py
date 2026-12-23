@@ -464,7 +464,7 @@ async def test_groups_by_people_and_multi_select_count_each_value(
     assert [g["count"] for g in grouped["groups"]] == [1, 2, 2]
     assert [row["title"] for row in grouped["rows"]] == ["Alien", "Emma"]
     bad = await world.editor.client.post(
-        f"/databases/{database['id']}/query", json={"group_by": props["Price"]["id"]}
+        f"/databases/{database['id']}/query", json={"group_by": "title"}
     )
     assert bad.status_code == 422
 
@@ -838,7 +838,7 @@ async def test_view_management(world: World, catalog: dict) -> None:
     assert unknown.status_code == 422
     wrong_group = await world.editor.client.patch(
         f"/database-views/{second['id']}",
-        json={"config": {"group_by": catalog["props"]["Price"]["id"]}},
+        json={"config": {"group_by": "title"}},
     )
     assert wrong_group.status_code == 422
     assert (await world.editor.client.delete(f"/database-views/{second['id']}")).status_code == 204

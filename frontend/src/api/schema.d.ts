@@ -16295,6 +16295,11 @@ export interface components {
        */
       group_by?: string | null
       /**
+       * Group Dates By
+       * @description How dates are grouped. Omit to follow the view.
+       */
+      group_dates_by?: ('day' | 'week' | 'month' | 'year') | null
+      /**
        * Page Id
        * @description The page the view is shown in: what `this_page` stands for in the value of a relation condition. Without it, a filter with such a condition matches nothing.
        */
@@ -16777,6 +16782,11 @@ export interface components {
        * @description Omit to inherit the view grouping. Null disables grouping.
        */
       group_by?: string | null
+      /**
+       * Group Dates By
+       * @description How dates are grouped. Omit to follow the view.
+       */
+      group_dates_by?: ('day' | 'week' | 'month' | 'year') | null
       /** Limit */
       limit?: number
       /**

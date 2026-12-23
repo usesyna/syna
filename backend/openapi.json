@@ -11285,6 +11285,24 @@
             "description": "Omit to inherit the view grouping. Null disables grouping.",
             "title": "Group By"
           },
+          "group_dates_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How dates are grouped. Omit to follow the view.",
+            "title": "Group Dates By"
+          },
           "page_id": {
             "anyOf": [
               {
@@ -12469,6 +12487,24 @@
             ],
             "description": "Omit to inherit the view grouping. Null disables grouping.",
             "title": "Group By"
+          },
+          "group_dates_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How dates are grouped. Omit to follow the view.",
+            "title": "Group Dates By"
           },
           "limit": {
             "maximum": 200.0,

@@ -779,7 +779,7 @@ async def test_a_grouped_view_calculates_its_groups_and_honours_its_options(
     assert [g["key"] for g in narrowed["groups"]] == [film]
     # A property that cannot group is refused.
     refused = await world.editor.client.post(
-        f"/databases/{database['id']}/calculations", json={"group_by": props["Price"]["id"]}
+        f"/databases/{database['id']}/calculations", json={"group_by": props["Double"]["id"]}
     )
     assert refused.status_code == 422
 
@@ -857,9 +857,9 @@ async def test_each_row_is_grouped_once(
     calls = []
     original = calculations_module._group_keys
 
-    def counted(prop, row):
+    def counted(prop, row, dates_by, zone):
         calls.append(row.id)
-        return original(prop, row)
+        return original(prop, row, dates_by, zone)
 
     monkeypatch.setattr(calculations_module, "_group_keys", counted)
     props = shop["props"]
@@ -918,7 +918,9 @@ async def test_grouping_a_large_view_is_charged_and_lets_others_run() -> None:
     running = asyncio.create_task(ticker())
     try:
         computer = compute.Computer(None, None)  # type: ignore[arg-type]
-        positions = await calculations_module._memberships(computer, prop, groups, loaded)
+        positions = await calculations_module._memberships(
+            computer, prop, groups, loaded, "month", UTC
+        )
     finally:
         running.cancel()
 
@@ -928,7 +930,7 @@ async def test_grouping_a_large_view_is_charged_and_lets_others_run() -> None:
     # A smaller view is grouped exactly.
     prop, loaded = _many_rows(1_000, 200, 100)
     computer = compute.Computer(None, None)  # type: ignore[arg-type]
-    positions = await calculations_module._memberships(computer, prop, groups, loaded)
+    positions = await calculations_module._memberships(computer, prop, groups, loaded, "month", UTC)
     assert positions is not None
     assert positions[0] == []
     assert sum(map(len, positions)) == 1_000 * 100

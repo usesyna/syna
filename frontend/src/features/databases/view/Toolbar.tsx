@@ -35,6 +35,7 @@ import { countLeaves } from '../model/filters'
 import {
   DATE_TYPES,
   GROUPABLE_TYPES,
+  GROUP_DATES_BY,
   NOT_SORTABLE,
   PAGE_COVER,
   ROW_LIMITS,
@@ -359,6 +360,7 @@ function GroupMenu() {
   const { config, view } = controls
   const groupable = database.properties.filter((prop) => GROUPABLE_TYPES.has(prop.type))
   const current = groupable.find((prop) => prop.id === config.group_by)
+  const canEditView = useCanEditView()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -384,6 +386,23 @@ function GroupMenu() {
             {prop.name}
           </DropdownMenuItem>
         ))}
+        {current && DATE_TYPES.has(current.type) && canEditView ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{t('group.datesBy')}</DropdownMenuLabel>
+            {GROUP_DATES_BY.map((by) => (
+              <DropdownMenuItem
+                key={by}
+                end={by === config.group_dates_by ? '✓' : undefined}
+                onSelect={() =>
+                  controls.saveConfig({ group_dates_by: by, group_order: [], hidden_groups: [] })
+                }
+              >
+                {t(`group.dates.${by}`)}
+              </DropdownMenuItem>
+            ))}
+          </>
+        ) : null}
         {current && view.layout !== 'board' ? (
           <>
             <DropdownMenuSeparator />

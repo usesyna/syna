@@ -18,7 +18,9 @@ import {
   listsRelated,
   makeGroup,
   OPERATORS,
+  PERIODS,
   RELATIVE_DATES,
+  daySpan,
   THIS_PAGE,
   valueKind,
   withOperator,
@@ -323,6 +325,47 @@ function DateValue({
   )
 }
 
+/** A week, a month or a year around today, or a number of days before or after it. */
+function PeriodValue({ value, onChange }: { value: unknown; onChange: (value: string) => void }) {
+  const { t } = useTranslation('databases')
+  const span = daySpan(value)
+  return (
+    <div className="flex gap-1.5">
+      <Select
+        aria-label={t('filter.value')}
+        value={span ? span.side : String(value ?? 'this_week')}
+        onChange={(event) => {
+          const next = event.target.value
+          onChange(next === 'past' || next === 'next' ? `${next}_${span?.days ?? 7}_days` : next)
+        }}
+        className={cn(fieldClasses, span ? 'w-36 shrink-0' : 'w-full')}
+      >
+        {PERIODS.map((period) => (
+          <option key={period} value={period}>
+            {t(`periods.${period}`)}
+          </option>
+        ))}
+        <option value="past">{t('periods.past')}</option>
+        <option value="next">{t('periods.next')}</option>
+      </Select>
+      {span ? (
+        <input
+          type="number"
+          min={1}
+          max={9999}
+          aria-label={t('periods.days')}
+          value={span.days}
+          onChange={(event) => {
+            const days = Math.trunc(Number(event.target.value))
+            if (days >= 1 && days <= 9999) onChange(`${span.side}_${days}_days`)
+          }}
+          className={inputClasses}
+        />
+      ) : null}
+    </div>
+  )
+}
+
 function ValueField({
   prop,
   leaf,
@@ -450,6 +493,8 @@ function ValueField({
       )
     case 'date':
       return <DateValue label={t('filter.value')} value={value} onChange={onChange} />
+    case 'period':
+      return <PeriodValue value={value} onChange={onChange} />
     case 'dateRange': {
       const [from, to] = Array.isArray(value) ? value : ['today', 'today']
       return (

@@ -8,8 +8,9 @@ an update replaces only the keys it names:
 * ``filter``: a filter tree (see ``syna.databases.query.clean_filter``) or null.
   Conditions marked ``needs_repair`` after a conversion suspend the filter.
 * ``sorts``: ``[{"property": id, "direction": "ascending" | "descending"}]``.
-* ``group_by``: a select, multi-select, status, person or relation property, or null;
-  boards are grouped by it.
+* ``group_by``: a select, multi-select, status, person, relation, checkbox, number, text or
+  date property, or null; boards are grouped by it. ``group_dates_by``: ``day``, ``week``,
+  ``month`` or ``year``, how dates are grouped.
 * ``group_order``: group keys (option, user or related row ids, null for "no value") in
   display order, the board column order; ``hidden_groups``: keys not shown;
   ``hide_empty_groups``: leave out named groups without rows;
@@ -83,6 +84,7 @@ _DEFAULTS: dict[str, Any] = {
     "filter": None,
     "sorts": [],
     "group_by": None,
+    "group_dates_by": "month",
     "group_order": [],
     "hidden_groups": [],
     "hide_empty_groups": False,
@@ -644,6 +646,9 @@ def clean_config(
         new_group = schema.get(str(config["group_by"]))
         if any(prop is not None and prop.type is T.RELATION for prop in (old_group, new_group)):
             result.update(group_order=[], hidden_groups=[])
+    if config.get("group_dates_by", result["group_dates_by"]) != result["group_dates_by"]:
+        # The keys of the other dates mean nothing here.
+        result.update(group_order=[], hidden_groups=[])
     for key, value in config.items():
         if key not in _DEFAULTS:
             raise invalid(f"Unknown view option {key!r}")
@@ -676,6 +681,9 @@ def clean_config(
             value = query.clean_sorts(value, schema)
         elif key == "group_by":
             value = _property(schema, value, query.GROUPABLE, "group_by")
+        elif key == "group_dates_by":
+            if value not in query.GROUP_DATES_BY:
+                raise invalid("group_dates_by is day, week, month or year")
         elif key in _GROUP_KEY_OPTIONS:
             value = _keys(value, key)
         elif key == "date_property":

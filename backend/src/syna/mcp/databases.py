@@ -132,7 +132,9 @@ FILTER_HELP = (
     "view is shown in), page (page id): contains, does_not_contain; "
     "date: equals, before, after, on_or_before, on_or_after, between and overlaps (two "
     "dates), with YYYY-MM-DD or today, tomorrow, yesterday, one_week_ago, one_week_from_now, "
-    "one_month_ago, one_month_from_now; checkbox: equals true or false; every type: "
+    "one_month_ago, one_month_from_now, and is_within a period: this_week, last_week, "
+    "next_week, the same with month and year, past_30_days, next_7_days (any number of days, "
+    "today included); checkbox: equals true or false; every type: "
     "is_empty, is_not_empty (no value)."
 )
 
@@ -925,8 +927,12 @@ class QueryDatabase(Arguments):
     )
     group_by: PropertyRef | None = Field(
         default=None,
-        description="Group by a select, multi-select, status, person or relation property. "
+        description="Group by a select, multi-select, status, person, relation, checkbox, "
+        "number, text or date property. "
         "This replaces the view's grouping and returns the groups with their counts.",
+    )
+    group_dates_by: Literal["day", "week", "month", "year"] | None = Field(
+        default=None, description="How dates are grouped; without it, as the view says."
     )
     group: GroupKey | None = Field(
         default=None, description="Only the rows of this group (the counts cover all groups)."
@@ -966,6 +972,7 @@ async def query_database(call: Call, args: QueryDatabase) -> Outcome:
             filter_mode=args.filter_mode,
             sorts=_sorts(args.sorts, schema),
             group_by=_property_id(schema, args.group_by) if args.group_by else None,
+            group_dates_by=args.group_dates_by,
             group=args.group.model_dump() if args.group is not None else None,
             search=args.search,
             cursor=args.cursor,
@@ -1074,6 +1081,9 @@ class CalculateDatabase(Arguments):
     group_by: PropertyRef | None = Field(
         default=None, description="Calculate per group of this property too."
     )
+    group_dates_by: Literal["day", "week", "month", "year"] | None = Field(
+        default=None, description="How dates are grouped; without it, as the view says."
+    )
     calculations: dict[str, str] | None = Field(
         default=None,
         max_length=100,
@@ -1117,6 +1127,7 @@ async def calculate_database(call: Call, args: CalculateDatabase) -> Outcome:
             filter_mode=args.filter_mode,
             search=args.search,
             group_by=_property_id(schema, args.group_by) if args.group_by else None,
+            group_dates_by=args.group_dates_by,
         ),
         chosen,
         used=(used := Used()),
@@ -2253,7 +2264,8 @@ VIEW_CONFIG_HELP = (
     "Only the keys given change. visible_properties: properties in display order, or null for "
     "all; filter: as in query_database (with this_page, one view embedded in the page of each "
     'client shows the rows of that client); sorts: [{"property", "direction"}]; group_by: a '
-    "select, multi-select, status, person or relation property (boards are grouped by it); "
+    "select, multi-select, status, person, relation, checkbox, number, text or date property "
+    "(boards are grouped by it); group_dates_by: day, week, month (default) or year; "
     "group_order and hidden_groups: group keys; hide_empty_groups: true or false; "
     "show_empty_no_value: true or false (default false); "
     "row_limit: 10, 25 (default), 50, 100 or null for all rows in tables and lists; "

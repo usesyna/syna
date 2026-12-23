@@ -39,7 +39,7 @@ import asyncio
 import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, tzinfo
 from typing import Any
 
 from sqlalchemy import func, select
@@ -50,7 +50,7 @@ from syna.databases.access import DatabaseAccess
 from syna.databases.compute import TOO_LARGE, Computer, RowData, Used, fitting_value, row_from
 from syna.databases.formula import FormulaError
 from syna.databases.properties import COMPUTED, Property, PropertyType, Schema, invalid
-from syna.databases.query import QuerySpec, groups_of, plan
+from syna.databases.query import QuerySpec, dates_by_of, groups_of, plan, value_key
 from syna.permissions import Principal
 
 T = PropertyType
@@ -260,8 +260,13 @@ class CalculationResult:
     filter_revision: int | None = None
 
 
-def _group_keys(prop: Property, row: RowData) -> set[str | None]:
+def _group_keys(prop: Property, row: RowData, dates_by: str, zone: tzinfo) -> set[str | None]:
     """The groups a row is in, by the same rule as the group counts."""
+    if prop.type in (T.CREATED_TIME, T.LAST_EDITED_TIME):
+        moment = row.created_at if prop.type is T.CREATED_TIME else row.updated_at
+        return {value_key(prop, moment, dates_by, zone)}
+    if prop.type in (T.CHECKBOX, T.NUMBER, T.TEXT, T.DATE):
+        return {value_key(prop, fitting_value(row, prop), dates_by, zone)}
     stored = fitting_value(row, prop)
     if prop.type in (T.SELECT, T.STATUS):
         return {stored}
@@ -275,7 +280,12 @@ async def _breathe(index: int) -> None:
 
 
 async def _memberships(
-    computer: Computer, prop: Property, groups: Sequence[Mapping[str, Any]], loaded: list[RowData]
+    computer: Computer,
+    prop: Property,
+    groups: Sequence[Mapping[str, Any]],
+    loaded: list[RowData],
+    dates_by: str,
+    zone: tzinfo,
 ) -> list[list[int]] | None:
     """For each group, the positions in ``loaded`` of its rows; None when it is too much.
 
@@ -289,7 +299,7 @@ async def _memberships(
             if prop.type is T.RELATION:
                 keys = {str(item.id) for item in await computer.related(row, prop)} or {None}
             else:
-                keys = _group_keys(prop, row)
+                keys = _group_keys(prop, row, dates_by, zone)
             computer.charge(len(keys))
             for key in keys:
                 number = index.get(key)
@@ -346,7 +356,12 @@ async def calculate(
     groups = None
     if compiled.group_prop is not None:
         groups = await groups_of(
-            session, computer, compiled.matching, compiled.group_prop, compiled.config
+            session,
+            computer,
+            compiled.matching,
+            compiled.group_prop,
+            compiled.config,
+            compiled.zone,
         )
     props = [prop for prop in schema.active if prop.id in chosen]
     results: list[dict[str, Any]] = []
@@ -367,7 +382,14 @@ async def calculate(
     # For each group, the positions in ``loaded`` of its rows (None: too much to group).
     positions: list[list[int]] | None = [[] for _ in groups or []]
     if groups and compiled.group_prop is not None and not too_many:
-        positions = await _memberships(computer, compiled.group_prop, groups, loaded)
+        positions = await _memberships(
+            computer,
+            compiled.group_prop,
+            groups,
+            loaded,
+            dates_by_of(compiled.config),
+            compiled.zone,
+        )
     for prop in props:
         values: list[Any] | None = None
         if not too_many:

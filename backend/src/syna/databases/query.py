@@ -28,13 +28,15 @@ import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
     ARRAY,
     Boolean,
     ColumnElement,
+    Date,
     DateTime,
     Double,
     Integer,
@@ -78,6 +80,8 @@ from syna.pages.models import Page, PageKind
 from syna.pages.schemas import cover_of
 from syna.permissions import Principal
 from syna.storage.models import Attachment
+from syna.workspaces.models import Workspace
+from syna.workspaces.settings import get_settings
 
 T = PropertyType
 COMPUTED_ROW_LIMIT = 2000
@@ -118,6 +122,7 @@ _DATE_OPS = (
     "on_or_after",
     "between",
     "overlaps",
+    "is_within",
     "is_empty",
     "is_not_empty",
 )
@@ -164,7 +169,28 @@ OPERATORS: dict[PropertyType, tuple[str, ...]] = {
     T.BUTTON: (),
 }
 NOT_SORTABLE = frozenset({T.RELATION, T.FILES, T.PAGE})
-GROUPABLE = frozenset({T.SELECT, T.STATUS, T.MULTI_SELECT, T.PERSON, T.RELATION})
+GROUPABLE = frozenset(
+    {
+        T.SELECT,
+        T.STATUS,
+        T.MULTI_SELECT,
+        T.PERSON,
+        T.RELATION,
+        T.CHECKBOX,
+        T.NUMBER,
+        T.TEXT,
+        T.DATE,
+        T.CREATED_TIME,
+        T.LAST_EDITED_TIME,
+    }
+)
+# Their groups are the values the rows have, not a list kept by the property.
+_BY_VALUE = frozenset({T.CHECKBOX, T.NUMBER, T.TEXT, T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
+_DATED = frozenset({T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
+# The dates of one group: the keys are 2026, 2026-12, 2026-12-21 (a day, or the Monday of a week).
+GROUP_DATES_BY = ("day", "week", "month", "year")
+# Longer texts are grouped by how they begin.
+GROUP_TEXT = 64
 RELATIVE_DATES = {
     "today": timedelta(0),
     "tomorrow": timedelta(days=1),
@@ -175,6 +201,7 @@ RELATIVE_DATES = {
     "one_month_from_now": timedelta(days=30),
 }
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_PERIOD = re.compile(r"(this|last|next)_(week|month|year)|(past|next)_([1-9]\d{0,3})_days")
 
 
 # --- Filters ----------------------------------------------------------------
@@ -193,6 +220,26 @@ def _day(value: Any) -> str:
                 raise invalid("Dates in filters are YYYY-MM-DD or a relative date") from error
         return value
     raise invalid(f"Dates in filters are YYYY-MM-DD or one of {', '.join(RELATIVE_DATES)}")
+
+
+def period_days(value: str, today: date) -> tuple[date, date]:
+    """The first and last day of ``this_week``, ``last_month``, ``next_year``, ``past_30_days``
+    or ``next_7_days``. Weeks begin on Monday; a run of days includes today."""
+    match = _PERIOD.fullmatch(value)
+    assert match is not None
+    which, unit, side, count = match.groups()
+    if side:
+        span = timedelta(days=int(count) - 1)
+        return (today - span, today) if side == "past" else (today, today + span)
+    step = {"last": -1, "this": 0, "next": 1}[which]
+    if unit == "week":
+        first = today - timedelta(days=today.weekday()) + timedelta(weeks=step)
+        return first, first + timedelta(days=6)
+    if unit == "year":
+        return date(today.year + step, 1, 1), date(today.year + step, 12, 31)
+    months = today.year * 12 + today.month - 1 + step
+    first, after = (date(n // 12, n % 12 + 1, 1) for n in (months, months + 1))
+    return first, after - timedelta(days=1)
 
 
 def _uuid_text(value: Any, what: str) -> str:
@@ -248,6 +295,13 @@ def _filter_value(prop: Property, operator: str, value: Any) -> Any:
             if not isinstance(value, list) or len(value) != 2:
                 raise invalid(f"{prop.name}: expected two dates")
             return [_day(value[0]), _day(value[1])]
+        if operator == "is_within":
+            if not isinstance(value, str) or not _PERIOD.fullmatch(value):
+                raise invalid(
+                    f"{prop.name}: expected a period: this_week, last_month, next_year, "
+                    "past_30_days, next_7_days"
+                )
+            return value
         return _day(value)
     if isinstance(value, bool | int | float | str) and not (
         isinstance(value, str) and len(value) > 1000
@@ -523,6 +577,7 @@ class _Context:
     reader: Reader
     user_id: uuid.UUID | None
     today: date
+    zone: tzinfo = UTC
     computed: dict[str, set[uuid.UUID]] = field(default_factory=dict)
     readable_targets: set[str] = field(default_factory=set)
 
@@ -583,23 +638,32 @@ def _references(prop: Property, ctx: _Context, *, files: bool) -> ColumnElement[
 
 
 def _date_leaf(prop: Property, operator: str, value: Any, ctx: _Context) -> ColumnElement[bool]:
+    def midnight(day: date) -> datetime:
+        return datetime(day.year, day.month, day.day, tzinfo=ctx.zone).astimezone(UTC)
+
     if prop.type is T.DATE:
         start: ColumnElement[Any] = DatabaseRow.values[(prop.id, "start")].astext
         end: ColumnElement[Any] = func.coalesce(DatabaseRow.values[(prop.id, "end")].astext, start)
 
         def bound(day: date) -> Any:
-            return day.isoformat()
+            # A day is compared as written; an instant, stored in UTC, with the midnight of
+            # the workspace.
+            return case(
+                (func.length(start) == 10, day.isoformat()),
+                else_=midnight(day).strftime("%Y-%m-%dT%H:%M:%S"),
+            )
 
     else:
         start = end = Page.created_at if prop.type is T.CREATED_TIME else Page.updated_at
-
-        def bound(day: date) -> Any:
-            return datetime(day.year, day.month, day.day, tzinfo=UTC)
+        bound = midnight
 
     if operator == "is_empty":
         return start.is_(None)
     if operator == "is_not_empty":
         return start.is_not(None)
+    if operator == "is_within":
+        first, last = period_days(value, ctx.today)
+        return _bool(and_(start >= bound(first), start < bound(last + timedelta(days=1))))
     if operator in ("between", "overlaps"):
         low = bound(_resolve_day(value[0], ctx.today))
         high = bound(_resolve_day(value[1], ctx.today) + timedelta(days=1))
@@ -1057,7 +1121,60 @@ def _relation_group_keys(prop: Property, reader: Reader, values: ColumnElement[A
     )
 
 
-def _group_condition(prop: Property, key: str | None, reader: Reader) -> ColumnElement[bool]:
+def _value_key(prop: Property, dates_by: str, zone: tzinfo) -> ColumnElement[Any]:
+    """The group of a row whose groups are the values themselves: see :func:`value_key`."""
+    if prop.type is T.CHECKBOX:
+        return case((_checked(prop), "true"), else_="false")
+    if prop.type is T.NUMBER:
+        return cast(_number(prop), Text)
+    if prop.type is T.TEXT:
+        text = func.btrim(func.left(func.btrim(_of_type(prop, "string")), GROUP_TEXT))
+        return func.nullif(text, "")
+    name = literal(str(zone))
+    if prop.type is T.DATE:
+        raw = DatabaseRow.values[(prop.id, "start")].astext
+        day: ColumnElement[Any] = case(
+            (~func.pg_input_is_valid(raw, "timestamptz"), None),
+            (func.length(raw) == 10, cast(raw, Date)),
+            else_=cast(func.timezone(name, cast(raw, DateTime(timezone=True))), Date),
+        )
+    else:
+        moment = Page.created_at if prop.type is T.CREATED_TIME else Page.updated_at
+        day = cast(func.timezone(name, moment), Date)
+    if dates_by == "week":
+        day = func.date_trunc("week", cast(day, DateTime()))
+    return func.to_char(cast(day, DateTime()), _KEY_FORMATS[dates_by])
+
+
+_KEY_FORMATS = {"day": "YYYY-MM-DD", "week": "YYYY-MM-DD", "month": "YYYY-MM", "year": "YYYY"}
+
+
+def value_key(prop: Property, value: Any, dates_by: str, zone: tzinfo) -> str | None:
+    """The group of a value read in Python, by the rule of :func:`_value_key`."""
+    if prop.type is T.CHECKBOX:
+        return "true" if value else "false"
+    if value is None:
+        return None
+    if prop.type is T.NUMBER:
+        text = repr(float(value))
+        return text.removesuffix(".0")
+    if prop.type is T.TEXT:
+        return str(value).strip()[:GROUP_TEXT].strip() or None
+    if isinstance(value, Mapping):
+        value = value["start"]
+        value = date.fromisoformat(value) if len(value) == 10 else datetime.fromisoformat(value)
+    day = value.astimezone(zone).date() if isinstance(value, datetime) else value
+    if dates_by == "week":
+        day -= timedelta(days=day.weekday())
+    return day.isoformat()[: {"year": 4, "month": 7}.get(dates_by, 10)]
+
+
+def _group_condition(
+    prop: Property, key: str | None, reader: Reader, dates_by: str, zone: tzinfo
+) -> ColumnElement[bool]:
+    if prop.type in _BY_VALUE:
+        value = _value_key(prop, dates_by, zone)
+        return value.is_(None) if key is None else _bool(value == key)
     stored = DatabaseRow.values[prop.id]
     if prop.type in (T.SELECT, T.STATUS):
         return stored.astext.is_(None) if key is None else _bool(stored.astext == key)
@@ -1072,11 +1189,17 @@ def _group_condition(prop: Property, key: str | None, reader: Reader) -> ColumnE
 
 
 async def _group_counts(
-    session: AsyncSession, matching: Select, prop: Property, reader: Reader
+    session: AsyncSession,
+    matching: Select,
+    prop: Property,
+    reader: Reader,
+    dates_by: str,
+    zone: tzinfo,
 ) -> dict[str | None, int]:
     stored = DatabaseRow.values[prop.id]
-    if prop.type in (T.SELECT, T.STATUS):
-        rows_ = matching.with_only_columns(Page.id, stored.astext.label("key")).subquery()
+    if prop.type in (T.SELECT, T.STATUS) or prop.type in _BY_VALUE:
+        key = _value_key(prop, dates_by, zone) if prop.type in _BY_VALUE else stored.astext
+        rows_ = matching.with_only_columns(Page.id, key.label("key")).subquery()
         statement = select(rows_.c.key, func.count()).group_by(rows_.c.key)
     else:
         rows_ = matching.with_only_columns(
@@ -1094,14 +1217,30 @@ async def _group_counts(
     return {row[0]: row[1] for row in await session.execute(statement)}
 
 
+async def time_zone_of(session: AsyncSession, database_id: uuid.UUID) -> tzinfo:
+    workspace = await session.scalar(
+        select(Workspace)
+        .join(Page, Page.workspace_id == Workspace.id)
+        .where(Page.id == database_id)
+    )
+    return ZoneInfo(get_settings(workspace).time_zone) if workspace else UTC
+
+
+def dates_by_of(config: Mapping[str, Any]) -> str:
+    return config.get("group_dates_by") or "month"
+
+
 async def groups_of(
     session: AsyncSession,
     computer: Computer,
     matching: Select,
     prop: Property,
     config: Mapping[str, Any],
+    zone: tzinfo,
 ) -> list[dict[str, Any]]:
-    counts = await _group_counts(session, matching, prop, computer.reader)
+    counts = await _group_counts(
+        session, matching, prop, computer.reader, dates_by_of(config), zone
+    )
     labels: dict[str, dict[str, Any]] = {}
     if prop.type is T.PERSON:
         people = [uuid.UUID(key) for key in counts if key is not None]
@@ -1119,6 +1258,15 @@ async def groups_of(
             for row in related
         }
         keys = [None, *labels]
+    elif prop.type is T.CHECKBOX:
+        keys = ["false", "true"]
+    elif prop.type in _BY_VALUE:
+        values = [key for key in counts if key is not None]
+        if prop.type is T.NUMBER:
+            values.sort(key=float)
+        else:
+            values.sort(key=lambda value: (value.casefold(), value))
+        keys = [None, *values]
     else:
         keys = [None, *(option["id"] for option in prop.options)]
     preferred = [key for key in config.get("group_order") or [] if key in keys]
@@ -1157,6 +1305,8 @@ class QuerySpec:
     filter_mode: str = "and"
     sorts: list[Mapping[str, Any]] | None = None
     group_by: str | None = None
+    # How dates make groups, in place of what the view says.
+    group_dates_by: str | None = None
     use_view_group: bool = True
     group: Mapping[str, Any] | None = None
     search: str | None = None
@@ -1230,6 +1380,8 @@ class Plan:
     group_prop: Property | None
     layout: DatabaseViewLayout | None
     filter_revision: int | None
+    # The time zone of the workspace, in which days begin and end.
+    zone: tzinfo
 
     def ordered(self) -> Select:
         columns = (key.expression.label(f"k{i}") for i, key in enumerate(self.keys))
@@ -1296,6 +1448,7 @@ async def plan_for_reader(
     saved_filter = config.get("filter")
     suspended = any(leaf.get("needs_repair") is True for leaf in _leaves(saved_filter))
     moment = now or datetime.now(UTC)
+    zone = await time_zone_of(session, database.id)
     computer = Computer(session, reader, now=moment)
     computer.use_schema(database.id, schema)
     if owner is not None:
@@ -1345,6 +1498,8 @@ async def plan_for_reader(
     group_by = spec.group_by
     if group_by is None and spec.use_view_group:
         group_by = config.get("group_by")
+    if spec.group_dates_by is not None:
+        config = {**config, "group_dates_by": spec.group_dates_by}
     group_prop = schema.get(group_by) if group_by else None
     if (
         group_by
@@ -1352,7 +1507,8 @@ async def plan_for_reader(
         and (group_prop is None or group_prop.type not in GROUPABLE)
     ):
         raise invalid(
-            "Rows can be grouped by a select, multi-select, status, person or relation property"
+            "Rows can be grouped by a select, multi-select, status, person, relation, checkbox, "
+            "number, text or date property"
         )
     if group_prop is not None and group_prop.type not in GROUPABLE:
         group_prop = None
@@ -1366,7 +1522,11 @@ async def plan_for_reader(
         base = base.where(Page.title.ilike(_like(spec.search[:200], "%x%"), escape="\\"))
 
     ctx = _Context(
-        schema, reader, reader.principal.user_id if reader.principal else None, moment.date()
+        schema,
+        reader,
+        reader.principal.user_id if reader.principal else None,
+        moment.astimezone(zone).date(),
+        zone,
     )
     leaves = _leaves(tree)
     relation_targets = []
@@ -1417,7 +1577,7 @@ async def plan_for_reader(
             )
     matching = base.where(false() if suspended or nowhere else compile_filter(tree, ctx))
     keys = _expanded(_sort_keys(sorts, ctx, orders))
-    return Plan(schema, config, computer, matching, keys, group_prop, layout, filter_revision)
+    return Plan(schema, config, computer, matching, keys, group_prop, layout, filter_revision, zone)
 
 
 async def _reference_targets(
@@ -1482,13 +1642,17 @@ async def query(
     if compiled.group_prop is not None:
         if not spec.chart_only and spec.chart_bucket is None:
             groups = await groups_of(
-                session, computer, matching, compiled.group_prop, compiled.config
+                session, computer, matching, compiled.group_prop, compiled.config, compiled.zone
             )
         if spec.group is not None:
             key = spec.group.get("key")
             matching = matching.where(
                 _group_condition(
-                    compiled.group_prop, None if key is None else str(key), computer.reader
+                    compiled.group_prop,
+                    None if key is None else str(key),
+                    computer.reader,
+                    dates_by_of(compiled.config),
+                    compiled.zone,
                 )
             )
             compiled.matching = matching

@@ -86,6 +86,7 @@ import type { CellSource, planFill } from '../model/spreadsheet'
 import type { CellPos } from '../model/grid'
 import { groupResults, usableCalculations } from '../model/calculations'
 import type { CalculationResult } from '../model/calculations'
+import { newRowInGroup } from '../model/groups'
 import { columnWrapLimit, isEditable } from '../model/types'
 import type { GroupKey, Property, PropertyType, QueryGroup, Row, WrapLimit } from '../model/types'
 import { defaultColumnWidth } from '../model/layout'
@@ -1104,9 +1105,7 @@ export function TableView({
       const expanded = sections.filter((section) => !collapsed.has(section.group.key))
       const lastGroup = expanded.at(-1)
       if (lastGroup && expanded.every((section) => section.rows.length >= section.group.count)) {
-        const key = lastGroup.group.key
-        defaults[groupProp.id] =
-          key === null || !['person', 'multi_select'].includes(groupProp.type) ? key : [key]
+        Object.assign(defaults, newRowInGroup(groupProp, lastGroup.group.key))
       } else {
         end = destination.length
         show({ title: t('spreadsheet.loadGroupRows') })
@@ -1675,16 +1674,7 @@ export function TableView({
                     calculating={calc.isFetching}
                     onAdd={
                       canEdit
-                        ? () => {
-                            const key = section.group.key
-                            const value =
-                              key === null
-                                ? undefined
-                                : groupProp.type === 'select' || groupProp.type === 'status'
-                                  ? key
-                                  : [key]
-                            void addRow(value === undefined ? {} : { [groupProp.id]: value })
-                          }
+                        ? () => void addRow(newRowInGroup(groupProp, section.group.key))
                         : undefined
                     }
                   />
