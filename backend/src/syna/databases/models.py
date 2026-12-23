@@ -122,6 +122,7 @@ class DatabaseViewLayout(enum.StrEnum):
     CHART = "chart"
     FORM = "form"
     FEED = "feed"
+    MAP = "map"
 
 
 DETACHED_VIEW_OPTIONS = "_detached_options"

@@ -44,7 +44,7 @@ from syna.sites.schemas import (
 from syna.sites.scope import OpenSite
 
 LAYOUTS = ("table", "board", "list")
-_SCALARS = frozenset({T.TITLE, T.TEXT, T.NUMBER, T.CHECKBOX, T.DATE, T.PHONE})
+_SCALARS = frozenset({T.TITLE, T.TEXT, T.NUMBER, T.CHECKBOX, T.DATE, T.PHONE, T.PLACE})
 _FILTERS = _SCALARS | OPTION_TYPES
 ROW_DETAIL_VIEW_LIMIT = 32
 ROLLUP_CACHE_SIZE = 1024

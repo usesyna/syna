@@ -3991,6 +3991,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/databases/{database_id}/places': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Search Places
+     * @description Look an address up, to write it in a place property with its coordinates.
+     */
+    get: operations['search_places']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/databases/{database_id}/properties': {
     parameters: {
       query?: never
@@ -17794,7 +17814,16 @@ export interface components {
      * @enum {string}
      */
     DatabaseViewLayout:
-      'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'timeline' | 'chart' | 'form' | 'feed'
+      | 'table'
+      | 'board'
+      | 'list'
+      | 'calendar'
+      | 'gallery'
+      | 'timeline'
+      | 'chart'
+      | 'form'
+      | 'feed'
+      | 'map'
     /** DatabaseViewMove */
     DatabaseViewMove: {
       /** Before Id */
@@ -20702,6 +20731,7 @@ export interface components {
        * @enum {string}
        */
       font_pair: 'syna' | 'inter' | 'editorial' | 'system'
+      maps: components['schemas']['MapsInfo'] | null
       /**
        * Mcp Url
        * @description Where agents connect to the MCP server; null when it is switched off.
@@ -21345,6 +21375,24 @@ export interface components {
       email: string
       /** Password */
       password: string
+    }
+    /**
+     * MapsInfo
+     * @description What draws the maps of databases, or that there are none.
+     */
+    MapsInfo: {
+      /** Attribution */
+      attribution: string
+      /**
+       * Search
+       * @description Whether an address can be looked up.
+       */
+      search: boolean
+      /**
+       * Tiles Url
+       * @description The images, with {z}, {x} and {y} to fill in.
+       */
+      tiles_url: string
     }
     /** McpClientConfig */
     McpClientConfig: {
@@ -24191,6 +24239,15 @@ export interface components {
       /** Text */
       text: string
     }
+    /** PlaceFound */
+    PlaceFound: {
+      /** Lat */
+      lat: number
+      /** Lng */
+      lng: number
+      /** Name */
+      name: string
+    }
     /** PollCreate */
     PollCreate: {
       /**
@@ -25035,6 +25092,7 @@ export interface components {
       | 'url'
       | 'email'
       | 'phone'
+      | 'place'
       | 'person'
       | 'files'
       | 'relation'
@@ -45417,6 +45475,49 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['DatabaseLinkablePage'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  search_places: {
+    parameters: {
+      query: {
+        query: string
+        language?: string
+      }
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PlaceFound'][]
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

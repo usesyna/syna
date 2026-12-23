@@ -14402,7 +14402,8 @@
           "timeline",
           "chart",
           "form",
-          "feed"
+          "feed",
+          "map"
         ],
         "title": "DatabaseViewLayout",
         "type": "string"
@@ -21423,6 +21424,16 @@
             "title": "Font Pair",
             "type": "string"
           },
+          "maps": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapsInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mcp_url": {
             "anyOf": [
               {
@@ -21504,7 +21515,8 @@
           "palette",
           "font_pair",
           "can_create_workspace",
-          "ask_agent_mode"
+          "ask_agent_mode",
+          "maps"
         ],
         "title": "InstanceInfo",
         "type": "object"
@@ -22993,6 +23005,32 @@
           "password"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "MapsInfo": {
+        "description": "What draws the maps of databases, or that there are none.",
+        "properties": {
+          "attribution": {
+            "title": "Attribution",
+            "type": "string"
+          },
+          "search": {
+            "description": "Whether an address can be looked up.",
+            "title": "Search",
+            "type": "boolean"
+          },
+          "tiles_url": {
+            "description": "The images, with {z}, {x} and {y} to fill in.",
+            "title": "Tiles Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tiles_url",
+          "attribution",
+          "search"
+        ],
+        "title": "MapsInfo",
         "type": "object"
       },
       "McpClientConfig": {
@@ -29798,6 +29836,29 @@
         "title": "PersonalMemoryUpdate",
         "type": "object"
       },
+      "PlaceFound": {
+        "properties": {
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lng": {
+            "title": "Lng",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "lat",
+          "lng"
+        ],
+        "title": "PlaceFound",
+        "type": "object"
+      },
       "PollCreate": {
         "properties": {
           "multiple": {
@@ -31869,6 +31930,7 @@
           "url",
           "email",
           "phone",
+          "place",
           "person",
           "files",
           "relation",
@@ -68128,6 +68190,94 @@
           }
         ],
         "summary": "List Linkable Pages",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/databases/{database_id}/places": {
+      "get": {
+        "description": "Look an address up, to write it in a place property with its coordinates.",
+        "operationId": "search_places",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": true,
+            "schema": {
+              "maxLength": 300,
+              "minLength": 2,
+              "title": "Query",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "pattern": "^[a-z]{2}(-[A-Za-z]{2})?$",
+              "title": "Language",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlaceFound"
+                  },
+                  "title": "Response Search Places",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Search Places",
         "tags": [
           "databases"
         ]

@@ -36,6 +36,7 @@ from syna.databases import (
     csvio,
     forms,
     merging,
+    places,
     presets,
     rows,
     service,
@@ -1265,6 +1266,8 @@ VALUES_HELP = (
     "of them; date: an ISO date or date-time, or {start, end}, where a time without an offset "
     "is in the time zone of the workspace; person: a list of user ids "
     "(from list_members) or unambiguous display names in the workspace; "
+    'place: "Name (latitude, longitude)", or a name alone, which no map shows until '
+    "find_place gives its coordinates; "
     "files: a list of attachment ids (attachment_id from upload_file or the PUT to a link "
     'from create_upload_link), for example {"Files": ["<attachment_id>"]}; '
     "relation: a list of row ids of the related database; page: a list of ids of pages (not "
@@ -2192,6 +2195,29 @@ async def add_property(call: Call, args: AddProperty) -> Outcome:
     return await _property_outcome(call, found, prop.id, "Added")
 
 
+class FindPlace(Arguments):
+    database_id: Id
+    query: str = Field(min_length=2, max_length=300, description="An address or a name.")
+
+
+@tool(
+    "find_place",
+    FindPlace,
+    target="database",
+    description=(
+        "Look up where an address is, for a place property of a database you can edit. Write "
+        "the value it gives, 'Name (latitude, longitude)', with create_rows or update_rows: "
+        "the row then shows on the map views. The text searched is sent to the instance's "
+        "address service, OpenStreetMap unless the operator chose another."
+    ),
+)
+async def find_place(call: Call, args: FindPlace) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    matches = await places.search(call.session, found, args.query.strip(), release=False)
+    values = [f"{item.name} ({item.lat:.5f}, {item.lng:.5f})" for item in matches]
+    return Outcome({"places": values}, "\n".join(values) or "Nothing found by that name.")
+
+
 class FillProperty(Arguments):
     database_id: Id
     property: PropertyRef
@@ -2492,7 +2518,8 @@ VIEW_CONFIG_HELP = (
     "group_order and hidden_groups: group keys; hide_empty_groups: true or false; "
     "show_empty_no_value: true or false (default false); "
     "row_limit: 10, 25 (default), 50, 100 or null for all rows in tables and lists; "
-    "date_property: the date of calendars and timelines; cover: what a gallery card shows "
+    "date_property: the date of calendars and timelines; place_property: the place that puts "
+    "each row on a map; cover: what a gallery card shows "
     '("page_cover" for the cover of each row, "body" or a files property); card_size: small, '
     "medium or large; wrap_cells: true or false; property_widths: {property: pixels}; "
     "calculations: {property: function} as in calculate_database (replaces them all); "
@@ -2523,6 +2550,7 @@ def _view_config(config: Mapping[str, Any], schema: Schema) -> dict[str, Any]:
     for key in (
         "group_by",
         "date_property",
+        "place_property",
         "cover",
         "frozen",
         "subgroup_by",

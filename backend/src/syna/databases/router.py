@@ -20,6 +20,7 @@ from syna.databases import (
     csvio,
     formula,
     merging,
+    places,
     presets,
     rows,
     service,
@@ -100,6 +101,7 @@ from syna.databases.schemas import (
     DatabaseViewMove,
     DatabaseViewOut,
     DatabaseViewUpdate,
+    PlaceFound,
     SpreadsheetHistoryResult,
     SpreadsheetResult,
     SpreadsheetWrite,
@@ -455,6 +457,18 @@ async def move_database_property(
     prop = await service.move_property(session, found, property_id, payload.before_id)
     await session.commit()
     return await _property(session, found, prop)
+
+
+@router.get("/databases/{database_id}/places")
+async def search_places(
+    query: Annotated[str, Query(min_length=2, max_length=300)],
+    found: EditableDatabase,
+    session: SessionDep,
+    language: Annotated[str, Query(pattern=r"^[a-z]{2}(-[A-Za-z]{2})?$")] = "en",
+) -> list[PlaceFound]:
+    """Look an address up, to write it in a place property with its coordinates."""
+    matches = await places.search(session, found, query.strip(), language)
+    return [PlaceFound(name=item.name, lat=item.lat, lng=item.lng) for item in matches]
 
 
 @router.post("/databases/{database_id}/properties/{property_id}/fill", status_code=202)

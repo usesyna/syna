@@ -1179,7 +1179,7 @@ class Computer:
         kind = prop.type
         if kind is T.TITLE:
             return row.title
-        if kind in (T.TEXT, T.URL, T.EMAIL, T.PHONE):
+        if kind in (T.TEXT, T.URL, T.EMAIL, T.PHONE, T.PLACE):
             return stored or None
         if kind is T.NUMBER:
             return float(stored) if stored is not None else None

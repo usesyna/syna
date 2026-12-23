@@ -22,6 +22,7 @@ from syna.auth.schemas import (
     IdentityProviderOut,
     IdentityProviderUpdate,
 )
+from syna.config import get_settings as get_config
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.extensions import registry
@@ -44,6 +45,25 @@ class AuthProviderOut(BaseModel):
     key: str
     label: str
     kind: Literal["password", "redirect"]
+
+
+class MapsInfo(BaseModel):
+    """What draws the maps of databases, or that there are none."""
+
+    tiles_url: str = Field(description="The images, with {z}, {x} and {y} to fill in.")
+    attribution: str
+    search: bool = Field(description="Whether an address can be looked up.")
+
+    @classmethod
+    def configured(cls) -> "MapsInfo | None":
+        config = get_config()
+        if not config.map_tiles_url.strip():
+            return None
+        return cls(
+            tiles_url=config.map_tiles_url.strip(),
+            attribution=config.map_attribution,
+            search=bool(config.geocoder_url.strip()),
+        )
 
 
 class InstanceInfo(BaseModel):
@@ -79,6 +99,8 @@ class InstanceInfo(BaseModel):
         description="Whether Ask Syna may answer in agent mode: the instance admin can switch "
         "it off (`ask_agent_mode` of the instance settings)."
     )
+    # Null for who is signed out, and on an instance without maps.
+    maps: MapsInfo | None = None
 
 
 class InstanceUser(BaseModel):
@@ -148,6 +170,7 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
             await _can_create_workspace(session, principal) if principal is not None else None
         ),
         ask_agent_mode=settings.ask_agent_mode,
+        maps=MapsInfo.configured() if authenticated else None,
     )
 
 

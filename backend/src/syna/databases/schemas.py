@@ -203,6 +203,12 @@ class DatabasePropertyMove(BaseModel):
     before_id: str | None = Field(description="Null places the property last.")
 
 
+class PlaceFound(BaseModel):
+    name: str
+    lat: float
+    lng: float
+
+
 class DatabasePropertyFill(BaseModel):
     """Rows whose value the model writes from the instructions of the property."""
 

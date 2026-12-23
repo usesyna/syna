@@ -52,6 +52,7 @@ class PropertyType(enum.StrEnum):
     URL = "url"
     EMAIL = "email"
     PHONE = "phone"
+    PLACE = "place"
     PERSON = "person"
     FILES = "files"
     RELATION = "relation"
@@ -79,6 +80,7 @@ STORED = frozenset(
         T.URL,
         T.EMAIL,
         T.PHONE,
+        T.PLACE,
         T.PERSON,
         T.FILES,
         T.RELATION,
@@ -93,7 +95,7 @@ OPTION_TYPES = frozenset({T.SELECT, T.MULTI_SELECT, T.STATUS})
 # Lists of ids; reference types point at content with its own access.
 LIST_TYPES = frozenset({T.MULTI_SELECT, T.PERSON, T.FILES, T.RELATION, T.PAGE})
 REFERENCE_TYPES = frozenset({T.FILES, T.RELATION, T.PAGE})
-TEXT_TYPES = frozenset({T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE})
+TEXT_TYPES = frozenset({T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE, T.PLACE})
 
 COLORS = ("default", "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red")
 NUMBER_FORMATS = (
@@ -509,6 +511,12 @@ def _clean_own_config(
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _PHONE = re.compile(r"\+?[0-9 ().\-/]{3,40}( ?(ext|x)\.? ?[0-9]{1,6})?")
 _URL_SCHEMES = ("http", "https", "mailto", "tel", "ftp")
+# A place as it is stored, or coordinates alone, with or without the parentheses.
+_NUMBER = r"[+-]?\d{1,3}(?:\.\d{1,15})?"
+_PLACE = re.compile(
+    rf"(?P<name>.*?)(?:^|(?<=\s))(?P<open>\()?(?P<lat>{_NUMBER}), ?(?P<lng>{_NUMBER})(?(open)\))"
+)
+MAX_PLACE = 300
 _UUID = re.compile(r"[0-9a-fA-F]{8}-?([0-9a-fA-F]{4}-?){3}[0-9a-fA-F]{12}")
 # A page as an export writes it, "Title (id)": the id, closing the title, before the next.
 _PAGE_REFERENCE = re.compile(
@@ -575,6 +583,27 @@ def _id_list(prop: Property, value: Any, limit: int | None) -> list[str]:
     return [str(uuid.UUID(item)) for item in unique]
 
 
+def split_place(text: str) -> tuple[str, float | None, float | None]:
+    """The name of a place and where it is, from ``Name (latitude, longitude)``."""
+    if (found := _PLACE.fullmatch(text)) is None:
+        return text, None, None
+    return found["name"].strip(), float(found["lat"]), float(found["lng"])
+
+
+def clean_place(prop: Property, text: str) -> str:
+    """``Name (45.07030, 7.68690)``: a place is text, which every filter, form and export
+    reads, with its coordinates at the end once they are known."""
+    name, lat, lng = split_place(" ".join(text.split()))
+    if len(name) > MAX_PLACE:
+        raise invalid(f"{prop.name}: the name of a place has at most {MAX_PLACE} characters")
+    if lat is None or lng is None:
+        return name
+    if not -90 <= lat <= 90 or not -180 <= lng <= 180:
+        raise invalid(f"{prop.name}: latitude goes from -90 to 90, longitude from -180 to 180")
+    where = f"({lat:.5f}, {lng:.5f})"
+    return f"{name} {where}" if name else where
+
+
 def clean_value(prop: Property, value: Any, *, stored: bool = False) -> Any:
     """The stored form of a value written by a client; ``None`` means empty.
 
@@ -587,7 +616,7 @@ def clean_value(prop: Property, value: Any, *, stored: bool = False) -> Any:
         raise invalid(f"{prop.name} is computed and cannot be written")
     if value is None:
         return [] if kind in LIST_TYPES else None
-    if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE):
+    if kind in TEXT_TYPES:
         if not isinstance(value, str):
             raise invalid(f"{prop.name}: expected text")
         text = value.replace("\x00", "")
@@ -601,6 +630,8 @@ def clean_value(prop: Property, value: Any, *, stored: bool = False) -> Any:
         text = text.strip()
         if not text:
             return None
+        if kind is T.PLACE:
+            return clean_place(prop, text)
         if kind is T.URL:
             if len(text) > MAX_URL_LENGTH or re.search(r"\s", text):
                 raise invalid(f"{prop.name}: not a valid link")
@@ -660,7 +691,7 @@ def fits(prop: Property, value: Any) -> bool:
     kind = prop.type
     if value is None or kind not in STORED:
         return True
-    if kind in (T.TEXT, T.URL, T.EMAIL, T.PHONE, T.SELECT, T.STATUS):
+    if kind in (T.TEXT, T.URL, T.EMAIL, T.PHONE, T.PLACE, T.SELECT, T.STATUS):
         return isinstance(value, str)
     if kind is T.NUMBER:
         return isinstance(value, int | float) and not isinstance(value, bool)
@@ -846,7 +877,7 @@ def parse_text(
         ids = list(dict.fromkeys(item for item in found if item is not None))
         return ids, len(ids) == len(parts)
     try:
-        if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE):
+        if kind in TEXT_TYPES:
             return clean_value(prop, text), True
         if kind is T.NUMBER:
             cleaned = re.sub(r"[\s,$€£¥%]", "", text)

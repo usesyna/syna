@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:5180"
     # Time zone (`Europe/Rome`) of the workspaces that have not chosen their own.
     default_time_zone: str = "UTC"
+    # Images of the maps, read by the browser of whoever opens one. Empty: no maps.
+    map_tiles_url: str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    map_attribution: str = "© OpenStreetMap contributors"
+    # Where an address is looked up when a person asks (Nominatim or compatible). Empty: never.
+    geocoder_url: str = "https://nominatim.openstreetmap.org/search"
     # Protects first-time setup. When empty, a token is generated and logged at startup.
     setup_token: SecretStr | None = None
     session_lifetime_days: int = Field(default=30, gt=0)

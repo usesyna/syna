@@ -149,6 +149,7 @@ OPERATORS: dict[PropertyType, tuple[str, ...]] = {
     T.URL: _TEXT_OPS,
     T.EMAIL: _TEXT_OPS,
     T.PHONE: _TEXT_OPS,
+    T.PLACE: _TEXT_OPS,
     T.NUMBER: _NUMBER_OPS,
     T.UNIQUE_ID: _NUMBER_OPS,
     T.SELECT: _OPTION_OPS,
@@ -265,7 +266,7 @@ def _filter_value(prop: Property, operator: str, value: Any) -> Any:
     kind = prop.type
     if operator in ("is_empty", "is_not_empty"):
         return None
-    if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE):
+    if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE, T.PLACE):
         if not isinstance(value, str) or len(value) > 1000:
             raise invalid(f"{prop.name}: expected text")
         return value
@@ -771,7 +772,7 @@ def _leaf(leaf: Mapping[str, Any], ctx: _Context) -> ColumnElement[bool]:
     if kind is T.SUB_PAGES:
         has_children = _subpages(ctx.reader, 1).exists()
         return not_(has_children) if operator == "is_empty" else has_children
-    if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE):
+    if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE, T.PLACE):
         column = Page.title if kind is T.TITLE else stored.astext
         empty = or_(column.is_(None), column == "")
         if operator in ("is_empty", "is_not_empty"):
@@ -1048,7 +1049,7 @@ def _sort_keys(
             continue
         if kind is T.TITLE:
             expression, type_ = func.lower(Page.title), String()
-        elif kind in (T.TEXT, T.URL, T.EMAIL, T.PHONE):
+        elif kind in (T.TEXT, T.URL, T.EMAIL, T.PHONE, T.PLACE):
             expression, type_ = func.lower(stored.astext), String()
         elif kind is T.NUMBER:
             expression, type_ = _number(prop), Double()

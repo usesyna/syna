@@ -16,6 +16,7 @@ an update replaces only the keys it names:
   ``hide_empty_groups``: leave out named groups without rows;
   ``show_empty_no_value``: include the empty group without a value.
 * ``date_property``: the date shown by calendars and timelines.
+* ``place_property``: the place that puts each row on a map.
 * ``cover``: what a gallery card shows: ``"page_cover"`` (the cover of the row's page),
   ``"body"``, a files property, or null.
 * ``card_size``: ``small``, ``medium`` or ``large``; ``wrap_cells``: a boolean.
@@ -100,6 +101,7 @@ _DEFAULTS: dict[str, Any] = {
     "hide_empty_groups": False,
     "show_empty_no_value": False,
     "date_property": None,
+    "place_property": None,
     "cover": None,
     "card_size": "medium",
     "wrap_cells": False,
@@ -231,7 +233,7 @@ def _merge_sorts(
 def _prune_config(config: dict[str, Any], missing: Callable[[str], bool]) -> dict[str, Any]:
     """Remove references to selected properties while keeping the other options and their order."""
     clean = config.copy()
-    for key in ("group_by", "date_property", "cover"):
+    for key in ("group_by", "date_property", "place_property", "cover"):
         if (
             (property_id := config.get(key))
             and (key != "cover" or property_id not in COVER_SOURCES)
@@ -722,6 +724,8 @@ def clean_config(
             value = _keys(value, key)
         elif key == "date_property":
             value = _property(schema, value, _DATE_TYPES, "date_property")
+        elif key == "place_property":
+            value = _property(schema, value, frozenset({T.PLACE}), "place_property")
         elif key == "cover":
             if value not in COVER_SOURCES:
                 value = _property(schema, value, frozenset({T.FILES}), "cover")
