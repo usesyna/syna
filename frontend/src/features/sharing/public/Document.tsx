@@ -7,6 +7,7 @@ import { iconSm, iconXs } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import { calloutLook } from '@/features/pages/calloutLook'
 import type { Schemas } from '@/api/client'
+import { DateChip } from '@/features/pages/editor/DateMention'
 import { Formula } from '@/features/pages/editor/MathBlock'
 import { Outline } from '@/features/pages/editor/OutlineBlocks'
 import { BookmarkCard, EmbedFrame } from '@/features/pages/editor/WebBlocks'
@@ -505,6 +506,8 @@ function Inline({ node, context }: { node: DocNode; context: RenderContext }) {
     }
     case 'hardBreak':
       return <br />
+    case 'dateMention':
+      return <DateChip date={str(node.attrs?.date)} />
     case 'pageMention': {
       const id = str(node.attrs?.pageId)
       const href = context.pageHref(id)

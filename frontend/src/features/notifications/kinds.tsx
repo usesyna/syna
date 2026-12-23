@@ -33,6 +33,7 @@ export const KNOWN = [
   'page_made_private',
   'scheduled_message_failed',
   'page_verification_expired',
+  'page_date',
   'database_form_submission',
   'meeting_prep',
 ] as const
@@ -60,6 +61,7 @@ const ICONS: Record<KnownKind | 'other', LucideIcon> = {
   page_made_private: MessageSquare,
   scheduled_message_failed: AlertTriangle,
   page_verification_expired: Clock3,
+  page_date: CalendarClock,
   database_form_submission: Check,
   meeting_prep: CalendarClock,
   other: MessageSquare,

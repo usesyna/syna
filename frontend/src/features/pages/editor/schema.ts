@@ -11,6 +11,7 @@ import { childPagesBlockSpec } from './ChildPagesBlock'
 import { mathBlockSpec } from './MathBlock'
 import { breadcrumbBlockSpec, tableOfContentsBlockSpec } from './OutlineBlocks'
 import { bookmarkBlockSpec, embedBlockSpec } from './WebBlocks'
+import { dateMention } from './DateMention'
 import { filePreviewKeys, pageFileBlockSpec } from './PageFileBlock'
 import { memoryCitation, pageMention, userMention } from './referenceSpecs'
 
@@ -81,7 +82,13 @@ export const pageSchema = withMultiColumn(
       // A synced block, by id: its content is read for each reader (see features/syncedBlocks).
       syncedBlock: syncedBlockSpec(),
     },
-    inlineContentSpecs: { ...defaultInlineContentSpecs, memoryCitation, pageMention, userMention },
+    inlineContentSpecs: {
+      ...defaultInlineContentSpecs,
+      memoryCitation,
+      pageMention,
+      userMention,
+      dateMention,
+    },
   }),
 )
 

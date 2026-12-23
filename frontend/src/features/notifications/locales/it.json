@@ -192,7 +192,9 @@
     "assigned_row_due": "Una tua attività è in scadenza",
     "assigned_row_due_place": "«{{place}}» è in scadenza",
     "meeting_prep": "La preparazione della riunione è pronta",
-    "meeting_prep_place": "La preparazione di «{{place}}» è pronta: la riunione inizia a breve"
+    "meeting_prep_place": "La preparazione di «{{place}}» è pronta: la riunione inizia a breve",
+    "page_date": "Promemoria di una data in una pagina",
+    "page_date_place": "Promemoria da «{{place}}»"
   },
   "unsubscribe": {
     "documentTitle": "Notifiche via email",

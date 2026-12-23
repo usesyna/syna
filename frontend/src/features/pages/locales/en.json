@@ -671,5 +671,16 @@
   "breadcrumb": {
     "label": "Path of the page",
     "help": "The pages above this one"
+  },
+  "date": {
+    "group": "Dates",
+    "withReminder": "Reminds you",
+    "plain": "Date",
+    "change": "Change the date: {{date}}",
+    "day": "Day",
+    "time": "Time",
+    "remindMe": "Remind me",
+    "remindOther": "Remind {{name}}",
+    "save": "Save"
   }
 }

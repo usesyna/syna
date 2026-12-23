@@ -671,5 +671,16 @@
   "breadcrumb": {
     "label": "Percorso della pagina",
     "help": "Le pagine sopra questa"
+  },
+  "date": {
+    "group": "Date",
+    "withReminder": "Con promemoria per te",
+    "plain": "Data",
+    "change": "Cambia la data: {{date}}",
+    "day": "Giorno",
+    "time": "Ora",
+    "remindMe": "Ricordamelo",
+    "remindOther": "Ricordalo a {{name}}",
+    "save": "Salva"
   }
 }

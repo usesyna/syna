@@ -192,7 +192,9 @@
     "assigned_row_due": "An assigned task is due",
     "assigned_row_due_place": "“{{place}}” is due",
     "meeting_prep": "Your meeting prep is ready",
-    "meeting_prep_place": "Prep for “{{place}}” is ready: the meeting starts soon"
+    "meeting_prep_place": "Prep for “{{place}}” is ready: the meeting starts soon",
+    "page_date": "Reminder of a date in a page",
+    "page_date_place": "Reminder from “{{place}}”"
   },
   "unsubscribe": {
     "documentTitle": "Email notifications",

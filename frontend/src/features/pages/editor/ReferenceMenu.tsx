@@ -1,4 +1,5 @@
-import { UserRound } from 'lucide-react'
+import { BellRing, CalendarDays, UserRound } from 'lucide-react'
+import { useMe } from '@/api/hooks'
 import { useMembers } from '@/features/people/api'
 import { SuggestionMenu } from '@blocknote/core/extensions'
 import { SuggestionMenuController, useBlockNoteEditor, useExtensionState } from '@blocknote/react'
@@ -21,6 +22,7 @@ import { PageIcon } from '../PageIcon'
 import { recentPageIds } from '../recent'
 import { useReferences } from './references'
 import type { PageEditor } from './schema'
+import { dateLabel, typedDates } from './typedDates'
 
 export type PickerMode = 'all' | 'memory' | 'page'
 
@@ -45,12 +47,14 @@ export function openReferencePicker(editor: PageEditor, next: Exclude<PickerMode
 
 interface ReferenceItem extends DefaultReactSuggestionItem {
   key: string
-  target: 'page' | 'memory' | 'person'
+  target: 'page' | 'memory' | 'person' | 'date'
   id: string
   kind?: MemoryKind
   sourceType?: string
   itemType?: string
   projectId?: string
+  /** Who a date reminds. */
+  remind?: string
   /** Where the server says it lives, for results; recent pages use the project list. */
   place?: string
   levelRank?: number
@@ -89,12 +93,36 @@ export function personReferences(
     }))
 }
 
+/** The dates a text stands for; with an hour, first the one that reminds who writes it. */
+export function dateReferences(
+  text: string,
+  me: string | undefined,
+  language: string,
+  t: (key: 'date.group' | 'date.withReminder' | 'date.plain') => string,
+  now = new Date(),
+): ReferenceItem[] {
+  return typedDates(text, now).flatMap((date) => {
+    const coming = date.includes('T') && new Date(date) > now
+    return (coming && me ? [me, ''] : ['']).map((remind) => ({
+      key: `date-${date}-${remind}`,
+      target: 'date' as const,
+      id: date,
+      title: dateLabel(date, language, now),
+      remind,
+      place: remind ? t('date.withReminder') : t('date.plain'),
+      group: t('date.group'),
+      onItemClick: () => {},
+    }))
+  })
+}
+
 /**
  * The "@" picker: pages and memories whose title starts like what is typed,
  * inserted as a page mention or a memory citation. Two keystrokes to a citation.
  */
 export function ReferenceMenu() {
-  const { t } = useTranslation('pages')
+  const { t, i18n } = useTranslation('pages')
+  const me = useMe().data?.user.id
   const editor = useBlockNoteEditor() as unknown as PageEditor
   const references = useReferences()
   const queryClient = useQueryClient()
@@ -151,6 +179,7 @@ export function ReferenceMenu() {
         mode === 'memory' ? MEMORY_KINDS : mode === 'page' ? ['page' as const] : undefined
       const people =
         mode === 'all' ? personReferences(members ?? [], text, t('references.people')) : []
+      const dates = mode === 'all' ? dateReferences(text, me, i18n.language, t) : []
       try {
         const found = await suggest({ q: text, workspaceId: workspace.id, kinds, limit: 8 })
         const items: ReferenceItem[] = found
@@ -186,19 +215,27 @@ export function ReferenceMenu() {
           )
         // Pages first, then memories, keeping the order of relevance inside each.
         return [
+          ...dates,
           ...people,
           ...items.filter((item) => item.target === 'page'),
           ...items.filter((item) => item.target === 'memory'),
         ]
       } catch {
-        return people
+        return [...dates, ...people]
       }
     },
-    [workspace, references, queryClient, members, t],
+    [workspace, references, queryClient, members, me, i18n.language, t],
   )
 
   const insert = useCallback(
     (item: ReferenceItem) => {
+      if (item.target === 'date') {
+        editor.insertInlineContent([
+          { type: 'dateMention', props: { date: item.id, remind: item.remind ?? '' } },
+          ' ',
+        ])
+        return
+      }
       if (item.target === 'person') {
         editor.insertInlineContent([{ type: 'userMention', props: { userId: item.id } }, ' '])
         return
@@ -288,7 +325,13 @@ function ReferenceList({
                   index === selected ? 'bg-glass-accent' : 'hover:bg-glass-hover',
                 )}
               >
-                {item.target === 'person' ? (
+                {item.target === 'date' ? (
+                  item.remind ? (
+                    <BellRing aria-hidden className={iconSm} />
+                  ) : (
+                    <CalendarDays aria-hidden className={iconSm} />
+                  )
+                ) : item.target === 'person' ? (
                   <UserRound aria-hidden className={iconSm} />
                 ) : item.target === 'page' ? (
                   <PageIcon
