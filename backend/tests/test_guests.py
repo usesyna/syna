@@ -105,6 +105,9 @@ NOT_FOR_GUESTS = {
     ("DELETE", "/conversations/{conversation_id}/bots/{bot_id}"),
     ("GET", "/conversations/{conversation_id}/webhooks"),
     ("POST", "/conversations/{conversation_id}/webhooks"),
+    # They take a message out of the conversation.
+    ("POST", "/messages/{message_id}/forward"),
+    ("POST", "/messages/{message_id}/rows"),
 }
 
 
