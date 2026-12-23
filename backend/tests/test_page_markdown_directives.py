@@ -532,3 +532,34 @@ def test_an_image_beside_text_stays_an_image_however_often_it_is_written_back(wr
     again = mcp_content.from_markdown(once, [readable])
     assert json.dumps(again).count('"type": "image"') == 1
     assert mcp_content.to_markdown(copy.deepcopy(again), {}, {}) == once
+
+
+def test_blocks_of_the_page_and_of_the_web_round_trip() -> None:
+    round_trip(
+        container({"type": "tableOfContents"}),
+        container({"type": "breadcrumb"}),
+        container({"type": "math", "attrs": {"expression": "\\frac{a}{b}\n+ 1"}}),
+        container({"type": "embed", "attrs": {"url": "https://youtu.be/abc"}}),
+        container(
+            {
+                "type": "bookmark",
+                "attrs": {
+                    "url": "https://example.org/a_b",
+                    "title": "A *page*",
+                    "description": "What it says",
+                    "site": "",
+                },
+            }
+        ),
+        markdown=":::table-of-contents\n:::\n\n:::breadcrumb\n:::\n\n"
+        "```math\n\\frac{a}{b}\n+ 1\n```\n\n"
+        ":::embed\n[https://youtu.be/abc](https://youtu.be/abc)\n:::\n\n"
+        ":::bookmark\n[A \\*page\\*](https://example.org/a_b)\n\nWhat it says\n:::\n",
+    )
+
+
+def test_only_a_secure_link_becomes_a_block_of_the_web() -> None:
+    assert kinds(":::embed\nhttps://youtu.be/abc\n:::") == ["embed"]
+    assert kinds(":::embed\n[x](javascript:alert)\n:::") == ["paragraph"]
+    assert kinds(":::bookmark\n[x](http://example.org)\n:::") == ["paragraph"]
+    assert kinds(":::bookmark\nTwo https://a.org links\n:::") == ["paragraph"]

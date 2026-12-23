@@ -328,6 +328,14 @@ async def _cached_or_fetched(url: str) -> dict[str, str | None] | None:
     return found
 
 
+async def of_link(url: str) -> dict[str, str | None] | None:
+    """What the page at an address says of itself, for a card in a page; None when the address
+    is not one to read or gave nothing."""
+    if len(url) > MAX_URL_LENGTH or urlsplit(url).scheme.lower() != "https" or _is_internal(url):
+        return None
+    return await _cached_or_fetched(url)
+
+
 # --- Messages ---------------------------------------------------------------
 
 

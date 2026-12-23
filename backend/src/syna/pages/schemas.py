@@ -548,3 +548,15 @@ class PagePrivacyPreview(BaseModel):
     preview_token: str
     gained: list[PageAudienceMember]
     lost: list[PageAudienceMember]
+
+
+class LinkPreviewRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+
+
+class LinkPreviewOut(BaseModel):
+    """What a page of the web says of itself; all null when it could not be read."""
+
+    title: str | None = None
+    description: str | None = None
+    site_name: str | None = None

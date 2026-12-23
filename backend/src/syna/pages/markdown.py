@@ -61,6 +61,11 @@ directive, an image only when it has a caption or such a setting; the target goe
 image resolver. A directive that does not parse (an unknown name, no closing line, fewer than
 two columns) leaves its blocks in the page as plain blocks.
 
+``:::table-of-contents`` and ``:::breadcrumb`` hold nothing, like ``:::child-pages``.
+``:::embed`` and ``:::bookmark`` hold one link of the web: the first shows it in the page
+(a video, a map, a file of Figma or Drive), the second as a card with its title and, in a
+second paragraph, its description. A formula is a fenced block of language ``math``, in LaTeX.
+
 Markdown is untrusted input: raw HTML is kept as text, link and image targets go
 through resolvers, and only ``http``, ``https``, ``mailto`` and relative
 targets are kept by default.
@@ -104,6 +109,16 @@ COLUMN = "column"
 TOGGLE = "toggleListItem"
 CALLOUT = "callout"
 CHILD_PAGES = "childPages"
+# Blocks that hold nothing and are read from the page around them, by the name of their directive.
+_EMPTY_DIRECTIVES = {
+    "child-pages": CHILD_PAGES,
+    "table-of-contents": "tableOfContents",
+    "breadcrumb": "breadcrumb",
+}
+_EMPTY_BLOCKS = {kind: name for name, kind in _EMPTY_DIRECTIVES.items()}
+# Blocks that show an address of the web: played in the page, or as a card.
+_WEB_BLOCKS = ("embed", "bookmark")
+MATH = "math"
 CALLOUT_TONES = ("note", "decision", "warning")
 # An icon and a colour of its own: both empty (the default) follow the tone.
 CALLOUT_ICONS = ("note", "flag", "alert", "idea", "info", "check", "star", "question")
@@ -128,7 +143,8 @@ _BLOCK_ATTRIBUTES = {"backgroundColor": "default", "textColor": "default", "text
 _SAFE_SCHEMES = ("http:", "https:", "mailto:")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 _DIRECTIVE_OPEN = re.compile(
-    r"^(:{3,})[ \t]*(paragraph|toggle|callout|columns|column|child-pages|image|file)"
+    r"^(:{3,})[ \t]*(paragraph|toggle|callout|columns|column|child-pages"
+    r"|table-of-contents|breadcrumb|image|file|embed|bookmark)"
     r"((?:[ \t]+[a-z]+(?:=[\w.+-]+)?)*)[ \t]*$"
 )
 _DIRECTIVE_CLOSE = re.compile(r"^(:{3,})[ \t]*$")
@@ -210,8 +226,8 @@ def _directive_rule(state: StateBlock, start: int, end: int, silent: bool) -> bo
     opening = _DIRECTIVE_OPEN.match(first)
     if opening is None:
         return False
-    if opening.group(2) == "child-pages":
-        return _child_pages_rule(state, start, end, silent, len(opening.group(1)))
+    if opening.group(2) in _EMPTY_DIRECTIVES:
+        return _empty_rule(state, start, end, silent, opening)
     closing = None
     for line in range(start + 1, end):
         begin, stop = state.bMarks[line] + state.tShift[line], state.eMarks[line]
@@ -245,21 +261,24 @@ def _directive_rule(state: StateBlock, start: int, end: int, silent: bool) -> bo
     return True
 
 
-def _child_pages_rule(state: StateBlock, start: int, end: int, silent: bool, colons: int) -> bool:
-    """``:::child-pages``, a directive that holds nothing: alone on its line, or followed by
+def _empty_rule(
+    state: StateBlock, start: int, end: int, silent: bool, opening: re.Match[str]
+) -> bool:
+    """``:::child-pages`` or another directive that holds nothing: alone on its line, or followed by
     a closing line of the same number of colons."""
     last = start
     if start + 1 < end:
         begin, stop = state.bMarks[start + 1] + state.tShift[start + 1], state.eMarks[start + 1]
         match = _DIRECTIVE_CLOSE.match(state.src[begin:stop])
-        if match and len(match.group(1)) == colons and state.sCount[start + 1] >= state.blkIndent:
+        same = match is not None and len(match.group(1)) == len(opening.group(1))
+        if same and state.sCount[start + 1] >= state.blkIndent:
             last = start + 1
     if silent:
         return True
     token = state.push("directive_open", "div", 1)
     token.block = True
     token.map = [start, last]
-    token.meta = {"name": "child-pages", "attributes": {}}
+    token.meta = {"name": opening.group(2), "attributes": {}}
     state.push("directive_close", "div", -1).block = True
     state.line = last + 1
     return True
@@ -441,6 +460,8 @@ class _Converter:
         if kind in ("fence", "code_block"):
             language = (node.info or "").strip().split(" ")[0] if kind == "fence" else ""
             code = node.content.removesuffix("\n")
+            if language == MATH:
+                return [_container({"type": MATH, "attrs": {"expression": code.strip()}})]
             content = [{"type": "text", "text": code}] if code else None
             block: Json = {"type": "codeBlock", "attrs": {"language": language or "text"}}
             if content:
@@ -459,8 +480,11 @@ class _Converter:
     def _directive(self, node: SyntaxTreeNode) -> list[Json]:
         name, attributes = node.meta["name"], node.meta["attributes"]
         children = list(node.children)
-        if name == "child-pages":
-            return [_container({"type": CHILD_PAGES})]
+        if name in _EMPTY_DIRECTIVES:
+            return [_container({"type": _EMPTY_DIRECTIVES[name]})]
+        if name in _WEB_BLOCKS:
+            web = self._web(name, children)
+            return [_container(web)] if web is not None else self.blocks(children)
         if name in ("image", "file"):
             media = self._media(name, attributes, children)
             return [_container(media)] if media is not None else self.blocks(children)
@@ -487,6 +511,30 @@ class _Converter:
             return [self._columns(children)]
         # A column outside columns, or columns that cannot be: their blocks stay.
         return self.blocks(children)
+
+    def _web(self, kind: str, children: list[SyntaxTreeNode]) -> Json | None:
+        """The block of ``:::embed`` or ``:::bookmark``: a link of the web alone in its first
+        paragraph (a bookmark is titled after it) and, for a bookmark, a second one that
+        describes the page."""
+        if not 1 <= len(children) <= 2 or any(child.type != "paragraph" for child in children):
+            return None
+        first, *rest = (self.inline(c.children[0]) if c.children else [] for c in children)
+        found = _strip_breaks(_merge(first))
+        if len(found) != 1 or found[0]["type"] != "text":
+            return None
+        text = found[0]["text"].strip()
+        links = [m for m in found[0].get("marks") or [] if m["type"] == "link"]
+        url = links[0]["attrs"]["href"] if links else text
+        if not url.lower().startswith("https://"):
+            return None
+        if kind == "embed":
+            return {"type": kind, "attrs": {"url": url}}
+        about = "".join(node.get("text", " ") for node in (self._flatten(rest[0]) if rest else []))
+        title = "" if text == url else text
+        return {
+            "type": kind,
+            "attrs": {"url": url, "title": title, "description": about.strip(), "site": ""},
+        }
 
     def _media(
         self, kind: str, attributes: dict[str, str], children: list[SyntaxTreeNode]
@@ -928,6 +976,21 @@ def _block_markdown(block: Json, number: int, directives: bool = False) -> tuple
         return f"[{_escape(name)}]({_destination(attrs.get('url'))})", 0
     if kind == "divider":
         return "---", 0
+    if kind == MATH:
+        expression = str(attrs.get("expression") or "").strip()
+        fence = "`" * max(3, max((len(r) for r in re.findall(r"`+", expression)), default=0) + 1)
+        return (f"{fence}{MATH}\n{expression}\n{fence}" if expression else ""), 0
+    if kind in _WEB_BLOCKS:
+        url = str(attrs.get("url") or "")
+        if not url:
+            return "", 0
+        title = " ".join(str(attrs.get("title") or "").split())
+        about = " ".join(str(attrs.get("description") or "").split())
+        line = f"[{_escape(title or url)}]({_destination(url)})"
+        if not directives:
+            return line, 0
+        body = f"{line}\n\n{_escape_line_starts(_escape(about))}" if about else line
+        return _directive_markdown(kind, body), 0
     if kind in _EMBEDS:
         # Only the address: whether the reader may see the title is not known here.
         attribute, label, prefix = _EMBEDS[kind]
@@ -1016,11 +1079,12 @@ def _text_directive(block: Json, nested: Json | None) -> str:
     return _directive_markdown(" ".join(header), body)
 
 
-def _child_pages_markdown(nested: Json | None, directives: bool) -> str:
-    """The block that lists the sub-pages: a directive of its own, or nothing when directives
-    are not written. Blocks nested under it come after it, at the same level."""
+def _empty_markdown(kind: str, nested: Json | None, directives: bool) -> str:
+    """A block that holds nothing, such as the list of sub-pages: a directive of its
+    own, or nothing when directives are not written. Blocks nested under it come after it,
+    at the same level."""
     inner = _group_markdown(nested, directives) if nested is not None else ""
-    text = _directive_markdown("child-pages", "") if directives else ""
+    text = _directive_markdown(_EMPTY_BLOCKS[kind], "") if directives else ""
     return "\n\n".join(part for part in (text, inner) if part)
 
 
@@ -1066,8 +1130,8 @@ def _group_markdown(
             continue
         kind = block.get("type")
         number = number + 1 if kind == "numberedListItem" and previous == kind else 1
-        if kind == CHILD_PAGES:
-            text = _child_pages_markdown(nested, directives)
+        if kind in _EMPTY_BLOCKS:
+            text = _empty_markdown(kind, nested, directives)
         elif directives and (kind in (TOGGLE, CALLOUT) or (kind == "paragraph" and nested)):
             text = _text_directive(block, nested)
         else:
@@ -1085,7 +1149,14 @@ def _group_markdown(
                         text = text.rstrip() + " " + _indent(inner, indent or 4).lstrip()
                     else:
                         text = text + separator + _indent(inner, indent or 4)
-        if not text.strip() and kind in ("paragraph", CHILD_PAGES, SYNCED_BLOCK, *_EMBEDS):
+        if not text.strip() and kind in (
+            "paragraph",
+            SYNCED_BLOCK,
+            MATH,
+            *_EMPTY_BLOCKS,
+            *_WEB_BLOCKS,
+            *_EMBEDS,
+        ):
             previous = kind
             if line is None:
                 continue

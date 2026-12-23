@@ -33,7 +33,10 @@ like any page.
 - `get_page` reads Markdown, `create_page` and `update_page` write it. Directives: \
 `:::toggle`, `:::callout` (`{CALLOUT_OPTIONS}`), `::::columns` holding `:::column` blocks \
 (`width=`), `:::child-pages`, `:::paragraph`, `:::file` and `:::image`, each closed by a line \
-of colons; one that holds others opens with more colons. Keep them when you write a page back.
+of colons; one that holds others opens with more colons. `:::table-of-contents` and \
+`:::breadcrumb` hold nothing; `:::embed` (YouTube, Vimeo, Loom, Figma, Google Drive, Docs, \
+Maps) and `:::bookmark` (a card, for any site) hold one https link; a formula is a fenced \
+`math` block in LaTeX. Keep them when you write a page back.
 - Cite a memory item with `[title](syna://memory/<id>)` and link a page with \
 `[title](syna://page/<id>)`.
 - Every `update_page` mode except `append` needs the `version` that `get_page` returns as \

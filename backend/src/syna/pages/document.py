@@ -188,6 +188,14 @@ cannot open is not listed and not counted. It is layout only: it adds nothing to
 text, the memory mirror, the references and the exports, and a public link shows in its
 place only the sub-pages the link serves.
 
+Blocks of the web and of the page
+---------------------------------
+Blocks without content, whose attributes are plain values: ``tableOfContents`` and
+``breadcrumb`` (none: they are drawn from the page around them), ``math {expression}``
+(LaTeX), ``embed {url, height}`` (a page of a known service, shown in a frame) and
+``bookmark {url, title, description, site}`` (a card with what the page said of itself when
+it was added). A public link shows them all but the breadcrumb.
+
 Columns
 -------
 A page can be laid out in columns (the editor's ``@blocknote/xl-multi-column``).

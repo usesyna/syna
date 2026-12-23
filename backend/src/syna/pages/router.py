@@ -26,6 +26,7 @@ from syna.memory.schemas import (
     SummaryOut,
     SummarySourcesUpdate,
 )
+from syna.messaging import previews
 from syna.pages import (
     document,
     duplicate,
@@ -42,6 +43,8 @@ from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision
 from syna.pages.move_history import MoveHistory
 from syna.pages.realtime import rooms
 from syna.pages.schemas import (
+    LinkPreviewOut,
+    LinkPreviewRequest,
     PageBacklink,
     PageContent,
     PageContentUpdate,
@@ -81,11 +84,16 @@ from syna.permissions import (
     require_project_role,
     require_workspace_role,
 )
+from syna.ratelimit import RateLimiter
 from syna.storage.router import _reject_oversized_body
 from syna.whiteboards import cards
-from syna.workspaces.models import Role
+from syna.workspaces.models import Role, Workspace
+from syna.workspaces.settings import get_settings as workspace_settings
 
 router = APIRouter(tags=["pages"])
+
+# Pages of the web a person has the server read for cards in pages.
+link_previews = RateLimiter(limit=30, window=60.0)
 
 
 def _page(
@@ -314,6 +322,30 @@ async def confirm_page_summary(
     await derivations.confirm(session, mirror, principal=principal, revision=payload.revision)
     await session.commit()
     return await _summary(session, principal, found.page.id)
+
+
+@router.post("/pages/{page_id}/link-preview", responses=errors.responses(403, 404, 429))
+async def preview_link(
+    payload: LinkPreviewRequest,
+    principal: SessionPrincipalDep,
+    found: Editable,
+    session: SessionDep,
+) -> LinkPreviewOut:
+    """The title and description of a page of the web, for its card in this page. Nothing is
+    read when the workspace turned link previews off."""
+    wait = link_previews.hit(str(principal.user_id))
+    if wait is not None:
+        raise ApiError(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "page.preview_rate_limited",
+            "Too many links in a short time: try again in a moment",
+            params={"retry_after": wait},
+            headers={"Retry-After": str(wait)},
+        )
+    workspace = await session.get_one(Workspace, found.page.workspace_id)
+    if not workspace_settings(workspace).link_previews:
+        return LinkPreviewOut()
+    return LinkPreviewOut(**(await previews.of_link(payload.url.strip()) or {}))
 
 
 @router.get("/pages/{page_id}/children")

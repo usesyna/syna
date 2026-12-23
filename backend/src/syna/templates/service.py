@@ -111,6 +111,8 @@ def _prune(
         "childPages",
     }:
         return {"type": "paragraph"}
+    if structure_only and kind in {"bookmark", "math"}:
+        return {"type": "paragraph"}
     result = node.copy()
     if kind == "checkListItem":
         result["attrs"] = {**attrs, "checked": False}

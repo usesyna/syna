@@ -111,6 +111,10 @@ NODE_TYPES = frozenset(
         "video",
         "audio",
         "file",
+        "tableOfContents",
+        "math",
+        "embed",
+        "bookmark",
         "text",
         "hardBreak",
         document.PAGE_MENTION,
@@ -237,6 +241,13 @@ _SITE_ATTRS = frozenset(
         "previewWidth",
     }
 )
+
+# What a public reader receives of the blocks that show the web or a formula.
+_WEB_ATTRS = {
+    "math": ("expression",),
+    "embed": ("url", "height"),
+    "bookmark": ("url", "title", "description", "site"),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -505,6 +516,9 @@ def _node(node: Json, context: _Context) -> Json | None:
     if node_type == CALLOUT:
         # Its tone, icon and colour, and nothing else.
         result["attrs"] = callout_attrs(original)
+    elif node_type in _WEB_ATTRS:
+        kept = {k: original[k] for k in _WEB_ATTRS[node_type] if _plain(original.get(k))}
+        result["attrs"] = _attrs({k: v for k, v in kept.items() if v is not None}, context)
     elif attrs:
         result["attrs"] = _attrs(attrs, context)
     marks = [kept for mark in node.get("marks") or [] if (kept := _mark(mark, context))]

@@ -22526,54 +22526,19 @@
         "title": "LevelUpdate",
         "type": "object"
       },
-      "LinkPreviewOut": {
-        "description": "What an external page says about itself, as plain text. No image.",
+      "LinkPreviewRequest": {
         "properties": {
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "site_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Site Name"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
           "url": {
+            "maxLength": 2048,
+            "minLength": 1,
             "title": "Url",
             "type": "string"
           }
         },
         "required": [
-          "url",
-          "title",
-          "description",
-          "site_name"
+          "url"
         ],
-        "title": "LinkPreviewOut",
+        "title": "LinkPreviewRequest",
         "type": "object"
       },
       "LoginRequest": {
@@ -24335,7 +24300,7 @@
           "link_previews": {
             "description": "Previews of up to three external links, filled in a few seconds after posting or editing (`message.updated`). Links to Syna itself are in `mentions`.",
             "items": {
-              "$ref": "#/components/schemas/LinkPreviewOut"
+              "$ref": "#/components/schemas/syna__messaging__schemas__LinkPreviewOut"
             },
             "title": "Link Previews",
             "type": "array"
@@ -47728,6 +47693,101 @@
           "version"
         ],
         "title": "WritingRequest",
+        "type": "object"
+      },
+      "syna__messaging__schemas__LinkPreviewOut": {
+        "description": "What an external page says about itself, as plain text. No image.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "site_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site Name"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "title",
+          "description",
+          "site_name"
+        ],
+        "title": "LinkPreviewOut",
+        "type": "object"
+      },
+      "syna__pages__schemas__LinkPreviewOut": {
+        "description": "What a page of the web says of itself; all null when it could not be read.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "site_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site Name"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "site_name"
+        ],
+        "title": "LinkPreviewOut",
         "type": "object"
       }
     },
@@ -83774,6 +83834,108 @@
           }
         ],
         "summary": "Change Page Level",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/link-preview": {
+      "post": {
+        "description": "The title and description of a page of the web, for its card in this page. Nothing is\nread when the workspace turned link previews off.",
+        "operationId": "preview_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/syna__pages__schemas__LinkPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Preview Link",
         "tags": [
           "pages"
         ]

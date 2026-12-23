@@ -7329,6 +7329,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/pages/{page_id}/link-preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Preview Link
+     * @description The title and description of a page of the web, for its card in this page. Nothing is
+     *     read when the workspace turned link previews off.
+     */
+    post: operations['preview_link']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/living-blocks': {
     parameters: {
       query?: never
@@ -20882,17 +20903,8 @@ export interface components {
       /** Name */
       name?: string | null
     }
-    /**
-     * LinkPreviewOut
-     * @description What an external page says about itself, as plain text. No image.
-     */
-    LinkPreviewOut: {
-      /** Description */
-      description: string | null
-      /** Site Name */
-      site_name: string | null
-      /** Title */
-      title: string | null
+    /** LinkPreviewRequest */
+    LinkPreviewRequest: {
       /** Url */
       url: string
     }
@@ -21623,7 +21635,7 @@ export interface components {
        * Link Previews
        * @description Previews of up to three external links, filled in a few seconds after posting or editing (`message.updated`). Links to Syna itself are in `mentions`.
        */
-      link_previews: components['schemas']['LinkPreviewOut'][]
+      link_previews: components['schemas']['syna__messaging__schemas__LinkPreviewOut'][]
       /** Mentions */
       mentions: components['schemas']['MentionOut'][]
       /** Pinned At */
@@ -31673,6 +31685,32 @@ export interface components {
       selection?: [number, number] | null
       /** Version */
       version: number
+    }
+    /**
+     * LinkPreviewOut
+     * @description What an external page says about itself, as plain text. No image.
+     */
+    syna__messaging__schemas__LinkPreviewOut: {
+      /** Description */
+      description: string | null
+      /** Site Name */
+      site_name: string | null
+      /** Title */
+      title: string | null
+      /** Url */
+      url: string
+    }
+    /**
+     * LinkPreviewOut
+     * @description What a page of the web says of itself; all null when it could not be read.
+     */
+    syna__pages__schemas__LinkPreviewOut: {
+      /** Description */
+      description: string | null
+      /** Site Name */
+      site_name: string | null
+      /** Title */
+      title: string | null
     }
   }
   responses: never
@@ -55132,6 +55170,77 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  preview_link: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LinkPreviewRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['syna__pages__schemas__LinkPreviewOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }

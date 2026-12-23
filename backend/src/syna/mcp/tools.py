@@ -1986,7 +1986,8 @@ class GetPage(ReadTarget):
         "whiteboards [title](syna://whiteboard/<id>) and databases [title](syna://database/<id>). "
         "Saved views use [view name](syna://database/<id>/views/<view id>)."
         " Block directives (:::toggle, :::callout, ::::columns, :::paragraph, "
-        ":::child-pages, :::file, :::image) are part of the page: keep them when you "
+        ":::child-pages, :::table-of-contents, :::breadcrumb, :::embed, :::bookmark, :::file, "
+        ":::image) are part of the page: keep them when you "
         "write it back. 'version' is the base_version of update_page. A database row starts "
         "with its values, then its body ('body': what update_page writes; values change with "
         "update_row); a database shows its description and properties. With with_block_ids, "
@@ -3037,7 +3038,9 @@ class CreatePage(Arguments):
             "with [title](syna://page/<id>). Toggle lists, callouts and columns are :::toggle, "
             f":::callout ({CALLOUT_OPTIONS}) and ::::columns with :::column blocks, as get_page "
             "returns them; "
-            "an empty :::child-pages block lists the sub-pages. Uploaded files and images are "
+            "an empty :::child-pages block lists the sub-pages, :::table-of-contents the headings and "
+            ":::breadcrumb the pages above. :::embed (a video, a map, a file of Figma or Drive) and "
+            ":::bookmark (a card) hold one https link, and a ```math block a LaTeX formula. Uploaded files and images are "
             ":::file and :::image blocks or ![name](url) lines, as get_page returns them."
         ),
     )
