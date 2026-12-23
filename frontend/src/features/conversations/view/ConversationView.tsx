@@ -1,4 +1,4 @@
-import { Archive, BellOff, Hash, Lock, Users } from 'lucide-react'
+import { Archive, BellOff, Hash, Lock, Megaphone, Users } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
@@ -35,6 +35,7 @@ import { conversationTitle, othersOf } from '../names'
 import { usePeopleDirectory } from '../people'
 import { ConversationHeader } from './ConversationHeader'
 import { COLUMN, MessageList, MessageListSkeleton } from './MessageList'
+import { WelcomeCard } from './WelcomeCard'
 import { ConnectionNotice } from './ConnectionNotice'
 import { SearchPanel } from './SearchPanel'
 import { TypingLine } from './TypingLine'
@@ -150,6 +151,7 @@ export function ConversationView({
       ? peers[0]!
       : null
   const archived = Boolean(conversation.archived_at)
+  const announcementsOnly = Boolean(conversation.managers_post) && !conversation.can_manage
   const member = Boolean(conversation.membership)
 
   const [unreadAfter, setUnreadAfter] = useState(() =>
@@ -527,6 +529,9 @@ export function ConversationView({
           >
             <div className={cn(COLUMN, 'sm:max-w-[52rem]')}>
               <EphemeralLines conversationId={conversation.id} me={people.me} className="mb-2" />
+              {conversation.membership?.welcome_pending && conversation.welcome ? (
+                <WelcomeCard conversation={conversation} />
+              ) : null}
               {archived ? (
                 <div className="flex flex-wrap items-center gap-3 glass rounded-xl px-4 py-3 text-sm text-fg-muted">
                   <Archive aria-hidden className="size-4 text-fg-subtle" />
@@ -581,6 +586,14 @@ export function ConversationView({
                   >
                     {t('view.join')}
                   </Button>
+                </div>
+              ) : announcementsOnly ? (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 rounded-xl glass px-4 py-3 text-sm text-fg-muted"
+                >
+                  <Megaphone aria-hidden className="size-4 shrink-0" />
+                  {t('announcements.readOnly')}
                 </div>
               ) : (
                 <>

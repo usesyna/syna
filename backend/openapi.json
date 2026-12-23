@@ -10523,6 +10523,12 @@
             "description": "The confidentiality level of a channel.",
             "title": "Level Rank"
           },
+          "managers_post": {
+            "default": false,
+            "description": "An announcement channel: only its managers start messages, everyone replies in threads.",
+            "title": "Managers Post",
+            "type": "boolean"
+          },
           "membership": {
             "anyOf": [
               {
@@ -10613,6 +10619,12 @@
             "title": "Topic",
             "type": "string"
           },
+          "welcome": {
+            "default": "",
+            "description": "Shown once to each person who joins the channel; empty for none.",
+            "title": "Welcome",
+            "type": "string"
+          },
           "workspace_id": {
             "format": "uuid",
             "title": "Workspace Id",
@@ -10632,6 +10644,8 @@
           "description",
           "exclude_from_memory",
           "show_in_all_workspaces",
+          "managers_post",
+          "welcome",
           "participant_ids",
           "participants",
           "created_by_id",
@@ -10730,6 +10744,17 @@
             ],
             "title": "Level Rank"
           },
+          "managers_post": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Managers Post"
+          },
           "name": {
             "anyOf": [
               {
@@ -10765,6 +10790,18 @@
               }
             ],
             "title": "Topic"
+          },
+          "welcome": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Welcome"
           }
         },
         "title": "ConversationUpdate",
@@ -23169,6 +23206,12 @@
             "description": "Messages of the main timeline after the read position, written by others. Counted up to 1000.",
             "title": "Unread Count",
             "type": "integer"
+          },
+          "welcome_pending": {
+            "default": false,
+            "description": "Joined and has not closed the welcome of the channel yet.",
+            "title": "Welcome Pending",
+            "type": "boolean"
           }
         },
         "required": [
@@ -23179,7 +23222,8 @@
           "notify",
           "muted",
           "muted_until",
-          "joined_at"
+          "joined_at",
+          "welcome_pending"
         ],
         "title": "MembershipOut",
         "type": "object"
@@ -29290,6 +29334,19 @@
               }
             ],
             "description": "Defaults: `all` in direct conversations, `mentions` in channels."
+          },
+          "welcome_seen": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Close the welcome of the channel.",
+            "title": "Welcome Seen"
           }
         },
         "title": "PreferencesUpdate",

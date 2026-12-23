@@ -261,6 +261,7 @@
     "withDetail": "The server refused this: {{detail}}",
     "pagePrivate": "Private pages cannot be published by link.",
     "pagePrivateFiles": "Files belong to the project. Use a document without project files for a private page.",
+    "conversationManagersPost": "Only the managers post in this channel: reply in a thread.",
     "pageLocked": "This page is locked: unlock it to change it.",
     "pageCoverUnsupported": "Only documents and database rows can have a cover.",
     "pagePrivateOwner": "Only the private page owner can change sharing.",

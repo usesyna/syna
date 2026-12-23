@@ -81,6 +81,7 @@ from syna.messaging.schemas import (
     MessageOut,
     ReferenceOut,
     Topic,
+    Welcome,
 )
 from syna.messaging.search import search_messages as search_conversations
 from syna.notifications import service as notification_service
@@ -1173,6 +1174,8 @@ async def _describe(call: Call, access: ConversationAccess) -> tuple[Json, str]:
             "topic": conversation.topic,
             "description": conversation.description,
             "is_private": conversation.is_private,
+            "managers_post": conversation.managers_post,
+            "welcome": conversation.welcome,
             "project_id": conversation.project_id,
             "level_rank": conversation.level_rank,
         }
@@ -1261,6 +1264,13 @@ class UpdateChannel(Arguments):
     name: ChannelName | None = None
     topic: Topic | None = None
     description: Description | None = None
+    managers_post: bool | None = Field(
+        default=None,
+        description="True: only its managers start messages, everyone replies in threads.",
+    )
+    welcome: Welcome | None = Field(
+        default=None, description="Shown once to each person who joins; empty removes it."
+    )
 
 
 @tool(
@@ -1270,19 +1280,21 @@ class UpdateChannel(Arguments):
     writes=True,
     conversations=True,
     description=(
-        "Rename a channel you manage, or change its topic or description. Its level, "
+        "Rename a channel you manage, or change its topic, description, welcome for who joins, "
+        "or whether only managers post in it. Its level, "
         "visibility and members are changed in Syna by a person."
     ),
 )
 async def update_channel(call: Call, args: UpdateChannel) -> Outcome:
-    if args.name is None and args.topic is None and args.description is None:
-        raise ToolError("request.invalid", "Give a new name, topic or description")
+    changes = args.model_dump(exclude_none=True, exclude={"conversation_id"})
+    if not changes:
+        raise ToolError("request.invalid", "Give at least one setting to change")
     access = await _locked_access(call, args.conversation_id)
     await channels.update(
         call.session,
         call.principal,
         access,
-        ConversationUpdate(name=args.name, topic=args.topic, description=args.description),
+        ConversationUpdate(**changes),
     )
     await _audit(call, access.conversation)
     entry, label = await _describe(call, access)

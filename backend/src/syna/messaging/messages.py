@@ -161,6 +161,19 @@ def _require_writable(conversation: Conversation) -> None:
         )
 
 
+def _require_may_start(
+    access: ConversationAccess, thread_root_id: uuid.UUID | None, *, broadcast: bool = False
+) -> None:
+    """In an announcement channel only its managers write in the main timeline."""
+    in_thread = thread_root_id is not None and not broadcast
+    if access.conversation.managers_post and not in_thread and not access.can_manage:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "conversation.managers_post",
+            "Only the managers post in this channel: reply in a thread instead",
+        )
+
+
 # --- References -------------------------------------------------------------
 
 
@@ -1253,6 +1266,7 @@ async def admit_post(
     them again under the same locks, without counting the message twice."""
     await session.refresh(access.conversation, with_for_update=ROW_LOCK)
     _require_writable(access.conversation)
+    _require_may_start(access, thread_root_id)
     throttle.admit(throttle.posts, access.user_id)
     if not access.is_bot:
         await require_live_direct_participants(session, access.conversation)
@@ -1280,6 +1294,7 @@ async def post_message(
     (``access.may_wake_assistant``). ``admitted``: :func:`admit_post` already counted it.
     """
     _require_writable(access.conversation)
+    _require_may_start(access, thread_root_id, broadcast=broadcast)
     if not admitted:
         throttle.admit(throttle.posts, access.user_id)
     if access.is_bot:

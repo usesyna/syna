@@ -156,6 +156,10 @@ class Conversation(UpdatedAtMixin, Base):
     # A channel its members also find in the list of every other workspace they open.
     # Direct and group conversations always are; who reads it does not change.
     show_in_all_workspaces: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # An announcement channel: only its managers start messages, everyone replies in threads.
+    managers_post: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Shown once to each person who joins the channel from then on; empty for none.
+    welcome: Mapped[str] = mapped_column(Text, server_default="")
     # The people who read what the conversation has in the memory (syna.audiences):
     # exactly its members. Given when it becomes private and kept from then on.
     audience_id: Mapped[uuid.UUID | None] = mapped_column()
@@ -214,6 +218,8 @@ class ConversationMember(Base):
     # For ever; ``muted_until`` mutes until a time.
     muted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     muted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Joined a channel with a welcome and has not closed it yet.
+    welcome_pending: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # The primary draft identity and any previous identities for this group reader.
     draft_identities: Mapped[list[str] | None] = mapped_column(ARRAY(String(70)))
 

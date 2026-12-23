@@ -593,7 +593,8 @@
     "reasons": {
       "no_access": "This message was not sent: you can no longer write in this conversation. The text is yours to keep.",
       "archived": "This message was not sent: the channel was archived. The text is yours to keep.",
-      "other": "This message could not be sent ({{code}}). You can send it again or choose another time."
+      "other": "This message could not be sent ({{code}}). You can send it again or choose another time.",
+      "managers_post": "The message was not sent: only the managers post in this channel now. The text is still yours."
     }
   },
   "commands": {
@@ -806,5 +807,18 @@
       "admin": "Admin",
       "owner": "Owner"
     }
+  },
+  "announcements": {
+    "readOnly": "Only the managers post in this channel. You can reply in threads.",
+    "option": "Only managers post",
+    "optionHelp": "A channel for announcements: everyone else reads, reacts and replies in threads.",
+    "on": "Only the managers post now",
+    "off": "Everyone can post now"
+  },
+  "welcome": {
+    "title": "Welcome to #{{name}}",
+    "close": "Got it",
+    "option": "Welcome message",
+    "optionHelp": "Shown once to each person who joins the channel from now on."
   }
 }

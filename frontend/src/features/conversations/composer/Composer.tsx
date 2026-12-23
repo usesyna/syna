@@ -648,7 +648,7 @@ function ComposerEditor({
         >
           <IconButton label={t('composer.emojiButton')} icon={<Smile aria-hidden />} />
         </EmojiPicker>
-        {rootId && !editing ? (
+        {rootId && !editing && !(conversation.managers_post && !conversation.can_manage) ? (
           <Checkbox
             checked={broadcast}
             onCheckedChange={(value) => {

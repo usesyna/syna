@@ -16080,6 +16080,12 @@ export interface components {
        * @description The confidentiality level of a channel.
        */
       level_rank: number | null
+      /**
+       * Managers Post
+       * @description An announcement channel: only its managers start messages, everyone replies in threads.
+       * @default false
+       */
+      managers_post: boolean
       /** @description Null when the caller is not a member, and in realtime events. */
       membership: components['schemas']['MembershipOut'] | null
       /**
@@ -16116,6 +16122,12 @@ export interface components {
       /** Topic */
       topic: string
       /**
+       * Welcome
+       * @description Shown once to each person who joins the channel; empty for none.
+       * @default
+       */
+      welcome: string
+      /**
        * Workspace Id
        * Format: uuid
        */
@@ -16151,12 +16163,16 @@ export interface components {
       is_private?: boolean | null
       /** Level Rank */
       level_rank?: number | null
+      /** Managers Post */
+      managers_post?: boolean | null
       /** Name */
       name?: string | null
       /** Show In All Workspaces */
       show_in_all_workspaces?: boolean | null
       /** Topic */
       topic?: string | null
+      /** Welcome */
+      welcome?: string | null
     }
     /** CreateFromDatabasePreset */
     CreateFromDatabasePreset: {
@@ -21208,6 +21224,12 @@ export interface components {
        * @description Messages of the main timeline after the read position, written by others. Counted up to 1000.
        */
       unread_count: number
+      /**
+       * Welcome Pending
+       * @description Joined and has not closed the welcome of the channel yet.
+       * @default false
+       */
+      welcome_pending: boolean
     }
     /**
      * MembershipStatus
@@ -23730,6 +23752,11 @@ export interface components {
       muted_until?: string | null
       /** @description Defaults: `all` in direct conversations, `mentions` in channels. */
       notify?: components['schemas']['NotifyLevel'] | null
+      /**
+       * Welcome Seen
+       * @description Close the welcome of the channel.
+       */
+      welcome_seen?: true | null
     }
     /** PrepAction */
     PrepAction: {

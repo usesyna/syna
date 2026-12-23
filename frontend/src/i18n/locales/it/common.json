@@ -261,6 +261,7 @@
     "withDetail": "Il server ha rifiutato la richiesta: {{detail}}",
     "pagePrivate": "Le pagine private non possono essere pubblicate tramite link.",
     "pagePrivateFiles": "I file appartengono al progetto. Per una pagina privata usa un documento senza file del progetto.",
+    "conversationManagersPost": "In questo canale scrivono solo i gestori: rispondi in un thread.",
     "pageLocked": "La pagina è bloccata: sbloccala per modificarla.",
     "pageCoverUnsupported": "Solo i documenti e le righe dei database possono avere una copertina.",
     "pagePrivateOwner": "Solo chi possiede la pagina privata può modificarne la condivisione.",

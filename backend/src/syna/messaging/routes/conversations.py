@@ -282,6 +282,7 @@ async def update_conversation_preferences(
         notify=payload.notify,
         muted=payload.muted,
         muted_until=payload.muted_until,
+        welcome_seen=payload.welcome_seen is True,
     )
     await session.commit()
     return await conversations.describe(session, access)

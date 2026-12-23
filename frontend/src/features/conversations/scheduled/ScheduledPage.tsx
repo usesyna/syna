@@ -262,7 +262,9 @@ function Row({
           <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
           <span>
             {t(
-              `scheduled.reasons.${final ? (item.failure as 'no_access' | 'archived') : 'other'}`,
+              item.failure === 'conversation.managers_post'
+                ? 'scheduled.reasons.managers_post'
+                : `scheduled.reasons.${final ? (item.failure as 'no_access' | 'archived') : 'other'}`,
               {
                 code: item.failure ?? '',
               },

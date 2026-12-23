@@ -518,17 +518,24 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     void queryClient.invalidateQueries({ queryKey: conversationKeys.notifications(workspaceId) })
   })
 
-  useRealtime<{ conversation_id: string; notify: NotifyLevel; muted: boolean }>(
-    'preferences.updated',
-    (data, frame) => {
-      patch(frame, data.conversation_id, (conversation) => ({
-        ...conversation,
-        membership: conversation.membership
-          ? { ...conversation.membership, notify: data.notify, muted: data.muted }
-          : null,
-      }))
-    },
-  )
+  useRealtime<{
+    conversation_id: string
+    notify: NotifyLevel
+    muted: boolean
+    welcome_pending?: boolean
+  }>('preferences.updated', (data, frame) => {
+    patch(frame, data.conversation_id, (conversation) => ({
+      ...conversation,
+      membership: conversation.membership
+        ? {
+            ...conversation.membership,
+            notify: data.notify,
+            muted: data.muted,
+            welcome_pending: data.welcome_pending ?? conversation.membership.welcome_pending,
+          }
+        : null,
+    }))
+  })
 
   useRealtime<{ kind: string; conversation_id: string }>('notification.created', (data, frame) => {
     if (data.kind === 'mention' && !isReading(data.conversation_id)) {

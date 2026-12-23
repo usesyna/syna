@@ -593,7 +593,8 @@
     "reasons": {
       "no_access": "Il messaggio non è stato inviato: non puoi più scrivere in questa conversazione. Il testo resta tuo.",
       "archived": "Il messaggio non è stato inviato: il canale è stato archiviato. Il testo resta tuo.",
-      "other": "Non è stato possibile inviare questo messaggio ({{code}}). Puoi inviarlo di nuovo o scegliere un altro momento."
+      "other": "Non è stato possibile inviare questo messaggio ({{code}}). Puoi inviarlo di nuovo o scegliere un altro momento.",
+      "managers_post": "Il messaggio non è stato inviato: in questo canale ora scrivono solo i gestori. Il testo resta tuo."
     }
   },
   "commands": {
@@ -806,5 +807,18 @@
       "admin": "Amministratore",
       "owner": "Titolare"
     }
+  },
+  "announcements": {
+    "readOnly": "In questo canale scrivono solo i gestori. Puoi rispondere nei thread.",
+    "option": "Solo i gestori pubblicano",
+    "optionHelp": "Un canale per gli annunci: gli altri leggono, reagiscono e rispondono nei thread.",
+    "on": "Ora pubblicano solo i gestori",
+    "off": "Ora possono scrivere tutti"
+  },
+  "welcome": {
+    "title": "Ti diamo il benvenuto in #{{name}}",
+    "close": "Ho letto",
+    "option": "Messaggio di benvenuto",
+    "optionHelp": "Lo vede una volta chi entra nel canale da adesso in poi."
   }
 }

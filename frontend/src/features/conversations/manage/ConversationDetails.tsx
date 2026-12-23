@@ -162,10 +162,12 @@ function About({
   const [name, setName] = useState(conversation.name ?? '')
   const [topic, setTopic] = useState(conversation.topic)
   const [description, setDescription] = useState(conversation.description)
+  const [welcome, setWelcome] = useState(conversation.welcome ?? '')
   const changed =
     name.trim() !== (conversation.name ?? '') ||
     topic.trim() !== conversation.topic ||
-    description.trim() !== conversation.description
+    description.trim() !== conversation.description ||
+    welcome.trim() !== (conversation.welcome ?? '')
   const created = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'long' }).format(
     new Date(conversation.created_at),
   )
@@ -175,6 +177,7 @@ function About({
     if (name.trim() !== conversation.name) body.name = name.trim()
     if (topic.trim() !== conversation.topic) body.topic = topic.trim()
     if (description.trim() !== conversation.description) body.description = description.trim()
+    if (welcome.trim() !== (conversation.welcome ?? '')) body.welcome = welcome.trim()
     update.mutate(body, { onSuccess: () => notify({ title: t('details.saved') }) })
   }
 
@@ -226,6 +229,14 @@ function About({
               maxLength={4000}
               rows={3}
               onChange={(event) => setDescription(event.target.value)}
+            />
+          </FormField>
+          <FormField label={t('welcome.option')} help={t('welcome.optionHelp')} optional>
+            <Textarea
+              value={welcome}
+              rows={3}
+              maxLength={2000}
+              onChange={(event) => setWelcome(event.target.value)}
             />
           </FormField>
           <div className="flex justify-end">
@@ -538,6 +549,7 @@ function Access({
   const [isPrivate, setIsPrivate] = useState(conversation.is_private)
   const [understood, setUnderstood] = useState(false)
   const [memoryOff, setMemoryOff] = useState(conversation.exclude_from_memory)
+  const [managersPost, setManagersPost] = useState(Boolean(conversation.managers_post))
   const [everywhere, setEverywhere] = useState(Boolean(conversation.show_in_all_workspaces))
   const change =
     rank !== current || isPrivate !== conversation.is_private
@@ -681,6 +693,24 @@ function Access({
         <p className="text-xs leading-snug text-fg-subtle">
           {memoryOff ? t('access.memoryOffHelp') : t('access.memoryOnHelp')}
         </p>
+      </section>
+      <section className="grid gap-2 border-t border-glass-divider pt-4">
+        <Switch
+          checked={managersPost}
+          onCheckedChange={(value) => {
+            setManagersPost(value)
+            update.mutate(
+              { managers_post: value },
+              {
+                onSuccess: () =>
+                  notify({ title: value ? t('announcements.on') : t('announcements.off') }),
+                onError: () => setManagersPost(!value),
+              },
+            )
+          }}
+          label={t('announcements.option')}
+        />
+        <p className="text-xs leading-snug text-fg-subtle">{t('announcements.optionHelp')}</p>
       </section>
       <section className="grid gap-2 border-t border-glass-divider pt-4">
         <Switch

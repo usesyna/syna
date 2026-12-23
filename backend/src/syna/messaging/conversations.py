@@ -218,6 +218,7 @@ def conversation_out(
             muted=member.muted,
             muted_until=member.muted_until,
             joined_at=member.created_at,
+            welcome_pending=member.welcome_pending,
         )
     return ConversationOut(
         id=conversation.id,
@@ -232,6 +233,8 @@ def conversation_out(
         description=conversation.description,
         exclude_from_memory=conversation.exclude_from_memory,
         show_in_all_workspaces=conversation.show_in_all_workspaces,
+        managers_post=conversation.managers_post,
+        welcome=conversation.welcome,
         participant_ids=conversation.participant_ids,
         participants=participants,
         created_by_id=conversation.created_by_id,
@@ -514,6 +517,7 @@ async def _add_member(
         notify=_default_notify(conversation),
         # Someone who arrives starts from the present, not with the history as unread.
         last_read_seq=conversation.last_seq,
+        welcome_pending=bool(conversation.welcome) and not manager,
     )
     session.add(member)
     await session.flush()
@@ -857,6 +861,12 @@ async def update(
         # Where its members find it, not who reads it.
         conversation.show_in_all_workspaces = shown
         changed.append("show_in_all_workspaces")
+    if payload.managers_post is not None and payload.managers_post != conversation.managers_post:
+        conversation.managers_post = payload.managers_post
+        changed.append("managers_post")
+    if payload.welcome is not None and payload.welcome != conversation.welcome:
+        conversation.welcome = payload.welcome
+        changed.append("welcome")
     if changed:
         # Names, topics and descriptions are content: the log records that they changed.
         await _emit(session, conversation, "conversation.update", fields=changed)
@@ -1537,6 +1547,7 @@ async def set_preferences(
     notify: NotifyLevel | None,
     muted: bool | None,
     muted_until: datetime | None = None,
+    welcome_seen: bool = False,
     announce: bool = True,
 ) -> ConversationMember:
     member = require_member(access)
@@ -1548,6 +1559,8 @@ async def set_preferences(
             member.muted_until = None
     if muted_until is not None:
         member.muted_until = muted_until
+    if welcome_seen:
+        member.welcome_pending = False
     await session.flush()
     if announce:
         await publish_preferences(session, access, member)
@@ -1565,6 +1578,7 @@ async def publish_preferences(
             "notify": member.notify,
             "muted": member.muted,
             "muted_until": member.muted_until,
+            "welcome_pending": member.welcome_pending,
         },
         to_readers(access.conversation, [access.user_id]),
     )

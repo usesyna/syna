@@ -25,6 +25,7 @@ from syna.realtime import Presence
 ChannelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Topic = Annotated[str, StringConstraints(strip_whitespace=True, max_length=250)]
 Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+Welcome = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 
 # --- Conversations ----------------------------------------------------------
 
@@ -45,6 +46,9 @@ class MembershipOut(BaseModel):
         default=None, description="Muted until this time; `muted` mutes for ever."
     )
     joined_at: datetime
+    welcome_pending: bool = Field(
+        default=False, description="Joined and has not closed the welcome of the channel yet."
+    )
 
 
 class ConversationParticipantOut(BaseModel):
@@ -80,6 +84,14 @@ class ConversationOut(BaseModel):
         default=False,
         description="A channel its members also find in the list of every other workspace "
         "they open. Direct and group conversations always are. Who reads it does not change.",
+    )
+    managers_post: bool = Field(
+        default=False,
+        description="An announcement channel: only its managers start messages, everyone "
+        "replies in threads.",
+    )
+    welcome: str = Field(
+        default="", description="Shown once to each person who joins the channel; empty for none."
     )
     participant_ids: list[uuid.UUID] | None = Field(
         description="Direct and group conversations: the people it is between."
@@ -132,6 +144,8 @@ class ConversationUpdate(BaseModel):
     description: Description | None = None
     exclude_from_memory: bool | None = None
     show_in_all_workspaces: bool | None = None
+    managers_post: bool | None = None
+    welcome: Welcome | None = None
     level_rank: int | None = Field(default=None, ge=0)
     is_private: bool | None = None
     confirm_widening: bool = Field(
@@ -196,6 +210,9 @@ class PreferencesUpdate(BaseModel):
     muted: bool | None = Field(default=None, description="Mute for ever, or stop muting.")
     muted_until: AwareDatetime | None = Field(
         default=None, description="Mute until this time. Send null with `muted: false` to stop."
+    )
+    welcome_seen: Literal[True] | None = Field(
+        default=None, description="Close the welcome of the channel."
     )
 
 
