@@ -234,6 +234,7 @@ async def test_read_state_notifications_and_preferences_go_only_to_the_person(
         "conversation_id": channel["id"],
         "notify": "mentions",
         "muted": True,
+        "welcome_pending": False,
         "muted_until": None,
     }
 

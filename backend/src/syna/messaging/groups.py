@@ -117,7 +117,7 @@ async def _emit(session: AsyncSession, group: MentionGroup, action: str) -> None
         workspace_id=group.workspace_id,
         target_type="mention_group",
         target_id=group.id,
-        metadata={"name": group.name, "people": len(group.member_ids)},
+        metadata={"name": group.name, "count": len(group.member_ids)},
     )
 
 
