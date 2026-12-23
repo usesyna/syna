@@ -856,6 +856,35 @@ async def test_a_demotion_to_viewer_makes_the_connection_read_only_at_once(
     await admin.leave()
 
 
+async def test_locking_a_page_stops_every_editor_until_it_is_unlocked(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.owner, world.general, "Finished", level_rank=0)
+    editor = await Collaborator.join(server, world.editor, page)
+    admin = await Collaborator.join(server, world.admin, page)
+    await editor.type("Final")
+    await eventually(lambda: admin.text == "Final")
+
+    url = f"/pages/{page['id']}/lock"
+    locked = await world.editor.client.put(url, json={"locked": True})
+    assert locked.status_code == 200
+    assert locked.json()["locked_at"]
+    await send_line(editor, "Too late")
+    await admin.delivered()
+    await editor.delivered()
+    assert admin.text == "Final"
+    assert await stored_text(world.owner, page) == "Final"
+    await editor.leave()
+
+    assert (await world.admin.client.put(url, json={"locked": False})).status_code == 200
+    again = await Collaborator.join(server, world.editor, page)
+    await send_line(again, "Reopened")
+    await eventually(lambda: "Reopened" in admin.text)
+    await again.leave()
+    await admin.leave()
+
+
 async def test_a_project_role_downgrade_makes_the_connection_read_only_at_once(
     world: World, server: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:

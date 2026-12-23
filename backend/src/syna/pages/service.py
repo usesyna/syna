@@ -64,7 +64,7 @@ from syna.memory import access as memory_access
 from syna.memory import service as memory
 from syna.memory.content import Provenance
 from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
-from syna.pages import dependencies, display, document, verification
+from syna.pages import dependencies, display, document, locking, verification
 from syna.pages.models import (
     COVER_KINDS,
     PRIVATE_PAGE_KINDS,
@@ -389,6 +389,9 @@ async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UU
     found = await get_page(session, principal, page_id)
     page = found.page
     effective, defaults, overrides = await display.resolve(session, page)
+    locked_at, locked_by_id = (
+        await session.execute(select(Page.locked_at, Page.locked_by_id).where(Page.id == page.id))
+    ).one()
     return PageOut(
         **_node(page, found.has_children),
         workspace_id=page.workspace_id,
@@ -397,6 +400,8 @@ async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UU
         updated_by_id=page.updated_by_id,
         created_at=page.created_at,
         trashed_at=page.trashed_at,
+        locked_at=locked_at,
+        locked_by_id=locked_by_id,
         breadcrumbs=await breadcrumbs(session, principal, page),
         role=found.access.role,
         **effective.model_dump(),
@@ -516,13 +521,16 @@ async def _relock(
     return await get_page(session, found.principal, found.page.id, minimum, in_trash=in_trash)
 
 
-async def lock_for_content(session: AsyncSession, found: PageAccess) -> PageAccess:
+async def lock_for_content(
+    session: AsyncSession, found: PageAccess, *, allow_locked: bool = False
+) -> PageAccess:
     """Before writing the content of a page: wait for tree and level changes, check again.
 
     Holds a share lock on the project until the transaction ends, so no level
     change, move or trash of the page runs between the check and the write.
     The write itself may run in a session of its own (the realtime room): the
-    share lock does not block it.
+    share lock does not block it. A page an editor locked is refused, unless the caller
+    leaves the page as it is (``allow_locked``).
     """
     project_id = found.page.project_id
     if not await permissions.lock_active_tenancy(session, found.page.workspace_id, project_id):
@@ -530,6 +538,8 @@ async def lock_for_content(session: AsyncSession, found: PageAccess) -> PageAcce
     fresh = await get_page(session, found.principal, found.page.id, Role.EDITOR, in_trash=False)
     if fresh.page.project_id != project_id:
         raise _conflict("The page was moved in the meantime: try again")
+    if not allow_locked:
+        await locking.require_unlocked(session, fresh.page.id)
     return fresh
 
 
@@ -2583,7 +2593,7 @@ async def save_version(
     agent: AgentRevision | None = None,
 ) -> PageRevision:
     """Keep the stored content of a page as a revision, on request."""
-    found = await lock_for_content(session, found)
+    found = await lock_for_content(session, found, allow_locked=True)
     page = found.page
     state, version, content_author_id = (
         await session.execute(

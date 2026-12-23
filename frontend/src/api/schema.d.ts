@@ -7396,6 +7396,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/pages/{page_id}/lock': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Lock Page
+     * @description Lock a finished doc or HTML page, or unlock it. While it is locked nobody changes its
+     *     title, look or content (`page.locked`), agents included; any editor can unlock it.
+     */
+    put: operations['lock_page']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/move': {
     parameters: {
       query?: never
@@ -22674,6 +22695,13 @@ export interface components {
       /** Level Rank */
       level_rank: number
       /**
+       * Locked At
+       * @description Set while an editor keeps the page locked: its title, look and content cannot change until an editor unlocks it.
+       */
+      locked_at: string | null
+      /** Locked By Id */
+      locked_by_id: string | null
+      /**
        * Node
        * @description What the node is: a page, or a whiteboard under a page.
        * @default page
@@ -22789,6 +22817,11 @@ export interface components {
       /** Level Rank */
       level_rank: number
     }
+    /** PageLock */
+    PageLock: {
+      /** Locked */
+      locked: boolean
+    }
     /**
      * PageMention
      * @description A page linked from a page. Only an ``available`` mention has fields, but for the
@@ -22900,6 +22933,13 @@ export interface components {
       kind: components['schemas']['PageKind']
       /** Level Rank */
       level_rank: number
+      /**
+       * Locked At
+       * @description Set while an editor keeps the page locked: its title, look and content cannot change until an editor unlocks it.
+       */
+      locked_at: string | null
+      /** Locked By Id */
+      locked_by_id: string | null
       /** @description Who gains access, for a move to another project; null otherwise. */
       move_change: components['schemas']['ContentMoveChange'] | null
       /**
@@ -23056,6 +23096,13 @@ export interface components {
       kind: components['schemas']['PageKind']
       /** Level Rank */
       level_rank: number
+      /**
+       * Locked At
+       * @description Set while an editor keeps the page locked: its title, look and content cannot change until an editor unlocks it.
+       */
+      locked_at: string | null
+      /** Locked By Id */
+      locked_by_id: string | null
       /**
        * Node
        * @description What the node is: a page, or a whiteboard under a page.
@@ -55418,6 +55465,68 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  lock_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PageLock']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

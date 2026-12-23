@@ -312,6 +312,7 @@ INTERNAL_TOOLS = {
     "upload_file",
     "create_upload_link",
     "set_page_icon",
+    "lock_page",
     "set_page_cover",
     "move_page",
     "duplicate_page",

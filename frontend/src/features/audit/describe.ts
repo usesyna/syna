@@ -379,6 +379,10 @@ export function describeEvent(
       return t('events.pageCreate', { actor, project: project(meta.project_id) })
     case 'page.rename':
       return t('events.pageRename', { actor })
+    case 'page.lock':
+      return t('events.pageLock', { actor })
+    case 'page.unlock':
+      return t('events.pageUnlock', { actor })
     case 'page.change_display':
       return t('events.pageDisplay', { actor })
     case 'page.change_cover':
@@ -441,6 +445,8 @@ export const WORKSPACE_ACTIONS = [
   'conversation.change_visibility',
   'conversation.archive',
   'page.change_level',
+  'page.lock',
+  'page.unlock',
   'page.change_display',
   'page.trash',
   'page.purge',

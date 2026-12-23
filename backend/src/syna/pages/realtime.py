@@ -69,7 +69,7 @@ from syna.cross_site import origin_allowed
 from syna.db import SessionLocal, after_outer_commit
 from syna.errors import ApiError
 from syna.events import Event
-from syna.pages import document, reading, service
+from syna.pages import document, locking, reading, service
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision, PageRevisionAgent
 from syna.workspaces.models import Role
 
@@ -436,6 +436,7 @@ class Room:
                 await reading.lock_sources(session, self.page_id)
                 await self.merge_stored(session)
                 await reading.require_writable(session, self.page_id)
+                await locking.require_unlocked(session, self.page_id)
                 if len(update) > get_settings().realtime_max_update_bytes:
                     raise UpdateRejected("Writing update is too large", CLOSE_TOO_LARGE)
                 draft = document.load(self.doc.get_update())
@@ -1071,6 +1072,7 @@ class RoomManager:
                         await authorize()
                     if user_document:
                         await reading.require_writable(session, page_id)
+                        await locking.require_unlocked(session, page_id)
                     if agent_revision is not None and agent_revision.title is not None:
                         # Keep the first title observed under the page lock across store retries.
                         title = await session.scalar(select(Page.title).where(Page.id == page_id))
@@ -1183,6 +1185,7 @@ class RoomManager:
                     await reading.lock_sources(session, page_id)
                     await room.merge_stored(session)
                     await reading.require_writable(session, page_id)
+                    await locking.require_unlocked(session, page_id)
                     found = await service.get_page(
                         session, found.principal, page_id, Role.EDITOR, in_trash=False
                     )
@@ -1303,6 +1306,8 @@ async def announce_access_changed(session: AsyncSession | None = None) -> None:
 ACCESS_EVENTS = frozenset(
     {
         "page.change_privacy",
+        "page.lock",
+        "page.unlock",
         "member.change_clearance",
         "member.change_role",
         "member.change_status",
@@ -1378,7 +1383,8 @@ async def _authorize(token: str | None, page_id: uuid.UUID) -> tuple[uuid.UUID, 
             raise _Denied(CLOSE_FORBIDDEN)
         if await session.scalar(derived.hidden_rules(page_id).limit(1)):
             raise _Denied(CLOSE_SNAPSHOT_ONLY)
-        return principal.user_id, found.access.role.at_least(Role.EDITOR)
+        writable = found.access.role.at_least(Role.EDITOR)
+        return principal.user_id, writable and not await locking.is_locked(session, page_id)
 
 
 @contextlib.asynccontextmanager
@@ -1410,7 +1416,11 @@ async def _frame_access(room: Room, connection: Connection, token: str | None):
             raise _Denied(CLOSE_FORBIDDEN)
         if row[0].version != room.version:
             raise _Denied(status.WS_1012_SERVICE_RESTART)
-        connection.can_write = row.role.at_least(Role.EDITOR) and connection.projection is None
+        connection.can_write = (
+            row.role.at_least(Role.EDITOR)
+            and connection.projection is None
+            and (room.is_board or not await locking.is_locked(session, room.page_id))
+        )
         yield session, principal, row[0].workspace_id
 
 

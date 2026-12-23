@@ -711,5 +711,11 @@
     "save": "Save",
     "edit": "Edit the button {{label}}",
     "started": "Automation started"
+  },
+  "lock": {
+    "lock": "Lock page",
+    "unlock": "Unlock",
+    "locked": "This page is locked: nobody can change it, agents included.",
+    "failed": "The lock could not be changed"
   }
 }

@@ -30,6 +30,7 @@ from syna.messaging import previews
 from syna.pages import (
     document,
     duplicate,
+    locking,
     privacy,
     reading,
     realtime,
@@ -54,6 +55,7 @@ from syna.pages.schemas import (
     PageDuplicated,
     PageLevelChange,
     PageLevelUpdate,
+    PageLock,
     PageMove,
     PageMoved,
     PageNode,
@@ -362,6 +364,17 @@ async def list_page_children(
         parent_id=found.page.id,
         whiteboards=True,
     )
+
+
+@router.put("/pages/{page_id}/lock", responses=errors.responses(409))
+async def lock_page(
+    payload: PageLock, found: Editable, principal: PrincipalDep, session: SessionDep
+) -> PageOut:
+    """Lock a finished doc or HTML page, or unlock it. While it is locked nobody changes its
+    title, look or content (`page.locked`), agents included; any editor can unlock it."""
+    await locking.set_locked(session, found, payload.locked)
+    await session.commit()
+    return await service.page_out(session, principal, found.page.id)
 
 
 @router.patch("/pages/{page_id}", responses=errors.responses(409))

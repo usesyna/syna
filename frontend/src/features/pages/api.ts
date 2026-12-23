@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { sidebarUndoKey, useSidebarUndo } from '@/features/sidebar/undo'
@@ -456,6 +457,30 @@ function invalidateMovedFiles(
   if (!change) return
   invalidateFiles(queryClient, change.from_project_id)
   invalidateFiles(queryClient, change.to_project_id)
+}
+
+/** Reads a page again, for changes made elsewhere. */
+export function useRefreshPage(pageId: string) {
+  const queryClient = useQueryClient()
+  return useCallback(
+    () => void queryClient.invalidateQueries({ queryKey: pageKeys.page(pageId), exact: true }),
+    [queryClient, pageId],
+  )
+}
+
+/** Locks a finished page, or unlocks it. */
+export function useLockPage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ pageId, locked }: { pageId: string; locked: boolean }) =>
+      unwrap(
+        api.PUT('/api/v1/pages/{page_id}/lock', {
+          params: { path: { page_id: pageId } },
+          body: { locked },
+        }),
+      ),
+    onSuccess: (page) => queryClient.setQueryData(pageKeys.page(page.id), page),
+  })
 }
 
 export function useMovePage() {

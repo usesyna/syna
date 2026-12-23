@@ -87,7 +87,7 @@ from syna.memory import derivations, personal
 from syna.memory import service as memory
 from syna.memory.access import ReferenceState
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind, mirrored
-from syna.pages import document, reading
+from syna.pages import document, locking, reading
 from syna.pages import references as page_references
 from syna.pages import service as pages
 from syna.pages.markdown import CALLOUT_OPTIONS, mark_inserted_answer, take_inserted_answer
@@ -2051,6 +2051,9 @@ async def read_page(call: Call, page_id: uuid.UUID, *, block_ids: bool = False) 
         body = mark_inserted_answer(body)
         markdown = mark_inserted_answer(markdown)
     summary = await _readable_summary(call, page, names)
+    if await locking.is_locked(call.session, page.id):
+        # Said only when it is so: writes are refused until someone unlocks the page.
+        summary["locked"] = True
     mirror_id = (await derivations.mirror_ids(call.session, [page.id])).get(page.id)
     signals = (await _shown_summaries(call, [mirror_id])).get(mirror_id) if mirror_id else None
     data = {

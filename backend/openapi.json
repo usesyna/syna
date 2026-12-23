@@ -26740,6 +26740,31 @@
             "title": "Level Rank",
             "type": "integer"
           },
+          "locked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set while an editor keeps the page locked: its title, look and content cannot change until an editor unlocks it.",
+            "title": "Locked At"
+          },
+          "locked_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked By Id"
+          },
           "node": {
             "const": "page",
             "default": "page",
@@ -26865,6 +26890,8 @@
           "updated_by_id",
           "created_at",
           "trashed_at",
+          "locked_at",
+          "locked_by_id",
           "breadcrumbs",
           "role",
           "full_width",
@@ -26971,6 +26998,19 @@
           "level_rank"
         ],
         "title": "PageLevelUpdate",
+        "type": "object"
+      },
+      "PageLock": {
+        "properties": {
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "locked"
+        ],
+        "title": "PageLock",
         "type": "object"
       },
       "PageMention": {
@@ -27225,6 +27265,31 @@
             "title": "Level Rank",
             "type": "integer"
           },
+          "locked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set while an editor keeps the page locked: its title, look and content cannot change until an editor unlocks it.",
+            "title": "Locked At"
+          },
+          "locked_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked By Id"
+          },
           "move_change": {
             "anyOf": [
               {
@@ -27388,6 +27453,8 @@
           "updated_by_id",
           "created_at",
           "trashed_at",
+          "locked_at",
+          "locked_by_id",
           "breadcrumbs",
           "role",
           "full_width",
@@ -27571,6 +27638,31 @@
             "title": "Level Rank",
             "type": "integer"
           },
+          "locked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set while an editor keeps the page locked: its title, look and content cannot change until an editor unlocks it.",
+            "title": "Locked At"
+          },
+          "locked_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked By Id"
+          },
           "node": {
             "const": "page",
             "default": "page",
@@ -27688,6 +27780,8 @@
           "updated_by_id",
           "created_at",
           "trashed_at",
+          "locked_at",
+          "locked_by_id",
           "breadcrumbs",
           "role",
           "full_width",
@@ -84209,6 +84303,98 @@
         "summary": "Detach Living Block",
         "tags": [
           "automations"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/lock": {
+      "put": {
+        "description": "Lock a finished doc or HTML page, or unlock it. While it is locked nobody changes its\ntitle, look or content (`page.locked`), agents included; any editor can unlock it.",
+        "operationId": "lock_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageLock"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Lock Page",
+        "tags": [
+          "pages"
         ]
       }
     },

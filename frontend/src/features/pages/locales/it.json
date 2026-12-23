@@ -711,5 +711,11 @@
     "save": "Salva",
     "edit": "Modifica il pulsante {{label}}",
     "started": "Automazione avviata"
+  },
+  "lock": {
+    "lock": "Blocca pagina",
+    "unlock": "Sblocca",
+    "locked": "Pagina bloccata: nessuno può modificarla, nemmeno gli agenti.",
+    "failed": "Non è stato possibile cambiare il blocco"
   }
 }

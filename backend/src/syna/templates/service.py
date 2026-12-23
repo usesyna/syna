@@ -261,7 +261,7 @@ async def save_page_template(
 ) -> uuid.UUID:
     found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
     await rooms.flush(page_id)
-    found = await pages.lock_for_content(session, found)
+    found = await pages.lock_for_content(session, found, allow_locked=True)
     page = found.page
     if page.kind is not PageKind.DOC:
         raise ApiError(

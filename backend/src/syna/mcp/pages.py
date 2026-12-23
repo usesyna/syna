@@ -38,7 +38,7 @@ from syna.mcp.tools import (
     agent_revision,
     tool,
 )
-from syna.pages import document, duplicate, service
+from syna.pages import document, duplicate, locking, service
 from syna.pages import references as page_references
 from syna.pages.markdown import mark_inserted_answer
 from syna.pages.models import DOCUMENT_KINDS, Page
@@ -110,6 +110,42 @@ async def set_page_icon(call: Call, args: SetPageIcon) -> Outcome:
         {"page": await _readable_summary(call, page, names)},
         f"{'Set the icon of' if args.icon else 'Removed the icon of'} the page: "
         f"{_page_line(page, names)}",
+    )
+
+
+# --- Lock ----------------------------------------------------------------------
+
+
+class LockPage(Arguments):
+    id: Id
+    locked: bool = Field(default=True, description="False unlocks the page.")
+
+
+@tool(
+    "lock_page",
+    LockPage,
+    target="page",
+    writes=True,
+    description=(
+        "Lock a finished document or HTML page you can edit, or unlock it (locked=false). While "
+        "it is locked nobody changes its title, look or content: writes are refused with "
+        "page.locked. Comments, moving and the trash still work. A person locked it on "
+        "purpose: unlock it only when asked to, never to get a write through."
+    ),
+)
+async def lock_page(call: Call, args: LockPage) -> Outcome:
+    found = await service.get_page(
+        call.session, call.principal, args.id, Role.EDITOR, in_trash=False
+    )
+    await locking.set_locked(call.session, found, args.locked)
+    await _audit_write(
+        call, workspace_id=found.page.workspace_id, target_type="page", target_id=args.id
+    )
+    page = await _fresh(call, args.id)
+    names = await _names(call, page)
+    return Outcome(
+        {"page": await _readable_summary(call, page, names), "locked": args.locked},
+        f"{'Locked' if args.locked else 'Unlocked'} the page: {_page_line(page, names)}",
     )
 
 

@@ -137,6 +137,12 @@ class PageOut(PageNode):
     updated_by_id: uuid.UUID | None
     created_at: datetime
     trashed_at: datetime | None
+    locked_at: datetime | None = Field(
+        default=None,
+        description="Set while an editor keeps the page locked: its title, look and content "
+        "cannot change until an editor unlocks it.",
+    )
+    locked_by_id: uuid.UUID | None = None
     breadcrumbs: list[PageBreadcrumb] = Field(description="Ancestors, from the root down.")
     role: Role = Field(description="Role of the caller: viewers open the page read-only.")
     full_width: bool = Field(
@@ -206,6 +212,10 @@ class PageCoverChange(BaseModel):
         if (self.token is None) == (self.offset is None):
             raise ValueError("Give either a token or an offset")
         return self
+
+
+class PageLock(BaseModel):
+    locked: bool
 
 
 class PageUpdate(BaseModel):

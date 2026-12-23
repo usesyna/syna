@@ -230,6 +230,14 @@ class Page(ChangeSequence, Base):
     verification_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     verification_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # Set while an editor keeps the page locked: nobody changes its title, look or content,
+    # editors and agents included, until an editor unlocks it. Deferred so that earlier data
+    # migrations can still load a page.
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
+    locked_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), deferred=True
+    )
+
     # Last change of title, icon or content: set by the service, not on every
     # write, so that moving or reordering a page does not look like an edit.
     updated_at: Mapped[datetime] = mapped_column(

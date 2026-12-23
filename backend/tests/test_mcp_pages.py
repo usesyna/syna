@@ -38,6 +38,7 @@ from .test_whiteboards_nesting import page
 READ_TOOLS = {"list_trash", "list_page_revisions", "get_page_revision", "get_backlinks"}
 WRITE_TOOLS = {
     "set_page_icon",
+    "lock_page",
     "set_page_cover",
     "move_page",
     "duplicate_page",

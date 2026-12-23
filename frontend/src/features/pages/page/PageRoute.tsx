@@ -56,7 +56,14 @@ import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
-import { pageKeys, ROW_PAGE_REFRESH_MS, usePage, useRestorePage, useUpdatePage } from '../api'
+import {
+  pageKeys,
+  ROW_PAGE_REFRESH_MS,
+  usePage,
+  useRestorePage,
+  useRefreshPage,
+  useUpdatePage,
+} from '../api'
 import type { PageOut } from '../api'
 import { EmbeddedList } from '@/features/embeds/EmbeddedList'
 import type { EditorControls, PagePerson } from '../editor/types'
@@ -72,6 +79,7 @@ import { CoverPicker, PageCover } from './Cover'
 import { SaveTemplateDialog } from '../templates/SaveTemplateDialog'
 import { useOpenTemplateGallery } from '../templates/galleryContext'
 import { PageDisplayMenu } from './PageDisplayMenu'
+import { LockedStrip, PageLockItem } from './PageLock'
 import { LevelControl } from './LevelControl'
 import { NoAccessNotice, RefusedNotice, SignedOutNotice, TrashedNotice } from './PageNotices'
 import { PageSections } from './PageSections'
@@ -213,6 +221,19 @@ function PageView({
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const [people, setPeople] = useState<PagePerson[]>([])
   const [writable, setWritable] = useState(false)
+  // Writing stopped or came back while the page was open: an editor elsewhere may have
+  // locked or unlocked it.
+  const refreshPage = useRefreshPage(page.id)
+  const wasWritable = useRef(false)
+  const thoughtLocked = Boolean(page.locked_at)
+  const onWritable = useCallback(
+    (next: boolean) => {
+      setWritable(next)
+      if (next ? thoughtLocked : wasWritable.current) refreshPage()
+      wasWritable.current = next
+    },
+    [refreshPage, thoughtLocked],
+  )
   const [liveHasContent, setLiveHasContent] = useState(false)
   const [snapshotHasContent, setSnapshotHasContent] = useState(false)
   const hasContent = status.kind === 'snapshot' ? snapshotHasContent : liveHasContent
@@ -279,7 +300,11 @@ function PageView({
   const chats = isRow && !page.private && !trashed && !isPersonal
   const mayEdit = roleCanEdit(page.role)
   const canEdit = mayEdit && !trashed && status.kind !== 'snapshot'
-  const closed = isStopped(status)
+  const stopped = isStopped(status)
+  const lockable = page.kind === 'doc' || isHtml
+  const locked = lockable && Boolean(page.locked_at)
+  // Nothing of the page changes here: the connection stopped, or an editor locked it.
+  const closed = stopped || locked
   const { requestFocus, onEditorReady } = useTitleFocus(canEdit && !closed)
   // The header actions stay quiet until the header is pointed at or focused; a page without a
   // title yet shows them, so a person meets them when the page is new.
@@ -421,7 +446,7 @@ function PageView({
           ) : (
             <>
               {isHtml ? null : <ShareControl workspace={workspace} page={page} />}
-              {canEdit && !closed && (page.kind === 'doc' || isHtml) && (
+              {canEdit && !stopped && lockable && (
                 <PagePublishButton project={project} workspace={workspace.slug} pageId={page.id} />
               )}
             </>
@@ -479,11 +504,14 @@ function PageView({
                 {canEdit ? (
                   <>
                     <DropdownMenuSeparator />
-                    <PageDisplayMenu
-                      page={page}
-                      projectName={project.name}
-                      showWidth={!phone && !isHtml}
-                    />
+                    {locked ? null : (
+                      <PageDisplayMenu
+                        page={page}
+                        projectName={project.name}
+                        showWidth={!phone && !isHtml}
+                      />
+                    )}
+                    {lockable ? <PageLockItem page={page} /> : null}
                     <DropdownMenuSeparator />
                     {closed ? null : (
                       <DropdownMenuItem
@@ -654,12 +682,13 @@ function PageView({
           </div>
           {!isRow &&
             (hasContent ? (
-              <PageVerification page={page} userId={me.user.id} canEdit={canEdit} closed={closed}>
+              <PageVerification page={page} userId={me.user.id} canEdit={canEdit} closed={stopped}>
                 {metadata}
               </PageVerification>
             ) : (
               <div className="mt-3">{metadata}</div>
             ))}
+          {locked && !trashed ? <LockedStrip page={page} canUnlock={canEdit} /> : null}
           {!trashed ? (
             <PageSummary
               page={page}
@@ -719,7 +748,7 @@ function PageView({
 
           {isHtml ? (
             <Suspense fallback={<EditorSkeleton />}>
-              <HtmlPageBody page={page} canEdit={canEdit} onReady={onEditorReady} />
+              <HtmlPageBody page={page} canEdit={canEdit && !closed} onReady={onEditorReady} />
             </Suspense>
           ) : (
             <PageBody
@@ -748,7 +777,7 @@ function PageView({
               canEdit={canEdit}
               editable={canEdit && !closed}
               onStatus={onStatus}
-              onWriteCapability={setWritable}
+              onWriteCapability={onWritable}
               onPeople={onPeople}
               onContentChange={isRow ? undefined : setLiveHasContent}
               controlsRef={controlsRef}
@@ -764,7 +793,7 @@ function PageView({
         <VersionsPanel
           key={page.id}
           pageId={page.id}
-          canEdit={canEdit}
+          canEdit={canEdit && !locked}
           canCompare={page.kind === 'doc' || page.kind === 'row'}
           open={versionsOpen}
           onOpenChange={setVersionsOpen}

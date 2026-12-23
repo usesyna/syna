@@ -75,7 +75,7 @@ from syna.memory.access import ReferenceState, resolve_references
 from syna.memory.models import MemoryItem
 from syna.messaging import access as conversation_access
 from syna.messaging.models import Conversation, ConversationKind
-from syna.pages import dependencies, reading
+from syna.pages import dependencies, locking, reading
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, Role, WorkspaceAccess
@@ -1567,6 +1567,7 @@ async def create_living_block(
         raise _invalid("living_block_page", "Living blocks live in doc pages")
     # The block is the person's edit of the page: refused before the rule exists.
     await reading.require_writable(session, page.id)
+    await locking.require_unlocked(session, page.id)
     if payload.after_block_id is not None and not await living.has_place(
         page.id, payload.after_block_id
     ):
