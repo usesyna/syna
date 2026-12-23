@@ -44,7 +44,10 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_message_votes")),
         sa.UniqueConstraint(
-            "message_id", "user_id", "option", name=op.f("uq_message_votes_message_id_user_id_option")
+            "message_id",
+            "user_id",
+            "option",
+            name=op.f("uq_message_votes_message_id_user_id_option"),
         ),
     )
 

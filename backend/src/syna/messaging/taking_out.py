@@ -21,9 +21,10 @@ from syna.auth.models import User
 from syna.databases import rows
 from syna.databases.access import get_database
 from syna.errors import ApiError
+from syna.messaging import groups
 from syna.messaging.access import ConversationAccess, require_access
 from syna.messaging.messages import Forwarded, post_message, publish_update
-from syna.messaging.models import AuthorKind, Message, MessageAttachment, MessageRow
+from syna.messaging.models import AuthorKind, Conversation, Message, MessageAttachment, MessageRow
 from syna.messaging.references import mentioned_users, with_names
 from syna.pages import document
 from syna.pages import service as pages
@@ -59,6 +60,10 @@ async def _plain(session: AsyncSession, message: Message) -> tuple[str, str]:
     author = names.get(message.author_id) if message.author_id else None
     if author is None:
         author = str((message.integration or {}).get("name") or "")
+    workspace_id = await session.scalar(
+        select(Conversation.workspace_id).where(Conversation.id == message.conversation_id)
+    )
+    names |= await groups.names(session, workspace_id, message.mentions)
     return with_names(message.body, names), author
 
 

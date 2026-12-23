@@ -43,6 +43,7 @@ import type { Conversation, Message } from '../api'
 import type { Readable } from '../audience'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import { QUICK_REACTIONS } from '../emoji/data'
+import { useMentionGroups } from '../groups'
 import type { PeopleDirectory } from '../people'
 import { PresenceDot } from '../presence/PresenceDot'
 import { PersonName } from '@/features/account/status/PersonStatus'
@@ -134,6 +135,7 @@ function MessageRowContent({
   const { t, i18n } = useTranslation('conversations')
   const { people, actions, conversation } = context
   const workspace = useCurrentWorkspace()
+  const groups = useMentionGroups().data
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [picking, setPicking] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -165,7 +167,9 @@ function MessageRowContent({
     (mention) =>
       (mention.type === 'user' && mention.id === people.me) ||
       mention.type === 'everyone' ||
-      mention.type === 'here',
+      mention.type === 'here' ||
+      (mention.type === 'group' &&
+        groups?.some((item) => item.id === mention.id && item.member_ids.includes(people.me))),
   )
   const time = formatTime(message.created_at, i18n.language)
   const canAct = !outgoing && !deleted && !context.readOnly

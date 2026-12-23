@@ -37,7 +37,7 @@ import type { ThreadState, Timeline, TimelineMessage } from './timeline'
 import { expectAnswer } from './assistant/answering'
 
 const REFERENCE =
-  /\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/g
+  /\[\[(?:(user|group|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/g
 
 /** The references of a body, as the server will list them. */
 export function mentionsOf(body: string): Message['mentions'] {

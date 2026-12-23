@@ -57,7 +57,7 @@ from sqlalchemy.orm import aliased
 from syna import events, permissions, realtime
 from syna.databases.access import Reader as ContentReader
 from syna.errors import ApiError
-from syna.messaging import conversations, notifications, throttle, unread
+from syna.messaging import conversations, groups, notifications, throttle, unread
 from syna.messaging.access import (
     ConversationAccess,
     deliverable_to_bots,
@@ -198,10 +198,11 @@ async def _mentions(
     people = await permissions.members_with_access(
         session, conversation.workspace_id, mentioned_users(mentions), guests=True
     )
+    known = {*people, *await groups.names(session, conversation.workspace_id, mentions)}
     return [
         mention
         for mention in mentions
-        if mention["type"] != "user" or uuid.UUID(mention["id"]) in people
+        if mention["type"] not in ("user", "group") or uuid.UUID(mention["id"]) in known
     ]
 
 
@@ -1399,7 +1400,7 @@ async def edit_message(
             written_at=message.edited_at or message.created_at,
         )
     )
-    already_mentioned = mentioned_users(message.mentions)
+    already_mentioned = await notifications.mentioned_people(session, conversation, message)
     message.body = body
     message.mentions = await _mentions(session, conversation, body)
     message.edited_at = datetime.now(UTC)
@@ -1411,7 +1412,10 @@ async def edit_message(
     message.link_previews = [entry for entry in message.link_previews if entry["url"] in kept]
     await session.flush()
     notified = await notifications.notify_mentions(
-        session, conversation, message, mentioned_users(message.mentions) - already_mentioned
+        session,
+        conversation,
+        message,
+        await notifications.mentioned_people(session, conversation, message) - already_mentioned,
     )
 
     await _emit(session, conversation, message, "message.update")

@@ -1,6 +1,6 @@
 import { SuggestionMenuController } from '@blocknote/react'
 import type { DefaultReactSuggestionItem, SuggestionMenuProps } from '@blocknote/react'
-import { Bot, Hash, Lock, Megaphone } from 'lucide-react'
+import { Bot, Hash, Lock, Megaphone, UsersRound } from 'lucide-react'
 import { useCallback, useEffect, useMemo } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -24,6 +24,7 @@ import type { EmojiEntry } from '../emoji/data'
 import { AuthorAvatar } from '../message/author'
 import { PresenceDot } from '../presence/PresenceDot'
 import type { PeopleDirectory } from '../people'
+import { useMentionGroups } from '../groups'
 import { blocksToMarkdown } from './markdown'
 import type { Block } from './markdown'
 import type { MessageEditor } from './schema'
@@ -175,6 +176,7 @@ export function ComposerMenus({
     [editor],
   )
 
+  const groups = useMentionGroups().data
   const getPeople = useCallback(
     async (query: string): Promise<MenuItem[]> => {
       // "@Syna" typed in full and a question after it: nothing to pick, Enter sends (and the
@@ -235,6 +237,18 @@ export function ComposerMenus({
         }))
       found.push(...named)
       if (conversation.kind !== 'direct') {
+        for (const item of groups ?? []) {
+          if (!matches(item.name, query)) continue
+          found.push({
+            key: `group-${item.id}`,
+            title: `@${item.name}`,
+            group,
+            icon: <UsersRound aria-hidden className={cn(iconSm, 'text-fg-subtle')} />,
+            subtitle: t('groups.people', { count: item.member_ids.length }),
+            onItemClick: () => {},
+            insert: () => insert([{ type: 'groupMention', props: { groupId: item.id } }]),
+          })
+        }
         for (const kind of ['here', 'everyone'] as const) {
           if (!matches(kind, query)) continue
           found.push({
@@ -306,7 +320,7 @@ export function ComposerMenus({
       }
       return found
     },
-    [people, conversation.kind, references, insert, t, typeName, assistant],
+    [people, conversation.kind, references, insert, t, typeName, assistant, groups],
   )
 
   const getChannels = useCallback(

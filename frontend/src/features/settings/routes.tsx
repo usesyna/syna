@@ -144,6 +144,13 @@ export default {
           }),
         },
         {
+          path: 'w/:ws/groups',
+          lazy: async () => ({
+            Component: (await import('@/features/conversations/manage/MentionGroupsPage'))
+              .MentionGroupsPage,
+          }),
+        },
+        {
           path: 'w/:ws/bots',
           lazy: async () => ({ Component: (await import('@/features/bots/BotsPage')).BotsPage }),
         },

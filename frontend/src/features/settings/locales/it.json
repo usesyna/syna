@@ -13,6 +13,7 @@
     "activity": "Attività",
     "calls": "Chiamate",
     "emoji": "Emoji",
+    "groups": "Gruppi",
     "bots": "Bot"
   },
   "forbidden": {
@@ -519,6 +520,7 @@
       "data": "Dati ed esportazione",
       "calls": "Chiamate",
       "emoji": "Emoji",
+      "groups": "Gruppi",
       "bots": "Bot",
       "activity": "Attività"
     },
@@ -580,6 +582,7 @@
         "data": "Ciò che {{name}} conserva, e come portarlo con te.",
         "calls": "Avvia una chiamata da qualsiasi conversazione di {{name}} con il servizio video che usate già.",
         "emoji": "Le emoji personalizzate di {{name}}, per tutti.",
+        "groups": "Le persone di {{name}} che menzioni insieme, come @design.",
         "bots": "Programmi che scrivono nelle conversazioni di {{name}}.",
         "activity": "Le scritture degli agenti e le modifiche ad accessi e impostazioni in {{name}}, con chi le ha fatte."
       },

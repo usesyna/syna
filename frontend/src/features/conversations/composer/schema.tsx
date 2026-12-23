@@ -7,7 +7,7 @@ import {
   whiteboardMention,
 } from '@/features/pages/editor/referenceSpecs'
 import { useConversation } from '../api'
-import { Mention } from '../message/MessageBody'
+import { GroupMention, Mention } from '../message/MessageBody'
 import { usePeopleDirectory } from '../people'
 
 function UserChip({ userId }: { userId: string }) {
@@ -29,6 +29,17 @@ export const userMention = createReactInlineContentSpec(
     render: ({ inlineContent }) => (
       <span className="syna-reference">
         <UserChip userId={inlineContent.props.userId} />
+      </span>
+    ),
+  },
+)
+
+export const groupMention = createReactInlineContentSpec(
+  { type: 'groupMention', propSchema: { groupId: { default: '' } }, content: 'none' },
+  {
+    render: ({ inlineContent }) => (
+      <span className="syna-reference">
+        <GroupMention groupId={inlineContent.props.groupId} />
       </span>
     ),
   },
@@ -84,6 +95,7 @@ export const messageSchema = BlockNoteSchema.create({
   inlineContentSpecs: {
     ...defaultInlineContentSpecs,
     userMention,
+    groupMention,
     channelMention,
     broadcastMention,
     synaMention,

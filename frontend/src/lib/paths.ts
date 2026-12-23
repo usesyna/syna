@@ -77,6 +77,7 @@ export type SettingsSection =
   | 'data'
   | 'calls'
   | 'emoji'
+  | 'groups'
   | 'bots'
 export type ProjectTab =
   | 'review'

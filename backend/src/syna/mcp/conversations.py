@@ -51,7 +51,15 @@ from syna.mcp.tools import (
     still_authorized,
     tool,
 )
-from syna.messaging import citations, messages, reads, row_conversations, scheduled, taking_out
+from syna.messaging import (
+    citations,
+    groups,
+    messages,
+    reads,
+    row_conversations,
+    scheduled,
+    taking_out,
+)
 from syna.messaging import conversations as channels
 from syna.messaging.access import (
     ConversationAccess,
@@ -62,6 +70,7 @@ from syna.messaging.access import (
 )
 from syna.messaging.calls import CALL_EVENT
 from syna.messaging.conversations import ROW_LOCK
+from syna.messaging.groups import MentionGroupOut
 from syna.messaging.models import (
     AuthorKind,
     Conversation,
@@ -658,7 +667,8 @@ class PostMessage(Arguments):
     conversation_id: Id
     text: MessageText = Field(
         description=(
-            "The message, in Markdown. Mention a person with [[user:<id>]], everyone in the "
+            "The message, in Markdown. Mention a person with [[user:<id>]], a group of "
+            "list_mention_groups with [[group:<id>]], everyone in the "
             "conversation with [[everyone]] or who is there now with [[here]]; refer to a "
             "channel with [[channel:<id>]], a page or a database with [[page:<id>]], a "
             "whiteboard with [[whiteboard:<id>]] and a memory item with [[memory:<id>]]. Each "
@@ -1766,6 +1776,101 @@ async def list_conversation_files(call: Call, args: ListConversationFiles) -> Ou
         },
         "\n".join(["Files:", *lines]) if files else "No file here.",
     )
+
+
+class ListMentionGroups(Arguments):
+    workspace_id: Id
+
+
+def _group_line(group: MentionGroupOut) -> str:
+    return f"- @{group.name} [{len(group.member_ids)} people] id={group.id}"
+
+
+@tool(
+    "list_mention_groups",
+    ListMentionGroups,
+    target="workspace",
+    conversations=True,
+    description=(
+        "The groups of people of a workspace that a message mentions together with "
+        "[[group:<id>]], with the user ids in each."
+    ),
+)
+async def list_mention_groups(call: Call, args: ListMentionGroups) -> Outcome:
+    access = await permissions.require_workspace_access(
+        call.session, call.principal, args.workspace_id
+    )
+    found = await groups.list_groups(call.session, access.workspace_id)
+    await still_authorized(call)
+    return Outcome(
+        {"groups": [group.model_dump() for group in found]},
+        "\n".join(["Groups:", *map(_group_line, found)]) if found else "No group.",
+    )
+
+
+async def _managed_groups(call: Call, workspace_id: uuid.UUID) -> uuid.UUID:
+    access = await permissions.require_workspace_access(
+        call.session, call.principal, workspace_id, permissions.Role.ADMIN
+    )
+    await still_authorized(call, writes=True)
+    return access.workspace_id
+
+
+class SaveMentionGroup(Arguments):
+    workspace_id: Id
+    group_id: Id | None = Field(default=None, description="Change this one. Omit to add one.")
+    name: groups.GroupName
+    member_ids: groups.GroupPeople
+
+
+@tool(
+    "save_mention_group",
+    SaveMentionGroup,
+    target="workspace",
+    writes=True,
+    conversations=True,
+    description=(
+        "Add a group of people to mention together, or give an existing one this name and "
+        "exactly these people (user ids of list_members). Workspace admins only."
+    ),
+)
+async def save_mention_group(call: Call, args: SaveMentionGroup) -> Outcome:
+    workspace_id = await _managed_groups(call, args.workspace_id)
+    payload = groups.MentionGroupIn(name=args.name, member_ids=args.member_ids)
+    if args.group_id is None:
+        group = await groups.create(call.session, workspace_id, payload)
+    else:
+        group = await groups.get(call.session, workspace_id, args.group_id)
+        await groups.update(call.session, group, payload)
+    [saved] = await groups.out(call.session, [group])
+    await _audit_write(
+        call, workspace_id=workspace_id, target_type="mention_group", target_id=saved.id
+    )
+    return Outcome({"group": saved.model_dump()}, f"Saved:\n{_group_line(saved)}")
+
+
+class DeleteMentionGroup(Arguments):
+    workspace_id: Id
+    group_id: Id
+
+
+@tool(
+    "delete_mention_group",
+    DeleteMentionGroup,
+    target="workspace",
+    writes=True,
+    conversations=True,
+    description="Delete a group of people to mention. Nobody loses access. Admins only.",
+)
+async def delete_mention_group(call: Call, args: DeleteMentionGroup) -> Outcome:
+    workspace_id = await _managed_groups(call, args.workspace_id)
+    group = await groups.get(call.session, workspace_id, args.group_id)
+    name = group.name
+    await groups.remove(call.session, group)
+    await _audit_write(
+        call, workspace_id=workspace_id, target_type="mention_group", target_id=args.group_id
+    )
+    return Outcome({"group_id": args.group_id, "deleted": True}, f"Deleted the group @{name}")
 
 
 class ListSavedMessages(Arguments):

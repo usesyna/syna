@@ -35,6 +35,7 @@ export const WORKSPACE_SECTIONS: WorkspaceSection[] = [
   'data',
   'calls',
   'emoji',
+  'groups',
   'bots',
   'activity',
 ]
@@ -43,9 +44,17 @@ export const WORKSPACE_SECTIONS: WorkspaceSection[] = [
 const PERSONAL_SECTIONS: WorkspaceSection[] = ['general', 'models', 'pages', 'sharing', 'data']
 
 /** What a member who manages nothing reads: the rules that apply to them. */
-const READ_BY_MEMBERS: WorkspaceSection[] = ['general', 'levels', 'models', 'calls', 'pages']
-/** What every member uses as it is: the people they work with, the emoji they may add. */
-const OPEN_TO_MEMBERS: WorkspaceSection[] = ['people', 'emoji']
+const READ_BY_MEMBERS: WorkspaceSection[] = [
+  'general',
+  'levels',
+  'models',
+  'calls',
+  'pages',
+  'groups',
+]
+/** What every member uses as it is: the people they work with, the groups they mention,
+ * the emoji they may add. */
+const OPEN_TO_MEMBERS: WorkspaceSection[] = ['people', 'emoji', 'groups']
 
 export const SERVER_SECTIONS: AdminSection[] = [
   'users',
@@ -272,6 +281,7 @@ const WORKSPACE_PAGES: Record<WorkspaceSection, PageDef> = {
   data: { keywords: 'data trash export backup dati cestino esporta' },
   calls: { keywords: 'calls video meetings meet jitsi chiamate riunioni' },
   emoji: { keywords: 'emoji reactions custom reazioni' },
+  groups: { keywords: 'groups mention people team gruppi menzioni persone' },
   bots: { keywords: 'bots webhook integrations bot integrazioni' },
   activity: { keywords: 'activity audit log history attività registro' },
 }

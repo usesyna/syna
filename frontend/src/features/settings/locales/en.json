@@ -13,6 +13,7 @@
     "activity": "Activity",
     "calls": "Calls",
     "emoji": "Emoji",
+    "groups": "Groups",
     "bots": "Bots"
   },
   "forbidden": {
@@ -519,6 +520,7 @@
       "data": "Data and export",
       "calls": "Calls",
       "emoji": "Emoji",
+      "groups": "Groups",
       "bots": "Bots",
       "activity": "Activity"
     },
@@ -580,6 +582,7 @@
         "data": "What {{name}} keeps, and how to take it with you.",
         "calls": "Start a call from any conversation of {{name}} with the video service you already use.",
         "emoji": "The custom emoji of {{name}}, for everyone.",
+        "groups": "The people of {{name}} you mention together, like @design.",
         "bots": "Programs that write in the conversations of {{name}}.",
         "activity": "Agent writes and changes to access and settings in {{name}}, with who made them."
       },

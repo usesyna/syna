@@ -9,7 +9,7 @@
  */
 
 export type ReferenceKind =
-  'user' | 'channel' | 'page' | 'whiteboard' | 'memory' | 'everyone' | 'here' | 'syna'
+  'user' | 'group' | 'channel' | 'page' | 'whiteboard' | 'memory' | 'everyone' | 'here' | 'syna'
 
 export interface Styles {
   bold?: boolean
@@ -22,6 +22,7 @@ export type Inline =
   | { type: 'text'; text: string; styles: Styles }
   | { type: 'link'; href: string; content: { type: 'text'; text: string; styles: Styles }[] }
   | { type: 'userMention'; props: { userId: string } }
+  | { type: 'groupMention'; props: { groupId: string } }
   | { type: 'channelMention'; props: { conversationId: string } }
   | { type: 'broadcastMention'; props: { kind: 'everyone' | 'here' } }
   | { type: 'synaMention'; props: Record<string, never> }
@@ -82,6 +83,8 @@ export function inlineToMarkdown(content: Inline[]): string {
         }
         case 'userMention':
           return `[[user:${item.props.userId}]]`
+        case 'groupMention':
+          return `[[group:${item.props.groupId}]]`
         case 'channelMention':
           return `[[channel:${item.props.conversationId}]]`
         case 'broadcastMention':
@@ -163,12 +166,14 @@ export function blocksToMarkdown(blocks: Block[]): string {
 // --- Reading ----------------------------------------------------------------
 
 const REFERENCE =
-  /^\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here|syna))\]\]/
+  /^\[\[(?:(user|group|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here|syna))\]\]/
 
 function referenceInline(kind: string, id: string): Inline {
   switch (kind) {
     case 'user':
       return { type: 'userMention', props: { userId: id } }
+    case 'group':
+      return { type: 'groupMention', props: { groupId: id } }
     case 'channel':
       return { type: 'channelMention', props: { conversationId: id } }
     case 'page':

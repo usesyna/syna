@@ -446,6 +446,20 @@ class CustomEmoji(Base):
     )
 
 
+class MentionGroup(Base):
+    """People of a workspace mentioned together (``syna.messaging.groups``), as ``@name``."""
+
+    __tablename__ = "mention_groups"
+    __table_args__ = (UniqueConstraint("workspace_id", "name"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(48))
+    # Checked against the members of the workspace each time it is used: who left stays out.
+    member_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), server_default=text("'{}'::uuid[]")
+    )
+
+
 class ScheduledState(enum.StrEnum):
     PENDING = "pending"
     SENT = "sent"

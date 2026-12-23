@@ -848,5 +848,28 @@
     "close": "Chiudi il sondaggio",
     "closed": "Chiuso",
     "failed": "Il sondaggio non è stato aggiornato"
+  },
+  "groups": {
+    "title": "Gruppi",
+    "lead": "Menziona più persone insieme, per esempio @design. Riceve la notifica solo chi può già leggere la conversazione.",
+    "new": "Nuovo gruppo",
+    "edit": "Modifica gruppo",
+    "name": "Nome",
+    "nameHelp": "Una parola sola, come design.",
+    "choose": "Scegli le persone",
+    "people_one": "{{count}} persona",
+    "people_other": "{{count}} persone",
+    "people_zero": "Nessuna persona",
+    "nobody": "Nessuna persona",
+    "save": "Salva",
+    "delete": "Elimina",
+    "editNamed": "Modifica @{{name}}",
+    "deleteNamed": "Elimina @{{name}}",
+    "deleteTitle": "Eliminare @{{name}}?",
+    "deleteBody": "Nessuno perde accesso a nulla. Nei messaggi già scritti la menzione resta, senza il nome.",
+    "emptyTitle": "Ancora nessun gruppo",
+    "emptyBody": "Crea il primo e menzionalo nei messaggi con la chiocciola.",
+    "emptyMember": "Li creano i proprietari e gli amministratori.",
+    "gone": "gruppo"
   }
 }

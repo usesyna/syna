@@ -75,6 +75,7 @@ from syna.memory import service as memory
 from syna.memory.content import Author, Provenance, SourceItem
 from syna.memory.errors import RuleViolation
 from syna.memory.models import MemoryItem
+from syna.messaging import groups
 from syna.messaging.models import (
     RULE_SOURCE_PREFIX,
     AuthorKind,
@@ -330,12 +331,19 @@ async def _transcript(session: AsyncSession, conversation: Conversation, lines: 
         session, conversation, set().union(*(mentioned_users(line.mentions) for line in lines))
     )
 
+    grouped = await groups.names(
+        session,
+        conversation.workspace_id,
+        [mention for line in lines for mention in line.mentions],
+    )
+
     def text(line: _Line) -> str:
         # Only the people the message mentioned in its workspace are named: any other
         # reference to a person reads the same, whether that person exists or not.
         kept = mentioned_users(line.mentions)
         return with_names(
-            without_pages(line.body), {k: v for k, v in mentioned.items() if k in kept}
+            without_pages(line.body),
+            {k: v for k, v in mentioned.items() if k in kept} | grouped,
         )
 
     return "\n\n".join(

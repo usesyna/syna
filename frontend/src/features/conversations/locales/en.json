@@ -848,5 +848,28 @@
     "close": "Close the poll",
     "closed": "Closed",
     "failed": "The poll was not updated"
+  },
+  "groups": {
+    "title": "Groups",
+    "lead": "Mention several people at once, such as @design. Only those who can already read the conversation are notified.",
+    "new": "New group",
+    "edit": "Edit group",
+    "name": "Name",
+    "nameHelp": "One word, like design.",
+    "choose": "Choose people",
+    "people_one": "{{count}} person",
+    "people_other": "{{count}} people",
+    "people_zero": "Nobody",
+    "nobody": "Nobody",
+    "save": "Save",
+    "delete": "Delete",
+    "editNamed": "Edit @{{name}}",
+    "deleteNamed": "Delete @{{name}}",
+    "deleteTitle": "Delete @{{name}}?",
+    "deleteBody": "Nobody loses access to anything. Messages already written keep the mention, without its name.",
+    "emptyTitle": "No groups yet",
+    "emptyBody": "Create the first one and mention it in messages with the at sign.",
+    "emptyMember": "Owners and admins create them.",
+    "gone": "group"
   }
 }

@@ -407,6 +407,8 @@ INTERNAL_TOOLS = {
     "edit_message",
     "delete_message",
     "react_to_message",
+    "save_mention_group",
+    "delete_mention_group",
     "create_poll",
     "vote_in_poll",
     "close_poll",
@@ -427,6 +429,7 @@ INTERNAL_TOOLS = {
     "list_mentions",
     "list_my_threads",
     "list_pinned_messages",
+    "list_mention_groups",
     "list_conversation_files",
     "list_saved_messages",
 }

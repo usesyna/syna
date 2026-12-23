@@ -7,17 +7,19 @@ import type { Components } from 'react-markdown'
 import { Link } from 'react-router'
 import remarkGfm from 'remark-gfm'
 import { MemoryCitationView, WhiteboardMentionView } from '@/features/pages/editor/ReferenceChips'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { iconSm } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useCustomEmoji, withCustomEmoji } from '../emoji/custom'
+import { useMentionGroups } from '../groups'
 import { usePeopleDirectory } from '../people'
 import { useChannelName } from '../names'
 import { MessagePageMention } from '../references'
 import { SourceMarker } from '../assistant/SourceMarker'
 
 /*
- * The text of a message: Markdown, with references written `[[user:<id>]]`,
+ * The text of a message: Markdown, with references written `[[user:<id>]]`, `[[group:<id>]]`,
  * `[[channel:<id>]]`, `[[page:<id>]]`, `[[whiteboard:<id>]]`, `[[memory:<id>]]`, `[[everyone]]`,
  * `[[here]]` and `[[syna]]` (backend messaging/references.py). References become links with
  * a `syna:` address before the Markdown is read, and are drawn as chips.
@@ -25,7 +27,7 @@ import { SourceMarker } from '../assistant/SourceMarker'
  */
 
 const REFERENCE =
-  /\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here|syna))\]\]/g
+  /\[\[(?:(user|group|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here|syna))\]\]/g
 
 export function withReferenceLinks(body: string): string {
   return body.replace(REFERENCE, (_, kind: string | undefined, id: string, broadcast) =>
@@ -78,6 +80,26 @@ function UserMention({ userId, me }: { userId: string; me: string }) {
   return <Mention mine={userId === me}>@{name ?? t('people.someone')}</Mention>
 }
 
+/** `@design`, with who is in it on hover. */
+export function GroupMention({ groupId }: { groupId: string }) {
+  const { t } = useTranslation('conversations')
+  const people = usePeopleDirectory()
+  const group = useMentionGroups().data?.find((item) => item.id === groupId.toLowerCase())
+  const names = group?.member_ids.map((id) => people.name(id) ?? t('people.someone'))
+  const chip = (
+    <Mention mine={group?.member_ids.includes(people.me)}>
+      @{group?.name ?? t('groups.gone')}
+    </Mention>
+  )
+  return names?.length ? (
+    <Tooltip content={names.join(', ')}>
+      <span>{chip}</span>
+    </Tooltip>
+  ) : (
+    chip
+  )
+}
+
 function ChannelMention({ conversationId }: { conversationId: string }) {
   const { t } = useTranslation('conversations')
   const people = usePeopleDirectory()
@@ -99,6 +121,7 @@ function makeComponents(me: string, emojiById: Map<string, { url: string }>): Co
       if (href?.startsWith('syna:')) {
         const [kind, id] = href.slice(5).split('/')
         if (kind === 'user' && id) return <UserMention userId={id} me={me} />
+        if (kind === 'group' && id) return <GroupMention groupId={id} />
         if (kind === 'channel' && id) return <ChannelMention conversationId={id} />
         if (kind === 'page' && id) return <MessagePageMention pageId={id.toLowerCase()} />
         if (kind === 'whiteboard' && id) return <WhiteboardMentionView whiteboardId={id} />

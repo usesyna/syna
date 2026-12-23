@@ -170,11 +170,22 @@ async def _create(
     return created
 
 
+async def mentioned_people(
+    session: AsyncSession, conversation: Conversation, message: Message
+) -> set[uuid.UUID]:
+    """Who the message mentions by name or in a group. Its author's groups leave them out."""
+    from syna.messaging import groups
+
+    named = mentioned_users(message.mentions)
+    grouped = await groups.people(session, conversation.workspace_id, message.mentions)
+    return named | (grouped - {message.author_id})
+
+
 async def notify_message(
     session: AsyncSession, conversation: Conversation, message: Message, root: Message | None
 ) -> list[Notification]:
     """Create the notifications of a new message."""
-    mentioned = mentioned_users(message.mentions)
+    mentioned = await mentioned_people(session, conversation, message)
     kinds = {mention["type"] for mention in message.mentions}
     everyone, here = "everyone" in kinds, "here" in kinds
     direct = conversation.kind is not ConversationKind.CHANNEL
@@ -404,6 +415,7 @@ class ConversationSource:
         names = dict(
             (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
         )
+        from syna.messaging import groups
         from syna.messaging.messages import withheld
 
         hidden = await withheld(session, list(messages.values()), principal)
@@ -425,7 +437,11 @@ class ConversationSource:
                 if message is None or message.id in hidden:
                     continue
                 path = weblinks.message(slug, conversation.id, message.id, message.thread_root_id)
-                excerpt = with_names(without_pages(message.body, hidden_pages), names)
+                excerpt = with_names(
+                    without_pages(message.body, hidden_pages),
+                    names
+                    | await groups.names(session, conversation.workspace_id, message.mentions),
+                )
                 excerpt = excerpt[:EXCERPT_LENGTH] or None
                 if message.id in derived:
                     level_rank = max(level_rank or 0, derived[message.id])

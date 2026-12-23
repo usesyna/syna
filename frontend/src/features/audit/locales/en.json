@@ -283,6 +283,8 @@
       "edit_message": "Edited a message",
       "delete_message": "Deleted a message",
       "react_to_message": "Changed a message reaction",
+      "save_mention_group": "Saved a group to mention",
+      "delete_mention_group": "Deleted a group to mention",
       "create_poll": "Posted a poll",
       "vote_in_poll": "Voted in a poll",
       "close_poll": "Closed a poll",

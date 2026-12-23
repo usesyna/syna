@@ -11,6 +11,7 @@ from syna.messaging.routes import (
     conversations,
     emoji,
     global_messages,
+    groups,
     guests,
     hooks,
     messages,
@@ -31,6 +32,7 @@ router.include_router(search.router)
 router.include_router(guests.router)
 router.include_router(scheduled.router)
 router.include_router(emoji.router)
+router.include_router(groups.router)
 router.include_router(bots.router)
 router.include_router(bot_events.router)
 router.include_router(commands.router)

@@ -1,7 +1,8 @@
 """References in the body of a message, read as data.
 
 A body refers to things with ``[[user:<id>]]``, ``[[everyone]]`` (every member
-of the conversation), ``[[here]]`` (the members present now),
+of the conversation), ``[[here]]`` (the members present now), ``[[group:<id>]]``
+(the people of a group of the workspace, ``syna.messaging.groups``),
 ``[[channel:<id>]]``, ``[[page:<id>]]`` (a database is a page),
 ``[[whiteboard:<id>]]`` and ``[[memory:<id>]]``.
 ``[[syna]]`` mentions the built-in assistant (``syna.messaging.assistant``).
@@ -30,7 +31,7 @@ _MAX_MENTIONS = 100
 
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 _REFERENCE = re.compile(
-    rf"\[\[(?:(user|channel|page|whiteboard|memory):({_UUID})|(everyone|here|syna))\]\]"
+    rf"\[\[(?:(user|group|channel|page|whiteboard|memory):({_UUID})|(everyone|here|syna))\]\]"
 )
 _BARE_PAGE_LINK = re.compile(
     rf"\[\[page:(?P<id>{_UUID})\]\]"
@@ -202,7 +203,7 @@ def parse_mentions(body: str) -> list[dict[str, Any]]:
 
 _MARKDOWN_REFERENCE_PUNCTUATION = re.compile(r"[\\\[</`]")
 _AUTOLINK_PREFIX = re.compile(r"(?i)h(?=ttps?:\\/\\/)|w(?=ww\.)")
-_BROADCAST = re.compile(r"\[\[(everyone|here)\]\]")
+_BROADCAST = re.compile(rf"\[\[(everyone|here|group:{_UUID})\]\]")
 
 
 def literal(text: str) -> str:
@@ -216,7 +217,7 @@ def literal(text: str) -> str:
 
 
 def without_broadcasts(text: str) -> str:
-    """``[[everyone]]`` and ``[[here]]`` escaped: shown as written, notifying nobody."""
+    """``[[everyone]]``, ``[[here]]`` and the groups escaped: shown as written, notifying nobody."""
     return _BROADCAST.sub(lambda match: f"\\[\\[{match.group(1)}]]", text)
 
 
@@ -237,6 +238,8 @@ def with_names(body: str, names: Mapping[uuid.UUID, str]) -> str:
             return f"@{broadcast}"
         if kind == "user":
             return f"@{names.get(uuid.UUID(target), 'someone')}"
+        if kind == "group":
+            return f"@{names.get(uuid.UUID(target), 'group')}"
         return match.group(0)
 
     return _REFERENCE.sub(name, body)

@@ -283,6 +283,8 @@
       "edit_message": "Ha modificato un messaggio",
       "delete_message": "Ha eliminato un messaggio",
       "react_to_message": "Ha cambiato una reazione a un messaggio",
+      "save_mention_group": "Ha salvato un gruppo da menzionare",
+      "delete_mention_group": "Ha eliminato un gruppo da menzionare",
       "create_poll": "Ha pubblicato un sondaggio",
       "vote_in_poll": "Ha votato in un sondaggio",
       "close_poll": "Ha chiuso un sondaggio",

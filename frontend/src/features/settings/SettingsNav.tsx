@@ -21,6 +21,7 @@ const COMPANY: Section[] = [
   'data',
   'calls',
   'emoji',
+  'groups',
   'bots',
   'activity',
 ]

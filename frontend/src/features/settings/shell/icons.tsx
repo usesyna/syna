@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   ShieldHalf,
   Smile,
+  UsersRound,
   Sun,
   UserRound,
   Users,
@@ -50,6 +51,7 @@ const WORKSPACE: Record<string, LucideIcon> = {
   data: FolderArchive,
   calls: Video,
   emoji: Smile,
+  groups: UsersRound,
   bots: Bot,
   activity: History,
 }
