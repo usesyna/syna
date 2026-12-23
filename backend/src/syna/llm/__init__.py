@@ -27,6 +27,9 @@ records the usage):
   ``SYNA_EMBEDDING_DIMENSIONS`` per text, in order, and the ``model`` that
   produced them; store it with the vectors and compare only same-model vectors.
 
+* :func:`transcribe`: the text of a recording, from ``SYNA_TRANSCRIPTION_MODEL`` at the endpoint
+  of the embeddings.
+
 ``feature`` names what the call is for (``chat.answer``, ``memory.embed``,
 ``automation.summary``); usage is reported per feature. ``max_level_rank`` is
 the highest confidentiality rank of the content in the call: callers filter out
@@ -55,7 +58,14 @@ Extensions add middlewares with ``registry.add_llm_middleware`` (see
 
 from syna.instance import services
 from syna.llm.config import instance_config
-from syna.llm.gateway import CompletionStream, complete, embed, record_tool_call, stream
+from syna.llm.gateway import (
+    CompletionStream,
+    complete,
+    embed,
+    record_tool_call,
+    stream,
+    transcribe,
+)
 from syna.llm.settings import supports_tools
 from syna.llm.types import (
     SLOTS,
@@ -99,6 +109,7 @@ __all__ = [
     "record_tool_call",
     "stream",
     "supports_tools",
+    "transcribe",
 ]
 
 CAPABILITIES = ("models",)

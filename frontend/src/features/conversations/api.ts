@@ -16,7 +16,8 @@ import { globalKeys, openGlobalDirect } from './global/api'
 
 export type Conversation = Schemas['ConversationOut']
 export type Membership = Schemas['MembershipOut']
-export type Message = Omit<Schemas['MessageOut'], 'forwarded' | 'row_ids'> & {
+export type Message = Omit<Schemas['MessageOut'], 'forwarded' | 'row_ids' | 'attachments'> & {
+  attachments: Attachment[]
   /** Missing on a message still being sent. */
   forwarded?: Schemas['ForwardedOut'] | null
   row_ids?: string[]
@@ -27,7 +28,8 @@ export type Thread = Omit<Schemas['ThreadOut'], 'root' | 'replies'> & {
   root: Message
   replies: Message[]
 }
-export type Attachment = Schemas['MessageAttachmentOut']
+export type Attachment = Omit<Schemas['MessageAttachmentOut'], 'transcript' | 'transcript_state'> &
+  Partial<Pick<Schemas['MessageAttachmentOut'], 'transcript' | 'transcript_state'>>
 export type Reaction = Schemas['ReactionOut']
 export type Member = Schemas['ConversationMemberOut']
 export type Revision = Schemas['RevisionOut']

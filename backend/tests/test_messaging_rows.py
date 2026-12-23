@@ -63,9 +63,7 @@ async def test_the_conversation_closes_with_its_row(world: World) -> None:
     row = await new_row(world)
     opened = await chat(world.editor, row)
     await post(world.editor, opened, "Before")
-    raised = await world.owner.client.put(
-        f"/pages/{row['id']}/level", json={"level_rank": 30}
-    )
+    raised = await world.owner.client.put(f"/pages/{row['id']}/level", json={"level_rank": 30})
     assert raised.status_code == 200, raised.text
     for actor in (world.editor, world.viewer, world.owner):
         assert await reads(actor, opened) == 404

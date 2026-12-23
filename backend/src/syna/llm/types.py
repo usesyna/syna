@@ -8,7 +8,7 @@ from typing import Any, Literal, get_args
 Slot = Literal["chat", "fast", "embedding"]
 ProviderName = Literal["anthropic", "openai_compatible"]
 # A tool call the model asked for is recorded in the ledger too, with no tokens.
-Operation = Literal["completion", "embedding", "tool"]
+Operation = Literal["completion", "embedding", "tool", "transcription"]
 # ``tool_use``: the model stopped to have the tools of ``Completion.tool_calls`` run.
 StopReason = Literal["end", "max_tokens", "refusal", "tool_use", "other"]
 # ``auto``: the model decides; ``any``: it must call a tool; ``none``: it must not.

@@ -12,7 +12,13 @@ from typing import Annotated, Any, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from syna.memory.access import ReferenceState
-from syna.messaging.models import AuthorKind, ConversationKind, NotificationKind, NotifyLevel
+from syna.messaging.models import (
+    AuthorKind,
+    ConversationKind,
+    NotificationKind,
+    NotifyLevel,
+    TranscriptState,
+)
 from syna.permissions import Role
 from syna.realtime import Presence
 
@@ -293,6 +299,13 @@ class MessageAttachmentOut(BaseModel):
     file_name: str
     content_type: str
     size_bytes: int
+    transcript: str | None = Field(
+        default=None, description="What is said in a recording, once it is written out."
+    )
+    transcript_state: TranscriptState | None = Field(
+        default=None,
+        description="Whether a recording is being written out. Null: nothing writes it out.",
+    )
 
 
 class MessageOut(BaseModel):

@@ -21447,6 +21447,13 @@ export interface components {
       id: string
       /** Size Bytes */
       size_bytes: number
+      /**
+       * Transcript
+       * @description What is said in a recording, once it is written out.
+       */
+      transcript: string | null
+      /** @description Whether a recording is being written out. Null: nothing writes it out. */
+      transcript_state: components['schemas']['TranscriptState'] | null
     }
     /**
      * MessageCitation
@@ -29957,6 +29964,11 @@ export interface components {
        */
       workspace_id: string | null
     }
+    /**
+     * TranscriptState
+     * @enum {string}
+     */
+    TranscriptState: 'pending' | 'done' | 'failed'
     /** TrashConfirmation */
     TrashConfirmation: {
       /** Confirm Last Company Workspace */

@@ -23877,13 +23877,38 @@
           "size_bytes": {
             "title": "Size Bytes",
             "type": "integer"
+          },
+          "transcript": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is said in a recording, once it is written out.",
+            "title": "Transcript"
+          },
+          "transcript_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TranscriptState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether a recording is being written out. Null: nothing writes it out."
           }
         },
         "required": [
           "id",
           "file_name",
           "content_type",
-          "size_bytes"
+          "size_bytes",
+          "transcript",
+          "transcript_state"
         ],
         "title": "MessageAttachmentOut",
         "type": "object"
@@ -44083,6 +44108,15 @@
         ],
         "title": "TokenOut",
         "type": "object"
+      },
+      "TranscriptState": {
+        "enum": [
+          "pending",
+          "done",
+          "failed"
+        ],
+        "title": "TranscriptState",
+        "type": "string"
       },
       "TrashConfirmation": {
         "properties": {

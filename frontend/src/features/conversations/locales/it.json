@@ -228,6 +228,22 @@
     "download": "Scarica {{name}}",
     "close": "Chiudi"
   },
+  "voice": {
+    "record": "Registra un messaggio vocale",
+    "recording": "Registrazione in corso",
+    "discard": "Scarta la registrazione",
+    "finish": "Termina la registrazione",
+    "refused": "Il microfono non è disponibile",
+    "refusedHelp": "Consentilo per questo sito nel browser, poi riprova.",
+    "listen": "Ascolta",
+    "watch": "Guarda",
+    "playFailed": "Non è possibile riprodurre questo file qui.",
+    "pending": "Trascrizione in corso…",
+    "failed": "Nessuna trascrizione per questa registrazione.",
+    "silent": "Nessuna parola in questa registrazione.",
+    "more": "Mostra tutto",
+    "less": "Mostra meno"
+  },
   "composer": {
     "placeholderChannel": "Scrivi in #{{name}}",
     "placeholderDirect": "Scrivi a {{name}}",

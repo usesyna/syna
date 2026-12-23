@@ -70,6 +70,12 @@ class AuthorKind(enum.StrEnum):
     SYSTEM = "system"
 
 
+class TranscriptState(enum.StrEnum):
+    PENDING = "pending"
+    DONE = "done"
+    FAILED = "failed"
+
+
 class Conversation(UpdatedAtMixin, Base):
     """A channel of a project, or a direct conversation of a workspace.
 
@@ -351,6 +357,11 @@ class MessageAttachment(Base):
         ForeignKey("attachments.id", ondelete="CASCADE"), unique=True
     )
     position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # What is said in a recording (``voice``): None while nothing writes it out.
+    transcript: Mapped[str | None] = mapped_column(Text)
+    transcript_state: Mapped[TranscriptState | None] = mapped_column(
+        string_enum(TranscriptState, "transcript_state")
+    )
 
 
 class MessageRow(Base):

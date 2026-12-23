@@ -431,6 +431,8 @@ async def test_a_file_is_readable_by_exactly_the_people_who_read_its_conversatio
             "file_name": "q3.csv",
             "content_type": "text/csv",
             "size_bytes": 7,
+            "transcript": None,
+            "transcript_state": None,
         }
         url = f"/conversations/{conversation['id']}/attachments/{file['id']}/content"
         # Until it is posted, the file is only its uploader's.

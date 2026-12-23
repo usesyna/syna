@@ -413,6 +413,22 @@ async def stream(
     )
 
 
+async def transcribe(
+    config: ModelConfig, data: bytes, file_name: str
+) -> tuple[str, tuple[int, int]]:
+    """The text of a recording and its input and output tokens, when the provider counts them."""
+    try:
+        async with _openai(config) as client:
+            response = await client.audio.transcriptions.create(
+                model=config.model, file=(file_name, data)
+            )
+    except _SDK_ERRORS as exc:
+        raise _error(exc) from exc
+    usage = getattr(response, "usage", None)
+    tokens = (getattr(usage, "input_tokens", 0) or 0, getattr(usage, "output_tokens", 0) or 0)
+    return response.text.strip(), tokens
+
+
 async def embed(
     config: ModelConfig, texts: list[str], dimensions: int
 ) -> tuple[list[list[float]], int]:

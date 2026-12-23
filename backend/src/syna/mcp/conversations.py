@@ -127,13 +127,14 @@ def _message(
         "deleted": message.deleted_at is not None,
         "thread_root_id": message.thread_root_id,
         "reply_count": message.reply_count,
-        # What the files are, never what they hold.
+        # What the files are, never what they hold, but for the words of a voice message.
         "attachments": [
             {
                 "id": attachment.id,
                 "name": attachment.file_name,
                 "type": attachment.content_type,
                 "size": attachment.size_bytes,
+                **({"transcript": attachment.transcript} if attachment.transcript else {}),
             }
             for attachment in message.attachments
         ],
@@ -186,7 +187,11 @@ def _message_line(message: Json, where: bool = False) -> str:
     elif message["withheld"]:
         text = "(withheld: written from something you cannot read)"
     replies = f" [{message['reply_count']} replies]" if message["reply_count"] else ""
-    files = ", ".join(attachment["name"] for attachment in message["attachments"])
+    files = ", ".join(
+        attachment["name"]
+        + (f': "{_one_line(attachment["transcript"])}"' if attachment.get("transcript") else "")
+        for attachment in message["attachments"]
+    )
     reactions = " ".join(
         f"{reaction['emoji']}{reaction['count']}" + ("*" if reaction["mine"] else "")
         for reaction in message["reactions"]

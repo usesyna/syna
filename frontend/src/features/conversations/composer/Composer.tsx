@@ -51,6 +51,7 @@ import { messageSchema } from './schema'
 import { mayAskSyna, withTypedSyna } from './syna'
 import type { MessageEditor } from './schema'
 import { useAttachments } from './useAttachments'
+import { VoiceButton } from './VoiceButton'
 import type { Refused } from './useAttachments'
 
 // A typing signal lasts a few seconds on the other side: repeat it while typing.
@@ -626,6 +627,7 @@ function ComposerEditor({
                 event.target.value = ''
               }}
             />
+            <VoiceButton onRecorded={(file) => addFiles([file])} />
           </>
         )}
         <IconButton

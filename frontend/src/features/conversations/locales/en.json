@@ -228,6 +228,22 @@
     "download": "Download {{name}}",
     "close": "Close"
   },
+  "voice": {
+    "record": "Record a voice message",
+    "recording": "Recording",
+    "discard": "Discard the recording",
+    "finish": "Finish the recording",
+    "refused": "The microphone is not available",
+    "refusedHelp": "Allow it for this site in the browser, then try again.",
+    "listen": "Listen",
+    "watch": "Watch",
+    "playFailed": "This file can't be played here.",
+    "pending": "Writing out what is said…",
+    "failed": "No transcript for this recording.",
+    "silent": "No words in this recording.",
+    "more": "Show all",
+    "less": "Show less"
+  },
   "composer": {
     "placeholderChannel": "Message #{{name}}",
     "placeholderDirect": "Message {{name}}",

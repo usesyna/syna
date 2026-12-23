@@ -440,7 +440,7 @@ def _for(reader: Reader) -> list:
 def message_out(
     message: Message,
     reactions: dict[str, list[uuid.UUID]] | None = None,
-    attachments: Sequence[Attachment] = (),
+    attachments: Sequence[MessageAttachmentOut] = (),
     custom: dict[str, uuid.UUID] | None = None,
     *,
     hidden: bool = False,
@@ -491,7 +491,7 @@ def message_out(
             )
             for emoji, user_ids in (reactions or {}).items()
         ],
-        attachments=[MessageAttachmentOut.model_validate(item) for item in attachments],
+        attachments=list(attachments),
         link_previews=[
             LinkPreviewOut(
                 url=entry["url"],
@@ -589,7 +589,7 @@ async def serialize(
     )
     reactions: dict[uuid.UUID, dict[str, list[uuid.UUID]]] = {}
     custom: dict[uuid.UUID, dict[str, uuid.UUID]] = {}
-    attachments: dict[uuid.UUID, list[Attachment]] = {}
+    attachments: dict[uuid.UUID, list[MessageAttachmentOut]] = {}
     made: dict[uuid.UUID, list[uuid.UUID]] = {}
     if ids:
         for message_id, emoji, user_id, custom_id in await session.execute(
@@ -605,13 +605,16 @@ async def serialize(
             reactions.setdefault(message_id, {}).setdefault(emoji, []).append(user_id)
             if custom_id is not None:
                 custom.setdefault(message_id, {})[emoji] = custom_id
-        for message_id, attachment in await session.execute(
-            select(MessageAttachment.message_id, Attachment)
+        for row, attachment in await session.execute(
+            select(MessageAttachment, Attachment)
             .join(Attachment, Attachment.id == MessageAttachment.attachment_id)
             .where(MessageAttachment.message_id.in_(ids), Attachment.trashed_at.is_(None))
             .order_by(MessageAttachment.position)
         ):
-            attachments.setdefault(message_id, []).append(attachment)
+            shown = MessageAttachmentOut.model_validate(attachment).model_copy(
+                update={"transcript": row.transcript, "transcript_state": row.transcript_state}
+            )
+            attachments.setdefault(row.message_id, []).append(shown)
         made = await _rows_of(session, ids, reader)
     results = [
         message_out(
@@ -1137,6 +1140,9 @@ async def _attach(
         pending[attachment_id].message_id = message.id
         pending[attachment_id].position = position
     await session.flush()
+    from syna.messaging import voice
+
+    await voice.request(session, message.id)
 
 
 @dataclass(frozen=True, slots=True)

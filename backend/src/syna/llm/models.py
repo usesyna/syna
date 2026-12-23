@@ -23,7 +23,9 @@ class LlmUsage(Base):
 
     __tablename__ = "llm_usage"
     __table_args__ = (
-        CheckConstraint("operation IN ('completion', 'embedding', 'tool')", name="operation"),
+        CheckConstraint(
+            "operation IN ('completion', 'embedding', 'tool', 'transcription')", name="operation"
+        ),
         Index(None, "workspace_id", "created_at"),
         Index(None, "created_at"),
     )

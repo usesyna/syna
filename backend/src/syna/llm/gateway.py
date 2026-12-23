@@ -18,6 +18,7 @@ from syna.llm.types import (
     LlmCall,
     Message,
     ModelConfig,
+    NotConfigured,
     Operation,
     Slot,
     ToolChoice,
@@ -81,6 +82,39 @@ async def _prepare(
 async def _finish(call: LlmCall, usage: Usage) -> None:
     for item in reversed(middleware.chain()):
         await item.after(call, usage)
+
+
+async def transcribe(
+    data: bytes,
+    file_name: str,
+    *,
+    feature: str,
+    max_level_rank: int,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID | None = None,
+) -> str:
+    """The words of a recording, from the model of ``SYNA_TRANSCRIPTION_MODEL`` at the endpoint
+    the workspace uses for embeddings."""
+    model = config.get_environment().transcription_model
+    if not model:
+        raise NotConfigured("embedding", "No model is configured to write out recordings")
+    call, model_config = await _call(
+        "transcription",
+        "embedding",
+        feature=feature,
+        max_level_rank=max_level_rank,
+        workspace_id=workspace_id,
+        user_id=user_id,
+    )
+    call, model_config = (
+        dataclasses.replace(call, model=model),
+        dataclasses.replace(model_config, model=model),
+    )
+    for item in middleware.chain():
+        await item.before(call)
+    text, tokens = await providers.transcribe(model_config, data, file_name)
+    await _finish(call, Usage(model, *tokens))
+    return text
 
 
 async def complete(

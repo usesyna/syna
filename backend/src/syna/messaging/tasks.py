@@ -104,3 +104,4 @@ from syna.messaging import assistant as _assistant  # noqa: E402, F401
 from syna.messaging import commands as _commands  # noqa: E402, F401
 from syna.messaging import outgoing as _outgoing  # noqa: E402, F401
 from syna.messaging import previews as _previews  # noqa: E402, F401
+from syna.messaging import voice as _voice  # noqa: E402, F401

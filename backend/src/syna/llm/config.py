@@ -45,6 +45,8 @@ class ModelEnvironment(BaseSettings):
     embedding_model: str = Field(
         default=DEFAULT_MODELS["openai_compatible"]["embedding"], alias="SYNA_EMBEDDING_MODEL"
     )
+    # Writes out voice messages, at the endpoint of the embeddings. Empty: they stay audio only.
+    transcription_model: str | None = Field(default=None, alias="SYNA_TRANSCRIPTION_MODEL")
 
 
 @lru_cache

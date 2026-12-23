@@ -11,6 +11,7 @@ import { cn } from '@/lib/cn'
 import { localPreviews } from '../actions'
 import { attachmentUrl } from '../api'
 import type { Attachment } from '../api'
+import { MediaCard, mediaKind } from './MediaCard'
 
 // Images the browser draws inline; the server serves these inline too.
 const INLINE_IMAGES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -29,7 +30,10 @@ export function Attachments({
 }) {
   const [open, setOpen] = useState<Attachment | null>(null)
   const images = attachments.filter(isInlineImage)
-  const files = attachments.filter((attachment) => !isInlineImage(attachment))
+  const media = attachments.filter(mediaKind)
+  const files = attachments.filter(
+    (attachment) => !isInlineImage(attachment) && !mediaKind(attachment),
+  )
   return (
     <div className="mt-1.5 grid gap-1.5">
       {images.length ? (
@@ -44,6 +48,9 @@ export function Attachments({
           ))}
         </div>
       ) : null}
+      {media.map((file) => (
+        <MediaCard key={file.id} conversationId={conversationId} file={file} />
+      ))}
       {files.map((file) => (
         <FileCard key={file.id} conversationId={conversationId} file={file} />
       ))}
