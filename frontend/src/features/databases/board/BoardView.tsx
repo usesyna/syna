@@ -1,6 +1,6 @@
 import { useReportEmptyView, useReportRows } from '../row/navigation'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Ellipsis, EyeOff, Plus } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, EyeOff, Plus } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -24,13 +24,14 @@ import { RowCard } from '../components/RowCard'
 import { useCanEditView, useDatabaseContext } from '../context'
 import { ListView } from '../list/ListView'
 import { BOARD_COLUMN_WIDTHS } from '../model/layout'
-import { groupValue, newRowInGroup } from '../model/groups'
+import { datesByOf, groupValue, newRowInGroup } from '../model/groups'
 import { GROUPABLE_TYPES } from '../model/types'
 import type { GroupKey, Property, QueryGroup, Row } from '../model/types'
 import { orderGroups } from '../model/viewState'
 import { useNewRow } from '../useNewRow'
 import { BoardCalculationButton, BoardCalculationLine } from './BoardCalculation'
-import { useViewControls } from '../viewContext'
+import { RetryRows } from '../components/RowPaging'
+import { useViewControls, ViewControlsContext } from '../viewContext'
 
 const PAGE = 50
 const DRAG_THRESHOLD = 4
@@ -50,8 +51,102 @@ interface Dragging {
   pointer: boolean
 }
 
-/** The board layout: a column per group, with cards moved between them. */
+/** The board layout, whole or split into lanes by a second property. */
 export function BoardView({ scroller = null }: { scroller?: HTMLElement | null }) {
+  const { database } = useDatabaseContext()
+  const { config } = useViewControls()
+  const usable = (id: string | null) =>
+    database.properties.find((prop) => prop.id === id && GROUPABLE_TYPES.has(prop.type))
+  const laneProp = usable(config.subgroup_by)
+  return laneProp && laneProp.id !== config.group_by && usable(config.group_by) ? (
+    <Lanes prop={laneProp} />
+  ) : (
+    <Board scroller={scroller} />
+  )
+}
+
+// Columns report their rows in display order: each lane starts well after the one before.
+const LANE_ORDER = 10_000
+
+function Lanes({ prop }: { prop: Property }) {
+  const { t } = useTranslation('databases')
+  const { database, cells } = useDatabaseContext()
+  const controls = useViewControls()
+  const { spec, config } = controls
+  const datesBy = datesByOf(prop, config)
+  const lanesSpec = useMemo(
+    () => ({ ...spec, group_by: prop.id, group_dates_by: datesBy }),
+    [spec, prop.id, datesBy],
+  )
+  const lanes = useRows(database.id, lanesSpec, { pageSize: 1 })
+  const [closed, setClosed] = useState<Set<GroupKey>>(() => new Set())
+  const groups = (lanes.data?.pages[0]?.groups ?? []).filter((group) => group.count > 0)
+  const scoped = useMemo(
+    () =>
+      new Map(
+        (lanes.data?.pages[0]?.groups ?? []).map(({ key }) => [
+          key,
+          {
+            ...controls,
+            spec: {
+              ...spec,
+              within: { property: prop.id, key, ...(datesBy ? { dates_by: datesBy } : {}) },
+            },
+          },
+        ]),
+      ),
+    [lanes.data, controls, spec, prop.id, datesBy],
+  )
+  if (lanes.isPending) return <Skeleton className="m-4 h-24" />
+  if (!groups.length) return lanes.isError ? <RetryRows query={lanes} /> : <Board />
+  return (
+    <div className="grid gap-2">
+      {groups.map((group, index) => {
+        const open = !closed.has(group.key)
+        const Chevron = open ? ChevronDown : ChevronRight
+        return (
+          <section
+            key={String(group.key)}
+            aria-label={t('board.lane', {
+              name: groupName(prop, group, cells, t, config.group_dates_by),
+            })}
+          >
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() =>
+                setClosed((current) => {
+                  const next = new Set(current)
+                  if (!next.delete(group.key)) next.add(group.key)
+                  return next
+                })
+              }
+              className="sticky left-0 mx-4 flex h-8 cursor-pointer items-center gap-1.5 rounded-sm pr-2 pl-1 text-sm font-semibold hover:bg-muted sm:mx-0"
+            >
+              <Chevron aria-hidden className="size-3.5 text-fg-subtle" />
+              <GroupLabel prop={prop} group={group} />
+              <span className="text-xs font-medium text-fg-subtle tabular-nums">{group.count}</span>
+            </button>
+            {open ? (
+              <ViewControlsContext.Provider value={scoped.get(group.key)!}>
+                <Board orderFrom={(index + 1) * LANE_ORDER} />
+              </ViewControlsContext.Provider>
+            ) : null}
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+/** A column per group, with cards moved between them. */
+function Board({
+  scroller = null,
+  orderFrom = 0,
+}: {
+  scroller?: HTMLElement | null
+  orderFrom?: number
+}) {
   const { t } = useTranslation('databases')
   const { database, canEdit, actions, cells, openRow } = useDatabaseContext()
   const canEditView = useCanEditView()
@@ -416,7 +511,7 @@ export function BoardView({ scroller = null }: { scroller?: HTMLElement | null }
             <BoardColumn
               key={String(group.key)}
               group={group}
-              order={index}
+              order={orderFrom + index}
               groupProp={groupProp}
               width={width}
               properties={properties}
