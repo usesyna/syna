@@ -4,6 +4,7 @@ import {
   queryOptions,
   replaceEqualDeep,
   useInfiniteQuery,
+  useQueries,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
@@ -242,6 +243,8 @@ function queryBody(spec: QuerySpec, group: GroupKey | undefined): Schemas['Datab
     sorts: spec.sorts,
     group_by: spec.group_by,
     group_dates_by: spec.group_dates_by,
+    within: spec.within,
+    roots_by: spec.roots_by,
     group: group === undefined || !spec.group_by ? null : { key: group },
     search: spec.search || null,
   }
@@ -276,6 +279,7 @@ export function useCalculations(
               search: spec.search || null,
               group_by: spec.group_by,
               group_dates_by: spec.group_dates_by,
+              within: spec.within,
               calculations,
             },
           }),
@@ -384,6 +388,51 @@ export function useRows(databaseId: string, spec: QuerySpec, options: RowsOption
       !spec.filter_suspended && previous && query?.queryKey[1] === databaseId
         ? previous
         : undefined,
+  })
+}
+
+const SUB_ITEMS_PAGE = 200
+const SUB_ITEMS_PAGES = 5
+
+/** The sub-items of the open rows of a table, by row; undefined while they load. */
+export function useSubItems(
+  databaseId: string,
+  spec: QuerySpec,
+  parentProperty: string | null,
+  open: string[],
+): Map<string, Row[] | undefined> {
+  const queryClient = useQueryClient()
+  return useQueries({
+    queries: (parentProperty ? open : []).map((id) => {
+      const inside: QuerySpec = { ...spec, within: { property: parentProperty!, key: id } }
+      return {
+        // The shape and key of any other list of rows, so that edits show in it at once.
+        queryKey: databaseKeys.query(databaseId, inside, undefined, SUB_ITEMS_PAGE),
+        queryFn: async ({ signal }: { signal: AbortSignal }): Promise<RowPages> => {
+          await waitForCellEdits(queryClient, signal, (row) => row.database_id === databaseId)
+          const pages: QueryResult[] = []
+          let cursor: string | null = null
+          do {
+            const page: QueryResult = await queryRows(
+              databaseId,
+              { ...queryBody(inside, undefined), cursor, limit: SUB_ITEMS_PAGE },
+              signal,
+            )
+            pages.push(page)
+            cursor = page.next_cursor
+          } while (cursor && pages.length < SUB_ITEMS_PAGES)
+          return { pages, pageParams: pages.map(() => null) }
+        },
+        staleTime: 30_000,
+      }
+    }),
+    combine: (results) =>
+      new Map(
+        results.map((result, index) => [
+          open[index]!,
+          result.data ? flattenRows(result.data) : undefined,
+        ]),
+      ),
   })
 }
 
@@ -569,6 +618,9 @@ export function insertRow(
     if (data.pages.some((page) => page.rows.some((item) => item.id === row.id))) continue
     const spec = key[3] as Partial<QuerySpec> | undefined
     const group = key[4]
+    const within = spec?.within
+    if (within && !groupKeys(row.values[within.property], within.dates_by).has(within.key)) continue
+    if (spec?.roots_by && !groupKeys(row.values[spec.roots_by]).has(null)) continue
     if (group !== '*' && spec?.group_by) {
       if (!groupKeys(row.values[spec.group_by], spec.group_dates_by).has(group as GroupKey))
         continue

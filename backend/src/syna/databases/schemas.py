@@ -467,6 +467,12 @@ class DatabaseGroupKey(BaseModel):
     key: str | None = Field(description="An option, user or related row id, or null for no value.")
 
 
+class DatabaseWithin(BaseModel):
+    property: str
+    key: str | None
+    dates_by: Literal["day", "week", "month", "year"] | None = None
+
+
 class DatabaseQuery(BaseModel):
     view_id: uuid.UUID | None = None
     page_id: uuid.UUID | None = Field(
@@ -492,6 +498,16 @@ class DatabaseQuery(BaseModel):
     )
     group_dates_by: Literal["day", "week", "month", "year"] | None = Field(
         default=None, description="How dates are grouped. Omit to follow the view."
+    )
+    within: DatabaseWithin | None = Field(
+        default=None,
+        description="Only the rows in this group of another property, counts and totals "
+        "included: a lane of a board, or the sub-items of a row.",
+    )
+    roots_by: str | None = Field(
+        default=None,
+        description="A two-way relation of the database to itself: only the rows that no other "
+        "row found holds as sub-item.",
     )
     group: DatabaseGroupKey | None = Field(
         default=None, description="Return only the rows of this group (counts cover all)."
@@ -561,6 +577,11 @@ class DatabaseCalculationQuery(BaseModel):
     )
     group_dates_by: Literal["day", "week", "month", "year"] | None = Field(
         default=None, description="How dates are grouped. Omit to follow the view."
+    )
+    within: DatabaseWithin | None = Field(
+        default=None,
+        description="Only the rows in this group of another property, counts and totals "
+        "included: a lane of a board, or the sub-items of a row.",
     )
     calculations: dict[str, str] | None = Field(
         default=None,

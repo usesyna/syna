@@ -1249,6 +1249,17 @@ def _group_condition(
     return _bool(DatabaseRow.values.contains({prop.id: [key]}))
 
 
+def nests(prop: Property | None, schema: Schema) -> bool:
+    """Whether a property can hold the parent of a row: a relation of the database to itself
+    whose other side, in the same database, lists the sub-items."""
+    return (
+        prop is not None
+        and prop.type is T.RELATION
+        and bool(prop.config.get("two_way"))
+        and schema.get(str(prop.config.get("related_property_id"))) is not None
+    )
+
+
 async def _group_counts(
     session: AsyncSession,
     matching: Select,
@@ -1368,6 +1379,12 @@ class QuerySpec:
     group_by: str | None = None
     # How dates make groups, in place of what the view says.
     group_dates_by: str | None = None
+    # Only the rows in one group of another property, totals and group counts included: the
+    # lane of a board, the sub-items of a row. {"property", "key", "dates_by"}
+    within: Mapping[str, Any] | None = None
+    # Only the rows that no other row found holds through this relation of the database to
+    # itself: the first level of a table of items and sub-items.
+    roots_by: str | None = None
     use_view_group: bool = True
     group: Mapping[str, Any] | None = None
     search: str | None = None
@@ -1638,6 +1655,28 @@ async def plan_for_reader(
                 (child.id, (child.project_id, child.level_rank)) for child in children
             )
     matching = base.where(false() if suspended or nowhere else compile_filter(tree, ctx))
+    if spec.within is not None:
+        inside = schema.get(str(spec.within.get("property")))
+        if inside is None or inside.type not in GROUPABLE:
+            raise invalid("within names a property rows can be grouped by")
+        key = spec.within.get("key")
+        dates_by = spec.within.get("dates_by") or "month"
+        matching = matching.where(
+            _group_condition(inside, None if key is None else str(key), reader, dates_by, zone)
+        )
+    if spec.roots_by is not None:
+        parent = schema.get(spec.roots_by)
+        if not nests(parent, schema):
+            raise invalid("roots_by names a two-way relation of the database to itself")
+        found_rows = matching.with_only_columns(Page.id.label("id")).subquery()
+        parents = _relation_group_keys(parent, reader, _list(parent)).correlate(DatabaseRow)
+        holder = parents.selected_columns.value
+        matching = matching.where(
+            ~parents.where(
+                holder.in_(select(cast(found_rows.c.id, Text))),
+                holder != cast(DatabaseRow.id, Text),
+            ).exists()
+        )
     keys = _expanded(_sort_keys(sorts, ctx, orders))
     return Plan(
         schema, config, computer, matching, keys, group_prop, layout, filter_revision, zone, ctx

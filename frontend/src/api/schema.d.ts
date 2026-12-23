@@ -16311,6 +16311,8 @@ export interface components {
       search?: string | null
       /** View Id */
       view_id?: string | null
+      /** @description Only the rows in this group of another property, counts and totals included: a lane of a board, or the sub-items of a row. */
+      within?: components['schemas']['DatabaseWithin'] | null
     }
     /** DatabaseCalculations */
     DatabaseCalculations: {
@@ -16795,6 +16797,11 @@ export interface components {
        */
       page_id?: string | null
       /**
+       * Roots By
+       * @description A two-way relation of the database to itself: only the rows that no other row found holds as sub-item.
+       */
+      roots_by?: string | null
+      /**
        * Search
        * @description Matches titles.
        */
@@ -16806,6 +16813,8 @@ export interface components {
       sorts?: components['schemas']['DatabaseSort'][] | null
       /** View Id */
       view_id?: string | null
+      /** @description Only the rows in this group of another property, counts and totals included: a lane of a board, or the sub-items of a row. */
+      within?: components['schemas']['DatabaseWithin'] | null
     }
     /** DatabaseQueryResult */
     DatabaseQueryResult: {
@@ -17484,6 +17493,15 @@ export interface components {
       set_property_width?: components['schemas']['DatabaseViewPropertyWidth'] | null
       /** @description Set the wrap limit of one active property in the saved view. */
       set_property_wrap_limit?: components['schemas']['DatabaseViewPropertyWrap'] | null
+    }
+    /** DatabaseWithin */
+    DatabaseWithin: {
+      /** Dates By */
+      dates_by?: ('day' | 'week' | 'month' | 'year') | null
+      /** Key */
+      key: string | null
+      /** Property */
+      property: string
     }
     /** DayUsage */
     DayUsage: {

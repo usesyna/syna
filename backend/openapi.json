@@ -11340,6 +11340,17 @@
               }
             ],
             "title": "View Id"
+          },
+          "within": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseWithin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only the rows in this group of another property, counts and totals included: a lane of a board, or the sub-items of a row."
           }
         },
         "title": "DatabaseCalculationQuery",
@@ -12525,6 +12536,18 @@
             "description": "The page the view is shown in: what `this_page` stands for in the value of a relation condition. Without it, a filter with such a condition matches nothing.",
             "title": "Page Id"
           },
+          "roots_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A two-way relation of the database to itself: only the rows that no other row found holds as sub-item.",
+            "title": "Roots By"
+          },
           "search": {
             "anyOf": [
               {
@@ -12564,6 +12587,17 @@
               }
             ],
             "title": "View Id"
+          },
+          "within": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseWithin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only the rows in this group of another property, counts and totals included: a lane of a board, or the sub-items of a row."
           }
         },
         "title": "DatabaseQuery",
@@ -14344,6 +14378,48 @@
           }
         },
         "title": "DatabaseViewUpdate",
+        "type": "object"
+      },
+      "DatabaseWithin": {
+        "properties": {
+          "dates_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dates By"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "property": {
+            "title": "Property",
+            "type": "string"
+          }
+        },
+        "required": [
+          "property",
+          "key"
+        ],
+        "title": "DatabaseWithin",
         "type": "object"
       },
       "DayUsage": {

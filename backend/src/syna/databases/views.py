@@ -25,6 +25,9 @@ an update replaces only the keys it names:
   until it is unlocked; its rows, name and place among the views can still change.
 * ``property_wrap_limits``: ``{property id: 1, 2, 3 or "all"}``. An omitted
   property inherits ``wrap_cells``.
+* ``subgroup_by``: a second property to group by: the lanes of a board.
+* ``nest_by``: a two-way relation of the database to itself that holds the parent of each row:
+  a table shows sub-items under their parent.
 * ``frozen``: a table keeps its columns up to this property in sight while it scrolls
   sideways; null freezes the title only.
 * ``colors``: ``[{"property", "operator", "value", "color", "target"}]``: rows that meet the
@@ -98,6 +101,8 @@ _DEFAULTS: dict[str, Any] = {
     "cover": None,
     "card_size": "medium",
     "wrap_cells": False,
+    "subgroup_by": None,
+    "nest_by": None,
     "frozen": None,
     "colors": [],
     "row_limit": 25,
@@ -243,8 +248,9 @@ def _prune_config(config: dict[str, Any], missing: Callable[[str], bool]) -> dic
         clean["sorts"] = [sort for sort in config["sorts"] if not missing(sort["property"])]
     if config.get("filter"):
         clean["filter"] = _prune_filter(config["filter"], missing)
-    if config.get("frozen") and missing(config["frozen"]):
-        clean["frozen"] = None
+    for key in ("frozen", "subgroup_by", "nest_by"):
+        if config.get(key) and missing(config[key]):
+            clean[key] = None
     if config.get("colors"):
         clean["colors"] = [
             rule
@@ -694,6 +700,11 @@ def clean_config(
             value = query.clean_filter(value, schema, previous=result["filter"]) if value else None
         elif key == "sorts":
             value = query.clean_sorts(value, schema)
+        elif key == "subgroup_by":
+            value = _property(schema, value, query.GROUPABLE, "subgroup_by")
+        elif key == "nest_by":
+            if value is not None and not query.nests(schema.get(str(value)), schema):
+                raise invalid("nest_by is a two-way relation of the database to itself, or null")
         elif key == "frozen":
             if value is not None and schema.get(str(value)) is None:
                 raise invalid("frozen is a property of this database, or null")

@@ -904,6 +904,18 @@ class GroupKey(Arguments):
     )
 
 
+class Within(Arguments):
+    property: PropertyRef
+    key: str | None = Field(max_length=64, description="The key of the group, or a row id.")
+    dates_by: Literal["day", "week", "month", "year"] | None = None
+
+
+def _within(within: Within | None, schema: Schema) -> Json | None:
+    if within is None:
+        return None
+    return {**within.model_dump(), "property": _property_id(schema, within.property)}
+
+
 class QueryDatabase(Arguments):
     database_id: Id
     view_id: Id | None = Field(
@@ -936,6 +948,11 @@ class QueryDatabase(Arguments):
     )
     group: GroupKey | None = Field(
         default=None, description="Only the rows of this group (the counts cover all groups)."
+    )
+    within: Within | None = Field(
+        default=None,
+        description="Only the rows in this group of another property, counts included: a lane of "
+        "a board, or the sub-items of a row (property: its parent, key: the row id).",
     )
     search: str | None = Field(default=None, max_length=200, description="Words of the title.")
     cursor: str | None = Field(
@@ -974,6 +991,7 @@ async def query_database(call: Call, args: QueryDatabase) -> Outcome:
             group_by=_property_id(schema, args.group_by) if args.group_by else None,
             group_dates_by=args.group_dates_by,
             group=args.group.model_dump() if args.group is not None else None,
+            within=_within(args.within, schema),
             search=args.search,
             cursor=args.cursor,
             limit=args.limit,
@@ -2275,6 +2293,9 @@ VIEW_CONFIG_HELP = (
     '("page_cover" for the cover of each row, "body" or a files property); card_size: small, '
     "medium or large; wrap_cells: true or false; property_widths: {property: pixels}; "
     "calculations: {property: function} as in calculate_database (replaces them all); "
+    "subgroup_by: a second property that splits a board into lanes, or null; nest_by: the "
+    "property with the parent of each row, a two-way relation of the database to itself, to show "
+    "sub-items under their parent in a table, or null; "
     "frozen: a table keeps its columns up to this property in sight (null: the title only); "
     'colors: [{"property", "operator", "value", "color", "target"}], conditional colors that '
     "replace them all: rows that meet the condition take the color, whole (target null) or in "
@@ -2295,7 +2316,14 @@ VIEW_CONFIG_HELP = (
 def _view_config(config: Mapping[str, Any], schema: Schema) -> dict[str, Any]:
     """A view configuration with its properties named by id; the service checks it."""
     out = dict(config)
-    for key in ("group_by", "date_property", "cover", "frozen"):
+    for key in (
+        "group_by",
+        "date_property",
+        "cover",
+        "frozen",
+        "subgroup_by",
+        "nest_by",
+    ):
         if isinstance(out.get(key), str) and out[key] not in views.COVER_SOURCES:
             out[key] = _property_id(schema, out[key])
     if isinstance(out.get("visible_properties"), list):

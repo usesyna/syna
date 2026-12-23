@@ -213,6 +213,10 @@ export interface QuerySpec {
   group_by: string | null
   /** Only when the groups are dates. */
   group_dates_by?: GroupDatesBy
+  /** Only the rows in one group of another property: a lane, or the sub-items of a row. */
+  within?: { property: string; key: GroupKey; dates_by?: GroupDatesBy }
+  /** Only the rows that are not sub-items, through this relation, of another row found. */
+  roots_by?: string
   search: string
   /**
    * The view the rows are read for. When it is set, `filter` takes the place of the

@@ -235,6 +235,10 @@ export interface ViewConfig {
   wrap_cells: boolean
   row_limit: RowLimit
   row_open: RowOpenMode
+  /** A second property that splits a board into lanes. */
+  subgroup_by: string | null
+  /** The relation to this database that holds the parent of each row, shown as a tree. */
+  nest_by: string | null
   /** The table keeps its columns up to this property in sight; null: the title only. */
   frozen: string | null
   /** The first condition a row meets colors it, or the cell of its target. */
@@ -267,6 +271,8 @@ export const DEFAULT_CONFIG: ViewConfig = {
   wrap_cells: false,
   row_limit: 25,
   row_open: 'center',
+  subgroup_by: null,
+  nest_by: null,
   frozen: null,
   colors: [],
   calculations: {},
@@ -322,6 +328,13 @@ export const GROUPABLE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>(
   'created_time',
   'last_edited_time',
 ])
+
+/** Whether a property can hold the parent of a row: a relation of the database to itself whose
+ * other side lists the sub-items. That side is the answer. */
+export function subItemsOf(prop: Property | undefined, properties: Property[]): Property | null {
+  if (prop?.type !== 'relation' || !prop.config.two_way) return null
+  return properties.find((item) => item.id === prop.config.related_property_id) ?? null
+}
 
 export const DATE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
   'date',
