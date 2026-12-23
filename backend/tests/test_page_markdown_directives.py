@@ -608,7 +608,8 @@ def test_tabs_are_read_and_written_back() -> None:
 def test_buttons() -> None:
     row = "syna://database/0b0f3c52-8a57-4d0c-9a56-5f2f4b1a3c11/new"
     rule = "syna://automation/0b0f3c52-8a57-4d0c-9a56-5f2f4b1a3c11"
-    for url in ("https://example.org/plan", row, rule):
+    template = f"{row}/6d1f3c52-8a57-4d0c-9a56-5f2f4b1a3c99"
+    for url in ("https://example.org/plan", row, template, rule):
         markdown = f":::button\n[Open it]({url})\n:::"
         page = mcp_content.from_markdown(markdown)
         block = page["content"][0]["content"][0]["content"][0]

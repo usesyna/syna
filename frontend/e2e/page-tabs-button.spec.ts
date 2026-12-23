@@ -12,6 +12,10 @@ test('a page keeps its blocks in tabs, and a button adds a row', async ({ page }
     data: { title: 'Tasks' },
   })
   const database = await made.json()
+  const template = await request.post(`/api/v1/databases/${database.id}/templates`, {
+    data: { name: 'Weekly', title: 'Weekly review', body: 'Agenda of the week' },
+  })
+  expect(template.ok()).toBe(true)
   const doc = await (
     await request.post(`/api/v1/projects/${project.id}/pages`, { data: { title: 'Launch' } })
   ).json()
@@ -55,11 +59,14 @@ test('a page keeps its blocks in tabs, and a button adds a row', async ({ page }
 
   // A button after the tabs.
   await page.locator('.bn-block-group').first().locator('> .bn-block-outer').last().click()
+  // The tabs were selected as a whole: the editor takes the click before the first key.
+  await page.waitForTimeout(200)
   await page.keyboard.type('/button')
   await page.getByRole('option', { name: /^Button/ }).click()
   await page.getByLabel('Text', { exact: true }).fill('New task')
   await page.getByLabel('When pressed').selectOption('row')
   await page.getByLabel('Database', { exact: true }).selectOption(database.id)
+  await page.getByLabel('Template', { exact: true }).selectOption('Weekly')
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-button.png` })
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
@@ -69,5 +76,8 @@ test('a page keeps its blocks in tabs, and a button adds a row', async ({ page }
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-tabs.png` })
   await editor.getByRole('button', { name: 'New task', exact: true }).click()
   await expect(page).not.toHaveURL(new RegExp(doc.id))
+  await expect(page.getByText('Agenda of the week')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Weekly review')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-templated.png` })
   expect(problems).toEqual([])
 })

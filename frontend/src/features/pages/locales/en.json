@@ -710,7 +710,9 @@
     "automationNote": "Whoever can manage the automation can run it from here.",
     "save": "Save",
     "edit": "Edit the button {{label}}",
-    "started": "Automation started"
+    "started": "Automation started",
+    "template": "Template",
+    "emptyRow": "Empty row"
   },
   "lock": {
     "lock": "Lock page",

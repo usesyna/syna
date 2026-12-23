@@ -710,7 +710,9 @@
     "automationNote": "Può avviarla da qui chi può gestire l’automazione.",
     "save": "Salva",
     "edit": "Modifica il pulsante {{label}}",
-    "started": "Automazione avviata"
+    "started": "Automazione avviata",
+    "template": "Modello",
+    "emptyRow": "Riga vuota"
   },
   "lock": {
     "lock": "Blocca pagina",

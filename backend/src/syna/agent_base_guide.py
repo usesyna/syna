@@ -37,7 +37,8 @@ of colons; one that holds others opens with more colons. `:::table-of-contents` 
 `:::breadcrumb` hold nothing; `:::embed` (YouTube, Vimeo, Loom, Figma, Google Drive, Docs, \
 Maps) and `:::bookmark` (a card, for any site) hold one https link; a formula is a fenced \
 `math` block in LaTeX. `::::tabs` holds `:::tab` blocks: the first paragraph of each is its \
-title. `:::button` holds one link: a web address, `syna://database/<id>/new` (adds a row) or \
+title. `:::button` holds one link: a web address, `syna://database/<id>/new` (adds a row; \
+`/new/<template id>` starts it from a template of that database) or \
 `syna://automation/<id>` (runs that rule). Keep them when you write a page back.
 - Cite a memory item with `[title](syna://memory/<id>)` and link a page with \
 `[title](syna://page/<id>)`.

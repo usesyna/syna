@@ -1,6 +1,6 @@
 /*
  * A button in the page. Its address says what it does: a page of the web, a new row in a
- * database (`syna://database/<id>/new`) or a run of an automation (`syna://automation/<id>`).
+ * database (`syna://database/<id>/new`, `/new/<template id>` from a template) or a run of an automation (`syna://automation/<id>`).
  */
 import { createReactBlockSpec } from '@blocknote/react'
 import { useMutation } from '@tanstack/react-query'
@@ -14,7 +14,7 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { useRules } from '@/features/automations/api'
-import { useWorkspaceDatabases } from '@/features/databases/api'
+import { useDatabase, useWorkspaceDatabases } from '@/features/databases/api'
 import { useToast } from '@/lib/toast'
 import { pagePaths } from '../paths'
 import { webAddress } from './embedAddress'
@@ -26,18 +26,21 @@ export type ButtonKind = 'link' | 'row' | 'automation'
 const ID = '[0-9a-fA-F-]{36}'
 
 /** What the address of a button stands for; null when it does nothing. */
-export function buttonTarget(url: string): { kind: ButtonKind; target: string } | null {
-  const row = new RegExp(`^syna://database/(${ID})/new$`).exec(url)?.[1]
-  if (row) return { kind: 'row', target: row }
+export function buttonTarget(
+  url: string,
+): { kind: ButtonKind; target: string; template?: string } | null {
+  const row = new RegExp(`^syna://database/(${ID})/new(?:/(${ID}))?$`).exec(url)
+  if (row?.[1]) return { kind: 'row', target: row[1], template: row[2] }
   const rule = new RegExp(`^syna://automation/(${ID})$`).exec(url)?.[1]
   if (rule) return { kind: 'automation', target: rule }
   return webAddress(url) ? { kind: 'link', target: url } : null
 }
 
-export function buttonAddress(kind: ButtonKind, target: string): string | null {
+export function buttonAddress(kind: ButtonKind, target: string, template = ''): string | null {
   if (kind === 'link') return webAddress(target)
   if (!target) return null
-  return kind === 'row' ? `syna://database/${target}/new` : `syna://automation/${target}`
+  if (kind === 'automation') return `syna://automation/${target}`
+  return `syna://database/${target}/new${template ? `/${template}` : ''}`
 }
 
 export const buttonBlockSpec = createReactBlockSpec(
@@ -103,7 +106,7 @@ function PageButton({
         const row = await unwrap(
           api.POST('/api/v1/databases/{database_id}/rows', {
             params: { path: { database_id: found.target } },
-            body: { title: '' },
+            body: { title: '', ...(found.template ? { template_id: found.template } : {}) },
           }),
         )
         if (workspace) void navigate(pagePaths.page(workspace.slug, '-', row.id))
@@ -188,9 +191,11 @@ function ButtonFields({
   const [name, setName] = useState(label)
   const [kind, setKind] = useState<ButtonKind>(now?.kind ?? 'link')
   const [target, setTarget] = useState(now?.target ?? '')
+  const [template, setTemplate] = useState(now?.template ?? '')
+  const templates = useDatabase(kind === 'row' && target ? target : undefined).data?.templates
   const databases = useWorkspaceDatabases(workspaceId, kind === 'row' && Boolean(workspaceId))
   const rules = useRules(workspaceId)
-  const address = buttonAddress(kind, target)
+  const address = buttonAddress(kind, target, template)
   // Rules that act on the event of a row have nothing to do on their own.
   const runnable = (rules.data ?? []).filter(
     (rule) => rule.enabled && rule.action.type !== 'webhook' && !('steps' in rule.action),
@@ -228,6 +233,7 @@ function ButtonFields({
           onChange={(event) => {
             setKind(event.target.value as ButtonKind)
             setTarget('')
+            setTemplate('')
           }}
         >
           <option value="link">{t('button.link')}</option>
@@ -251,7 +257,10 @@ function ButtonFields({
           <Select
             aria-label={kind === 'row' ? t('button.database') : t('button.rule')}
             value={target}
-            onChange={(event) => setTarget(event.target.value)}
+            onChange={(event) => {
+              setTarget(event.target.value)
+              setTemplate('')
+            }}
           >
             <option value="">{t('button.choose')}</option>
             {choices.map((choice) => (
@@ -262,6 +271,23 @@ function ButtonFields({
           </Select>
         </label>
       )}
+      {kind === 'row' && templates?.length ? (
+        <label className="grid gap-1 text-xs font-medium text-fg-muted">
+          {t('button.template')}
+          <Select
+            aria-label={t('button.template')}
+            value={template}
+            onChange={(event) => setTemplate(event.target.value)}
+          >
+            <option value="">{t('button.emptyRow')}</option>
+            {templates.map((choice) => (
+              <option key={choice.id} value={choice.id}>
+                {choice.name}
+              </option>
+            ))}
+          </Select>
+        </label>
+      ) : null}
       {kind === 'automation' ? (
         <p className="text-xs text-fg-subtle">{t('button.automationNote')}</p>
       ) : null}

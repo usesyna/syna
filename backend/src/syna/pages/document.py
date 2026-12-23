@@ -247,9 +247,9 @@ USER_ATTRIBUTE = "userId"
 # A date in the text, with the person it reminds (see ``syna.pages.dates``).
 DATE_MENTION = "dateMention"
 # A button in the page: ``{label, url}``. Besides a web address it may open a new row
-# (``syna://database/<id>/new``) or run a rule (``syna://automation/<id>``).
+# (``syna://database/<id>/new``, or ``/new/<template id>`` to start from a template) or run a rule (``syna://automation/<id>``).
 BUTTON = "button"
-_ROW_BUTTON = re.compile(r"syna://database/([0-9a-fA-F-]{36})/new")
+_ROW_BUTTON = re.compile(r"syna://database/([0-9a-fA-F-]{36})/new(?:/[0-9a-fA-F-]{36})?")
 # The block that shows a whiteboard (see "Embedded whiteboards").
 WHITEBOARD_BLOCK = "whiteboard"
 WHITEBOARD_ATTRIBUTE = "whiteboardId"
