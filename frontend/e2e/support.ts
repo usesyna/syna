@@ -35,6 +35,8 @@ export function watchConsole(target: Page): string[] {
   target.on('console', (message) => {
     if (message.type() !== 'error' && message.type() !== 'warning') return
     if (message.text().startsWith('Failed to load resource')) return
+    // Newer browsers say this of a library that still listens to unload: nothing breaks.
+    if (message.text().includes('Permissions policy violation: unload')) return
     problems.push(`${message.type()}: ${message.text()}`)
   })
   target.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`))
