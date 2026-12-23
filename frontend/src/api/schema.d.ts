@@ -8030,6 +8030,30 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/pages/{page_id}/visits': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Page Visits
+     * @description Who opened the page and when, for the people who can edit it.
+     */
+    get: operations['list_page_visits']
+    put?: never
+    /**
+     * Record Page Visit
+     * @description The caller opened the page. Coming back within half an hour is the same visit.
+     */
+    post: operations['record_page_visit']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/writing': {
     parameters: {
       query?: never
@@ -23807,6 +23831,36 @@ export interface components {
        * @description The `revision` of the page as a summary, as the person was shown it: verifying then confirms it too. Refused (409) when it changed since. Without it, the page keeps its redo request and possibly stale flag.
        */
       summary_revision?: string | null
+    }
+    /** PageVisitorOut */
+    PageVisitorOut: {
+      /**
+       * Last At
+       * Format: date-time
+       */
+      last_at: string
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+      /** Visits */
+      visits: number
+    }
+    /** PageVisitsOut */
+    PageVisitsOut: {
+      /**
+       * People
+       * @description How many people opened the page.
+       */
+      people: number
+      /**
+       * Visitors
+       * @description The latest first, at most 200.
+       */
+      visitors: components['schemas']['PageVisitorOut'][]
+      /** Visits */
+      visits: number
     }
     /**
      * PageWhiteboard
@@ -57960,6 +58014,93 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_page_visits: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageVisitsOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  record_page_visit: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }

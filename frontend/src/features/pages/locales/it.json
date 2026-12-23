@@ -718,5 +718,16 @@
     "locked": "Pagina bloccata: nessuno può modificarla, nemmeno gli agenti.",
     "failed": "Non è stato possibile cambiare il blocco"
   },
-  "print": "Stampa o salva in PDF"
+  "print": "Stampa o salva in PDF",
+  "visits": {
+    "title": "Chi l’ha vista",
+    "people_zero": "Nessuno l’ha ancora aperta",
+    "people_one": "{{count}} persona",
+    "people_other": "{{count}} persone",
+    "times_zero": "nessuna visita",
+    "times_one": "{{count}} visita",
+    "times_other": "{{count}} visite",
+    "gone": "Una persona uscita dal workspace",
+    "help": "Lo vede chi può modificare la pagina. Agenti e link pubblici non contano."
+  }
 }

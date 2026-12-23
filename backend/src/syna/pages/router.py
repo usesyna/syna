@@ -38,6 +38,7 @@ from syna.pages import (
     revisions,
     service,
     verification,
+    visits,
     writing,
 )
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision
@@ -364,6 +365,19 @@ async def list_page_children(
         parent_id=found.page.id,
         whiteboards=True,
     )
+
+
+@router.post("/pages/{page_id}/visits", status_code=status.HTTP_204_NO_CONTENT)
+async def record_page_visit(found: Readable, session: SessionDep) -> None:
+    """The caller opened the page. Coming back within half an hour is the same visit."""
+    await visits.record(session, found.page.id, found.access.user_id)
+    await session.commit()
+
+
+@router.get("/pages/{page_id}/visits")
+async def list_page_visits(found: Editable, session: SessionDep) -> visits.PageVisitsOut:
+    """Who opened the page and when, for the people who can edit it."""
+    return await visits.summary(session, found.page.id)
 
 
 @router.put("/pages/{page_id}/lock", responses=errors.responses(409))

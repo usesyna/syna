@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   Ellipsis,
+  Eye,
   Files,
   FolderInput,
   History,
@@ -95,6 +96,7 @@ import { uploadAttachment } from './upload'
 import type { SyncStatus } from './syncStatus'
 import { useTitleFocus } from './holdTyping'
 import { TitleField } from './TitleField'
+import { recordVisit, VisitsDialog } from './VisitsDialog'
 import { VersionsPanel } from './VersionsPanel'
 
 // A redacted snapshot loads only when a page is shown without its live document.
@@ -244,6 +246,7 @@ function PageView({
   // A row whose page has tabs shows its properties in place of the text.
   const [bodyHidden, setBodyHidden] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
+  const [visitsOpen, setVisitsOpen] = useState(false)
   const [savingTemplate, setSavingTemplate] = useState(false)
   const [carrying, setCarrying] = useState(false)
   const openGallery = useOpenTemplateGallery()
@@ -325,6 +328,9 @@ function PageView({
 
   useEffect(() => onSignedOut(status.kind === 'unauthenticated'), [status.kind, onSignedOut])
   useEffect(() => rememberPage(workspace.id, page.id), [workspace.id, page.id])
+  useEffect(() => {
+    if (!trashed) recordVisit(page.id)
+  }, [page.id, trashed])
 
   // Leaving with changes on their way asks first.
   const pending = hasPendingWork(shownStatus)
@@ -594,6 +600,14 @@ function PageView({
                     >
                       {t('versions.title')}
                     </DropdownMenuItem>
+                    {isPersonal ? null : (
+                      <DropdownMenuItem
+                        icon={<Eye aria-hidden />}
+                        onSelect={() => afterMenu.later(() => setVisitsOpen(true))}
+                      >
+                        {t('visits.title')}
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       icon={<Trash2 aria-hidden />}
@@ -818,6 +832,13 @@ function PageView({
           open={versionsOpen}
           onOpenChange={setVersionsOpen}
         />
+        {visitsOpen ? (
+          <VisitsDialog
+            workspaceId={workspace.id}
+            pageId={page.id}
+            onClose={() => setVisitsOpen(false)}
+          />
+        ) : null}
         {moving ? (
           <MoveDialog
             workspace={workspace}

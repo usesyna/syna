@@ -718,5 +718,16 @@
     "locked": "This page is locked: nobody can change it, agents included.",
     "failed": "The lock could not be changed"
   },
-  "print": "Print or save as PDF"
+  "print": "Print or save as PDF",
+  "visits": {
+    "title": "Who has seen it",
+    "people_zero": "Nobody has opened it yet",
+    "people_one": "{{count}} person",
+    "people_other": "{{count}} people",
+    "times_zero": "no visits",
+    "times_one": "{{count}} visit",
+    "times_other": "{{count}} visits",
+    "gone": "Someone who left the workspace",
+    "help": "People who can edit the page see this. Agents and public links are not counted."
+  }
 }

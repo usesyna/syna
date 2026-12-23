@@ -29102,6 +29102,59 @@
         "title": "PageVerify",
         "type": "object"
       },
+      "PageVisitorOut": {
+        "properties": {
+          "last_at": {
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "visits",
+          "last_at"
+        ],
+        "title": "PageVisitorOut",
+        "type": "object"
+      },
+      "PageVisitsOut": {
+        "properties": {
+          "people": {
+            "description": "How many people opened the page.",
+            "title": "People",
+            "type": "integer"
+          },
+          "visitors": {
+            "description": "The latest first, at most 200.",
+            "items": {
+              "$ref": "#/components/schemas/PageVisitorOut"
+            },
+            "title": "Visitors",
+            "type": "array"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "people",
+          "visits",
+          "visitors"
+        ],
+        "title": "PageVisitsOut",
+        "type": "object"
+      },
       "PageWhiteboard": {
         "description": "A whiteboard embedded in a page. Only an ``available`` one has fields.\n\n``restricted`` stands for a whiteboard the caller cannot open, of another\nworkspace or that does not exist (any more): render the same placeholder\nas for a page the caller cannot open. ``removed`` is one in a trash the\ncaller can read. The preview of an available one is read from\n``GET /whiteboards/{whiteboard_id}/preview`` when ``has_preview``.",
         "properties": {
@@ -87978,6 +88031,131 @@
           }
         ],
         "summary": "Verify Page",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/visits": {
+      "get": {
+        "description": "Who opened the page and when, for the people who can edit it.",
+        "operationId": "list_page_visits",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageVisitsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Page Visits",
+        "tags": [
+          "pages"
+        ]
+      },
+      "post": {
+        "description": "The caller opened the page. Coming back within half an hour is the same visit.",
+        "operationId": "record_page_visit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Record Page Visit",
         "tags": [
           "pages"
         ]

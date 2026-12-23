@@ -38,7 +38,7 @@ from syna.mcp.tools import (
     agent_revision,
     tool,
 )
-from syna.pages import document, duplicate, locking, service
+from syna.pages import document, duplicate, locking, service, visits
 from syna.pages import references as page_references
 from syna.pages.markdown import mark_inserted_answer
 from syna.pages.models import DOCUMENT_KINDS, Page
@@ -146,6 +146,42 @@ async def lock_page(call: Call, args: LockPage) -> Outcome:
     return Outcome(
         {"page": await _readable_summary(call, page, names), "locked": args.locked},
         f"{'Locked' if args.locked else 'Unlocked'} the page: {_page_line(page, names)}",
+    )
+
+
+# --- Visits --------------------------------------------------------------------
+
+
+class ListPageVisits(Arguments):
+    id: Id
+
+
+@tool(
+    "list_page_visits",
+    ListPageVisits,
+    target="page",
+    description=(
+        "Who opened a page you can edit, how many times and when last, with user ids of "
+        "list_members. Agents and public links are not counted."
+    ),
+)
+async def list_page_visits(call: Call, args: ListPageVisits) -> Outcome:
+    found = await service.get_page(
+        call.session, call.principal, args.id, Role.EDITOR, in_trash=False
+    )
+    seen = await visits.summary(call.session, found.page.id)
+    return Outcome(
+        seen.model_dump(),
+        "\n".join(
+            [
+                f"{seen.people} people, {seen.visits} visits:",
+                *(
+                    f"- user {item.user_id}: {item.visits} visits, "
+                    f"last {item.last_at:%Y-%m-%d %H:%M} UTC"
+                    for item in seen.visitors
+                ),
+            ]
+        ),
     )
 
 

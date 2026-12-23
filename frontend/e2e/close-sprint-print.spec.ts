@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { createWorkspace, signInAdmin, watchConsole } from './support'
 
-test('a sprint closes with its open tasks moved, and its page prints alone', async ({ page }) => {
+test('a sprint closes with its open tasks moved, its page prints alone and shows its visits', async ({
+  page,
+}) => {
   const problems = watchConsole(page)
   const { request } = page
   await signInAdmin(request)
@@ -45,5 +47,11 @@ test('a sprint closes with its open tasks moved, and its page prints alone', asy
   await dialog.getByRole('button', { name: 'Close and move' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(page.getByText('1 task moved.').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Page actions' }).click()
+  await page.getByRole('menuitem', { name: 'Who has seen it' }).click()
+  const visits = page.getByRole('dialog', { name: 'Who has seen it' })
+  await expect(visits).toContainText('1 person, 1 visit')
+  await expect(visits.getByRole('listitem')).toContainText('Ada Lovelace')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-visits.png` })
   expect(problems).toEqual([])
 })

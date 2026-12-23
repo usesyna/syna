@@ -337,6 +337,7 @@ INTERNAL_TOOLS = {
     "get_backlinks",
     "give_feedback",
     "list_page_revisions",
+    "list_page_visits",
     "get_page_revision",
     # Syna's own databases.
     "list_databases",

@@ -359,6 +359,20 @@ class PageDateReminder(Base):
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class PageVisit(Base):
+    """That a person opened a page, how often and when last (``syna.pages.visits``)."""
+
+    __tablename__ = "page_visits"
+    __table_args__ = (UniqueConstraint("page_id", "user_id"),)
+
+    page_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    visits: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    last_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class PurgedTarget(Base):
     """Where a memory item, page, whiteboard or skill was, once purged: who could read it.
 
