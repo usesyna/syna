@@ -1155,5 +1155,17 @@
     "stacked": "Sopra il testo",
     "panel": "In un pannello laterale",
     "tabs": "In una scheda"
+  },
+  "merge": {
+    "action": "Unisci",
+    "title": "Unisci le righe doppie",
+    "lead": "Scegli la riga da tenere.",
+    "keep": "Riga da tenere",
+    "help": "La riga scelta tiene i suoi valori e prende dalle altre quelli che le mancano. Collegamenti, persone, file e testo si sommano. Le altre vanno nel cestino.",
+    "confirm_one": "Unisci {{count}} riga",
+    "confirm_other": "Unisci {{count}} righe",
+    "done": "Righe unite in «{{title}}»",
+    "doneHelp_one": "{{count}} riga è nel cestino per 30 giorni.",
+    "doneHelp_other": "{{count}} righe sono nel cestino per 30 giorni."
   }
 }

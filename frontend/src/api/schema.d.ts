@@ -4165,6 +4165,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/databases/{database_id}/rows/merge': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Merge Database Rows
+     * @description Merge duplicates into the row kept: values, links and text. The others are trashed.
+     */
+    post: operations['merge_database_rows']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/databases/{database_id}/rows/spreadsheet': {
     parameters: {
       query?: never
@@ -16708,6 +16728,19 @@ export interface components {
       id: string
       /** Title */
       title: string
+    }
+    /** DatabaseMerge */
+    DatabaseMerge: {
+      /**
+       * Keep Id
+       * Format: uuid
+       */
+      keep_id: string
+      /**
+       * Row Ids
+       * @description The duplicates, which go to the trash.
+       */
+      row_ids: string[]
     }
     /** DatabaseOut */
     DatabaseOut: {
@@ -45682,6 +45715,59 @@ export interface operations {
     requestBody: {
       content: {
         'application/json': components['schemas']['DatabaseBulkUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseBulkOutcome']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  merge_database_rows: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DatabaseMerge']
       }
     }
     responses: {

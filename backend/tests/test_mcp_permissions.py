@@ -353,6 +353,7 @@ INTERNAL_TOOLS = {
     "update_row",
     "update_rows",
     "trash_rows",
+    "merge_rows",
     "restore_rows",
     "duplicate_row",
     "create_database",

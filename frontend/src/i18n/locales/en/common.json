@@ -264,6 +264,7 @@
     "conversationManagersPost": "Only the managers post in this channel: reply in a thread.",
     "pollClosed": "This poll is closed.",
     "pollNotEditable": "A poll can't be edited: delete it and post another one.",
+    "mergeConfidential": "One row is read by fewer people than the one you keep. Keep the more confidential one.",
     "mentionGroupNameTaken": "Another group has this name.",
     "mentionGroupInvalidName": "A name is one word of letters, digits, dots and dashes. \"everyone\", \"here\" and \"syna\" are reserved.",
     "pageLocked": "This page is locked: unlock it to change it.",

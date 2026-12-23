@@ -1,4 +1,4 @@
-import { ChevronDown, PencilLine, Trash2, X } from 'lucide-react'
+import { ChevronDown, Merge, PencilLine, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -20,6 +20,7 @@ import {
 import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
 import type { Property, Row } from '../model/types'
+import { MAX_MERGE, MergeDialog } from './MergeDialog'
 
 const BULK_TYPES = new Set([
   'text',
@@ -43,6 +44,7 @@ export function SelectionBar({ rows, onClear }: { rows: Row[]; onClear: () => vo
   const { database, actions } = useDatabaseContext()
   const [prop, setProp] = useState<Property | null>(null)
   const [value, setValue] = useState<unknown>(null)
+  const [merging, setMerging] = useState(false)
   const editable = database.properties.filter((item) => BULK_TYPES.has(item.type))
 
   function apply(display: unknown) {
@@ -111,6 +113,12 @@ export function SelectionBar({ rows, onClear }: { rows: Row[]; onClear: () => vo
           ) : null}
         </PopoverContent>
       </Popover>
+      {rows.length > 1 && rows.length <= MAX_MERGE ? (
+        <Button size="sm" variant="ghost" onClick={() => setMerging(true)}>
+          <Merge aria-hidden className="size-3.5" />
+          {t('merge.action')}
+        </Button>
+      ) : null}
       <Button
         size="sm"
         variant="ghost"
@@ -123,6 +131,9 @@ export function SelectionBar({ rows, onClear }: { rows: Row[]; onClear: () => vo
         {t('rows.trash')}
       </Button>
       <IconButton label={t('rows.clearSelection')} icon={<X aria-hidden />} onClick={onClear} />
+      {merging ? (
+        <MergeDialog rows={rows} onClose={() => setMerging(false)} onMerged={onClear} />
+      ) : null}
     </div>
   )
 }

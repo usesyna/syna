@@ -11977,6 +11977,32 @@
         "title": "DatabaseLinkablePage",
         "type": "object"
       },
+      "DatabaseMerge": {
+        "properties": {
+          "keep_id": {
+            "format": "uuid",
+            "title": "Keep Id",
+            "type": "string"
+          },
+          "row_ids": {
+            "description": "The duplicates, which go to the trash.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Row Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "keep_id",
+          "row_ids"
+        ],
+        "title": "DatabaseMerge",
+        "type": "object"
+      },
       "DatabaseOut": {
         "properties": {
           "breadcrumbs": {
@@ -68848,6 +68874,88 @@
           }
         ],
         "summary": "Bulk Update Database Rows",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/databases/{database_id}/rows/merge": {
+      "post": {
+        "description": "Merge duplicates into the row kept: values, links and text. The others are trashed.",
+        "operationId": "merge_database_rows",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseMerge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseBulkOutcome"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Merge Database Rows",
         "tags": [
           "databases"
         ]

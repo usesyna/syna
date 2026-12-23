@@ -1045,6 +1045,28 @@ export function useDatabaseActions(database: Database) {
       return ok
     }
 
+    /** Joins the others into ``keep``; they go to the trash. Resolves once the server is done. */
+    async function mergeRows(keep: Row, others: Row[]) {
+      await history.pending
+      await unwrap(
+        api.POST('/api/v1/databases/{database_id}/rows/merge', {
+          params: { path: { database_id: id } },
+          body: { keep_id: keep.id, row_ids: others.map((row) => row.id) },
+        }),
+      )
+      removeRows(
+        queryClient,
+        id,
+        others.map((row) => row.id),
+      )
+      void invalidateRows(queryClient, id)
+      void invalidatePages(queryClient)
+      notify({
+        title: t('merge.done', { title: keep.title || t('untitled') }),
+        description: t('merge.doneHelp', { count: others.length }),
+      })
+    }
+
     async function undoAppendedRows(rows: AppendedRow[]) {
       const isCurrent = guardHistoryResponse(queryClient)
       const results = await Promise.allSettled(
@@ -1326,6 +1348,7 @@ export function useDatabaseActions(database: Database) {
       historyAction,
       writeCells,
       trashRows,
+      mergeRows,
       undoAppendedRows,
       restoreAppendedRows,
       bulkUpdate,

@@ -21,6 +21,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.cover_unsupported': 'pageCoverUnsupported',
   'page.locked': 'pageLocked',
   'mention_group.invalid_name': 'mentionGroupInvalidName',
+  'database_row.merge_confidential': 'mergeConfidential',
   'mention_group.name_taken': 'mentionGroupNameTaken',
   'poll.not_editable': 'pollNotEditable',
   'poll.closed': 'pollClosed',
@@ -152,6 +153,7 @@ type ErrorKey =
   | 'pageCoverUnsupported'
   | 'pageLocked'
   | 'mentionGroupInvalidName'
+  | 'mergeConfidential'
   | 'mentionGroupNameTaken'
   | 'pollNotEditable'
   | 'pollClosed'

@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import change_history, permissions
 from syna.auth.principal import PrincipalDep
@@ -16,6 +17,7 @@ from syna.databases import (
     calculations,
     csvio,
     formula,
+    merging,
     presets,
     rows,
     service,
@@ -60,6 +62,7 @@ from syna.databases.schemas import (
     DatabaseImport,
     DatabaseImportOutcome,
     DatabaseLinkablePage,
+    DatabaseMerge,
     DatabaseOut,
     DatabasePropertyConversion,
     DatabasePropertyConvert,
@@ -95,9 +98,10 @@ from syna.databases.schemas import (
 )
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
-from syna.pages import display
+from syna.pages import display, document
 from syna.pages import service as pages
-from syna.pages.realtime import rooms
+from syna.pages.markdown import page_content
+from syna.pages.realtime import DocumentTooLarge, rooms
 from syna.pages.template_catalog import Language
 from syna.permissions import (
     Principal,
@@ -1234,6 +1238,42 @@ async def bulk_update_database_rows(
     changed = await rows.bulk_update(session, principal, found, payload.row_ids, payload.values)
     await session.commit()
     return DatabaseBulkOutcome(row_ids=changed)
+
+
+@router.post("/databases/{database_id}/rows/merge", response_model_exclude_none=True)
+async def merge_database_rows(
+    payload: DatabaseMerge,
+    found: EditableDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabaseBulkOutcome:
+    """Merge duplicates into the row kept: values, links and text. The others are trashed."""
+    others = [row_id for row_id in payload.row_ids if row_id != payload.keep_id]
+    for row_id in others:
+        await rooms.flush(row_id)
+    trashed = await merging.merge_rows(session, principal, found, payload.keep_id, others)
+    blocks = await merging.body_blocks(session, payload.keep_id, others)
+    await session.commit()
+    rooms.recheck(trashed)
+    if blocks:
+        await _append_blocks(session, principal, payload.keep_id, blocks)
+    return DatabaseBulkOutcome(row_ids=trashed)
+
+
+async def _append_blocks(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID, blocks: list[document.Json]
+) -> None:
+    found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
+
+    async def insert(locked: AsyncSession, draft: Any) -> None:
+        await permissions.lock_membership(locked, principal, found.page.workspace_id)
+        await pages.lock_for_content(locked, found)
+        document.append_content(draft, page_content(blocks))
+
+    try:
+        await rooms.write(page_id, None, editor_id=found.access.user_id, draft_change=insert)
+    except DocumentTooLarge as exc:
+        raise ApiError(413, "page.too_large", f"The page would be too large: {exc}") from exc
 
 
 @router.post("/databases/{database_id}/rows/bulk-trash", response_model_exclude_none=True)

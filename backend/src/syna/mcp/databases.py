@@ -29,7 +29,7 @@ from sqlalchemy import Text, Uuid, any_, cast, func, literal, literal_column, se
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 
 from syna import permissions
-from syna.databases import calculations, csvio, forms, presets, rows, service, views
+from syna.databases import calculations, csvio, forms, merging, presets, rows, service, views
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -1713,6 +1713,49 @@ async def trash_rows(call: Call, args: RowBatch) -> Outcome:
     return Outcome(
         {"database_id": found.id, "row_ids": row_ids},
         f"Moved {len(row_ids)} rows to the trash.",
+    )
+
+
+class MergeRows(Arguments):
+    database_id: Id
+    keep_id: Id = Field(description="The row that stays and gathers what the others hold.")
+    row_ids: list[uuid.UUID] = Field(
+        min_length=1, max_length=merging.MAX_MERGED, description="The duplicates of that row."
+    )
+
+
+@tool(
+    "merge_rows",
+    MergeRows,
+    target="database_row",
+    writes=True,
+    description=(
+        "Merge duplicate rows of a database into one. The row kept keeps its values, takes "
+        "those it lacks from the others and joins lists, links and files; rows that link to "
+        "a duplicate link to it too. The duplicates go to the trash (restore_rows). The text "
+        "of their pages is not joined: read it with get_page first and append what matters "
+        "with update_page. Ask the person before merging rows that are only similar."
+    ),
+)
+async def merge_rows(call: Call, args: MergeRows) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    trashed = await merging.merge_rows(
+        call.session, call.principal, found, args.keep_id, args.row_ids
+    )
+    after_outer_commit(
+        call.session, f"mcp-merge-rows:{uuid.uuid4()}", lambda: rooms.recheck(trashed)
+    )
+    merged = [row_id for row_id in dict.fromkeys(args.row_ids) if row_id != args.keep_id]
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database",
+        target_id=found.id,
+        row_ids=[str(args.keep_id), *map(str, merged)],
+    )
+    return Outcome(
+        {"database_id": found.id, "row_id": args.keep_id, "merged_row_ids": merged},
+        f"Merged {len(merged)} rows into {args.keep_id}; they are in the trash.",
     )
 
 

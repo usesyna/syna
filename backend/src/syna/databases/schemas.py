@@ -444,6 +444,13 @@ class DatabaseBulkTrash(BaseModel):
     undo_tokens: dict[uuid.UUID, str] | None = None
 
 
+class DatabaseMerge(BaseModel):
+    keep_id: uuid.UUID
+    row_ids: list[uuid.UUID] = Field(
+        min_length=1, max_length=20, description="The duplicates, which go to the trash."
+    )
+
+
 class DatabaseBulkRestore(BaseModel):
     row_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
     expected_trashed_at: dict[uuid.UUID, datetime] | None = Field(

@@ -1155,5 +1155,17 @@
     "stacked": "Above the text",
     "panel": "In a side panel",
     "tabs": "In a tab"
+  },
+  "merge": {
+    "action": "Merge",
+    "title": "Merge duplicate rows",
+    "lead": "Choose the row to keep.",
+    "keep": "Row to keep",
+    "help": "The row you choose keeps its values and takes the ones it lacks from the others. Links, people, files and text are joined. The others go to the trash.",
+    "confirm_one": "Merge {{count}} row",
+    "confirm_other": "Merge {{count}} rows",
+    "done": "Rows merged into “{{title}}”",
+    "doneHelp_one": "{{count}} row is in the trash for 30 days.",
+    "doneHelp_other": "{{count}} rows are in the trash for 30 days."
   }
 }
