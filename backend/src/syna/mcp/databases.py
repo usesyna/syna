@@ -18,9 +18,10 @@ import contextlib
 import re
 import uuid
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from typing import Annotated, Any, Literal
-
 from zoneinfo import ZoneInfo
+
 from fastapi import HTTPException
 from pydantic import AliasChoices, Field, StringConstraints
 from pydantic_core import to_json
@@ -83,9 +84,9 @@ from syna.pages.realtime import rooms
 from syna.pages.template_catalog import Language
 from syna.permissions import Role
 from syna.storage.models import Attachment
-
 from syna.workspaces import settings as workspace_settings
 from syna.workspaces.models import Workspace
+
 type Json = dict[str, Any]
 
 T = PropertyType
@@ -166,7 +167,6 @@ def _require_version_to_rename(
         )
 
 
-async def _row_values(
 _LOCAL_TIME = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?")
 
 
@@ -191,6 +191,7 @@ async def _workspace_zone(call: Call, workspace_id: uuid.UUID) -> ZoneInfo:
     return ZoneInfo(workspace_settings.get_settings(workspace).time_zone if workspace else "UTC")
 
 
+async def _row_values(
     call: Call, schema: Schema, workspace_id: uuid.UUID, entries: Iterable[Mapping[str, Any]]
 ) -> list[Json]:
     values = [
@@ -198,15 +199,15 @@ async def _workspace_zone(call: Call, workspace_id: uuid.UUID) -> ZoneInfo:
     ]
     by_name: dict[str, list[str]] | None = None
     member_ids: set[uuid.UUID] | None = None
-    for entry in values:
     zone: ZoneInfo | None = None
+    for entry in values:
         for key, value in entry.items():
             prop = schema.get(key)
-            if (
             if prop is not None and prop.type is T.DATE and isinstance(value, str | Mapping):
                 zone = zone or await _workspace_zone(call, workspace_id)
                 entry[key] = _in_zone(value, zone)
                 continue
+            if (
                 prop is None
                 or prop.type is not T.PERSON
                 or not isinstance(value, list)
@@ -423,7 +424,10 @@ async def _view(
     config = await views.visible_config(computer, schema, view.active_config, project_id=project_id)
     return {
         "id": view.id,
-        "link": content.view_link(view.database_id, view.id),
+        "link": content.view_link(view.database_id, view.id)
+        if view.page_id is None
+        else content.page_link(view.page_id),
+        **({} if view.page_id is None else {"page_id": view.page_id}),
         "name": view.name,
         "layout": view.layout,
         "position": view.position,
@@ -600,15 +604,15 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
     schema = Schema(found.database.properties)
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     saved = await views.list_views(call.session, page.id)
-    computer = Computer(call.session, Reader(call.principal))
-    schema.all = [
-        await views.visible_rollup_property(computer, schema, prop) for prop in schema.all
-    ]
     gone = (
         await views.list_deleted_views(call.session, page.id)
         if found.access.role.at_least(Role.EDITOR)
         else []
     )
+    computer = Computer(call.session, Reader(call.principal))
+    schema.all = [
+        await views.visible_rollup_property(computer, schema, prop) for prop in schema.all
+    ]
     level = names.level_name(page.workspace_id, page.level_rank)
     data = {
         "database": {
@@ -628,13 +632,13 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
         "properties": [_property(prop) for prop in schema.active],
         "deleted_properties": [_property(prop) for prop in schema.all if prop.deleted_at],
         "views": [await _view(view, schema, computer, page.project_id) for view in saved],
+        "deleted_views": [
+            {"id": view.id, "name": view.name, "deleted_at": view.deleted_at} for view in gone
+        ],
     }
     _depend_on_related(call, computer, page.workspace_id)
     description = (found.database.description or "").strip()
     deleted = data["deleted_properties"]
-        "deleted_views": [
-            {"id": view.id, "name": view.name, "deleted_at": view.deleted_at} for view in gone
-        ],
     lines = [
         f"# {page.title or '(untitled)'}",
         f"[database, {names.place(page.workspace_id, page.project_id)}, {level}] "
@@ -648,12 +652,12 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
         *(_property_line(prop) for prop in schema.all if prop.deleted_at),
         "Views (the first is the one the database opens with):",
         *(_view_line(view, schema) for view in data["views"]),
+        *(["Deleted views (restore_view):"] if gone else []),
+        *(f"- {view.name} id={view.id}" for view in gone),
     ]
     return Outcome(data, "\n".join(lines))
 
 
-        *(["Deleted views (restore_view):"] if gone else []),
-        *(f"- {view.name} id={view.id}" for view in gone),
 # --- Finding and reading ----------------------------------------------------
 
 
@@ -2210,6 +2214,10 @@ def _view_config(config: Mapping[str, Any], schema: Schema) -> dict[str, Any]:
     return out
 
 
+def _embed(view: DatabaseView) -> str:
+    return content.database_uri(view.database_id, view.id)
+
+
 async def _view_outcome(
     call: Call, found: DatabaseAccess, view: DatabaseView, verb: str
 ) -> Outcome:
@@ -2225,11 +2233,17 @@ async def _view_outcome(
             "schema_version": found.database.schema_version,
             "view": shown,
             "views": listed,
+            **({} if view.page_id is None else {"embed": _embed(view)}),
         },
         "\n".join(
             [
                 f"{verb} the view:",
                 _view_line(shown, schema),
+                *(
+                    []
+                    if view.page_id is None
+                    else [f"Its embed in the page: [{view.name}]({_embed(view)})"]
+                ),
                 "Views of the database, the first opens by default:",
                 *(_view_line(v, schema) for v in listed),
             ]
@@ -2247,6 +2261,16 @@ class CreateView(Arguments):
     config: dict[str, Any] = Field(
         default_factory=dict, max_length=20, description=VIEW_CONFIG_HELP
     )
+    page_id: Id | None = Field(
+        default=None,
+        description="Make a view that belongs to this page alone, for a block in it, instead of "
+        "one of the database's own views: you must be able to edit the page and read the "
+        "database.",
+    )
+    source_view_id: Id | None = Field(
+        default=None,
+        description="With page_id: start from this view of the database; config changes it.",
+    )
 
 
 @tool(
@@ -2259,18 +2283,36 @@ class CreateView(Arguments):
         "Save a new view of a database you can edit, after the others: a table, board, "
         "list, calendar, gallery, timeline or chart with its own filter, sorts, grouping, visible "
         "properties and calculations. Everyone who opens the database sees it. The view "
-        "includes a link a person can open in the browser."
+        "includes a link a person can open in the browser. With page_id the view belongs to that "
+        "page only: put it there right after with update_page, as a line of its own with the "
+        "embed the answer gives, or it is removed."
     ),
 )
 async def create_view(call: Call, args: CreateView) -> Outcome:
-    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    if args.source_view_id is not None and args.page_id is None:
+        raise ToolError("request.invalid", "source_view_id goes with page_id")
+    found = await get_database(
+        call.session,
+        call.principal,
+        args.database_id,
+        Role.EDITOR if args.page_id is None else Role.VIEWER,
+    )
     schema = Schema(found.database.properties)
+    source = (
+        await views.get_view(call.session, found, args.source_view_id)
+        if args.source_view_id is not None
+        else None
+    )
     view = await views.create_view(
         call.session,
         found,
         name=args.name,
         layout=args.layout,
         config=_view_config(args.config, schema),
+        page_id=args.page_id,
+        source=source,
+        filter_revision=source.filter_revision if source is not None else None,
+        schema_version=found.database.schema_version,
     )
     await _audit_write(
         call,
@@ -2280,6 +2322,23 @@ async def create_view(call: Call, args: CreateView) -> Outcome:
         database_id=str(found.id),
     )
     return await _view_outcome(call, found, view, "Created")
+
+
+async def _view_to_change(
+    call: Call, database_id: uuid.UUID, view_id: uuid.UUID
+) -> tuple[DatabaseAccess, DatabaseView]:
+    """A view and its database: one of the database's own for those who edit the database, one
+    that belongs to a page for those who edit the page."""
+    view = await call.session.get(DatabaseView, view_id)
+    if view is None or view.page_id is None or view.database_id != database_id:
+        found = await get_database(call.session, call.principal, database_id, Role.EDITOR)
+        return found, await views.get_view(call.session, found, view_id)
+    found = await get_database(call.session, call.principal, database_id)
+    page = await pages.find_page(call.session, call.principal, view.page_id)
+    if page is None:
+        raise views.not_found("View")
+    permissions.ensure_role(page.access, Role.EDITOR)
+    return found, await views.get_view(call.session, found, view_id, owned=True)
 
 
 class UpdateView(Arguments):
@@ -2323,7 +2382,8 @@ class UpdateView(Arguments):
         "(only the keys you give change), or its place among the views; the first view is "
         "the one the database opens with. hide_property and show_property hide or show one "
         "property without listing all the visible ones. A locked view refuses changes to its "
-        "layout and settings. The view includes a link a person "
+        "layout and settings. The view of a page (create_view with page_id) is changed by those "
+        "who edit the page. The view includes a link a person "
         "can open in the browser."
     ),
 )
@@ -2334,10 +2394,11 @@ async def update_view(call: Call, args: UpdateView) -> Outcome:
     visibility = args.hide_property if args.hide_property is not None else args.show_property
     if not changes and args.move_before_view_id is None and visibility is None:
         raise ToolError("request.invalid", "Give something to change")
-    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    found, view = await _view_to_change(call, args.database_id, args.view_id)
     if args.move_before_view_id is not None:
+        if view.page_id is not None:
+            raise ToolError("request.invalid", "The view of a page has no place among the others")
         await load_database(call.session, found.id, for_update=True)
-    view = await views.get_view(call.session, found, args.view_id)
     if "config" in changes:
         changes["config"] = _view_config(changes["config"], Schema(found.database.properties))
         changes["filter_revision"] = args.filter_revision
@@ -2396,6 +2457,29 @@ async def delete_view(call: Call, args: DeleteView) -> Outcome:
         {"database_id": found.id, "views": listed},
         "\n".join(["Deleted the view. Views left:", *(_view_line(v, schema) for v in listed)]),
     )
+
+
+@tool(
+    "restore_view",
+    DeleteView,
+    target="database",
+    writes=True,
+    description=(
+        "Bring back a deleted view of a database you can edit, with its settings. get_database "
+        "lists the deleted views."
+    ),
+)
+async def restore_view(call: Call, args: DeleteView) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    view = await views.restore_view(call.session, found, args.view_id)
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database_view",
+        target_id=view.id,
+        database_id=str(found.id),
+    )
+    return await _view_outcome(call, found, view, "Restored")
 
 
 # --- Import -----------------------------------------------------------------
@@ -2459,29 +2543,6 @@ async def import_csv(call: Call, args: ImportCsv) -> Outcome:
         call.session,
         call.principal,
         found,
-@tool(
-    "restore_view",
-    DeleteView,
-    target="database",
-    writes=True,
-    description=(
-        "Bring back a deleted view of a database you can edit, with its settings. get_database "
-        "lists the deleted views."
-    ),
-)
-async def restore_view(call: Call, args: DeleteView) -> Outcome:
-    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
-    view = await views.restore_view(call.session, found, args.view_id)
-    await _audit_write(
-        call,
-        workspace_id=found.page.workspace_id,
-        target_type="database_view",
-        target_id=view.id,
-        database_id=str(found.id),
-    )
-    return await _view_outcome(call, found, view, "Restored")
-
-
         csv_text=args.csv,
         mapping=mapping,
         create_missing=args.create_missing,
