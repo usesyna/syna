@@ -388,7 +388,7 @@ def _target_is_live() -> ColumnElement[bool]:
         ),
         or_(
             Favourite.conversation_id.is_(None),
-            active_conversation(Favourite.conversation_id),
+            active_conversation(Favourite.conversation_id, limited=True),
         ),
     )
 

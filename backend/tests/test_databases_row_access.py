@@ -1,13 +1,25 @@
 """Rows read only by the people they are assigned to."""
 
+import uuid
+
 from sqlalchemy import select
 
+from syna.auth.principal import principal_of_user
 from syna.db import SessionLocal
+from syna.messaging.access import readers_now
+from syna.messaging.models import Conversation
+from syna.messaging.search import search_messages
+from syna.notifications.models import Notification
 from syna.pages.models import Page
 
+from .automation_support import only_defaults, run_due
 from .conftest import Api, World
+from .database_support import add_property, create_row, get_row, update_row
 from .mcp_support import call, connect, ok
+from .messaging import create_channel, history, post
+from .test_automations_database_rows import rule_for
 from .test_database_groups_by_value import database_with
+from .test_messaging_rows import chat, reads
 from .test_whiteboards_nesting import board, page
 
 
@@ -130,18 +142,18 @@ async def test_files_uploaded_to_a_row_follow_its_readers(world: World) -> None:
 async def test_agents_and_search_follow_the_same_readers(api: Api, world: World) -> None:
     url, owner = await _setup(world)
     row = await _row(world, url, "Zanzibar deal", {owner: [str(world.viewer.id)]})
-    for actor, reads in ((world.viewer, True), (world.editor, False), (world.owner, True)):
+    for actor, allowed in ((world.viewer, True), (world.editor, False), (world.owner, True)):
         token = (await api.token(actor))[1]["token"]
         async with connect(token) as client:
             found = await ok(client, "query_database", database_id=url.rsplit("/", 1)[1])
-            assert bool(found.data["rows"]) is reads
-            if reads:
+            assert bool(found.data["rows"]) is allowed
+            if allowed:
                 assert "Zanzibar deal" in (await ok(client, "get_page", id=row)).text
             else:
                 assert (await call(client, "get_page", id=row)).error["code"] == "page.not_found"
             hits = await ok(client, "search", query="Zanzibar")
             found = "Zanzibar deal" in hits.text
-            assert found is reads, (actor.email, hits.text)
+            assert found is allowed, (actor.email, hits.text)
 
 
 async def test_an_admin_reads_every_row_only_while_an_admin(world: World) -> None:
@@ -173,3 +185,128 @@ async def test_an_admin_of_the_project_reads_every_row(world: World) -> None:
     )
     assert lowered.is_success, lowered.text
     assert await _titles(world.editor, url) == set()
+
+
+async def test_the_conversation_of_a_row_is_read_by_the_readers_of_the_row(world: World) -> None:
+    url, owner = await _setup(world)
+    row = await _row(world, url, "Deal", {owner: [str(world.viewer.id)]})
+    opened = await chat(world.viewer, {"id": row})
+    sent = await post(world.viewer, opened, "Confidential margin")
+    await chat(world.editor, {"id": row}, expect=404)
+    where = f"/conversations/{opened['id']}"
+    assert await reads(world.viewer, opened) == 200
+    assert await reads(world.owner, opened) == 200
+    assert await reads(world.editor, opened) == 404
+    assert (await world.editor.client.get(f"{where}/messages")).status_code == 404
+    assert (await world.editor.client.post(f"{where}/join")).status_code == 404
+    added = await world.owner.client.put(f"{where}/members/{world.editor.id}", json={})
+    assert not added.is_success, added.text
+    async with SessionLocal() as session:
+        conversation = await session.get_one(Conversation, uuid.UUID(opened["id"]))
+        assert await readers_now(session, conversation) == {
+            uuid.UUID(str(actor.id)) for actor in (world.owner, world.admin, world.viewer)
+        }
+        for actor, found in ((world.viewer, 1), (world.editor, 0)):
+            principal = await principal_of_user(session, uuid.UUID(str(actor.id)))
+            page = await search_messages(session, principal, uuid.UUID(world.acme), query="margin")
+            assert len(page.items) == found
+    # Reassigned: who read the conversation no longer does, and the new person reads all of it.
+    await _assign(world, row, owner, world.editor)
+    assert await reads(world.viewer, opened) == 404
+    assert sent["id"] in {m["id"] for m in (await history(world.editor, opened))["items"]}
+
+
+async def test_a_conversation_already_started_is_limited_and_opened_with_its_row(
+    world: World,
+) -> None:
+    url, owner = await _setup(world, restricted=False)
+    row = await _row(world, url, "Deal", {owner: [str(world.viewer.id)]})
+    opened = await chat(world.editor, {"id": row})
+    await post(world.editor, opened, "Before")
+    assert (await world.owner.client.patch(url, json={"restricted_by": [owner]})).is_success
+    assert await reads(world.editor, opened) == 404
+    assert await reads(world.viewer, opened) == 200
+    assert (await world.owner.client.patch(url, json={"restricted_by": None})).is_success
+    assert await reads(world.editor, opened) == 200
+
+
+async def test_leaving_the_conversation_of_a_row_keeps_the_row(world: World) -> None:
+    url, owner = await _setup(world)
+    row = await _row(world, url, "Deal", {owner: [str(world.viewer.id)]})
+    opened = await chat(world.viewer, {"id": row})
+    await post(world.viewer, opened, "Hello")
+    left = await world.viewer.client.delete(
+        f"/conversations/{opened['id']}/members/{world.viewer.id}"
+    )
+    assert left.is_success, left.text
+    assert await _titles(world.viewer, url) == {"Deal"}
+
+
+async def test_rules_act_on_the_rows_their_owner_reads_and_tell_nobody_else(world: World) -> None:
+    await only_defaults(world.acme)
+    url, _ = await _setup(world)
+    database = (await world.owner.client.get(url)).json()
+    stage = (await add_property(world.owner, database, "Stage", "text"))["id"]
+    done = (await add_property(world.owner, database, "Done", "checkbox"))["id"]
+    mine = await create_row(world.editor, database, "Mine", values={stage: "open"})
+    other = await create_row(world.owner, database, "Other", values={stage: "open"})
+    general = await create_channel(world.editor, world.general, "sales")
+    tell = [str(world.viewer.id), str(world.owner.id)]
+    await rule_for(
+        world,
+        database,
+        "Close",
+        {"type": "property_changed", "property": stage, "from_value": "open", "to": "done"},
+        {
+            "type": "set_properties",
+            "values": [{"property": done, "source": "value", "value": True}],
+        },
+        {"type": "notify", "user_ids": tell, "conversation_id": general["id"]},
+        {"type": "duplicate_row"},
+    )
+    await update_row(world.editor, mine, {stage: "done"})
+    await update_row(world.owner, other, {stage: "done"})
+    await run_due()
+    assert (await get_row(world.owner, mine))["values"][done] is True
+    # The owner of the rule does not read this one.
+    assert not (await get_row(world.owner, other))["values"].get(done)
+    async with SessionLocal() as session:
+        told = await session.scalars(
+            select(Notification.user_id).where(Notification.source_id == uuid.UUID(mine["id"]))
+        )
+        assert set(told) == {uuid.UUID(str(world.owner.id))}
+    # Not in a channel that others read, nor in a copy.
+    said = await history(world.editor, general)
+    assert not [message for message in said["items"] if "memory:" in (message["body"] or "")]
+    assert await _titles(world.owner, url) == {"Mine", "Other"}
+
+
+async def test_comments_and_changes_of_a_row_stay_with_its_readers(world: World, api: Api) -> None:
+    url, owner = await _setup(world)
+    row = await _row(world, url, "Acquisition", {owner: [str(world.viewer.id)]})
+    said = await world.viewer.client.post(
+        "/comment-threads",
+        json={
+            "target_type": "page",
+            "target_id": row,
+            "body": [{"type": "text", "text": "Acquisition price"}],
+        },
+    )
+    assert said.is_success, said.text
+    for path in (
+        f"/pages/{row}",
+        f"/pages/{row}/revisions",
+        f"/pages/{row}/backlinks",
+        f"/comment-threads?target_type=page&target_id={row}",
+        f"/comment-threads/{said.json()['thread']['id']}",
+        f"/database-rows/{row}/automation-history",
+    ):
+        # The same request answers who reads the row, so the 404 is about access.
+        assert (await world.viewer.client.get(path)).status_code == 200, path
+        hidden = await world.editor.client.get(path)
+        assert hidden.status_code == 404, (path, hidden.text)
+    for path in ("activity", "trash", "pages", "attachments"):
+        listed = await world.editor.client.get(f"/projects/{world.general}/{path}")
+        assert listed.status_code == 200, path
+        assert row not in listed.text, path
+        assert "Acquisition" not in listed.text, path

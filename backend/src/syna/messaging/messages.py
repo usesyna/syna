@@ -415,7 +415,7 @@ async def readable_by_everyone(
         principals,
         item_ids,
         workspace_id=conversation.workspace_id,
-        audience_id=conversation.audience_id if conversation.is_private else None,
+        audience_id=conversation.limited_to,
     )
     return set(readable)
 
@@ -886,6 +886,7 @@ async def list_my_threads(
             Conversation.level_rank,
             Conversation.audience_id,
             Conversation.is_private,
+            Conversation.page_id,
         )
         .join(Conversation, Conversation.id == Message.conversation_id)
         .outerjoin(mine, and_(mine.root_id == Message.id, mine.user_id == me))
@@ -919,6 +920,7 @@ async def list_my_threads(
                 "level_rank": row.level_rank,
                 "audience_id": row.audience_id,
                 "is_private": row.is_private,
+                "page_id": row.page_id,
             }
     root_ids = [row[0].id for row in page]
     last_replies: dict[uuid.UUID, Message] = {}

@@ -47,10 +47,11 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, status
-from sqlalchemy import ColumnElement, Row, Select, Text, and_, cast, false, func, or_, select
+from sqlalchemy import ColumnElement, Row, Select, Text, and_, cast, false, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions, realtime
+from syna.audiences.models import AudienceMember
 from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.models import User
@@ -134,14 +135,15 @@ def reaches_direct(principal: Principal) -> bool:
 
 
 def row_open() -> ColumnElement[bool]:
-    """Whether a conversation is of no row, or its row is open to everyone who reads it."""
+    """Whether a conversation is of no row, or its row is live and gives it its readers: the
+    same project, no higher level and, for a restricted row, the same audience."""
     return or_(
         Conversation.page_id.is_(None),
         select(Page.id)
         .where(
             Page.id == Conversation.page_id,
             Page.trashed_at.is_(None),
-            Page.audience_id.is_(None),
+            Page.audience_id.is_not_distinct_from(Conversation.audience_id),
             Page.project_id == Conversation.project_id,
             Page.level_rank <= Conversation.level_rank,
         )
@@ -150,12 +152,22 @@ def row_open() -> ColumnElement[bool]:
     )
 
 
-def active_conversation(conversation_id: ColumnElement[uuid.UUID]) -> ColumnElement[bool]:
-    """Whether the conversation's owning workspace and project are live."""
+def limited_row() -> ColumnElement[bool]:
+    """Whether it is the conversation of a row that only some people read."""
+    return and_(Conversation.page_id.is_not(None), Conversation.audience_id.is_not(None))
+
+
+def active_conversation(
+    conversation_id: ColumnElement[uuid.UUID], *, limited: bool = False
+) -> ColumnElement[bool]:
+    """Whether the conversation's owning workspace and project are live. The one of a
+    restricted row counts only with ``limited``, for what acts as a person who reads it:
+    bots, webhooks and guests have no part in it."""
     return conversation_id.in_(
         select(Conversation.id).where(
             permissions.active_workspace(Conversation.workspace_id),
             row_open(),
+            true() if limited else ~limited_row(),
             or_(
                 Conversation.project_id.is_(None),
                 permissions.active_project(Conversation.project_id),
@@ -184,6 +196,7 @@ def readable_conversations(
         scope.c.project_id.is_not(None),
         row_open(),
         or_(~Conversation.is_private, is_member),
+        or_(~limited_row(), permissions.audience_visible(principal, Conversation.audience_id)),
     )
     # Guests reach no project: the channels they were added to, up to their clearance.
     guests = permissions.guest_scope(principal, workspace_id=workspace_id).subquery()
@@ -428,6 +441,14 @@ async def readers(
             conversation.level_rank,
             user_ids,
         )
+        if conversation.page_id is not None and conversation.limited_to is not None:
+            allowed &= set(
+                await session.scalars(
+                    select(AudienceMember.user_id).where(
+                        AudienceMember.audience_id == conversation.limited_to
+                    )
+                )
+            )
         guests = (
             await permissions.guests_with_access(
                 session, conversation.workspace_id, conversation.level_rank, set(user_ids) - allowed

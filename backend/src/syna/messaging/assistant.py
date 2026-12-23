@@ -328,7 +328,7 @@ async def _ask(
             principals,
             question,
             workspace_id=conversation.workspace_id,
-            audience_id=conversation.audience_id if conversation.is_private else None,
+            audience_id=conversation.limited_to,
             level_rank=await question_rank(session, conversation),
         )
         outcome = str(_field(result, "outcome"))

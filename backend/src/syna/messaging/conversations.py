@@ -521,7 +521,7 @@ async def _add_member(
     )
     session.add(member)
     await session.flush()
-    if conversation.audience_id is not None:
+    if conversation.audience_id is not None and conversation.page_id is None:
         await audiences.add_audience_members(session, conversation.audience_id, [user_id])
     await _check_message_sources(session, conversation, user_id=user_id)
     return member
@@ -1165,6 +1165,9 @@ async def set_member(
                 conversation.level_rank,
                 [user_id],
             )
+            if conversation.limited_to is not None and conversation.page_id is not None:
+                # Only who reads the restricted row takes part in its conversation.
+                allowed &= await readers(session, conversation, [user_id])
         if not allowed:
             raise _unprocessable(
                 "member_not_eligible",
@@ -1382,7 +1385,7 @@ async def remove_member(
         await _rekey(session, conversation, people - {user_id})
     await session.delete(member)
     await session.flush()
-    if conversation.audience_id is not None:
+    if conversation.audience_id is not None and conversation.page_id is None:
         # Out of what the conversation has in the memory in the same transaction.
         await audiences.remove_audience_members(session, conversation.audience_id, [user_id])
     successor = await _after_departure(session, conversation)

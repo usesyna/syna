@@ -511,6 +511,7 @@ async def conversion_preview(
             Conversation.project_id.in_(project_ids),
             Conversation.level_rank <= clearance_rank,
             ~Conversation.is_private,
+            Conversation.page_id.is_(None) | Conversation.audience_id.is_(None),
             Conversation.archived_at.is_(None),
         )
     )

@@ -255,13 +255,21 @@ async def _open(session: AsyncSession, database: Page, row_ids: tuple[uuid.UUID,
 
 
 async def _carry(session: AsyncSession, audience_of: dict[uuid.UUID, uuid.UUID | None]) -> None:
-    """Put the pages of the rows, and what the memory keeps of them, in the audience."""
+    """Put the pages of the rows, their conversations and what the memory keeps of them in
+    the audience."""
+    from syna.messaging.models import Conversation
+
     tree = _tree(list(audience_of))
     pages: dict[uuid.UUID | None, list[uuid.UUID]] = defaultdict(list)
     for page_id, row_id in await session.execute(select(tree.c.id, tree.c.row_id)):
         pages[audience_of[row_id]].append(page_id)
     for audience_id, ids in pages.items():
         await session.execute(update(Page).where(Page.id.in_(ids)).values(audience_id=audience_id))
+        await session.execute(
+            update(Conversation)
+            .where(Conversation.page_id.in_(ids))
+            .values(audience_id=audience_id)
+        )
         mirrors = list(
             await session.scalars(
                 select(MemoryItem.id).where(
@@ -405,5 +413,6 @@ events.subscribe(
         "project_member.add",
         "project_member.change_role",
         "project_member.remove",
+        "project.merged_into",
     ],
 )

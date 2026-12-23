@@ -53,6 +53,7 @@ async def search_messages(
             Conversation.level_rank,
             Conversation.audience_id,
             Conversation.is_private,
+            Conversation.page_id,
             indexed_match.label("indexed_match"),
         )
         .join(Conversation, Conversation.id == Message.conversation_id)
@@ -127,6 +128,7 @@ async def search_messages(
                         "level_rank": row.level_rank,
                         "audience_id": row.audience_id,
                         "is_private": row.is_private,
+                        "page_id": row.page_id,
                     }
     finally:
         await found.close()

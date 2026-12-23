@@ -53,7 +53,11 @@ async def check_database(
 
 
 def registered(conversation: Conversation) -> bool:
-    return conversation.kind is ConversationKind.CHANNEL and not conversation.is_private
+    return (
+        conversation.kind is ConversationKind.CHANNEL
+        and not conversation.is_private
+        and conversation.limited_to is None
+    )
 
 
 async def _values(

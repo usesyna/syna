@@ -325,8 +325,9 @@ def _as_read(row: ContentRow, loaded: Mapping[tuple[type, Any], Mapping[str, Any
         levels = [values["level_rank"], source.level_rank]
         changes["level_rank"] = max(level for level in levels if level is not None)
     if "audience_id" in values:
-        # A channel keeps its audience when made public: it restricts only while private.
-        private = values.get("is_private", True)
+        # A channel keeps its audience when made public: it restricts only while private,
+        # or as the conversation of a row.
+        private = values.get("is_private", True) or values.get("page_id") is not None
         changes["audience_id"] = (values["audience_id"] if private else None) or source.audience_id
     return dataclasses.replace(source, **changes)
 

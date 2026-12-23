@@ -780,7 +780,7 @@ async def within_channel_audience(
     private audience, and no guest among the readers."""
     assert channel.project_id is not None
     assert channel.level_rank is not None
-    audience = channel.audience_id if channel.is_private else None
+    audience = channel.limited_to
     return (
         item.workspace_id == channel.workspace_id
         and item.level_rank <= channel.level_rank
@@ -820,7 +820,7 @@ async def channel_reads(
         readers,
         ids,
         workspace_id=channel.workspace_id,
-        audience_id=channel.audience_id if channel.is_private else None,
+        audience_id=channel.limited_to,
     )
     return readable.keys() == ids
 

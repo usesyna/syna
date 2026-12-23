@@ -163,6 +163,7 @@ class Conversation(UpdatedAtMixin, Base):
     # The people who read what the conversation has in the memory (syna.audiences):
     # exactly its members. Given when it becomes private and kept from then on.
     audience_id: Mapped[uuid.UUID | None] = mapped_column()
+    # The conversation of a restricted row has the audience of the row instead.
     # Set when every memory item of the conversation has to be written again.
     memory_rebuild_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The row this channel is the conversation of. Only who can open the row reads it, and it
@@ -180,6 +181,12 @@ class Conversation(UpdatedAtMixin, Base):
     # the commit order inside a conversation.
     last_seq: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def limited_to(self) -> uuid.UUID | None:
+        """The audience that restricts it now: of its members while it is private, or of its
+        row. A channel made public again keeps an audience that no longer restricts it."""
+        return self.audience_id if self.is_private or self.page_id is not None else None
 
 
 class ConversationMember(Base):

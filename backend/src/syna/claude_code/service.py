@@ -72,6 +72,7 @@ def alert_channels(principal, project_id, level_rank):
         Conversation.project_id == project_id,
         Conversation.level_rank == level_rank,
         ~Conversation.is_private,
+        Conversation.page_id.is_(None) | Conversation.audience_id.is_(None),
         Conversation.archived_at.is_(None),
         ConversationMember.id.is_not(None),
     )

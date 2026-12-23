@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
+from syna.audiences.models import Audience
 from syna.errors import ApiError
 from syna.messaging import conversations
 from syna.messaging.access import ConversationAccess, require_access
@@ -43,7 +44,9 @@ async def _row(session: AsyncSession, principal: Principal, row_id: uuid.UUID) -
     page = (await pages.get_page(session, principal, row_id, in_trash=False)).page
     if page.kind is not PageKind.ROW:
         raise _refused("not_a_row", "Only a database row has a conversation")
-    if page.audience_id is not None:
+    if page.audience_id is not None and not await session.scalar(
+        select(Audience.row_id).where(Audience.id == page.audience_id)
+    ):
         raise _refused("row_private", "A row limited to some people has no conversation")
     return page
 
@@ -61,6 +64,9 @@ async def find(
     if conversation.workspace_id != page.workspace_id:
         raise _refused("row_elsewhere", "The row left the workspace of its conversation")
     changed = False
+    if conversation.audience_id != page.audience_id:
+        conversation.audience_id = page.audience_id
+        await session.flush()
     if conversation.project_id != page.project_id:
         conversation.project_id, changed = page.project_id, True
     if conversation.level_rank < page.level_rank:
@@ -92,6 +98,7 @@ async def open_row(
         project_id=page.project_id,
         level_rank=page.level_rank,
         page_id=page.id,
+        audience_id=page.audience_id,
         name=_name(page),
         exclude_from_memory=True,
         created_by_id=principal.user_id,

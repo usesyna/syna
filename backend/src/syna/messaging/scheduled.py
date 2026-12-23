@@ -131,7 +131,7 @@ def _mine(principal: Principal) -> list[ColumnElement[bool]]:
     never a direct conversation when it is limited to projects or a level."""
     conditions = [
         ScheduledMessage.author_id == principal.user_id,
-        active_conversation(ScheduledMessage.conversation_id),
+        active_conversation(ScheduledMessage.conversation_id, limited=True),
     ]
     if principal.token_id is not None:
         readable = readable_conversations(principal).with_only_columns(Conversation.id)
@@ -428,7 +428,7 @@ async def send_due(scheduled_id: uuid.UUID) -> None:
                 select(ScheduledMessage)
                 .where(
                     ScheduledMessage.id == scheduled_id,
-                    active_conversation(ScheduledMessage.conversation_id),
+                    active_conversation(ScheduledMessage.conversation_id, limited=True),
                 )
                 .with_for_update(skip_locked=True)
             )
@@ -456,7 +456,7 @@ async def sweep(session: AsyncSession) -> int:
             .where(
                 ScheduledMessage.state == ScheduledState.PENDING,
                 ScheduledMessage.send_at < func.now() - timedelta(minutes=1),
-                active_conversation(ScheduledMessage.conversation_id),
+                active_conversation(ScheduledMessage.conversation_id, limited=True),
             )
             .limit(500)
         )

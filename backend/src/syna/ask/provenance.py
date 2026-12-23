@@ -197,15 +197,13 @@ def source_of(row: ContentRow) -> Source:
                 None,
             )
         case Conversation():
-            # A channel made public again keeps its audience, which no longer restricts it.
-            audience_id = row.audience_id if row.is_private else None
             return Source(
                 SourceKind.CONVERSATION,
                 row.id,
                 row.workspace_id,
                 row.project_id,
                 row.level_rank,
-                audience_id,
+                row.limited_to,
             )
     raise TypeError(f"Not a content row: {type(row).__name__}")
 
@@ -504,7 +502,7 @@ async def _check_channel(
 ) -> Refusal | None:
     assert channel.project_id is not None
     sources = list(provenance.sources.values())
-    audience_id = channel.audience_id if channel.is_private else None
+    audience_id = channel.limited_to
     refusal = _common(sources, channel.workspace_id, audience_id, channel.level_rank)
     if refusal is not None:
         return refusal
