@@ -36,7 +36,8 @@
     "calendar": "Calendar",
     "timeline": "Timeline",
     "chart": "Chart",
-    "form": "Form"
+    "form": "Form",
+    "feed": "Feed"
   },
   "forms": {
     "fields": "Form fields",
@@ -704,7 +705,12 @@
     "gone": "It was moved to the trash, or you no longer have access to it.",
     "showEmpty_one": "{{count}} more property",
     "showEmpty_other": "{{count}} more properties",
-    "hideEmpty": "Show fewer properties"
+    "hideEmpty": "Show fewer properties",
+    "highlights": "Highlighted properties",
+    "layout": "Part of the page",
+    "text": "Text",
+    "showProperties": "Show properties",
+    "hideProperties": "Hide properties"
   },
   "empty": {
     "table": "No rows yet. Press New, or click the line below, to add the first.",
@@ -783,7 +789,8 @@
     "auto": "Automatic",
     "always": "Always shown",
     "when_filled": "Hidden when empty",
-    "hidden": "Always hidden"
+    "hidden": "Always hidden",
+    "highlight": "Highlighted under the title"
   },
   "templates": {
     "fromRow": "Save as template",
@@ -1132,5 +1139,16 @@
   },
   "pageType": {
     "description": "Standalone pages of this project, picked in each row."
+  },
+  "feed": {
+    "more": "Show more",
+    "less": "Show less",
+    "retry": "Load the text again"
+  },
+  "pageLayout": {
+    "title": "Properties on the page of a row",
+    "stacked": "Above the text",
+    "panel": "In a side panel",
+    "tabs": "In a tab"
   }
 }

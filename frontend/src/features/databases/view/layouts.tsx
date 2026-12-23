@@ -6,6 +6,7 @@ import {
   Kanban,
   LayoutGrid,
   List,
+  Newspaper,
   Table2,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -23,6 +24,7 @@ export const LAYOUTS: Layout[] = [
   'board',
   'list',
   'gallery',
+  'feed',
   'calendar',
   'timeline',
   'chart',
@@ -34,6 +36,7 @@ export const LAYOUT_ICONS: Record<Layout, LucideIcon> = {
   board: Kanban,
   list: List,
   gallery: LayoutGrid,
+  feed: Newspaper,
   calendar: CalendarDays,
   timeline: ChartGantt,
   chart: BarChart3,
@@ -89,7 +92,7 @@ export function initialConfig(layout: Layout, database: Database): Partial<ViewC
       visible_properties: cardProperties(database.properties, null),
     }
   }
-  if (layout === 'list') {
+  if (layout === 'list' || layout === 'feed') {
     return { visible_properties: cardProperties(database.properties, null) }
   }
   return {}

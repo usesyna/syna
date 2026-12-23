@@ -20,6 +20,9 @@ const CalendarView = lazyWithRecovery(() =>
 const GalleryView = lazyWithRecovery(() =>
   import('../gallery/GalleryView').then(({ GalleryView }) => ({ default: GalleryView })),
 )
+const FeedView = lazyWithRecovery(() =>
+  import('../feed/FeedView').then(({ FeedView }) => ({ default: FeedView })),
+)
 const ListView = lazyWithRecovery(() =>
   import('../list/ListView').then(({ ListView }) => ({ default: ListView })),
 )
@@ -67,6 +70,8 @@ function View({
       return <ListView scroller={scroller} />
     case 'gallery':
       return <GalleryView />
+    case 'feed':
+      return <FeedView />
     case 'calendar':
       return <CalendarView />
     case 'chart':

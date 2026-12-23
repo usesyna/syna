@@ -671,3 +671,8 @@
     animation: none;
   }
 }
+
+/* A long text in a feed fades out where it is cut. */
+.syna-feed-fold {
+  mask-image: linear-gradient(to bottom, black 75%, transparent);
+}

@@ -36,7 +36,8 @@
     "calendar": "Calendario",
     "timeline": "Cronologia",
     "chart": "Grafico",
-    "form": "Modulo"
+    "form": "Modulo",
+    "feed": "Feed"
   },
   "forms": {
     "fields": "Campi del modulo",
@@ -704,7 +705,12 @@
     "gone": "È stata spostata nel cestino, oppure non hai più accesso.",
     "showEmpty_one": "Altra {{count}} proprietà",
     "showEmpty_other": "Altre {{count}} proprietà",
-    "hideEmpty": "Mostra meno proprietà"
+    "hideEmpty": "Mostra meno proprietà",
+    "highlights": "Proprietà in evidenza",
+    "layout": "Parte della pagina",
+    "text": "Testo",
+    "showProperties": "Mostra proprietà",
+    "hideProperties": "Nascondi proprietà"
   },
   "empty": {
     "table": "Ancora nessuna riga. Premi Nuova, o fai clic sulla riga qui sotto, per aggiungere la prima.",
@@ -783,7 +789,8 @@
     "auto": "Automatico",
     "always": "Sempre visibile",
     "when_filled": "Nascosta se vuota",
-    "hidden": "Sempre nascosta"
+    "hidden": "Sempre nascosta",
+    "highlight": "In evidenza sotto il titolo"
   },
   "templates": {
     "fromRow": "Salva come modello",
@@ -1132,5 +1139,16 @@
   },
   "pageType": {
     "description": "Pagine autonome di questo progetto, scelte in ogni riga."
+  },
+  "feed": {
+    "more": "Mostra tutto",
+    "less": "Mostra meno",
+    "retry": "Ricarica il testo"
+  },
+  "pageLayout": {
+    "title": "Proprietà nella pagina della riga",
+    "stacked": "Sopra il testo",
+    "panel": "In un pannello laterale",
+    "tabs": "In una scheda"
   }
 }
