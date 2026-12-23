@@ -690,6 +690,7 @@ DEFAULT_MESSAGING = {
     "calls": "off",
     "call_link_template": None,
     "call_link_hosts": [],
+    "call_database_id": None,
 }
 
 

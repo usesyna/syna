@@ -156,6 +156,10 @@ async def update_workspace_settings(
         await two_step.ensure_recently_confirmed(session, principal)
     if settings.widens(settings.get_settings(workspace), payload):
         permissions.ensure_browser_session(principal)
+    if payload.call_database_id is not None:
+        from syna.messaging import call_rows
+
+        await call_rows.check_database(session, principal, workspace.id, payload.call_database_id)
     updated = await settings.update_settings(session, access, workspace, payload)
     await session.commit()
     return updated

@@ -398,6 +398,7 @@ INTERNAL_TOOLS = {
     "search_messages",
     "post_message",
     "forward_message",
+    "list_calls",
     "open_row_conversation",
     "create_row_from_message",
     "get_message",

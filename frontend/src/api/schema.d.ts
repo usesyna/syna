@@ -31300,6 +31300,11 @@ export interface components {
     /** WorkspaceSettings */
     WorkspaceSettings: {
       /**
+       * Call Database Id
+       * @description The database that keeps a row for each call started in a channel that is not private (``syna.messaging.call_rows``). Null: calls are not registered.
+       */
+      call_database_id: string | null
+      /**
        * Call Link Hosts
        * @description Hosts people's own meeting links may use (`zoom.us` also allows its subdomains). Empty: any https host.
        */
@@ -31408,6 +31413,11 @@ export interface components {
     }
     /** WorkspaceSettings */
     WorkspaceSettingsInput: {
+      /**
+       * Call Database Id
+       * @description The database that keeps a row for each call started in a channel that is not private (``syna.messaging.call_rows``). Null: calls are not registered.
+       */
+      call_database_id?: string | null
       /**
        * Call Link Hosts
        * @description Hosts people's own meeting links may use (`zoom.us` also allows its subdomains). Empty: any https host.

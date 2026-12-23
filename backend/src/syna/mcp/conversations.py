@@ -60,6 +60,7 @@ from syna.messaging.access import (
     readable_conversations,
     require_access,
 )
+from syna.messaging.calls import CALL_EVENT
 from syna.messaging.conversations import ROW_LOCK
 from syna.messaging.models import (
     AuthorKind,
@@ -412,6 +413,73 @@ async def open_row_conversation(call: Call, args: RowConversation) -> Outcome:
         {"conversation": entry},
         f"Conversation of the row {conversation.name}: id={conversation.id}",
     )
+
+
+class ListCalls(Arguments):
+    workspace_id: Id | None = Field(
+        default=None, description="Only the calls of this workspace. Omit for all."
+    )
+    since: AwareDatetime | None = Field(
+        default=None, description="Only the calls started from this time on, with its offset."
+    )
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+@tool(
+    "list_calls",
+    ListCalls,
+    target="conversation",
+    conversations=True,
+    description=(
+        "The calls started in the conversations you can read, the latest first: when, where, "
+        "by whom, and row_ids, the row that registers the call where the workspace keeps a "
+        "database of its calls. To file a transcript or the notes of a call, find the call by "
+        "its time and add them to the page of its row with update_page. A call without "
+        "row_ids has no row: make one with create_rows if asked to."
+    ),
+)
+async def list_calls(call: Call, args: ListCalls) -> Outcome:
+    readable = readable_conversations(call.principal, workspace_id=args.workspace_id)
+    conversations_ = {
+        found[0].id: found[0] for found in (await call.session.execute(readable)).all()
+    }
+    stmt = (
+        select(Message)
+        .where(
+            Message.conversation_id.in_(conversations_),
+            Message.system_event["event"].astext == CALL_EVENT,
+            Message.deleted_at.is_(None),
+        )
+        .order_by(Message.created_at.desc(), Message.id)
+        .limit(args.limit)
+    )
+    if args.since is not None:
+        stmt = stmt.where(Message.created_at >= args.since)
+    found = await messages.serialize(
+        call.session, list(await call.session.scalars(stmt)), call.principal
+    )
+    people = await _people(call, {item.author_id for item in found if item.author_id})
+    await still_authorized(call)
+    out, lines = [], []
+    for item in found:
+        conversation = conversations_[item.conversation_id]
+        entry: Json = {
+            "message_id": item.id,
+            "conversation_id": conversation.id,
+            "conversation": conversation.name,
+            "started_at": item.created_at,
+            "started_by": people.get(item.author_id) if item.author_id else None,
+            "row_ids": item.row_ids,
+            "level_rank": conversation.level_rank,
+            "untrusted": True,
+        }
+        out.append(entry)
+        rows = ", ".join(map(str, item.row_ids)) or "none"
+        lines.append(
+            f"- {item.created_at:%Y-%m-%d %H:%M %Z} in {_one_line(conversation.name or 'direct')}"
+            f" (message={item.id}, rows: {rows})"
+        )
+    return Outcome({"calls": out}, "\n".join(lines) or "No calls.")
 
 
 # --- Reading ----------------------------------------------------------------

@@ -11,8 +11,9 @@ import { ChoiceList } from '@/components/ChoiceList'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
-import { Input } from '@/components/ui/Input'
+import { Input, Select } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { useWorkspaceDatabases } from '@/features/databases/api'
 import { settingsKeys, useWorkspaceSettings } from '@/features/settings/api'
 import type { WorkspaceSettings } from '@/features/settings/api'
 import { SettingsPage } from '@/features/settings/SettingsPage'
@@ -46,6 +47,7 @@ export function CallsSettingsPage() {
             settings.data.calls,
             settings.data.call_link_template,
             settings.data.call_link_hosts,
+            settings.data.call_database_id,
           ])}
           settings={settings.data}
         />
@@ -62,6 +64,9 @@ function CallsForm({ settings }: { settings: WorkspaceSettings }) {
   const [mode, setMode] = useState<Mode>(settings.calls)
   const [template, setTemplate] = useState(settings.call_link_template ?? '')
   const [hosts, setHosts] = useState(settings.call_link_hosts.join(', '))
+  const [register, setRegister] = useState(settings.call_database_id ?? '')
+  const databases = useWorkspaceDatabases(workspace.id)
+  const registers = [...(databases.data ?? [])].sort((a, b) => a.title.localeCompare(b.title))
   const [showErrors, setShowErrors] = useState(false)
   // Google Meet needs Google sign-in on the server; a mode saved before stays shown.
   const google = hasCapability(useInstance().data, 'google_sign_in')
@@ -100,6 +105,7 @@ function CallsForm({ settings }: { settings: WorkspaceSettings }) {
 
   const changed =
     mode !== settings.calls ||
+    register !== (settings.call_database_id ?? '') ||
     (rooms && trimmed !== (settings.call_link_template ?? '')) ||
     (personal && hostList.join(',') !== settings.call_link_hosts.join(','))
 
@@ -109,6 +115,7 @@ function CallsForm({ settings }: { settings: WorkspaceSettings }) {
     if (problem || badHost) return
     save.mutate({
       calls: mode,
+      call_database_id: register || null,
       ...(rooms ? { call_link_template: trimmed } : {}),
       ...(personal ? { call_link_hosts: hostList } : {}),
     })
@@ -192,6 +199,21 @@ function CallsForm({ settings }: { settings: WorkspaceSettings }) {
           />
         </FormField>
       ) : null}
+      {mode === 'off' ? null : (
+        <FormField label={t('settings.register')} help={t('settings.registerHelp')} optional>
+          <Select value={register} onChange={(event) => setRegister(event.target.value)}>
+            <option value="">{t('settings.registerNone')}</option>
+            {register && !registers.some((item) => item.id === register) ? (
+              <option value={register}>{t('settings.registerUnknown')}</option>
+            ) : null}
+            {registers.map((item) => (
+              <option key={item.id} value={item.id}>
+                {[item.icon, item.title].filter(Boolean).join(' ')}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+      )}
       <section
         aria-labelledby="calls-honest"
         className="grid gap-2 rounded-lg border border-border bg-subtle px-4 py-3.5 text-sm text-fg-muted"

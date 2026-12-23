@@ -46888,6 +46888,19 @@
       },
       "WorkspaceSettings": {
         "properties": {
+          "call_database_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The database that keeps a row for each call started in a channel that is not private (``syna.messaging.call_rows``). Null: calls are not registered.",
+            "title": "Call Database Id"
+          },
           "call_link_hosts": {
             "description": "Hosts people's own meeting links may use (`zoom.us` also allows its subdomains). Empty: any https host.",
             "items": {
@@ -47066,13 +47079,27 @@
           "index_direct_messages",
           "calls",
           "call_link_template",
-          "call_link_hosts"
+          "call_link_hosts",
+          "call_database_id"
         ],
         "title": "WorkspaceSettings",
         "type": "object"
       },
       "WorkspaceSettingsInput": {
         "properties": {
+          "call_database_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The database that keeps a row for each call started in a channel that is not private (``syna.messaging.call_rows``). Null: calls are not registered.",
+            "title": "Call Database Id"
+          },
           "call_link_hosts": {
             "description": "Hosts people's own meeting links may use (`zoom.us` also allows its subdomains). Empty: any https host.",
             "items": {

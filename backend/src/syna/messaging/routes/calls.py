@@ -8,8 +8,9 @@ from pydantic import BaseModel, Field
 from syna.auth.principal import SessionPrincipalDep, allow_guests
 from syna.db import SessionDep
 from syna.errors import responses
-from syna.messaging import calls, messages
+from syna.messaging import call_rows, calls, messages
 from syna.messaging.access import lock_person, require_access
+from syna.messaging.models import Message
 from syna.messaging.schemas import MessageOut
 from syna.permissions import Role, require_workspace_access
 from syna.workspaces.models import Workspace
@@ -68,7 +69,10 @@ async def start_call(
     await lock_person(session, principal.user_id, access.conversation.workspace_id)
     access = await require_access(session, principal, conversation_id)
     message = await calls.start_call(session, principal, access, payload.thread_root_id)
+    message_id = message.id
     await session.commit()
+    await call_rows.record(session, principal, message_id)
+    message = await session.get_one(Message, message_id)
     return await messages.serialize_one(session, message, principal)
 
 

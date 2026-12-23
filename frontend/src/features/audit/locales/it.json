@@ -242,6 +242,7 @@
       "add_property": "Ha aggiunto una proprietà a un database",
       "update_property": "Ha aggiornato una proprietà di un database",
       "delete_property": "Ha rimosso una proprietà da un database",
+      "list_calls": "Ha elencato le chiamate",
       "open_row_conversation": "Ha aperto la chat di una riga",
       "forward_message": "Ha inoltrato un messaggio",
       "create_row_from_message": "Ha creato una riga da un messaggio",

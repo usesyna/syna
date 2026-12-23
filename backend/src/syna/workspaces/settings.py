@@ -5,6 +5,7 @@ A module that needs a workspace setting adds a field with its default to
 the value must be checked against the workspace. No migration is needed.
 """
 
+import uuid
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -154,6 +155,12 @@ class WorkspaceSettings(BaseModel):
         "subdomains). Empty: any https host.",
     )
 
+    call_database_id: uuid.UUID | None = Field(
+        default=None,
+        description="The database that keeps a row for each call started in a channel that is "
+        "not private (``syna.messaging.call_rows``). Null: calls are not registered.",
+    )
+
     @field_validator("call_link_hosts")
     @classmethod
     def _lowercase_hosts(cls, value: list[str]) -> list[str]:
@@ -278,7 +285,7 @@ async def update_settings(
     calls.check_settings(updated)
     if "calls" in changes:
         calls.check_google(updated)
-    workspace.settings = updated.model_dump()
+    workspace.settings = updated.model_dump(mode="json")
     await session.flush()
     if "time_zone" in changes:
         from syna.automations.service import reschedule
