@@ -69,6 +69,10 @@ from .test_whiteboards_embedding import embed, paragraph, store
 
 INSTRUCTION = "vendor risk"
 
+# The page of a row in a template, and the trigger that allows for its generated column.
+TEMPLATE_PAGE = "7e2b9d4c6a10"
+TEMPLATE_TRIGGER = "c8e1d5f2a740"
+
 
 @pytest.fixture
 def model(monkeypatch: pytest.MonkeyPatch) -> FakeModel:
@@ -294,16 +298,22 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
         fix = script.get_revision("53845049b3b1")
         facts = script.get_revision("fad6561e1dc0")
         undo_sequences = script.get_revision(UNDO_CHANGE_SEQUENCES)
+        template_page = script.get_revision(TEMPLATE_PAGE)
+        template_trigger = script.get_revision(TEMPLATE_TRIGGER)
         assert facts
         assert fix
         assert revision
         assert latest
         assert undo_sequences
+        assert template_page
+        assert template_trigger
         await db.rollback()
         async with database_engine.begin() as connection:
             with Operations.context(MigrationContext.configure(connection.sync_connection)):
                 # The undo trigger depends on the owner assignment column dropped below.
                 await connection.run_sync(lambda _: undo_sequences.module.downgrade())
+                # Its trigger compares whole rows, which a generated column rules out.
+                await connection.run_sync(lambda _: template_page.module.downgrade())
                 await connection.run_sync(lambda _: facts.module.downgrade())
                 await connection.run_sync(lambda _: fix.module.downgrade())
                 await connection.run_sync(lambda _: latest.module.downgrade())
@@ -323,6 +333,8 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
                 fix.module.upgrade()
                 facts.module.upgrade()
                 undo_sequences.module.upgrade()
+                template_page.module.upgrade()
+                template_trigger.module.upgrade()
             await connection.exec_driver_sql(buffer.getvalue())
     else:
         moved = await world.owner.client.post(path, json={"name": "Vendors"})
@@ -1822,16 +1834,22 @@ async def test_legacy_fact_and_batch_keep_the_generation_of_a_page_mirror(
     await db.commit()
     script = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini"))
     revisions = [
-        script.get_revision(key).module
-        for key in ("e47cf5cdfbd7", "53845049b3b1", "fad6561e1dc0", UNDO_CHANGE_SEQUENCES)
+        script.get_revision(key).module for key in ("e47cf5cdfbd7", "53845049b3b1", "fad6561e1dc0")
     ]
+    undo_sequences, template_page, template_trigger = (
+        script.get_revision(key).module
+        for key in (UNDO_CHANGE_SEQUENCES, TEMPLATE_PAGE, TEMPLATE_TRIGGER)
+    )
     async with database_engine.begin() as connection:
 
         def upgrade(conn):
             with Operations.context(MigrationContext.configure(conn)):
+                # The trigger goes before the columns it compares.
+                undo_sequences.downgrade()
+                template_page.downgrade()
                 for revision in reversed(revisions):
                     revision.downgrade()
-                for revision in revisions:
+                for revision in (*revisions, undo_sequences, template_page, template_trigger):
                     revision.upgrade()
 
         await connection.run_sync(upgrade)

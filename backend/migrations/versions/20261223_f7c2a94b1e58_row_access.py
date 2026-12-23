@@ -1,7 +1,7 @@
 """Databases whose rows are read only by the people they are assigned to.
 
 Revision ID: f7c2a94b1e58
-Revises: d5a1f83c6e24
+Revises: c8e1d5f2a740
 """
 
 from collections.abc import Sequence
@@ -11,7 +11,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "f7c2a94b1e58"
-down_revision: str | Sequence[str] | None = "d5a1f83c6e24"
+down_revision: str | Sequence[str] | None = "c8e1d5f2a740"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
