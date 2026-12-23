@@ -604,6 +604,11 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
     schema.all = [
         await views.visible_rollup_property(computer, schema, prop) for prop in schema.all
     ]
+    gone = (
+        await views.list_deleted_views(call.session, page.id)
+        if found.access.role.at_least(Role.EDITOR)
+        else []
+    )
     level = names.level_name(page.workspace_id, page.level_rank)
     data = {
         "database": {
@@ -627,6 +632,9 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
     _depend_on_related(call, computer, page.workspace_id)
     description = (found.database.description or "").strip()
     deleted = data["deleted_properties"]
+        "deleted_views": [
+            {"id": view.id, "name": view.name, "deleted_at": view.deleted_at} for view in gone
+        ],
     lines = [
         f"# {page.title or '(untitled)'}",
         f"[database, {names.place(page.workspace_id, page.project_id)}, {level}] "
@@ -644,6 +652,8 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
     return Outcome(data, "\n".join(lines))
 
 
+        *(["Deleted views (restore_view):"] if gone else []),
+        *(f"- {view.name} id={view.id}" for view in gone),
 # --- Finding and reading ----------------------------------------------------
 
 
@@ -2363,7 +2373,8 @@ class DeleteView(Arguments):
     writes=True,
     description=(
         "Delete a saved view of a database you can edit; its rows stay. A database keeps at "
-        "least one view. The response includes a browser link for each remaining view."
+        "least one view. The response includes a browser link for each remaining view. "
+        "restore_view brings it back."
     ),
 )
 async def delete_view(call: Call, args: DeleteView) -> Outcome:
@@ -2448,6 +2459,29 @@ async def import_csv(call: Call, args: ImportCsv) -> Outcome:
         call.session,
         call.principal,
         found,
+@tool(
+    "restore_view",
+    DeleteView,
+    target="database",
+    writes=True,
+    description=(
+        "Bring back a deleted view of a database you can edit, with its settings. get_database "
+        "lists the deleted views."
+    ),
+)
+async def restore_view(call: Call, args: DeleteView) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    view = await views.restore_view(call.session, found, args.view_id)
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database_view",
+        target_id=view.id,
+        database_id=str(found.id),
+    )
+    return await _view_outcome(call, found, view, "Restored")
+
+
         csv_text=args.csv,
         mapping=mapping,
         create_missing=args.create_missing,

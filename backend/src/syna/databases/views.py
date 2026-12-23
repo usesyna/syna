@@ -784,6 +784,25 @@ async def list_views(
     return list(views)
 
 
+async def list_deleted_views(
+    session: AsyncSession, database_id: uuid.UUID, limit: int = 20
+) -> list[DatabaseView]:
+    """The views of the database last deleted, without those of pages, which leave and come
+    back with their blocks."""
+    return list(
+        await session.scalars(
+            select(DatabaseView)
+            .where(
+                DatabaseView.database_id == database_id,
+                DatabaseView.deleted_at.is_not(None),
+                DatabaseView.page_id.is_(None),
+            )
+            .order_by(DatabaseView.deleted_at.desc(), DatabaseView.id)
+            .limit(limit)
+        )
+    )
+
+
 async def get_view(
     session: AsyncSession,
     found: DatabaseAccess,
