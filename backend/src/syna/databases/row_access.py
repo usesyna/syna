@@ -82,11 +82,20 @@ def ensure_not_deciding(database: Database, property_id: str) -> None:
         )
 
 
-def _tree(row_ids: Collection[uuid.UUID]):
-    """``(id, row_id)`` of the rows and of everything below them."""
+def _tree(row_ids: Collection[uuid.UUID], *, private: bool = True):
+    """``(id, row_id)`` of the rows and of everything below them; without ``private``, not
+    the pages somebody keeps for themselves or for some people."""
     tree = select(Page.id, Page.id.label("row_id")).where(Page.id.in_(row_ids)).cte(recursive=True)
     child = aliased(Page)
-    return tree.union(select(child.id, tree.c.row_id).where(child.parent_id == tree.c.id))
+    below = select(child.id, tree.c.row_id).where(child.parent_id == tree.c.id)
+    if not private:
+        below = below.where(
+            or_(
+                child.audience_id.is_(None),
+                child.audience_id.in_(select(Audience.id).where(Audience.row_id.is_not(None))),
+            )
+        )
+    return tree.union(below)
 
 
 async def _ensure_restrictable(session: AsyncSession, database_id: uuid.UUID) -> None:
@@ -240,6 +249,8 @@ async def _restrict(
 async def _open(session: AsyncSession, database: Page, row_ids: tuple[uuid.UUID, ...]) -> None:
     old = list(await session.scalars(select(Audience.id).where(Audience.row_id.in_(row_ids))))
     await _carry(session, dict.fromkeys(row_ids))
+    # A page moved out of its row kept the readers of the row.
+    await session.execute(update(Page).where(Page.audience_id.in_(old)).values(audience_id=None))
     await session.execute(
         update(Attachment)
         .where(Attachment.audience_id.in_(old))
@@ -256,10 +267,10 @@ async def _open(session: AsyncSession, database: Page, row_ids: tuple[uuid.UUID,
 
 async def _carry(session: AsyncSession, audience_of: dict[uuid.UUID, uuid.UUID | None]) -> None:
     """Put the pages of the rows, their conversations and what the memory keeps of them in
-    the audience."""
+    the audience. A page somebody keeps private below a row stays as it is."""
     from syna.messaging.models import Conversation
 
-    tree = _tree(list(audience_of))
+    tree = _tree(list(audience_of), private=False)
     pages: dict[uuid.UUID | None, list[uuid.UUID]] = defaultdict(list)
     for page_id, row_id in await session.execute(select(tree.c.id, tree.c.row_id)):
         pages[audience_of[row_id]].append(page_id)
@@ -374,17 +385,21 @@ async def _refresh(session: AsyncSession, database: Page, people: set[uuid.UUID]
 
 
 async def _on_rows(session: AsyncSession, event: events.Event) -> None:
+    if event.payload.get("readers_set"):
+        return
+    # Whoever writes a row holds the lock of its database: the one in the session is current.
+    database = await session.get(Database, uuid.UUID(str(event.payload["database_id"])))
+    if database is None or database.restricted_by is None:
+        return
     ids = event.payload.get("row_ids") or [event.target_id]
-    rows = [uuid.UUID(str(row_id)) for row_id in ids]
-    databases = defaultdict(list)
-    for row_id, database_id in await session.execute(
-        select(Page.id, Page.parent_id)
-        .join(Database, Database.id == Page.parent_id)
-        .where(Page.id.in_(rows), Database.restricted_by.is_not(None))
-    ):
-        databases[database_id].append(row_id)
-    for database_id, row_ids in databases.items():
-        await sync(session, database_id, row_ids)
+    await sync(session, database.id, [uuid.UUID(str(row_id)) for row_id in ids])
+
+
+async def _on_page(session: AsyncSession, event: events.Event) -> None:
+    """A row made as a page of its database, without values yet."""
+    if event.metadata.get("kind") != PageKind.ROW or event.payload.get("with_values"):
+        return
+    await sync(session, uuid.UUID(str(event.metadata["parent_id"])), [uuid.UUID(event.target_id)])
 
 
 async def _on_people(session: AsyncSession, event: events.Event) -> None:
@@ -403,6 +418,7 @@ events.subscribe(
     _on_rows,
     actions=["database_row.create", "database_row.update", "database_row.bulk_update"],
 )
+events.subscribe(_on_page, actions=["page.create"])
 events.subscribe(
     _on_people,
     actions=[

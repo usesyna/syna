@@ -76,6 +76,8 @@ async def copy_database(
         description=source.database.description,
         task_settings=copy.deepcopy(source.database.task_settings or {}),
         page_layout=source.database.page_layout,
+        # A copy is read by no more people: its rows take their readers as they are created.
+        restricted_by=source.database.restricted_by,
         # Properties deleted and waiting for their restore are not part of the copy.
         properties=[
             copy.deepcopy(prop) for prop in source.database.properties if not prop.get("deleted_at")

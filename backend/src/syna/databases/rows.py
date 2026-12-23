@@ -50,7 +50,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import change_history, events, limits, permissions, realtime
 from syna.audiences.service import list_audience_members
-from syna.databases import formula
+from syna.databases import formula, row_access
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -1023,6 +1023,7 @@ async def create_row(
         found.access,
         title=title,
         kind=PageKind.ROW,
+        with_values=True,
         icon=icon,
         parent_id=found.id,
         level_rank=level_rank,
@@ -1132,6 +1133,7 @@ async def create_rows(
         found.access,
         entries=[(title, None) for title in titles],
         kind=PageKind.ROW,
+        with_values=True,
         parent_id=found.id,
         level_rank=None,
         defer_mirror=defer_mirror,
@@ -1152,6 +1154,8 @@ async def create_rows(
         )
         database.next_number += 1
     await session.flush()
+    if database.restricted_by is not None:
+        await row_access.sync(session, found.id, [page.id for page in created])
     for page, stored in zip(created, stored_rows, strict=True):
         await _sync_two_way(session, schema, page.id, {}, stored, related)
         await events.emit(
@@ -1166,6 +1170,7 @@ async def create_rows(
                 "title": page.title,
                 "values": stored,
                 "version": 0,
+                "readers_set": True,
                 **({"defer_mirror": True} if defer_mirror else {}),
             },
             audit=False,

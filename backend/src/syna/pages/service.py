@@ -770,6 +770,7 @@ async def create_page(
     full_width: bool | None = None,
     author_id: uuid.UUID | None = None,
     anonymous_author: bool = False,
+    with_values: bool = False,
 ) -> Page:
     """Create a page. It takes the level of its parent, or of the project at the root.
 
@@ -787,6 +788,7 @@ async def create_page(
         private=private,
         author_id=author_id,
         anonymous_author=anonymous_author,
+        with_values=with_values,
     )
     return page
 
@@ -801,6 +803,7 @@ async def create_pages(
     parent_id: uuid.UUID | None,
     level_rank: int | None,
     defer_mirror: bool = False,
+    with_values: bool = False,
     private: bool = False,
     full_width: bool | None = None,
     author_id: uuid.UUID | None = None,
@@ -811,7 +814,8 @@ async def create_pages(
     The checks that depend on the parent and the level are made once; each page
     emits its own ``page.create``. With ``defer_mirror`` the event says that the
     caller marks the pages for the memory mirror itself (see ``syna.pages.mirror``),
-    instead of the mirror being written for each page in this transaction.
+    instead of the mirror being written for each page in this transaction. ``with_values``
+    says that these are rows whose values, and readers, the caller writes next.
     """
     await _lock_tree(session, None, access.project_id)
     audience_id = None
@@ -902,7 +906,11 @@ async def create_pages(
                 **({"private": True} if audience_id else {}),
                 "level_rank": level_rank,
             },
-            payload={"title": page.title, **({"defer_mirror": True} if defer_mirror else {})},
+            payload={
+                "title": page.title,
+                **({"defer_mirror": True} if defer_mirror else {}),
+                **({"with_values": True} if with_values else {}),
+            },
         )
     return created
 

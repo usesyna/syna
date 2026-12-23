@@ -310,3 +310,69 @@ async def test_comments_and_changes_of_a_row_stay_with_its_readers(world: World,
         assert listed.status_code == 200, path
         assert row not in listed.text, path
         assert "Acquisition" not in listed.text, path
+
+
+async def test_a_private_page_below_a_row_stays_private(world: World) -> None:
+    url, owner = await _setup(world, restricted=False)
+    row = await _row(world, url, "Deal", {owner: [str(world.viewer.id)]})
+    made = await world.editor.client.post(
+        f"/projects/{world.general}/pages",
+        json={"title": "My notes", "parent_id": row, "private": True},
+    )
+    assert made.is_success, made.text
+    notes = f"/pages/{made.json()['id']}"
+
+    async def reads_it() -> list[int]:
+        return [
+            (await actor.client.get(notes)).status_code
+            for actor in (world.editor, world.viewer, world.owner)
+        ]
+
+    assert await reads_it() == [200, 404, 404]
+    for limited in ([owner], None):
+        changed = await world.owner.client.patch(url, json={"restricted_by": limited})
+        assert changed.is_success, changed.text
+        assert (await reads_it())[1:] == [404, 404]
+
+
+async def test_a_copy_of_the_database_opens_no_row(world: World) -> None:
+    url, owner = await _setup(world)
+    row = await _row(world, url, "Deal", {owner: [str(world.viewer.id)]})
+    for source in (url.rsplit("/", 1)[1], row):
+        await world.owner.client.post(f"/pages/{source}/duplicate", json={})
+        await world.viewer.client.post(f"/pages/{source}/duplicate", json={})
+    copied = await world.owner.client.post(f"/database-rows/{row}/duplicate", json={})
+    assert copied.is_success, copied.text
+    for path in ("pages", "attachments"):
+        listed = await world.editor.client.get(f"/projects/{world.general}/{path}")
+        assert "Deal" not in listed.text
+    async with SessionLocal() as session:
+        titled = select(Page.audience_id).where(Page.title.startswith("Deal"))
+        assert None not in list(await session.scalars(titled))
+
+
+async def test_many_rows_at_once_take_their_readers(world: World) -> None:
+    url, _ = await _setup(world)
+    [title] = [
+        prop["name"]
+        for prop in (await world.owner.client.get(url)).json()["properties"]
+        if prop["type"] == "title"
+    ]
+    sent = await world.editor.client.post(
+        f"{url}/import", json={"csv": f"{title}\nOne\nTwo\nThree\n", "dry_run": False}
+    )
+    assert sent.is_success, sent.text
+    assert await _titles(world.editor, url) == {"One", "Two", "Three"}
+    assert await _titles(world.viewer, url) == set()
+
+
+async def test_a_row_made_as_a_page_is_limited_too(world: World) -> None:
+    url, _ = await _setup(world)
+    made = await world.editor.client.post(
+        f"/projects/{world.general}/pages",
+        json={"title": "As a page", "kind": "row", "parent_id": url.rsplit("/", 1)[1]},
+    )
+    if made.is_success:
+        assert await _titles(world.viewer, url) == set()
+        page_id = made.json()["id"]
+        assert (await world.viewer.client.get(f"/pages/{page_id}")).status_code == 404
