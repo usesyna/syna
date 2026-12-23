@@ -123,5 +123,30 @@
     "empty": "Nothing waiting for you",
     "emptyHint": "Threads you start, reply to or are mentioned in show up here until they are resolved.",
     "mentioned": "Mentioned you"
+  },
+  "suggestion": {
+    "action": "Suggest an edit",
+    "title": "Suggest an edit",
+    "kind": "What to change",
+    "replace": "Rewrite",
+    "insert": "Add below",
+    "delete": "Remove",
+    "text": "How it should read",
+    "newText": "Text to add below",
+    "deleteHelp": "You are suggesting to remove this whole block.",
+    "notText": "This block holds more than text, or a link you cannot open: you can suggest to add something below it, or to remove it.",
+    "note": "Why (optional)",
+    "notePlaceholder": "A line for whoever decides",
+    "send": "Send suggestion",
+    "rewrites": "Suggests to rewrite",
+    "adds": "Suggests to add below",
+    "removes": "Suggests to remove",
+    "accepted": "Suggestion accepted",
+    "rejected": "Suggestion not accepted",
+    "accept": "Accept",
+    "reject": "Reject",
+    "withdraw": "Take back",
+    "acceptedToast": "The page has been changed",
+    "rejectedToast": "Suggestion closed, the page stays as it is"
   }
 }

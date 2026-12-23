@@ -304,7 +304,12 @@
     "writingCeiling": "Questo contenuto è sopra il livello che si può inviare al modello AI. Non è stato inviato nulla.",
     "writingFailed": "Il modello AI non ha finito. Riprova tra poco.",
     "placeSearchFailed": "Il servizio degli indirizzi non ha risposto. Riprova tra poco.",
-    "placeSearchOff": "La ricerca degli indirizzi è spenta su questa istanza."
+    "placeSearchOff": "La ricerca degli indirizzi è spenta su questa istanza.",
+    "suggestionStale": "Il testo è cambiato dopo questo suggerimento: va rifatto sul testo nuovo.",
+    "suggestionDecided": "Qualcuno ha già deciso su questo suggerimento.",
+    "suggestionUnchanged": "Il suggerimento non cambia nulla.",
+    "suggestionNotText": "Questo blocco non si può riscrivere come testo.",
+    "suggestionBlockGone": "Questo blocco non è più nella pagina."
   },
   "load": {
     "chunk": "Impossibile caricare questa parte dell’app.",

@@ -46,6 +46,7 @@ const thread = (comments: Comment[]): CommentThread => ({
   detached: false,
   status: 'open',
   can_resolve: false,
+  suggestion: null,
   comment_count: comments.length,
   comments,
   more_comments: false,

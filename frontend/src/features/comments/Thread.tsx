@@ -20,6 +20,7 @@ import type { Comment, CommentThread } from './api'
 import { CommentBody } from './CommentBody'
 import { useComments } from './CommentsContext'
 import { Composer } from './Composer'
+import { SuggestionCard } from './Suggestion'
 
 export const REACTIONS = ['👍', '❤️', '🎉', '😄', '👀', '🙏', '✅', '🤔']
 // In the margin, a thread that is not active shows its first comment and a count.
@@ -80,6 +81,8 @@ export function ThreadView({ thread, variant, active }: ThreadViewProps) {
         </div>
       ) : null}
 
+      {thread.suggestion ? <SuggestionCard thread={thread} /> : null}
+
       {shown.map((comment, index) => (
         <CommentItem
           key={comment.id}
@@ -89,7 +92,11 @@ export function ThreadView({ thread, variant, active }: ThreadViewProps) {
           actions={!collapsed}
           onCopyLink={index === 0 ? copyLink : undefined}
           resolveControl={
-            index === 0 && !collapsed && thread.can_resolve ? (
+            index === 0 &&
+            !collapsed &&
+            thread.can_resolve &&
+            // Accepting or rejecting it is what closes a suggestion.
+            thread.suggestion?.status !== 'open' ? (
               resolved ? (
                 <IconButton
                   size="xs"
@@ -246,7 +253,7 @@ function CommentItem({
             }}
             onCancel={() => setEditing(false)}
           />
-        ) : (
+        ) : !comment.body?.length ? null : (
           <CommentBody
             body={comment.body ?? []}
             references={comments.references}
@@ -298,7 +305,7 @@ function CommentItem({
                     {t('thread.copyLink')}
                   </DropdownMenuItem>
                 ) : null}
-                {comment.can_edit ? (
+                {comment.can_edit && comment.body?.length ? (
                   <DropdownMenuItem icon={<Pencil aria-hidden />} onSelect={() => setEditing(true)}>
                     {t('comment.edit')}
                   </DropdownMenuItem>

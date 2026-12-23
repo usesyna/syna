@@ -150,3 +150,25 @@ export function anchorElement(root: HTMLElement, threadId: string, blockId?: str
     blockId ? commentBlockSelector(blockId) : `[${ANCHOR_ATTRIBUTE}="${CSS.escape(threadId)}"]`,
   )
 }
+
+/** The block of the page itself (not one nested in it) that holds a node of the text. */
+export function topLevelBlockAt(root: HTMLElement, node: Node): string | undefined {
+  let found: string | undefined
+  let element = node instanceof Element ? node : node.parentElement
+  while (element && element !== root) {
+    if (element.matches('.bn-block[data-id], .bn-block-column-list[data-id]'))
+      found = element.getAttribute('data-id') ?? found
+    element = element.parentElement
+  }
+  return found
+}
+
+/** The same for the cursor of someone writing. */
+export function topLevelBlockAtCursor(editor: AnyEditor): string | undefined {
+  const { $from } = editor.prosemirrorState.selection
+  for (let depth = 1; depth <= $from.depth; depth += 1) {
+    const id: unknown = $from.node(depth).attrs.id
+    if (typeof id === 'string' && id) return id
+  }
+  return selectedCommentBlock(editor)
+}

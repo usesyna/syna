@@ -304,7 +304,12 @@
     "writingCeiling": "This content is above the level that may be sent to the AI model. Nothing was sent.",
     "writingFailed": "The AI model could not finish. Try again in a moment.",
     "placeSearchFailed": "The address service did not answer. Try again in a moment.",
-    "placeSearchOff": "Looking up addresses is off on this instance."
+    "placeSearchOff": "Looking up addresses is off on this instance.",
+    "suggestionStale": "The text changed since this suggestion was made: suggest it again on the new text.",
+    "suggestionDecided": "Someone already decided on this suggestion.",
+    "suggestionUnchanged": "The suggestion changes nothing.",
+    "suggestionNotText": "This block cannot be rewritten as text.",
+    "suggestionBlockGone": "This block is no longer in the page."
   },
   "load": {
     "chunk": "This part of the app couldn’t load.",

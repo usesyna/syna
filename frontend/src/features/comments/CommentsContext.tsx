@@ -34,6 +34,7 @@ import {
 } from './api'
 import type { Comment, CommentNode, CommentReferences, CommentThread, CommentUser } from './api'
 import { highlightRules } from './layout'
+import { SuggestionDialog } from './Suggestion'
 import './comments.css'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -106,6 +107,8 @@ interface CommentsValue {
   resolve: (thread: CommentThread, resolved: boolean) => void
   panelOpen: boolean
   setPanelOpen: (open: boolean) => void
+  /** Opens the dialog that suggests an edit of a block. */
+  suggest: (blockId: string) => void
   /** Leaves the thread for the text: the cursor goes back to its passage. */
   backToText: (threadId: string) => void
   mentionable: Mentionable[]
@@ -166,6 +169,7 @@ export function CommentsProvider({
   const [replyRequest, setReplyRequest] = useState<CommentsValue['replyRequest']>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
+  const [suggesting, setSuggesting] = useState<string | null>(null)
   // With the panel open the threads are in it: the text takes its usual measure again.
   const railMode = wideScreen && !panelOpen
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
@@ -522,6 +526,7 @@ export function CommentsProvider({
       resolve,
       panelOpen,
       setPanelOpen,
+      suggest: setSuggesting,
       backToText,
       mentionable,
     }),
@@ -567,6 +572,9 @@ export function CommentsProvider({
     <CommentsContext.Provider value={value}>
       <style>{highlightRules(openIds, activeId, blockAnchors)}</style>
       {children}
+      {suggesting ? (
+        <SuggestionDialog blockId={suggesting} onClose={() => setSuggesting(null)} />
+      ) : null}
     </CommentsContext.Provider>
   )
 }

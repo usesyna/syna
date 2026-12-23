@@ -123,5 +123,30 @@
     "empty": "Niente che ti aspetta",
     "emptyHint": "Le discussioni che inizi, a cui rispondi o in cui ti menzionano compaiono qui finché non vengono risolte.",
     "mentioned": "Ti ha menzionato"
+  },
+  "suggestion": {
+    "action": "Suggerisci una modifica",
+    "title": "Suggerisci una modifica",
+    "kind": "Che cosa cambiare",
+    "replace": "Riscrivi",
+    "insert": "Aggiungi sotto",
+    "delete": "Togli",
+    "text": "Come dovrebbe essere",
+    "newText": "Testo da aggiungere sotto",
+    "deleteHelp": "Stai suggerendo di togliere tutto questo blocco.",
+    "notText": "Questo blocco contiene altro oltre al testo, o un link che non puoi aprire: puoi suggerire di aggiungere qualcosa sotto o di toglierlo.",
+    "note": "Perché (facoltativo)",
+    "notePlaceholder": "Una riga per chi deve decidere",
+    "send": "Invia suggerimento",
+    "rewrites": "Suggerisce di riscrivere",
+    "adds": "Suggerisce di aggiungere sotto",
+    "removes": "Suggerisce di togliere",
+    "accepted": "Suggerimento accettato",
+    "rejected": "Suggerimento non accettato",
+    "accept": "Accetta",
+    "reject": "Rifiuta",
+    "withdraw": "Ritira",
+    "acceptedToast": "La pagina è stata modificata",
+    "rejectedToast": "Suggerimento chiuso, la pagina resta com'è"
   }
 }

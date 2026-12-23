@@ -22,6 +22,11 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.locked': 'pageLocked',
   'page.writing_no_model': 'writingNoModel',
   'page.writing_ceiling': 'writingCeiling',
+  'suggestion.stale': 'suggestionStale',
+  'suggestion.decided': 'suggestionDecided',
+  'suggestion.unchanged': 'suggestionUnchanged',
+  'suggestion.not_text': 'suggestionNotText',
+  'suggestion.block_not_found': 'suggestionBlockGone',
   'place.search_failed': 'placeSearchFailed',
   'place.search_off': 'placeSearchOff',
   'place.ceiling': 'writingCeiling',
@@ -136,6 +141,11 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
 }
 
 type ErrorKey =
+  | 'suggestionStale'
+  | 'suggestionDecided'
+  | 'suggestionUnchanged'
+  | 'suggestionNotText'
+  | 'suggestionBlockGone'
   | 'placeSearchFailed'
   | 'placeSearchOff'
   | 'writingNoModel'

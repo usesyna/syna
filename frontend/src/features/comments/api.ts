@@ -8,7 +8,7 @@ export type Comment = Schemas['CommentOut']
 export type CommentNode = NonNullable<Comment['body']>[number]
 // The generated input type names its text node after the schema; the shape is the same.
 type WriteBody = Schemas['CommentWrite']['body']
-const toWrite = (body: CommentNode[]) => body as unknown as WriteBody
+export const toWrite = (body: CommentNode[]) => body as unknown as WriteBody
 export type CommentReferences = Schemas['CommentReferences']
 export type CommentUser = Schemas['CommentUser']
 export type MyCommentThread = Schemas['MyCommentThread']
@@ -90,7 +90,7 @@ export function useMyThreads(workspaceId: string) {
 }
 
 /** Writes a thread into the cached list of its page, replacing the one with the same id. */
-function putThread(
+export function putThread(
   queryClient: QueryClient,
   pageId: string,
   thread: CommentThread,

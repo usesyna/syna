@@ -18,7 +18,7 @@ import {
 import { Eye, EyeOff } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CommentButton } from '@/features/comments/CommentsInEditor'
+import { CommentButton, SuggestButton } from '@/features/comments/CommentsInEditor'
 import { SyncSelectionButton } from '@/features/syncedBlocks/SyncSelectionButton'
 import {
   attachmentKind,
@@ -77,6 +77,7 @@ function Toolbar() {
         />
       )}
       <CommentButton key="comment" />
+      <SuggestButton key="suggest" />
       <WritingToolbarButton key="writing" />
       <SyncSelectionButton key="sync" />
     </FormattingToolbar>

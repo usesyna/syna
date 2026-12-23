@@ -1,5 +1,5 @@
 import { useBlockNoteEditor, useComponentsContext, useEditorState } from '@blocknote/react'
-import { MessageSquarePlus } from 'lucide-react'
+import { MessageSquarePlus, PencilLine } from 'lucide-react'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { modKeyLabel } from '@/components/ui/Kbd'
@@ -9,9 +9,11 @@ import {
   selectedCommentBlock,
   selectedPassage,
   threadsAtCursor,
+  topLevelBlockAtCursor,
 } from './anchor'
 import { useComments } from './CommentsContext'
 import type { AnyEditor } from './CommentsContext'
+import { ReaderSuggestButton } from './Suggestion'
 
 /**
  * The comment shortcut and clicks on highlighted passages, inside the page editor.
@@ -93,7 +95,28 @@ export function CommentsInEditor() {
     }
   }, [editor, activate, startDraft])
 
-  return null
+  return <ReaderSuggestButton editor={editor} />
+}
+
+/** Suggests an edit of the block the cursor is in, rather than making it. */
+export function SuggestButton() {
+  const { t } = useTranslation('comments')
+  const Components = useComponentsContext()!
+  const comments = useComments()
+  const editor = useBlockNoteEditor()
+  if (!comments?.canAnchor) return null
+  return (
+    <Components.FormattingToolbar.Button
+      className="bn-button"
+      label={t('suggestion.action')}
+      mainTooltip={t('suggestion.action')}
+      icon={<PencilLine aria-hidden />}
+      onClick={() => {
+        const blockId = topLevelBlockAtCursor(editor as unknown as AnyEditor)
+        if (blockId) comments.suggest(blockId)
+      }}
+    />
+  )
 }
 
 export function CommentButton() {

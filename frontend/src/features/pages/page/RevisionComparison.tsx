@@ -12,6 +12,7 @@ import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@/compone
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { iconSm } from '@/components/ui/icon'
+import { InlineChange } from '@/features/comments/InlineChange'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { useMediaQuery } from '@/lib/useMediaQuery'
@@ -232,7 +233,7 @@ function ComparisonRow({
         before.type === after.type &&
         before.checked === after.checked ? (
         <BlockPreview block={after}>
-          <InlineText before={before.text} after={after.text} />
+          <InlineChange before={before.text} after={after.text} />
         </BlockPreview>
       ) : row.kind === 'changed' && before && after && !matchingPreviews ? (
         <div className="grid gap-1">
@@ -341,29 +342,6 @@ function blockLabel(type: string, t: ReturnType<typeof useTranslation<'pages'>>[
   )
     return t('versions.embeddedBlock')
   return t('versions.block')
-}
-
-/** Keep matching words around the edit readable inline. */
-function InlineText({ before, after }: { before: string; after: string }) {
-  const oldWords = before.split(/(\s+)/)
-  const newWords = after.split(/(\s+)/)
-  const shared = Math.min(oldWords.length, newWords.length)
-  let start = 0
-  while (start < shared && oldWords[start] === newWords[start]) start++
-  let end = 0
-  while (end < shared - start && oldWords.at(-1 - end) === newWords.at(-1 - end)) end++
-  return (
-    <>
-      {oldWords.slice(0, start).join('')}
-      <del className="rounded-xs bg-danger-soft text-danger-text">
-        {oldWords.slice(start, oldWords.length - end).join('')}
-      </del>
-      <ins className="rounded-xs bg-success-soft text-success-text no-underline">
-        {newWords.slice(start, newWords.length - end).join('')}
-      </ins>
-      {oldWords.slice(oldWords.length - end).join('')}
-    </>
-  )
 }
 
 function RestoreAction({ context, blockId }: { context: RestoreContext; blockId: string }) {
