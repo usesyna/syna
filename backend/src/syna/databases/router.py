@@ -229,6 +229,7 @@ async def _database_out(
         level_rank=page.level_rank,
         description=found.database.description,
         task_settings=found.database.task_settings or {},
+        page_layout=found.database.page_layout,
         properties=[
             DatabasePropertyOut.model_validate(prop.dump()) for prop in shown if not prop.deleted_at
         ],

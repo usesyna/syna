@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints
 
 from syna.databases.charts import ChartBucketKey, ChartResult
-from syna.databases.models import DatabaseViewLayout
+from syna.databases.models import DatabaseViewLayout, RowPageLayout
 from syna.databases.properties import MAX_LIST, MAX_OPTIONS, PropertyType
 from syna.errors import ErrorResponse
 from syna.pages.models import PageRevisionAgent
@@ -25,10 +25,15 @@ ConversionMapping = Annotated[
 ]
 
 
-OnPage = Literal["auto", "always", "when_filled", "hidden"]
+OnPage = Literal["auto", "always", "when_filled", "hidden", "highlight"]
 ON_PAGE_HELP = (
     "When the page of a row shows the property: always, when_filled, hidden (folded away with "
-    "the others not shown), or auto (folded away when it is empty and the row has many)."
+    "the others not shown), highlight (set apart right under the title), or auto (folded away "
+    "when it is empty and the row has many)."
+)
+PAGE_LAYOUT_HELP = (
+    "Where the pages of the rows show the properties: stacked (above the text), panel (beside "
+    "it) or tabs (properties and text in two tabs)."
 )
 
 
@@ -92,6 +97,7 @@ class DatabaseUpdate(BaseModel):
     icon: Icon | None = None
     description: str | None = Field(default=None, max_length=10_000)
     task_settings: TaskSettings | None = None
+    page_layout: RowPageLayout | None = Field(default=None, description=PAGE_LAYOUT_HELP)
 
 
 class DatabaseSummary(BaseModel):
@@ -148,6 +154,7 @@ class DatabaseOut(BaseModel):
     description: str
     properties: list[DatabasePropertyOut] = Field(description="In display order.")
     task_settings: TaskSettings = Field(default_factory=TaskSettings)
+    page_layout: RowPageLayout = Field(description=PAGE_LAYOUT_HELP)
     deleted_properties: list[DatabasePropertyOut]
     schema_version: int
     views: list[DatabaseViewOut]

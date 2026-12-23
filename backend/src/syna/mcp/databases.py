@@ -42,7 +42,13 @@ from syna.databases.access import (
 from syna.databases.access import get_row as get_row_access
 from syna.databases.assigned import assigned_rows
 from syna.databases.compute import Computer, Used
-from syna.databases.models import Database, DatabaseRow, DatabaseView, DatabaseViewLayout
+from syna.databases.models import (
+    Database,
+    DatabaseRow,
+    DatabaseView,
+    DatabaseViewLayout,
+    RowPageLayout,
+)
 from syna.databases.properties import (
     MAX_LIST,
     OPTION_TYPES,
@@ -53,7 +59,7 @@ from syna.databases.properties import (
     invalid,
 )
 from syna.databases.query import MAX_FILTER_DEPTH, MAX_SORTS, QuerySpec, query
-from syna.databases.schemas import ON_PAGE_HELP, ConversionMapping, OnPage
+from syna.databases.schemas import ON_PAGE_HELP, PAGE_LAYOUT_HELP, ConversionMapping, OnPage
 from syna.db import after_outer_commit
 from syna.mcp import content
 from syna.mcp.authorization import Refusal
@@ -626,6 +632,7 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
             "uri": content.page_uri(page.id),
             "title": page.title,
             "description": found.database.description,
+            "page_layout": found.database.page_layout,
             **names.where(page.workspace_id, page.project_id),
             "parent_id": page.readable_parent_id,
             "level": names.level(page.workspace_id, page.level_rank),
@@ -1946,6 +1953,7 @@ class UpdateDatabase(Arguments):
     database_id: Id
     title: Title | None = None
     description: str | None = Field(default=None, max_length=DESCRIPTION_MAX_CHARS)
+    page_layout: RowPageLayout | None = Field(default=None, description=PAGE_LAYOUT_HELP)
 
 
 @tool(
@@ -1953,12 +1961,13 @@ class UpdateDatabase(Arguments):
     UpdateDatabase,
     target="database",
     writes=True,
-    description="Rename a database you can edit, or change its description.",
+    description="Rename a database you can edit, or change its description or the layout of the "
+    "pages of its rows.",
 )
 async def update_database(call: Call, args: UpdateDatabase) -> Outcome:
-    changes = args.model_dump(include={"title", "description"}, exclude_none=True)
+    changes = args.model_dump(include={"title", "description", "page_layout"}, exclude_none=True)
     if not changes:
-        raise ToolError("request.invalid", "Give a title or a description")
+        raise ToolError("request.invalid", "Give a title, a description or a page_layout")
     found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
     await service.update_database(call.session, found, changes)
     await _audit_write(

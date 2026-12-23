@@ -16531,6 +16531,8 @@ export interface components {
       id: string
       /** Level Rank */
       level_rank: number
+      /** @description Where the pages of the rows show the properties: stacked (above the text), panel (beside it) or tabs (properties and text in two tabs). */
+      page_layout: components['schemas']['RowPageLayout']
       /** Parent Id */
       parent_id: string | null
       /**
@@ -16724,11 +16726,11 @@ export interface components {
       name: string
       /**
        * On Page
-       * @description When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), or auto (folded away when it is empty and the row has many).
+       * @description When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), highlight (set apart right under the title), or auto (folded away when it is empty and the row has many).
        * @default auto
        * @enum {string}
        */
-      on_page: 'auto' | 'always' | 'when_filled' | 'hidden'
+      on_page: 'auto' | 'always' | 'when_filled' | 'hidden' | 'highlight'
       type: components['schemas']['PropertyType']
     }
     /** DatabasePropertyUndoConversion */
@@ -16749,9 +16751,9 @@ export interface components {
       name?: string | null
       /**
        * On Page
-       * @description When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), or auto (folded away when it is empty and the row has many).
+       * @description When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), highlight (set apart right under the title), or auto (folded away when it is empty and the row has many).
        */
-      on_page?: ('auto' | 'always' | 'when_filled' | 'hidden') | null
+      on_page?: ('auto' | 'always' | 'when_filled' | 'hidden' | 'highlight') | null
     }
     /** DatabaseQuery */
     DatabaseQuery: {
@@ -17320,6 +17322,8 @@ export interface components {
       description?: string | null
       /** Icon */
       icon?: string | null
+      /** @description Where the pages of the rows show the properties: stacked (above the text), panel (beside it) or tabs (properties and text in two tabs). */
+      page_layout?: components['schemas']['RowPageLayout'] | null
       task_settings?: components['schemas']['TaskSettingsInput'] | null
       /** Title */
       title?: string | null
@@ -17374,7 +17378,7 @@ export interface components {
      * @enum {string}
      */
     DatabaseViewLayout:
-      'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'timeline' | 'chart' | 'form'
+      'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'timeline' | 'chart' | 'form' | 'feed'
     /** DatabaseViewMove */
     DatabaseViewMove: {
       /** Before Id */
@@ -26022,6 +26026,12 @@ export interface components {
       /** User Ids */
       user_ids: string[]
     }
+    /**
+     * RowPageLayout
+     * @description Where the page of a row shows its properties.
+     * @enum {string}
+     */
+    RowPageLayout: 'stacked' | 'panel' | 'tabs'
     /** RowSetStep */
     RowSetStep: {
       /**

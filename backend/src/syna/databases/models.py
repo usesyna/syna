@@ -49,6 +49,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 from syna.db import Base, ChangeStamp, UpdatedAtMixin, string_enum
 
 
+class RowPageLayout(enum.StrEnum):
+    """Where the page of a row shows its properties."""
+
+    STACKED = "stacked"
+    PANEL = "panel"
+    TABS = "tabs"
+
+
 class Database(ChangeStamp, Base):
     """The schema of a database page; ``id`` is the id of that page."""
 
@@ -63,6 +71,11 @@ class Database(ChangeStamp, Base):
         JSONB, server_default=text("'[]'::jsonb")
     )
     task_settings: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    page_layout: Mapped[RowPageLayout] = mapped_column(
+        string_enum(RowPageLayout, "page_layout", length=16),
+        default=RowPageLayout.STACKED,
+        server_default="stacked",
+    )
     # The number the next row gets (unique id property).
     next_number: Mapped[int] = mapped_column(Integer, server_default=text("1"))
     # Incremented by every schema change.
@@ -105,6 +118,7 @@ class DatabaseViewLayout(enum.StrEnum):
     TIMELINE = "timeline"
     CHART = "chart"
     FORM = "form"
+    FEED = "feed"
 
 
 DETACHED_VIEW_OPTIONS = "_detached_options"

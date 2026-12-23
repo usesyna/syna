@@ -67,6 +67,7 @@ from syna.databases.models import (
     DatabaseRow,
     DatabaseView,
     DatabaseViewLayout,
+    RowPageLayout,
 )
 from syna.databases.properties import (
     AUTOMATIC,
@@ -918,6 +919,7 @@ async def _snapshot(
             node["database"] = {
                 "description": database.description,
                 "task_settings": copy.deepcopy(database.task_settings or {}),
+                "page_layout": database.page_layout.value,
                 "properties": properties,
                 "views": database_views,
                 "rows": [
@@ -2016,6 +2018,8 @@ async def apply_saved_template(
                 id=page.id,
                 description=spec["description"],
                 task_settings=copy.deepcopy(spec["task_settings"]),
+                # Templates saved before the layout existed do not have it.
+                page_layout=RowPageLayout(spec.get("page_layout", "stacked")),
                 properties=copy.deepcopy(_schema(spec["properties"], set())),
                 next_number=1,
             )

@@ -48,6 +48,7 @@ from syna.databases.models import (
     DatabaseTemplate,
     DatabaseView,
     DatabaseViewLayout,
+    RowPageLayout,
 )
 from syna.databases.properties import (
     AUTOMATIC,
@@ -186,6 +187,21 @@ async def update_database(
                 target_id=found.id,
                 metadata={"changed": ["task_settings"]},
             )
+    layout = changes.get("page_layout")
+    if layout is not None and layout != found.database.page_layout:
+        await pages.lock_for_content(session, found.page_access)
+        database, _ = await _locked(session, found)
+        database.page_layout = RowPageLayout(layout)
+        database.schema_version += 1
+        await session.flush()
+        await events.emit(
+            session,
+            "database.update",
+            workspace_id=found.page.workspace_id,
+            target_type="database",
+            target_id=found.id,
+            metadata={"changed": ["page_layout"]},
+        )
     description = changes.get("description")
     if description is not None and description != found.database.description:
         database = await load_database(session, found.id, for_update=True)

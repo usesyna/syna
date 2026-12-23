@@ -11917,6 +11917,10 @@
             "title": "Level Rank",
             "type": "integer"
           },
+          "page_layout": {
+            "$ref": "#/components/schemas/RowPageLayout",
+            "description": "Where the pages of the rows show the properties: stacked (above the text), panel (beside it) or tabs (properties and text in two tabs)."
+          },
           "parent_id": {
             "anyOf": [
               {
@@ -12005,6 +12009,7 @@
           "description",
           "properties",
           "task_settings",
+          "page_layout",
           "deleted_properties",
           "schema_version",
           "views",
@@ -12337,12 +12342,13 @@
           },
           "on_page": {
             "default": "auto",
-            "description": "When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), or auto (folded away when it is empty and the row has many).",
+            "description": "When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), highlight (set apart right under the title), or auto (folded away when it is empty and the row has many).",
             "enum": [
               "auto",
               "always",
               "when_filled",
-              "hidden"
+              "hidden",
+              "highlight"
             ],
             "title": "On Page",
             "type": "string"
@@ -12410,7 +12416,8 @@
                   "auto",
                   "always",
                   "when_filled",
-                  "hidden"
+                  "hidden",
+                  "highlight"
                 ],
                 "type": "string"
               },
@@ -12418,7 +12425,7 @@
                 "type": "null"
               }
             ],
-            "description": "When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), or auto (folded away when it is empty and the row has many).",
+            "description": "When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), highlight (set apart right under the title), or auto (folded away when it is empty and the row has many).",
             "title": "On Page"
           }
         },
@@ -13917,6 +13924,17 @@
             ],
             "title": "Icon"
           },
+          "page_layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RowPageLayout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the pages of the rows show the properties: stacked (above the text), panel (beside it) or tabs (properties and text in two tabs)."
+          },
           "task_settings": {
             "anyOf": [
               {
@@ -14061,7 +14079,8 @@
           "gallery",
           "timeline",
           "chart",
-          "form"
+          "form",
+          "feed"
         ],
         "title": "DatabaseViewLayout",
         "type": "string"
@@ -34685,6 +34704,16 @@
         ],
         "title": "RowNotifyStepOut",
         "type": "object"
+      },
+      "RowPageLayout": {
+        "description": "Where the page of a row shows its properties.",
+        "enum": [
+          "stacked",
+          "panel",
+          "tabs"
+        ],
+        "title": "RowPageLayout",
+        "type": "string"
       },
       "RowSetStep": {
         "additionalProperties": false,

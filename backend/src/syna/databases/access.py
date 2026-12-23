@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
-from syna.databases.models import Database, DatabaseRow
+from syna.databases.models import Database, DatabaseRow, RowPageLayout
 from syna.databases.properties import default_schema
 from syna.errors import ApiError
 from syna.pages import service as pages
@@ -197,6 +197,7 @@ async def load_database(
             properties=default_schema(),
             next_number=1,
             schema_version=0,
+            page_layout=RowPageLayout.STACKED,
         )
     return database
 
