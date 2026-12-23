@@ -102,14 +102,20 @@ function ReplyThread({
   const { t } = useTranslation('conversations')
   const people = parentContext.people
   const actions = useMessageActions(conversation, people.me, global.anchor, global.sourceKey)
-  const context = { ...parentContext, conversation, actions }
+  const composer = useRef<ComposerHandle | null>(null)
+  const context = {
+    ...parentContext,
+    conversation,
+    actions,
+    // What is taken back here is written again here, not in the main timeline.
+    putBack: (markdown: string) => composer.current?.putBack(markdown),
+  }
   const { query, loadOlder, loadNewer, loadAround } = useThread(rootId)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [lookup, setLookup] = useState<
     { id: string; kind: 'missing' } | { id: string; kind: 'error'; error: unknown } | null
   >(null)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const composer = useRef<ComposerHandle | null>(null)
   const title =
     conversation.kind === 'channel'
       ? `#${conversation.name}`

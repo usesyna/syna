@@ -302,8 +302,12 @@ export function useMessageActions(
               items: timeline.items.filter((item) => item.id !== message.id),
             }))
           }
+          return true
         },
-        (error: unknown) => fail(t('actions.deleteFailed'))(error),
+        (error: unknown) => {
+          fail(t('actions.deleteFailed'))(error)
+          return false
+        },
       ),
     [queryClient, fail, t],
   )

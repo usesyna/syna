@@ -69,6 +69,8 @@ export interface Outgoing {
 export interface ComposerHandle {
   focus: () => void
   addFiles: (files: File[]) => void
+  /** Writes a message that was taken back in the composer again. */
+  putBack: (markdown: string) => void
 }
 
 interface ComposerProps {
@@ -286,10 +288,21 @@ function ComposerEditor({
     editor.focus()
   }, [editor])
 
+  // A message taken back is written again before whatever was typed since.
+  const putBack = useCallback(
+    (markdown: string) => {
+      const now = editor.document as unknown as Block[]
+      const typed = blocksToMarkdown(now) ? now : []
+      editor.replaceBlocks(editor.document, [...markdownToBlocks(markdown), ...typed] as never)
+      focus()
+    },
+    [editor, focus],
+  )
+
   useEffect(() => {
-    handleRef?.({ focus, addFiles })
+    handleRef?.({ focus, addFiles, putBack })
     return () => handleRef?.(null)
-  }, [handleRef, focus, addFiles])
+  }, [handleRef, focus, addFiles, putBack])
 
   useEffect(() => {
     if (autoFocus) requestAnimationFrame(focus)

@@ -257,6 +257,7 @@ export function ConversationView({
     },
     [thread.sources, workspaces],
   )
+  const putBack = useCallback((markdown: string) => composer.current?.putBack(markdown), [])
   const context = useMemo<RowContext>(
     () => ({
       conversation,
@@ -272,6 +273,7 @@ export function ConversationView({
       workspaceFor,
       personName,
       readOnly: !thread.writable && !archived,
+      putBack,
     }),
     [
       conversation,
@@ -286,6 +288,7 @@ export function ConversationView({
       origin,
       workspaceFor,
       personName,
+      putBack,
       thread.writable,
       archived,
     ],

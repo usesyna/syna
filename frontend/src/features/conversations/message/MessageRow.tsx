@@ -65,6 +65,7 @@ import { MessageRows } from './MessageRows'
 import { Reactions } from './Reactions'
 import { ReminderDialog } from './ReminderDialog'
 import { SystemLine } from './SystemLine'
+import { UndoSend } from './UndoSend'
 
 const Composer = lazyWithRecovery(() =>
   import('../composer/Composer').then(({ Composer }) => ({ default: Composer })),
@@ -87,6 +88,8 @@ export interface RowContext {
   workspaceFor?: (message: Message) => Workspace | undefined
   personName?: (id: string, name: string) => ReactNode
   readOnly?: boolean
+  /** Writes the text of a message that was taken back in the composer again. */
+  putBack?: (markdown: string) => void
 }
 
 interface MessageRowProps {
@@ -528,6 +531,25 @@ function MessageRowContent({
         ) : outgoing ? (
           // Said in the time slot above: a line here would shift the list when it settles.
           <span className="sr-only">{t('message.sending')}</span>
+        ) : null}
+        {canAct &&
+        !archived &&
+        editable &&
+        message.body &&
+        context.putBack &&
+        !message.attachments.length &&
+        !message.edited_at &&
+        !message.forwarded &&
+        !message.reply_count ? (
+          <UndoSend
+            message={message}
+            onUndo={() => {
+              const text = message.body!
+              void actions.remove(message).then((removed) => {
+                if (removed) context.putBack!(text)
+              })
+            }}
+          />
         ) : null}
         {!compact && message.reply_count > 0 && context.openThread ? (
           <ThreadLink message={message} context={context} />

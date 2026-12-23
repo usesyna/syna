@@ -212,7 +212,8 @@
     "saveFailed": "Couldn't change your saved messages",
     "followFailed": "Couldn't change how you follow the thread",
     "unreadFailed": "Couldn't mark it unread",
-    "previewFailed": "Could not remove the preview"
+    "previewFailed": "Could not remove the preview",
+    "undoSend": "Undo send"
   },
   "reactions": {
     "add": "Add reaction",
