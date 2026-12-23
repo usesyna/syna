@@ -194,7 +194,7 @@ test('preview, collaborate and undo a writing edit, then ask from the page card'
   await editor.click()
   await editor.press('End')
   await page.keyboard.type(`@${ada.name}`)
-  await page.getByRole('option', { name: ada.name, exact: true }).click()
+  await page.getByRole('option', { name: ada.name }).click()
   await expect(peerEditor).toContainText(`@${ada.name}`)
   await context.close()
 })
