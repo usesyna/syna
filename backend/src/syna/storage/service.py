@@ -176,6 +176,7 @@ async def _store(
     file_name: str | None,
     content_type: str | None,
     purpose: AttachmentPurpose,
+    audience_id: uuid.UUID | None = None,
     token_id: uuid.UUID | None = None,
     client_name: str | None = None,
     upload_batch_id: uuid.UUID | None = None,
@@ -203,6 +204,7 @@ async def _store(
         workspace_id=workspace_id,
         project_id=project_id,
         level_rank=level_rank,
+        audience_id=audience_id,
         file_name=safe_file_name(file_name),
         content_type=safe_content_type(content_type),
         size_bytes=size,
@@ -277,6 +279,7 @@ async def create_attachment(
     content_type: str | None,
     level_rank: int | None,
     purpose: AttachmentPurpose,
+    audience_id: uuid.UUID | None = None,
     token_id: uuid.UUID | None = None,
     client_name: str | None = None,
     upload_batch_id: uuid.UUID | None = None,
@@ -284,6 +287,7 @@ async def create_attachment(
 ) -> Attachment:
     """Store an upload. ``limit_bytes`` replaces the upload limit for larger files (imports).
 
+    ``audience_id`` limits the file to the readers of the row it is uploaded to.
     ``purpose`` says what the file is for: the files of a project list only some.
     ``token_id`` and ``client_name`` record an upload made with an access token or by an
     agent. A listed file joins an upload batch: the one ``upload_batch_id`` names for this
@@ -311,6 +315,7 @@ async def create_attachment(
         user_id=access.user_id,
         project_id=access.project_id,
         level_rank=level,
+        audience_id=audience_id,
         file_name=file_name,
         content_type=content_type,
         purpose=purpose,
@@ -389,7 +394,11 @@ async def get_visible(
             .join(
                 scope,
                 permissions.content_visible(
-                    principal, scope, Attachment.project_id, Attachment.level_rank
+                    principal,
+                    scope,
+                    Attachment.project_id,
+                    Attachment.level_rank,
+                    audience_id=Attachment.audience_id,
                 ),
             )
             .where(
@@ -418,7 +427,11 @@ async def list_visible(
         .join(
             scope,
             permissions.content_visible(
-                principal, scope, Attachment.project_id, Attachment.level_rank
+                principal,
+                scope,
+                Attachment.project_id,
+                Attachment.level_rank,
+                audience_id=Attachment.audience_id,
             ),
         )
         .where(Attachment.trashed_at.is_(None))

@@ -49,3 +49,6 @@ CAPABILITIES = ("databases",)
 
 # The mirror of rows and databases in the memory is kept in step on import.
 from syna.databases import mirror as _mirror  # noqa: E402, F401
+
+# So are the readers of the rows of a restricted database.
+from syna.databases import row_access as _row_access  # noqa: E402, F401

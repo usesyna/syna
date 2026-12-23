@@ -98,6 +98,13 @@ class DatabaseUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=10_000)
     task_settings: TaskSettings | None = None
     page_layout: RowPageLayout | None = Field(default=None, description=PAGE_LAYOUT_HELP)
+    restricted_by: list[str] | None = Field(
+        default=None,
+        max_length=10,
+        description="The person properties that decide who reads each row: the people in them, "
+        "who created the row and the admins of the project. Null when everyone who reads the "
+        "database reads its rows. Admins change it, at a browser session.",
+    )
 
 
 class DatabaseSummary(BaseModel):
@@ -155,6 +162,12 @@ class DatabaseOut(BaseModel):
     properties: list[DatabasePropertyOut] = Field(description="In display order.")
     task_settings: TaskSettings = Field(default_factory=TaskSettings)
     page_layout: RowPageLayout = Field(description=PAGE_LAYOUT_HELP)
+    restricted_by: list[str] | None = Field(
+        default=None,
+        description="The person properties that decide who reads each row: the people in them, "
+        "who created the row and the admins of the project. Null when everyone who reads the "
+        "database reads its rows. Admins change it, at a browser session.",
+    )
     deleted_properties: list[DatabasePropertyOut]
     schema_version: int
     views: list[DatabaseViewOut]

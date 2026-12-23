@@ -680,7 +680,9 @@ def _references(prop: Property, ctx: _Context, *, files: bool) -> ColumnElement[
         condition = and_(
             cast(Attachment.id, Text) == items.c.value,
             Attachment.trashed_at.is_(None),
-            ctx.reader.file_visible(Attachment.id, Attachment.project_id, Attachment.level_rank),
+            ctx.reader.file_visible(
+                Attachment.id, Attachment.project_id, Attachment.level_rank, Attachment.audience_id
+            ),
         )
     else:
         target = Page.__table__.alias("target")

@@ -39,7 +39,7 @@ async def _get(session: AsyncSession, audience_id: uuid.UUID) -> Audience:
 def _audited(audience: Audience) -> bool:
     """Who is in a direct conversation is not for the audit log, which the owners and
     admins of the workspace read: its events reach the subscribers only."""
-    return not audience.direct and audience.page_owner_id is None
+    return not audience.direct and audience.page_owner_id is None and audience.row_id is None
 
 
 async def list_audience_members(session: AsyncSession, audience_id: uuid.UUID) -> set[uuid.UUID]:

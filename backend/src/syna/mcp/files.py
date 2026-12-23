@@ -292,6 +292,7 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
                 page.project_id,
                 [upload],
                 level_rank=level_rank,
+                audience_id=page.audience_id,
                 client_name=_uploader_client(call),
                 use_mime_hint=True,
             )

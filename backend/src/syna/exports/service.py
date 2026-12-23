@@ -1010,10 +1010,15 @@ async def _attachments(
     )
     rows = await session.execute(
         select(Attachment, MemoryFile.item_id)
+        .select_from(Attachment)
         .join(
             scope,
             permissions.content_visible(
-                content.principal, scope, Attachment.project_id, Attachment.level_rank
+                content.principal,
+                scope,
+                Attachment.project_id,
+                Attachment.level_rank,
+                audience_id=Attachment.audience_id,
             ),
         )
         .outerjoin(MemoryFile, MemoryFile.attachment_id == Attachment.id)

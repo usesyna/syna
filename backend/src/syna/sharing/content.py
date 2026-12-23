@@ -963,6 +963,7 @@ async def qualifying_attachments(
             Attachment.workspace_id == workspace_id,
             Attachment.project_id == project_id,
             Attachment.level_rank <= ceiling,
+            Attachment.audience_id.is_(None),
             Attachment.trashed_at.is_(None),
         )
     )

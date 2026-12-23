@@ -16883,6 +16883,11 @@ export interface components {
        * @description In display order.
        */
       properties: components['schemas']['DatabasePropertyOut'][]
+      /**
+       * Restricted By
+       * @description The person properties that decide who reads each row: the people in them, who created the row and the admins of the project. Null when everyone who reads the database reads its rows. Admins change it, at a browser session.
+       */
+      restricted_by: string[] | null
       /** @description Role of the caller: viewers read only. */
       role: components['schemas']['Role']
       /** Schema Version */
@@ -17662,6 +17667,11 @@ export interface components {
       icon?: string | null
       /** @description Where the pages of the rows show the properties: stacked (above the text), panel (beside it) or tabs (properties and text in two tabs). */
       page_layout?: components['schemas']['RowPageLayout'] | null
+      /**
+       * Restricted By
+       * @description The person properties that decide who reads each row: the people in them, who created the row and the admins of the project. Null when everyone who reads the database reads its rows. Admins change it, at a browser session.
+       */
+      restricted_by?: string[] | null
       task_settings?: components['schemas']['TaskSettingsInput'] | null
       /** Title */
       title?: string | null

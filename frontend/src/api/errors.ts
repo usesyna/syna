@@ -103,6 +103,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'two_step.reset_own_account': 'resetOwnTwoStep',
   'two_step.reset_admin_needs_two_step': 'resetAdminNeedsTwoStep',
   'database.conversion_needs_full_access': 'conversionNeedsFullAccess',
+  'page.restricted_rows_move': 'restrictedRowsMove',
+  'database.rows_hold_shared': 'rowsHoldShared',
+  'database.property_decides_access': 'propertyDecidesAccess',
   'database_property.ambiguous_person': 'ambiguousPerson',
   'database_property.person_choice_changed': 'personChoiceChanged',
   'page.site_offline_confirmation_required': 'siteOfflineMove',
@@ -225,6 +228,9 @@ type ErrorKey =
   | 'resetOwnTwoStep'
   | 'resetAdminNeedsTwoStep'
   | 'conversionNeedsFullAccess'
+  | 'restrictedRowsMove'
+  | 'rowsHoldShared'
+  | 'propertyDecidesAccess'
   | 'ambiguousPerson'
   | 'personChoiceChanged'
   | 'siteOfflineMove'

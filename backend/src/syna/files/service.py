@@ -56,6 +56,7 @@ async def upload_files(
     uploads: Sequence[UploadFile],
     *,
     level_rank: int | None = None,
+    audience_id: uuid.UUID | None = None,
     client_name: str | None = None,
     use_mime_hint: bool = False,
     upload_batch_id: uuid.UUID | None = None,
@@ -103,6 +104,8 @@ async def upload_files(
             metadata={"file_name": name},
             client_name=client_name,
         )
+        # Uploaded to a restricted database row: only who reads the row reads the file.
+        item.audience_id = audience_id
         attachment = await storage.create_attachment(
             session,
             access,
@@ -111,6 +114,7 @@ async def upload_files(
             content_type=content_type,
             level_rank=item.level_rank,
             purpose=AttachmentPurpose.MEMORY_FILE,
+            audience_id=audience_id,
             token_id=principal.token_id,
             client_name=client_name,
             upload_batch_id=upload_batch_id,

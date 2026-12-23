@@ -769,7 +769,9 @@ async def _readable_batch(
             .where(
                 Attachment.id.in_(list(ids[SourceKind.ATTACHMENT])),
                 Attachment.trashed_at.is_(None),
-                Reader(principal).can_read(Attachment.project_id, Attachment.level_rank),
+                Reader(principal).can_read(
+                    Attachment.project_id, Attachment.level_rank, Attachment.audience_id
+                ),
             )
             .execution_options(populate_existing=True)
         )

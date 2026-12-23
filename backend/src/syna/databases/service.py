@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import change_history, events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
-from syna.databases import formula, query, views
+from syna.databases import formula, query, row_access, views
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -202,6 +202,8 @@ async def update_database(
             target_id=found.id,
             metadata={"changed": ["page_layout"]},
         )
+    if "restricted_by" in changes:
+        await row_access.set_restricted(session, found, changes["restricted_by"])
     description = changes.get("description")
     if description is not None and description != found.database.description:
         database = await load_database(session, found.id, for_update=True)
@@ -826,6 +828,7 @@ async def delete_property(
     if replay is not None:
         await pages.lock_for_content(session, found.page_access)
     database, schema = await _locked(session, found, _related_of(found, property_id))
+    row_access.ensure_not_deciding(database, property_id)
     if replay is not None:
         found = await recheck_schema_edit(session, found)
         target = property_history_target(found, property_id)
@@ -1185,6 +1188,7 @@ async def convert_property(
         partners |= _target(config.get("database_id"))
     locked = await _conversion_schemas(session, found.id, partners, apply=not dry_run)
     database = locked[found.id]
+    row_access.ensure_not_deciding(database, property_id)
     schema = Schema(database.properties)
     old = schema.require(property_id)
     if old.type is T.TITLE or type is T.TITLE:
@@ -1456,6 +1460,7 @@ async def undo_conversion(
     found = await _lock_conversion_project(session, found)
     locked = await _conversion_schemas(session, found.id, set(), apply=True)
     database = locked[found.id]
+    row_access.ensure_not_deciding(database, property_id)
     schema = Schema(database.properties)
     found = await recheck_schema_edit(session, found)
     current = schema.require(property_id)

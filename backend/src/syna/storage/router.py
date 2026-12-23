@@ -69,12 +69,14 @@ async def upload_attachment(
     ] = None,
 ) -> AttachmentOut:
     """Upload a file into a project, at a level within the caller's clearance."""
+    audience_id = None
     if page_id is not None:
         found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
         found = await pages.lock_for_content(session, found)
         if found.page.project_id != access.project_id:
             raise ApiError(404, "page.not_found", "Page not found")
         level_rank = pages.project_attachment_level(found.page, level_rank)
+        audience_id = found.page.audience_id
     attachment = await service.create_attachment(
         session,
         access,
@@ -83,6 +85,7 @@ async def upload_attachment(
         content_type=file.content_type,
         level_rank=level_rank,
         purpose=AttachmentPurpose.PAGE,
+        audience_id=audience_id,
         token_id=principal.token_id,
     )
     await session.commit()

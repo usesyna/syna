@@ -26,6 +26,8 @@ class Audience(Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     # Page audiences have an owner even after their workspace membership ends.
     page_owner_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    # The database row it is for: its members follow the row (``syna.databases.row_access``).
+    row_id: Mapped[uuid.UUID | None] = mapped_column(index=True, unique=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The people of a direct conversation. What they write belongs to no project and has
     # no level of its own, so a token limited to some projects or capped at a level

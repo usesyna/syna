@@ -88,8 +88,9 @@ class Reader:
         file_id: ColumnElement[uuid.UUID],
         project_id: ColumnElement[uuid.UUID],
         level_rank: ColumnElement[int],
+        audience_id: ColumnElement | None = None,
     ) -> ColumnElement[bool]:
-        visible = self.can_read(project_id, level_rank)
+        visible = self.can_read(project_id, level_rank, audience_id)
         if self.published_pages is not None:
             visible = and_(visible, file_id.in_(self.published_files))
         return visible

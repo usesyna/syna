@@ -764,6 +764,7 @@ async def _snapshot(
                     Attachment.project_id == project_id,
                     Attachment.trashed_at.is_(None),
                     Attachment.level_rank <= access.clearance_rank,
+                    Attachment.audience_id.is_(None),
                     Attachment.size_bytes <= storage.upload_limit_bytes(),
                 )
                 .order_by(Attachment.id)

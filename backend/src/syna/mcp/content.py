@@ -468,7 +468,11 @@ async def readable_attachments(
             .join(
                 scope,
                 permissions.content_visible(
-                    principal, scope, Attachment.project_id, Attachment.level_rank
+                    principal,
+                    scope,
+                    Attachment.project_id,
+                    Attachment.level_rank,
+                    audience_id=Attachment.audience_id,
                 ),
             )
             .where(

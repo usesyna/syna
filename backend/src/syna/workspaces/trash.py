@@ -220,7 +220,13 @@ async def summary(
     ).cte("trash_attachment_scope")
     project_files = select(Attachment.id).join(
         scope,
-        permissions.content_visible(principal, scope, Attachment.project_id, Attachment.level_rank),
+        permissions.content_visible(
+            principal,
+            scope,
+            Attachment.project_id,
+            Attachment.level_rank,
+            audience_id=Attachment.audience_id,
+        ),
     )
     message_files = select(MessageAttachment.attachment_id).where(
         MessageAttachment.conversation_id.in_(select(conversation_ids.c.id)),

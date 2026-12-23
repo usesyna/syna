@@ -320,7 +320,11 @@ def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE
         .join(
             scope,
             permissions.content_visible(
-                principal, scope, Attachment.project_id, Attachment.level_rank
+                principal,
+                scope,
+                Attachment.project_id,
+                Attachment.level_rank,
+                audience_id=Attachment.audience_id,
             ),
         )
         .outerjoin(MemoryFile, MemoryFile.attachment_id == Attachment.id)

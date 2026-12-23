@@ -67,6 +67,11 @@ class Attachment(ChangeStamp, Base):
             ["confidentiality_levels.workspace_id", "confidentiality_levels.rank"],
             name="fk_attachments_level",
         ),
+        ForeignKeyConstraint(
+            ["workspace_id", "audience_id"],
+            ["audiences.workspace_id", "audiences.id"],
+            name="fk_attachments_audience",
+        ),
         CheckConstraint("size_bytes >= 0", name="size_non_negative"),
         CheckConstraint(
             "(project_id IS NULL) = (level_rank IS NULL)", name="project_and_level_together"
@@ -89,6 +94,8 @@ class Attachment(ChangeStamp, Base):
     # Both NULL for an attachment owned by another domain.
     project_id: Mapped[uuid.UUID | None] = mapped_column()
     level_rank: Mapped[int | None] = mapped_column(Integer)
+    # A file of a restricted database row: only who reads the row reads it.
+    audience_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     # Sanitized name shown and offered on download; never used as a path.
     file_name: Mapped[str] = mapped_column(String(255))
     content_type: Mapped[str] = mapped_column(String(127))

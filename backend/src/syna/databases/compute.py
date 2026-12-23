@@ -517,7 +517,10 @@ class Computer:
                     Attachment.id.in_(batch),
                     Attachment.trashed_at.is_(None),
                     self.reader.file_visible(
-                        Attachment.id, Attachment.project_id, Attachment.level_rank
+                        Attachment.id,
+                        Attachment.project_id,
+                        Attachment.level_rank,
+                        Attachment.audience_id,
                     ),
                 )
             )

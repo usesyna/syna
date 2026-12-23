@@ -76,6 +76,9 @@ class Database(ChangeStamp, Base):
         default=RowPageLayout.STACKED,
         server_default="stacked",
     )
+    # Person properties: only the people in them, who created a row and the admins read it.
+    # NULL leaves the rows open to everyone who reads the database.
+    restricted_by: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
     # The number the next row gets (unique id property).
     next_number: Mapped[int] = mapped_column(Integer, server_default=text("1"))
     # Incremented by every schema change.

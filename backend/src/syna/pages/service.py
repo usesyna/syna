@@ -545,7 +545,8 @@ async def lock_for_content(
 
 def project_attachment_level(page: Page, level_rank: int | None) -> int:
     """Project files may be attached at the page's level or higher."""
-    if page.audience_id is not None:
+    # The files of a restricted database row are read by who reads the row.
+    if page.audience_id is not None and page.kind is not PageKind.ROW:
         raise ApiError(409, "page.private_files", "Private pages cannot upload project files")
     return max(level_rank or 0, page.level_rank)
 
@@ -975,7 +976,11 @@ async def _named_for(
             .join(
                 scope,
                 permissions.content_visible(
-                    principal, scope, Attachment.project_id, Attachment.level_rank
+                    principal,
+                    scope,
+                    Attachment.project_id,
+                    Attachment.level_rank,
+                    audience_id=Attachment.audience_id,
                 ),
             )
             .where(
@@ -1309,6 +1314,7 @@ async def set_cover_image(
         content_type=kind,
         level_rank=level_rank,
         purpose=AttachmentPurpose.COVER,
+        audience_id=page.audience_id,
     )
     before = _cover_kind(page)
     await _drop_cover_image(session, page)
@@ -1598,6 +1604,21 @@ async def move_page(
     if target_project != page.project_id:
         if page.audience_id is not None:
             raise _private_move()
+        inside = _subtree(page.id).c.id
+        if await session.scalar(
+            select(
+                exists().where(
+                    Page.id.in_(select(inside)),
+                    Page.kind == PageKind.ROW,
+                    Page.audience_id.is_not(None),
+                )
+            )
+        ):
+            raise ApiError(
+                409,
+                "page.restricted_rows_move",
+                "A database that limits who reads its rows stays in its project",
+            )
         # A whole-tree move requires authority at every possible level, even on an
         # empty page. Independently private branches always stay in the old project.
         if not await _full_clearance(session, found):
@@ -2953,7 +2974,11 @@ async def _audited_content(
         select(cast(Attachment.id, Text)).join(
             scope,
             permissions.content_visible(
-                principal, scope, Attachment.project_id, Attachment.level_rank
+                principal,
+                scope,
+                Attachment.project_id,
+                Attachment.level_rank,
+                audience_id=Attachment.audience_id,
             ),
         ),
         select(cast(MemoryItem.id, Text)).join(

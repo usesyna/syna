@@ -599,7 +599,9 @@ def _recheck_files(
                 select(Attachment.id).where(
                     Attachment.id.in_(ids),
                     Attachment.trashed_at.is_(None),
-                    Reader(call.principal).can_read(Attachment.project_id, Attachment.level_rank),
+                    Reader(call.principal).can_read(
+                        Attachment.project_id, Attachment.level_rank, Attachment.audience_id
+                    ),
                 ),
                 [(file_id,) for file_id in ids],
                 refusal,

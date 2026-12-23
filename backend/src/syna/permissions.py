@@ -532,7 +532,7 @@ def audiences_reached(principal: Principal) -> Select[tuple[uuid.UUID]]:
         return reached
     if not reaches_conversations(principal):
         return reached.join(Audience, Audience.id == AudienceMember.audience_id).where(
-            Audience.page_owner_id.is_not(None)
+            or_(Audience.page_owner_id.is_not(None), Audience.row_id.is_not(None))
         )
     if principal.project_ids is not None or principal.max_level_rank is not None:
         reached = reached.join(Audience, Audience.id == AudienceMember.audience_id).where(

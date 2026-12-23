@@ -185,7 +185,9 @@ async def check_all_references(
                     Attachment.id.in_(chunk),
                     Attachment.workspace_id == workspace_id,
                     Attachment.trashed_at.is_(None),
-                    reader.can_read(Attachment.project_id, Attachment.level_rank),
+                    reader.can_read(
+                        Attachment.project_id, Attachment.level_rank, Attachment.audience_id
+                    ),
                 )
             elif prop.type is T.PAGE:
                 statement = select(Page.id).where(
@@ -287,7 +289,9 @@ async def readable_references(
             select(Attachment.id).where(
                 Attachment.id.in_(files),
                 Attachment.trashed_at.is_(None),
-                reader.can_read(Attachment.project_id, Attachment.level_rank),
+                reader.can_read(
+                    Attachment.project_id, Attachment.level_rank, Attachment.audience_id
+                ),
             )
         )
         readable.update(str(item) for item in found)

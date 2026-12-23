@@ -12175,6 +12175,21 @@
             "title": "Properties",
             "type": "array"
           },
+          "restricted_by": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person properties that decide who reads each row: the people in them, who created the row and the admins of the project. Null when everyone who reads the database reads its rows. Admins change it, at a browser session.",
+            "title": "Restricted By"
+          },
           "role": {
             "$ref": "#/components/schemas/Role",
             "description": "Role of the caller: viewers read only."
@@ -12239,6 +12254,7 @@
           "properties",
           "task_settings",
           "page_layout",
+          "restricted_by",
           "deleted_properties",
           "schema_version",
           "views",
@@ -14163,6 +14179,22 @@
               }
             ],
             "description": "Where the pages of the rows show the properties: stacked (above the text), panel (beside it) or tabs (properties and text in two tabs)."
+          },
+          "restricted_by": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person properties that decide who reads each row: the people in them, who created the row and the admins of the project. Null when everyone who reads the database reads its rows. Admins change it, at a browser session.",
+            "title": "Restricted By"
           },
           "task_settings": {
             "anyOf": [
