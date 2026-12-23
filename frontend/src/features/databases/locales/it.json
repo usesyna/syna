@@ -647,7 +647,7 @@
     "gone": "È stata spostata nel cestino, oppure non hai più accesso.",
     "showEmpty_one": "Altra {{count}} proprietà",
     "showEmpty_other": "Altre {{count}} proprietà",
-    "hideEmpty": "Nascondi le proprietà vuote"
+    "hideEmpty": "Mostra meno proprietà"
   },
   "empty": {
     "table": "Ancora nessuna riga. Premi Nuova, o fai clic sulla riga qui sotto, per aggiungere la prima.",
@@ -719,6 +719,14 @@
     "loadRowsFailed": "Non è stato possibile caricare le righe rimanenti.",
     "historyRowsSkipped_one": "Non è stato possibile spostare {{count}} riga con Annulla o Ripeti",
     "historyRowsSkipped_other": "Non è stato possibile spostare {{count}} righe con Annulla o Ripeti"
+  },
+  "onPage": {
+    "menu": "Quando mostrare {{name}}",
+    "title": "Nelle pagine delle righe",
+    "auto": "Automatico",
+    "always": "Sempre visibile",
+    "when_filled": "Nascosta se vuota",
+    "hidden": "Sempre nascosta"
   },
   "templates": {
     "menu": "Nuova da un modello",

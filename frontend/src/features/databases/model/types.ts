@@ -1,7 +1,13 @@
 import type { Schemas } from '@/api/client'
 
-export type Database = Schemas['DatabaseOut']
-export type Property = Schemas['DatabasePropertyOut']
+export type Database = Omit<Schemas['DatabaseOut'], 'properties' | 'deleted_properties'> & {
+  properties: Property[]
+  deleted_properties: Property[]
+}
+export type Property = Omit<Schemas['DatabasePropertyOut'], 'on_page'> & {
+  /** When the page of a row shows it; automatic when missing. */
+  on_page?: Schemas['DatabasePropertyOut']['on_page']
+}
 export type PropertyType = Schemas['PropertyType']
 export type View = Schemas['DatabaseViewOut']
 export type Layout = Schemas['DatabaseViewLayout']

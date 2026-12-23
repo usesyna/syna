@@ -53,7 +53,7 @@ from syna.databases.properties import (
     invalid,
 )
 from syna.databases.query import MAX_FILTER_DEPTH, MAX_SORTS, QuerySpec, query
-from syna.databases.schemas import ConversionMapping
+from syna.databases.schemas import ON_PAGE_HELP, ConversionMapping, OnPage
 from syna.db import after_outer_commit
 from syna.mcp import content
 from syna.mcp.authorization import Refusal
@@ -407,6 +407,8 @@ def _row_line(row: Json) -> str:
 
 def _property(prop: Property) -> Json:
     out: Json = {"id": prop.id, "name": prop.name, "type": prop.type, "config": prop.config}
+    if prop.on_page != "auto":
+        out["on_page"] = prop.on_page
     if prop.deleted_at is not None:
         out["deleted_at"] = prop.deleted_at
     return out
@@ -415,7 +417,8 @@ def _property(prop: Property) -> Json:
 def _property_line(prop: Property) -> str:
     """A property with its whole configuration: update_property keeps an option by its id."""
     config = f" config={to_json(prop.config).decode()}" if prop.config else ""
-    return f"- {prop.name} ({prop.type}) id={prop.id}{config}"
+    shown = f" on_page={prop.on_page}" if prop.on_page != "auto" else ""
+    return f"- {prop.name} ({prop.type}) id={prop.id}{shown}{config}"
 
 
 async def _view(
@@ -1970,7 +1973,7 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
     current = schema.require(property_id)
     converting = args.type is not None and args.type is not current.type
     moving = args.move_before is not None or args.move_to_end
-    editing = moving or args.name is not None or args.config is not None
+    editing = moving or args.name is not None or args.config is not None or args.on_page is not None
     if args.undo_id is not None:
         if (
             editing
@@ -2004,6 +2007,7 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
             config=await _config(call, schema, args.type, args.config or {}),
             mapping=args.mapping,
             dry_run=args.dry_run,
+    on_page: OnPage | None = Field(default=None, description=ON_PAGE_HELP)
             preview_token=args.preview_token,
             confirm_loss=args.confirm_loss,
         )
@@ -2070,7 +2074,7 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
             return Outcome({"database_id": found.id, **extra}, text)
         found = await get_database(call.session, call.principal, found.id, Role.EDITOR)
     config = None if converting or args.config is None else args.config
-    if args.name is not None or config is not None:
+    if args.name is not None or config is not None or args.on_page is not None:
         await service.update_property(
             call.session,
             call.principal,
@@ -2161,6 +2165,7 @@ async def restore_property(call: Call, args: PropertyTarget) -> Outcome:
 
 # --- Views ------------------------------------------------------------------
 
+            on_page=args.on_page,
 VIEW_CONFIG_HELP = (
     "Only the keys given change. visible_properties: properties in display order, or null for "
     "all; filter: as in query_database (with this_page, one view embedded in the page of each "

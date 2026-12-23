@@ -647,7 +647,7 @@
     "gone": "It was moved to the trash, or you no longer have access to it.",
     "showEmpty_one": "{{count}} more property",
     "showEmpty_other": "{{count}} more properties",
-    "hideEmpty": "Hide empty properties"
+    "hideEmpty": "Show fewer properties"
   },
   "empty": {
     "table": "No rows yet. Press New, or click the line below, to add the first.",
@@ -719,6 +719,14 @@
     "loadRowsFailed": "The remaining rows could not be loaded.",
     "historyRowsSkipped_one": "{{count}} row could not be moved by Undo or Redo",
     "historyRowsSkipped_other": "{{count}} rows could not be moved by Undo or Redo"
+  },
+  "onPage": {
+    "menu": "When to show {{name}}",
+    "title": "On the pages of the rows",
+    "auto": "Automatic",
+    "always": "Always shown",
+    "when_filled": "Hidden when empty",
+    "hidden": "Always hidden"
   },
   "templates": {
     "menu": "New from a template",

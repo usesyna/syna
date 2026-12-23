@@ -154,6 +154,8 @@ class Property:
     type: PropertyType
     config: dict[str, Any] = field(default_factory=dict)
     deleted_at: str | None = None
+    # When the page of a row shows it: "auto" folds it away when it is empty and there are many.
+    on_page: str = "auto"
 
     @classmethod
     def load(cls, data: Mapping[str, Any]) -> "Property":
@@ -163,6 +165,7 @@ class Property:
             type=PropertyType(data["type"]),
             config=dict(data.get("config") or {}),
             deleted_at=data.get("deleted_at"),
+            on_page=data.get("on_page", "auto"),
         )
 
     def dump(self) -> dict[str, Any]:
@@ -174,6 +177,8 @@ class Property:
         }
         if self.deleted_at is not None:
             data["deleted_at"] = self.deleted_at
+        if self.on_page != "auto":
+            data["on_page"] = self.on_page
         return data
 
     @property

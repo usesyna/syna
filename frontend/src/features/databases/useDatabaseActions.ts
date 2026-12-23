@@ -233,6 +233,7 @@ export function useDatabaseActions(database: Database) {
         ...prop,
         name: body.name ?? prop.name,
         config: body.config && settled ? body.config : prop.config,
+        on_page: body.on_page ?? prop.on_page,
       })
       try {
         const saved = await unwrap(

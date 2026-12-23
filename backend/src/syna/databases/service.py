@@ -596,8 +596,10 @@ async def update_property(
     *,
     name: str | None = None,
     config: Mapping[str, Any] | None = None,
+    on_page: str | None = None,
 ) -> Property:
-    """Rename a property or change its configuration (not its type: see :func:`convert_property`).
+    """Rename a property, change when the page of a row shows it (``on_page``) or change its
+    configuration (not its type: see :func:`convert_property`).
 
     Renaming rewrites the formulas that read the property: those of the database, and
     those of databases related to it, directly or through other databases, that read it on
@@ -683,6 +685,9 @@ async def update_property(
             if removed:
                 await _clear_options(session, found.id, prop, removed)
         changed.append("config")
+    if on_page is not None and on_page != prop.on_page and prop.type is not T.TITLE:
+        prop.on_page = on_page
+        changed.append("on_page")
     if not changed:
         return prop
     await _save(session, database, schema)
@@ -1205,7 +1210,7 @@ async def convert_property(
     )
     names_for_render = members.names if old.type is T.PERSON else {}
 
-    new = Property(old.id, old.name, type)
+    new = Property(old.id, old.name, type, on_page=old.on_page)
     makes_options = (
         type in OPTION_TYPES
         and old.type not in OPTION_TYPES | REFERENCE_TYPES | COMPUTED | AUTOMATIC

@@ -52,8 +52,14 @@ export function RowProperties({
       (Array.isArray(value) && value.length === 0)
     )
   }
-  const fold = properties.length > FOLD_AFTER
-  const hidden = fold && !showEmpty ? properties.filter(empty) : []
+  const many = properties.length > FOLD_AFTER
+  const folds = (prop: Property) => {
+    if (prop.on_page === 'hidden') return true
+    if (prop.on_page === 'always') return false
+    return (many || prop.on_page === 'when_filled') && empty(prop)
+  }
+  const fold = properties.some(folds)
+  const hidden = showEmpty ? [] : properties.filter(folds)
   const shown = properties.filter((prop) => !hidden.includes(prop))
 
   return (
@@ -72,6 +78,7 @@ export function RowProperties({
           getCurrentValue={() => actions.currentCellValue(row, prop)}
           onChange={(display) => void actions.editCell(row, prop, display)}
           onOpenRelation={(target) => openRow(target, 'page')}
+          configurable={canEdit && editable}
         />
       ))}
       {fold && (hidden.length || showEmpty) ? (

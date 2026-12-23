@@ -16642,6 +16642,13 @@ export interface components {
     }
     /** DatabaseQuery */
     DatabaseQuery: {
+      /**
+       * On Page
+       * @description When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), or auto (folded away when it is empty and the row has many).
+       * @default auto
+       * @enum {string}
+       */
+      on_page: 'auto' | 'always' | 'when_filled' | 'hidden'
       /** @description Return the readable rows behind this chart bucket. */
       chart_bucket?: components['schemas']['ChartBucketKey'] | null
       /**
@@ -16660,6 +16667,11 @@ export interface components {
       } | null
       /**
        * Filter Mode
+      /**
+       * On Page
+       * @description When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), or auto (folded away when it is empty and the row has many).
+       */
+      on_page?: ('auto' | 'always' | 'when_filled' | 'hidden') | null
        * @description `replace` ignores the filter of the view for this request and uses `filter` alone (none at all when it is absent), to try a filter before saving it.
        * @enum {string}
        */

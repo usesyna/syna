@@ -12292,6 +12292,18 @@
             "title": "Name",
             "type": "string"
           },
+          "on_page": {
+            "default": "auto",
+            "description": "When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), or auto (folded away when it is empty and the row has many).",
+            "enum": [
+              "auto",
+              "always",
+              "when_filled",
+              "hidden"
+            ],
+            "title": "On Page",
+            "type": "string"
+          },
           "type": {
             "$ref": "#/components/schemas/PropertyType"
           }
@@ -12301,7 +12313,8 @@
           "name",
           "type",
           "config",
-          "deleted_at"
+          "deleted_at",
+          "on_page"
         ],
         "title": "DatabasePropertyOut",
         "type": "object"
@@ -12346,6 +12359,24 @@
               }
             ],
             "title": "Name"
+          },
+          "on_page": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "always",
+                  "when_filled",
+                  "hidden"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), or auto (folded away when it is empty and the row has many).",
+            "title": "On Page"
           }
         },
         "title": "DatabasePropertyUpdate",

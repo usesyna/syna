@@ -25,6 +25,13 @@ ConversionMapping = Annotated[
 ]
 
 
+OnPage = Literal["auto", "always", "when_filled", "hidden"]
+ON_PAGE_HELP = (
+    "When the page of a row shows the property: always, when_filled, hidden (folded away with "
+    "the others not shown), or auto (folded away when it is empty and the row has many)."
+)
+
+
 class DatabasePropertyOut(BaseModel):
     """A property of a database.
 
@@ -51,6 +58,7 @@ class DatabasePropertyOut(BaseModel):
     deleted_at: datetime | None = Field(
         default=None, description="Set on deleted properties, which can be restored for 30 days."
     )
+    on_page: OnPage = Field(default="auto", description=ON_PAGE_HELP)
 
 
 class DatabaseCreateProperty(BaseModel):
@@ -168,6 +176,7 @@ class DatabasePropertyUpdate(BaseModel):
 
 class DatabasePropertyMove(BaseModel):
     before_id: str | None = Field(description="Null places the property last.")
+    on_page: OnPage | None = Field(default=None, description=ON_PAGE_HELP)
 
 
 class DatabasePropertyConvert(BaseModel):

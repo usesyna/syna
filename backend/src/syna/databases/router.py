@@ -421,7 +421,13 @@ async def update_database_property(
 ) -> DatabasePropertyOut:
     """Rename a property or change its configuration. Removed options are cleared from rows."""
     prop = await service.update_property(
-        session, principal, found, property_id, name=payload.name, config=payload.config
+        session,
+        principal,
+        found,
+        property_id,
+        name=payload.name,
+        config=payload.config,
+        on_page=payload.on_page,
     )
     await session.commit()
     return await _property(session, found, prop)

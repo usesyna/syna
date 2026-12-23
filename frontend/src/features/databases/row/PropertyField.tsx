@@ -12,6 +12,7 @@ import { isEditable } from '../model/types'
 import type { Property, RelationValue, Row } from '../model/types'
 import { isEmptyValue, rowAgent } from '../model/values'
 import type { CellContext } from '../model/values'
+import { PropertyLabel } from './PropertyLabel'
 
 /** Longer relations are folded to their first rows. */
 const FOLD_RELATION_AFTER = 8
@@ -26,6 +27,8 @@ interface PropertyFieldProps {
   getCurrentValue?: () => unknown
   onChange: (display: unknown) => void
   onOpenRelation?: (row: RelationValue) => void
+  /** The label opens a menu of when the pages of the rows show the property. */
+  configurable?: boolean
 }
 
 /** One property of a row as a labelled field: read it, click or press Enter to change it. */
@@ -38,6 +41,7 @@ export function PropertyField({
   getCurrentValue = () => value,
   onChange,
   onOpenRelation,
+  configurable = false,
 }: PropertyFieldProps) {
   const { t } = useTranslation('databases')
   const { cells } = useDatabaseContext()
@@ -55,11 +59,17 @@ export function PropertyField({
   return (
     <div className="grid grid-cols-[minmax(7rem,8.75rem)_minmax(0,1fr)] items-start">
       <div
-        id={labelId}
+        id={configurable ? undefined : labelId}
         className="flex h-8 min-w-0 items-center gap-1.5 pr-2 text-sm text-fg-subtle"
       >
-        <TypeIcon type={prop.type} />
-        <span className="truncate">{prop.name}</span>
+        {configurable ? (
+          <PropertyLabel prop={prop} nameId={labelId} />
+        ) : (
+          <>
+            <TypeIcon type={prop.type} />
+            <span className="truncate">{prop.name}</span>
+          </>
+        )}
       </div>
       <div
         ref={target}
