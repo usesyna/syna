@@ -326,7 +326,19 @@ function BlockPreview({
 function blockLabel(type: string, t: ReturnType<typeof useTranslation<'pages'>>['t']) {
   if (type === 'paragraph') return t('versions.emptyBlock')
   if (['image', 'video', 'audio', 'file'].includes(type)) return t('versions.mediaBlock')
-  if (['databaseView', 'whiteboard', 'childPages', 'embed', 'bookmark', 'math'].includes(type))
+  if (
+    [
+      'databaseView',
+      'whiteboard',
+      'childPages',
+      'embed',
+      'bookmark',
+      'math',
+      'button',
+      'tabs',
+      'tab',
+    ].includes(type)
+  )
     return t('versions.embeddedBlock')
   return t('versions.block')
 }

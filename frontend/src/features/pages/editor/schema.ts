@@ -11,6 +11,8 @@ import { childPagesBlockSpec } from './ChildPagesBlock'
 import { mathBlockSpec } from './MathBlock'
 import { breadcrumbBlockSpec, tableOfContentsBlockSpec } from './OutlineBlocks'
 import { bookmarkBlockSpec, embedBlockSpec } from './WebBlocks'
+import { buttonBlockSpec } from './ButtonBlock'
+import { tabBlockSpec, tabKeys, tabsBlockSpec } from './TabsBlock'
 import { dateMention } from './DateMention'
 import { filePreviewKeys, pageFileBlockSpec } from './PageFileBlock'
 import { memoryCitation, pageMention, userMention } from './referenceSpecs'
@@ -74,6 +76,10 @@ export const pageSchema = withMultiColumn(
       embed: embedBlockSpec(),
       bookmark: bookmarkBlockSpec(),
       math: mathBlockSpec(),
+      button: buttonBlockSpec(),
+      // Tabs hold `tab` blocks, each with the blocks it shows.
+      tabs: tabsBlockSpec(),
+      tab: tabBlockSpec(),
       livingBlock: livingBlockSpec(),
       // A whiteboard or a database shown in the page, by id (see features/embeds).
       whiteboard: whiteboardBlockSpec(),
@@ -96,4 +102,4 @@ export type PageEditor = typeof pageSchema.BlockNoteEditor
 export type PageBlock = typeof pageSchema.PartialBlock
 
 /** Editor extensions every editor of a page needs, such as the marks of its shared document. */
-export const pageExtensions = [commentAnchors, filePreviewKeys]
+export const pageExtensions = [commentAnchors, filePreviewKeys, tabKeys]

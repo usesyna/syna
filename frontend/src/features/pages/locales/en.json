@@ -682,5 +682,34 @@
     "remindMe": "Remind me",
     "remindOther": "Remind {{name}}",
     "save": "Save"
+  },
+  "tabs": {
+    "title": "Tabs",
+    "help": "Blocks side by side, one tab at a time",
+    "numbered": "Tab {{count}}",
+    "untitled": "Untitled",
+    "options": "Options of {{title}}",
+    "rename": "Rename",
+    "left": "Move left",
+    "right": "Move right",
+    "delete": "Delete tab",
+    "add": "Add a tab",
+    "name": "Name of the tab"
+  },
+  "button": {
+    "title": "Button",
+    "help": "Opens a link, adds a row or runs an automation",
+    "label": "Text",
+    "action": "When pressed",
+    "link": "Open a link",
+    "row": "Add a row to a database",
+    "automation": "Run an automation",
+    "database": "Database",
+    "rule": "Automation",
+    "choose": "Choose",
+    "automationNote": "Whoever can manage the automation can run it from here.",
+    "save": "Save",
+    "edit": "Edit the button {{label}}",
+    "started": "Automation started"
   }
 }

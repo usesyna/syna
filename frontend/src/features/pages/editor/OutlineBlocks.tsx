@@ -12,6 +12,7 @@ import { pagePaths } from '../paths'
 import { headingsOf } from './headings'
 import type { HeadingLike } from './headings'
 import { useReferences } from './references'
+import { revealBlock } from './TabsBlock'
 
 export const tableOfContentsBlockSpec = createReactBlockSpec(
   { type: 'tableOfContents', propSchema: {}, content: 'none' },
@@ -30,8 +31,12 @@ export const tableOfContentsBlockSpec = createReactBlockSpec(
         <Outline
           headings={headings}
           onChoose={(id) => {
-            const target = editor.domElement?.querySelector(`[data-id="${CSS.escape(id)}"]`)
-            target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            revealBlock(id)
+            // Once the tab that holds it is shown.
+            requestAnimationFrame(() => {
+              const target = editor.domElement?.querySelector(`[data-id="${CSS.escape(id)}"]`)
+              target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            })
           }}
         />
       )

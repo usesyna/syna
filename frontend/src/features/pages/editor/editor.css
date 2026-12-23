@@ -676,3 +676,20 @@
 .syna-feed-fold {
   mask-image: linear-gradient(to bottom, black 75%, transparent);
 }
+
+/* Tabs: their strip shows the titles, and what a tab holds lines up with the page. */
+.syna-editor .node-tabs + .bn-block-group,
+.syna-editor .node-tab + .bn-block-group {
+  margin-left: 0;
+}
+
+.syna-editor .node-tabs + .bn-block-group > .bn-block-outer:has(> .bn-block > .node-tab)::before,
+.syna-editor .node-tab + .bn-block-group > .bn-block-outer::before {
+  display: none;
+}
+
+@media not print {
+  .syna-editor .node-tabs + .bn-block-group > .bn-block-outer > .bn-block > .node-tab {
+    display: none;
+  }
+}

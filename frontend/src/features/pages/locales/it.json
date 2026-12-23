@@ -682,5 +682,34 @@
     "remindMe": "Ricordamelo",
     "remindOther": "Ricordalo a {{name}}",
     "save": "Salva"
+  },
+  "tabs": {
+    "title": "Schede",
+    "help": "Blocchi divisi in schede, una alla volta",
+    "numbered": "Scheda {{count}}",
+    "untitled": "Senza titolo",
+    "options": "Opzioni di {{title}}",
+    "rename": "Rinomina",
+    "left": "Sposta a sinistra",
+    "right": "Sposta a destra",
+    "delete": "Elimina scheda",
+    "add": "Aggiungi una scheda",
+    "name": "Nome della scheda"
+  },
+  "button": {
+    "title": "Pulsante",
+    "help": "Apre un link, aggiunge una riga o avvia un’automazione",
+    "label": "Testo",
+    "action": "Quando si preme",
+    "link": "Apri un link",
+    "row": "Aggiungi una riga a un database",
+    "automation": "Avvia un’automazione",
+    "database": "Database",
+    "rule": "Automazione",
+    "choose": "Scegli",
+    "automationNote": "Può avviarla da qui chi può gestire l’automazione.",
+    "save": "Salva",
+    "edit": "Modifica il pulsante {{label}}",
+    "started": "Automazione avviata"
   }
 }

@@ -1,8 +1,9 @@
-import { FileText, Lightbulb, Lock, Paperclip } from 'lucide-react'
-import { Fragment } from 'react'
+import { ExternalLink, FileText, Lightbulb, Lock, Paperclip } from 'lucide-react'
+import { Fragment, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { Button } from '@/components/ui/Button'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import { calloutLook } from '@/features/pages/calloutLook'
@@ -194,6 +195,53 @@ function children(container: DocNode, context: RenderContext): ReactNode {
   return nested ? <div className="nested">{renderGroup(nested, context)}</div> : null
 }
 
+/** Tabs for a reader: every one stays in the page, for search engines and print. */
+function PublicTabs({ container, context }: { container: DocNode; context: RenderContext }) {
+  const { t } = useTranslation('pages')
+  const [chosen, setChosen] = useState(0)
+  const group = container.content?.find((node) => node.type === 'blockGroup')
+  const tabs = (group?.content ?? []).filter((child) => child.content?.[0]?.type === 'tab')
+  return (
+    <div className="tabs">
+      <div
+        role="tablist"
+        className="flex gap-1 overflow-x-auto border-b border-border print:hidden"
+      >
+        {tabs.map((tab, index) => (
+          <button
+            key={index}
+            type="button"
+            role="tab"
+            aria-selected={index === chosen}
+            onClick={() => setChosen(index)}
+            className={cn(
+              '-mb-px max-w-60 shrink-0 cursor-pointer truncate border-b-2 px-2 py-1.5 text-sm font-medium',
+              index === chosen
+                ? 'border-secondary text-fg'
+                : 'border-transparent text-fg-muted hover:text-fg',
+            )}
+          >
+            {str(tab.content?.[0]?.attrs?.title) || t('tabs.untitled')}
+          </button>
+        ))}
+      </div>
+      {tabs.map((tab, index) => {
+        const inside = tab.content?.find((node) => node.type === 'blockGroup')
+        return (
+          <div
+            key={index}
+            role="tabpanel"
+            data-tab-panel={index}
+            className={cn(index !== chosen && 'hidden print:block')}
+          >
+            {inside ? renderGroup(inside, context) : null}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 function ListItem({ container, context }: { container: DocNode; context: RenderContext }) {
   const { t } = useTranslation('sharing')
   const block = container.content?.[0]
@@ -362,6 +410,20 @@ function Block({ container, context }: { container: DocNode; context: RenderCont
       )
       break
     }
+    case 'tabs':
+      return <PublicTabs container={container} context={context} />
+    case 'button':
+      element = str(attrs?.url) ? (
+        <p>
+          <Button asChild variant="secondary" size="sm" className="syna-card">
+            <a href={str(attrs?.url)} target="_blank" rel="noopener noreferrer nofollow">
+              {str(attrs?.label) || str(attrs?.url)}
+              <ExternalLink aria-hidden className="size-3.5" />
+            </a>
+          </Button>
+        </p>
+      ) : null
+      break
     case 'tableOfContents':
       element = (
         <Outline

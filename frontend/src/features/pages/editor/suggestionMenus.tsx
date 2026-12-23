@@ -11,6 +11,8 @@ import {
   FileSymlink,
   Flag,
   ListTree,
+  MousePointerClick,
+  PanelTop,
   Quote,
   Sigma,
   TableOfContents,
@@ -105,9 +107,10 @@ export function slashMenuItems(
     },
   }
   const group = items[quote]?.group
-  const insert = (type: 'tableOfContents' | 'breadcrumb' | 'math' | 'embed' | 'bookmark') => () => {
-    markFresh(insertOrUpdateBlockForSlashMenu(editor, { type }).id)
-  }
+  const insert =
+    (type: 'tableOfContents' | 'breadcrumb' | 'math' | 'embed' | 'bookmark' | 'button') => () => {
+      markFresh(insertOrUpdateBlockForSlashMenu(editor, { type }).id)
+    }
   const outline: DefaultReactSuggestionItem[] = [
     {
       title: t('outline.label'),
@@ -134,6 +137,33 @@ export function slashMenuItems(
       onItemClick: insert('math'),
     },
   ]
+  outline.push(
+    {
+      title: t('tabs.title'),
+      subtext: t('tabs.help'),
+      aliases: ['tabs', 'tab', 'schede', 'scheda'],
+      group,
+      icon: <PanelTop size={18} aria-hidden />,
+      onItemClick: () => {
+        const tab = (count: number) => ({
+          type: 'tab' as const,
+          props: { title: t('tabs.numbered', { count }) },
+          children: [{ type: 'paragraph' as const }],
+        })
+        markFresh(
+          insertOrUpdateBlockForSlashMenu(editor, { type: 'tabs', children: [tab(1), tab(2)] }).id,
+        )
+      },
+    },
+    {
+      title: t('button.title'),
+      subtext: t('button.help'),
+      aliases: ['button', 'action', 'pulsante', 'bottone', 'azione'],
+      group,
+      icon: <MousePointerClick size={18} aria-hidden />,
+      onItemClick: insert('button'),
+    },
+  )
   items.splice(quote === -1 ? items.length : quote + 1, 0, callout, childPages, ...outline)
   // After the last file block, in its group.
   const file = items.findLastIndex((item) => FILE_ITEMS.has((item as { key?: string }).key ?? ''))
