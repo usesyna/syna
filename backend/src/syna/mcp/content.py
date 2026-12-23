@@ -58,7 +58,7 @@ UNTRUSTED_PREFACE = (
 )
 # Attachment ids checked per query, so that a long page does not build one huge statement.
 _ATTACHMENT_BATCH = 500
-_ADDRESS = re.compile(r"syna://(memory|page)/([0-9a-fA-F-]{36})")
+ADDRESS = re.compile(r"syna://(memory|page)/([0-9a-fA-F-]{36})")
 _REFERENCE_NODES = {
     "memory": (document.MEMORY_CITATION, document.CITATION_ATTRIBUTE),
     "page": (document.PAGE_MENTION, document.MENTION_ATTRIBUTE),
@@ -257,7 +257,7 @@ def memory_link(item_id: uuid.UUID) -> str:
 
 def parse_uri(uri: str) -> tuple[str, uuid.UUID] | None:
     """``("memory" | "page", id)`` of a ``syna://`` address, or None."""
-    match = _ADDRESS.fullmatch(uri.strip())
+    match = ADDRESS.fullmatch(uri.strip())
     if match is None:
         return None
     try:

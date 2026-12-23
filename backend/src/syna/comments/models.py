@@ -106,6 +106,44 @@ class Comment(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class SuggestionAction(enum.StrEnum):
+    REPLACE = "replace"
+    INSERT_AFTER = "insert_after"
+    DELETE = "delete"
+
+
+class SuggestionStatus(enum.StrEnum):
+    OPEN = "open"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+
+
+class CommentSuggestion(Base):
+    """The edit a thread on a block of a page proposes (see ``syna.comments.suggestions``)."""
+
+    __tablename__ = "comment_suggestions"
+    __table_args__ = (CheckConstraint("(action = 'delete') = (after IS NULL)", name="text"),)
+
+    thread_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("comment_threads.id", ondelete="CASCADE"), unique=True
+    )
+    action: Mapped[SuggestionAction] = mapped_column(string_enum(SuggestionAction, "action", 12))
+    # The block as it read, and what it would read, in Markdown.
+    before: Mapped[str] = mapped_column(Text)
+    after: Mapped[str | None] = mapped_column(Text)
+    # The files of the new text that its author could read.
+    attachment_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), server_default=text("'{}'")
+    )
+    status: Mapped[SuggestionStatus] = mapped_column(
+        string_enum(SuggestionStatus, "status", 8), server_default=SuggestionStatus.OPEN.value
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+
 class CommentReaction(Base):
     __tablename__ = "comment_reactions"
     __table_args__ = (UniqueConstraint("comment_id", "user_id", "emoji"),)

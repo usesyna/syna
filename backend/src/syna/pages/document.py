@@ -789,6 +789,14 @@ def _top_level_block(doc: Doc, block_id: str) -> tuple[XmlElement, int]:
     raise AnchorError("The block is not a top-level block of the page")
 
 
+def top_level_block(doc: Doc, block_id: str) -> Json:
+    """One top-level block of the page as ProseMirror JSON; `AnchorError` when it is gone."""
+    group, index = _top_level_block(doc, block_id)
+    block = group.children[index]
+    assert isinstance(block, XmlElement)
+    return _element(block)
+
+
 def replace_block(doc: Doc, block_id: str, content: Json) -> None:
     """Put the blocks of a ProseMirror JSON document in place of one top-level block (with
     the blocks nested in it), as one change. The rest of the page is left untouched."""

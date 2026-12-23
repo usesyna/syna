@@ -42,6 +42,9 @@ from .test_skill_import import make_zip, skill_zip
 from .test_whiteboards_nesting import board
 
 WRITE_TOOLS = {
+    "fill_property",
+    "suggest_edit",
+    "decide_suggestion",
     "create_comment_thread",
     "reply_to_comment_thread",
     "edit_comment",
@@ -117,6 +120,7 @@ WRITE_TOOLS = {
     "run_automation",
 }
 READ_TOOLS = {
+    "find_place",
     "list_comment_threads",
     "get_comment_thread",
     "list_favourites",
@@ -664,6 +668,8 @@ async def test_no_tool_reaches_a_privilege_path(
             "create_comment_thread": {"target_type": "page", "target_id": page_id, "body": "Hello"},
             "reply_to_comment_thread": {"thread_id": str(uuid.uuid4()), "body": "Hello"},
             "resolve_comment_thread": {"thread_id": str(uuid.uuid4()), "resolved": True},
+            "suggest_edit": {"page_id": page_id, "block_id": "block", "markdown": "New"},
+            "decide_suggestion": {"thread_id": str(uuid.uuid4()), "accept": True},
             "edit_comment": {"comment_id": str(uuid.uuid4()), "body": "Updated"},
             "react_to_comment": {"comment_id": str(uuid.uuid4()), "emoji": "👍"},
             "list_favourites": {"workspace_id": world.acme},
@@ -713,6 +719,8 @@ async def test_no_tool_reaches_a_privilege_path(
             "list_database_forms": {"database_id": database_id},
             "get_database_form": {"database_id": database_id, "view_id": str(uuid.uuid4())},
             "query_database": {"database_id": database_id},
+            "find_place": {"database_id": database_id, "query": "Torino"},
+            "fill_property": {"database_id": database_id, "property": "Name"},
             "get_row": {"row_id": row_id},
             "calculate_database": {"database_id": database_id},
             "create_rows": {"database_id": database_id, "rows": [{"title": "Pump B"}]},

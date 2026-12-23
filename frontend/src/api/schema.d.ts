@@ -2177,6 +2177,46 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/comment-threads/{thread_id}/suggestion/accept': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Accept Suggestion
+     * @description Make the suggested edit in the page and resolve the thread. Editors of the page.
+     */
+    post: operations['accept_suggestion']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/comment-threads/{thread_id}/suggestion/reject': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Reject Suggestion
+     * @description Turn the suggestion down, or take one's own back. The page stays as it is.
+     */
+    post: operations['reject_suggestion']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/comments/{comment_id}': {
     parameters: {
       query?: never
@@ -7937,6 +7977,47 @@ export interface paths {
      * @description Restore a block as a new version of the current document.
      */
     post: operations['restore_page_revision_block']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/suggestion-source': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Read Suggestion Source
+     * @description The text of a top-level block, to suggest an edit of it.
+     */
+    get: operations['read_suggestion_source']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/suggestions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Suggest Edit
+     * @description Suggest an edit of a block. Anyone who can read the page may; the page stays as it is
+     *     until an editor accepts.
+     */
+    post: operations['suggest_edit']
     delete?: never
     options?: never
     head?: never
@@ -15339,6 +15420,26 @@ export interface components {
       /** Users */
       users: components['schemas']['CommentUser'][]
     }
+    /**
+     * CommentSuggestionOut
+     * @description The edit a thread proposes. Links the caller cannot open are left out of the texts.
+     */
+    CommentSuggestionOut: {
+      action: components['schemas']['SuggestionAction']
+      /**
+       * After
+       * @description The new text; null to delete the block.
+       */
+      after: string | null
+      /**
+       * Before
+       * @description The block as it read, in Markdown.
+       */
+      before: string
+      /** Can Accept */
+      can_accept: boolean
+      status: components['schemas']['SuggestionStatus']
+    }
     /** CommentText */
     CommentText: {
       /** Marks */
@@ -15474,6 +15575,7 @@ export interface components {
        * @enum {string}
        */
       status: 'open' | 'resolved'
+      suggestion: components['schemas']['CommentSuggestionOut'] | null
       /**
        * Target Id
        * Format: uuid
@@ -30000,6 +30102,43 @@ export interface components {
        */
       service: string
     }
+    /**
+     * SuggestionAction
+     * @enum {string}
+     */
+    SuggestionAction: 'replace' | 'insert_after' | 'delete'
+    /**
+     * SuggestionCreate
+     * @description A suggested edit of one top-level block of a page.
+     */
+    SuggestionCreate: {
+      action?: components['schemas']['SuggestionAction']
+      /**
+       * Before
+       * @description The text the edit started from, as `suggestion-source` gave it: 409 `suggestion.stale` when the block reads otherwise by now.
+       */
+      before?: string | null
+      /** Block Id */
+      block_id: string
+      /**
+       * Markdown
+       * @description The new text, in Markdown. Required, except with `delete`.
+       */
+      markdown?: string | null
+      /**
+       * Note
+       * @description Why, as a first comment.
+       */
+      note?:
+        | (
+            | components['schemas']['CommentTextInput']
+            | components['schemas']['CommentLineBreak']
+            | components['schemas']['CommentUserMention']
+            | components['schemas']['CommentPageMention']
+            | components['schemas']['CommentCitation']
+          )[]
+        | null
+    }
     /** SuggestionOut */
     SuggestionOut: {
       /**
@@ -30054,6 +30193,19 @@ export interface components {
       /** Workspace Name */
       workspace_name: string
     }
+    /** SuggestionSource */
+    SuggestionSource: {
+      /**
+       * Markdown
+       * @description The block as Markdown; null when it cannot be rewritten as text.
+       */
+      markdown: string | null
+    }
+    /**
+     * SuggestionStatus
+     * @enum {string}
+     */
+    SuggestionStatus: 'open' | 'accepted' | 'rejected'
     /** Suggestions */
     Suggestions: {
       /** Items */
@@ -39309,6 +39461,149 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  accept_suggestion: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        thread_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CommentThreadDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  reject_suggestion: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        thread_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CommentThreadDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -57858,6 +58153,137 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  read_suggestion_source: {
+    parameters: {
+      query: {
+        block_id: string
+      }
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SuggestionSource']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  suggest_edit: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SuggestionCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CommentThreadCreated']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

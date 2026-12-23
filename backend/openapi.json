@@ -8250,6 +8250,47 @@
         "title": "CommentReferences",
         "type": "object"
       },
+      "CommentSuggestionOut": {
+        "description": "The edit a thread proposes. Links the caller cannot open are left out of the texts.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SuggestionAction"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new text; null to delete the block.",
+            "title": "After"
+          },
+          "before": {
+            "description": "The block as it read, in Markdown.",
+            "title": "Before",
+            "type": "string"
+          },
+          "can_accept": {
+            "title": "Can Accept",
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SuggestionStatus"
+          }
+        },
+        "required": [
+          "action",
+          "status",
+          "before",
+          "after",
+          "can_accept"
+        ],
+        "title": "CommentSuggestionOut",
+        "type": "object"
+      },
       "CommentText": {
         "properties": {
           "marks": {
@@ -8583,6 +8624,16 @@
             "title": "Status",
             "type": "string"
           },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentSuggestionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "target_id": {
             "format": "uuid",
             "title": "Target Id",
@@ -8610,7 +8661,8 @@
           "comment_count",
           "comments",
           "more_comments",
-          "can_resolve"
+          "can_resolve",
+          "suggestion"
         ],
         "title": "CommentThreadOut",
         "type": "object"
@@ -43513,6 +43565,102 @@
         "title": "SubscriptionOut",
         "type": "object"
       },
+      "SuggestionAction": {
+        "enum": [
+          "replace",
+          "insert_after",
+          "delete"
+        ],
+        "title": "SuggestionAction",
+        "type": "string"
+      },
+      "SuggestionCreate": {
+        "description": "A suggested edit of one top-level block of a page.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SuggestionAction"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The text the edit started from, as `suggestion-source` gave it: 409 `suggestion.stale` when the block reads otherwise by now.",
+            "title": "Before"
+          },
+          "block_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Block Id",
+            "type": "string"
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new text, in Markdown. Required, except with `delete`.",
+            "title": "Markdown"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "hardBreak": "#/components/schemas/CommentLineBreak",
+                      "memoryCitation": "#/components/schemas/CommentCitation",
+                      "pageMention": "#/components/schemas/CommentPageMention",
+                      "text": "#/components/schemas/CommentText",
+                      "userMention": "#/components/schemas/CommentUserMention"
+                    },
+                    "propertyName": "type"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/CommentTextInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CommentLineBreak"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CommentUserMention"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CommentPageMention"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CommentCitation"
+                    }
+                  ]
+                },
+                "maxItems": 500,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why, as a first comment.",
+            "title": "Note"
+          }
+        },
+        "required": [
+          "block_id"
+        ],
+        "title": "SuggestionCreate",
+        "type": "object"
+      },
       "SuggestionOut": {
         "properties": {
           "icon": {
@@ -43657,6 +43805,36 @@
         ],
         "title": "SuggestionOut",
         "type": "object"
+      },
+      "SuggestionSource": {
+        "properties": {
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The block as Markdown; null when it cannot be rewritten as text.",
+            "title": "Markdown"
+          }
+        },
+        "required": [
+          "markdown"
+        ],
+        "title": "SuggestionSource",
+        "type": "object"
+      },
+      "SuggestionStatus": {
+        "enum": [
+          "open",
+          "accepted",
+          "rejected"
+        ],
+        "title": "SuggestionStatus",
+        "type": "string"
       },
       "Suggestions": {
         "properties": {
@@ -58522,6 +58700,200 @@
           }
         ],
         "summary": "Resolve Comment Thread",
+        "tags": [
+          "comments"
+        ]
+      }
+    },
+    "/api/v1/comment-threads/{thread_id}/suggestion/accept": {
+      "post": {
+        "description": "Make the suggested edit in the page and resolve the thread. Editors of the page.",
+        "operationId": "accept_suggestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentThreadDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Accept Suggestion",
+        "tags": [
+          "comments"
+        ]
+      }
+    },
+    "/api/v1/comment-threads/{thread_id}/suggestion/reject": {
+      "post": {
+        "description": "Turn the suggestion down, or take one's own back. The page stays as it is.",
+        "operationId": "reject_suggestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentThreadDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Reject Suggestion",
         "tags": [
           "comments"
         ]
@@ -87796,6 +88168,201 @@
         "summary": "Restore Page Revision Block",
         "tags": [
           "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/suggestion-source": {
+      "get": {
+        "description": "The text of a top-level block, to suggest an edit of it.",
+        "operationId": "read_suggestion_source",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "block_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Block Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionSource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Read Suggestion Source",
+        "tags": [
+          "comments"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/suggestions": {
+      "post": {
+        "description": "Suggest an edit of a block. Anyone who can read the page may; the page stays as it is\nuntil an editor accepts.",
+        "operationId": "suggest_edit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentThreadCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Suggest Edit",
+        "tags": [
+          "comments"
         ]
       }
     },

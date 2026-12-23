@@ -248,6 +248,14 @@ def _can_resolve(principal: Principal, thread: CommentThread, target: Target) ->
     return thread.created_by_id == principal.user_id or target.role.at_least(Role.EDITOR)
 
 
+def require_can_resolve(principal: Principal, thread: CommentThread, target: Target) -> None:
+    if not _can_resolve(principal, thread, target):
+        raise _forbidden(
+            "comment_thread.cannot_resolve",
+            "Only who opened the thread or an editor can resolve or reopen it",
+        )
+
+
 async def comments_out(
     session: AsyncSession, principal: Principal, target: Target, comments: list[Comment]
 ) -> list[CommentOut]:
@@ -359,6 +367,9 @@ async def threads_out(
         [thread.created_by_id for thread in threads]
         + [thread.resolved_by_id for thread in threads],
     )
+    from syna.comments import suggestions
+
+    suggested = await suggestions.out(session, principal, target, threads)
     target_type = targets.get_type(target.type)
     detached = (
         await target_type.detached(session, principal, target, threads) if target_type else set()
@@ -385,6 +396,7 @@ async def threads_out(
                 comments=[rendered[c.id] for c in comments[:comments_limit]],
                 more_comments=len(comments) > comments_limit,
                 can_resolve=_can_resolve(principal, thread, target),
+                suggestion=suggested.get(thread.id),
             )
         )
     return out, await references(session, principal, target, shown)
@@ -1143,11 +1155,7 @@ async def set_resolved(
     resolved: bool,
 ) -> None:
     """Resolve or reopen: the author of the thread, or an editor of the target."""
-    if not _can_resolve(principal, thread, target):
-        raise _forbidden(
-            "comment_thread.cannot_resolve",
-            "Only who opened the thread or an editor can resolve or reopen it",
-        )
+    require_can_resolve(principal, thread, target)
     if (thread.resolved_at is not None) == resolved:
         return
     now = datetime.now(UTC)

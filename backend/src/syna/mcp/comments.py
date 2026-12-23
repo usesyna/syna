@@ -2,11 +2,11 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from sqlalchemy import select
 
-from syna.comments import service, targets
-from syna.comments.models import Comment, CommentThread
+from syna.comments import service, suggestions, targets
+from syna.comments.models import Comment, CommentThread, SuggestionAction
 from syna.comments.schemas import MAX_BODY_CHARACTERS, MAX_BODY_NODES, CommentOut, CommentThreadOut
 from syna.comments.targets import Target
 from syna.mcp.tools import (
@@ -18,10 +18,15 @@ from syna.mcp.tools import (
     ToolError,
     _audit_write,
     _lines,
+    _room_write,
+    agent_revision,
     tool,
 )
 from syna.memory.models import MemoryItem
+from syna.pages import service as pages
 from syna.pages.models import Page
+from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
+from syna.permissions import Role
 
 
 class CommentTarget(Arguments):
@@ -142,6 +147,18 @@ def _comment_line(comment: CommentOut) -> str:
     return f"  {author} (comment={comment.id}): {body}" + (f" [{reactions}]" if reactions else "")
 
 
+def _suggestion_lines(thread: CommentThreadOut) -> list[str]:
+    suggestion = thread.suggestion
+    if suggestion is None:
+        return []
+    lines = [f"  suggested edit ({suggestion.status}): {suggestion.action}"]
+    if suggestion.action is not SuggestionAction.INSERT_AFTER:
+        lines.append(f"  before: {suggestion.before}")
+    if suggestion.after is not None:
+        lines.append(f"  after: {suggestion.after}")
+    return lines
+
+
 def _thread_text(thread: CommentThreadOut) -> str:
     anchor = f" block={thread.block_id}" if thread.block_id else ""
     if thread.quote:
@@ -149,7 +166,8 @@ def _thread_text(thread: CommentThreadOut) -> str:
     return "\n".join(
         [
             f"- {thread.status} thread={thread.id}{anchor} ({thread.comment_count} comments)",
-            *(_comment_line(c) for c in thread.comments),
+            *_suggestion_lines(thread),
+            *(_comment_line(c) for c in thread.comments if c.deleted or c.body),
         ]
     )
 
@@ -374,3 +392,102 @@ async def react_to_comment(call: Call, args: React) -> Outcome:
     )
     await service.react(call.session, call.principal, comment, args.emoji, add=args.add)
     return await _written(call, target, thread, "Updated reaction in", comment_id=comment.id)
+
+
+class SuggestEdit(Arguments):
+    page_id: Id
+    block_id: str = Field(
+        min_length=1,
+        max_length=64,
+        description="A top-level block, as get_page shows it with with_block_ids.",
+    )
+    action: Literal["replace", "insert_after", "delete"] = "replace"
+    markdown: str | None = Field(
+        default=None,
+        max_length=20_000,
+        description="The new text of the block, or the text to add after it. Not with delete.",
+    )
+    note: Body | None = Field(default=None, description="Why, in plain text: the first comment.")
+
+    @model_validator(mode="after")
+    def _text(self) -> "SuggestEdit":
+        if (self.markdown is None) != (self.action == "delete"):
+            raise ValueError("Give markdown, except with delete")
+        if self.markdown is not None and not self.markdown.strip():
+            raise ValueError("The markdown is empty: suggest delete instead")
+        return self
+
+
+@tool(
+    "suggest_edit",
+    SuggestEdit,
+    replay={"thread_id": "comment_thread"},
+    target="comment_target",
+    writes=True,
+    description=(
+        "Suggest an edit of one block of a page without changing the page: people see the old "
+        "and the new text side by side, and an editor accepts or rejects it. Use it when you "
+        "cannot edit the page, or when the person wants to decide on each change. It opens a "
+        "comment thread on the block, which list_comment_threads shows."
+    ),
+)
+async def suggest_edit(call: Call, args: SuggestEdit) -> Outcome:
+    target = await service.get_target(call.session, call.principal, "page", args.page_id, lock=True)
+    thread, _ = await suggestions.create(
+        call.session,
+        call.principal,
+        target,
+        block_id=args.block_id,
+        action=SuggestionAction(args.action),
+        markdown=args.markdown,
+        note=_body(args.note) if args.note else None,
+    )
+    return await _written(call, target, thread, "Suggested an edit:")
+
+
+class DecideSuggestion(ThreadRef):
+    accept: bool = Field(description="True makes the edit in the page; false turns it down.")
+
+
+@tool(
+    "decide_suggestion",
+    DecideSuggestion,
+    target="comment_thread",
+    writes=True,
+    description=(
+        "Accept or reject the edit a comment thread suggests, when the person asks you to. "
+        "Accepting needs an editor of the page and changes the page; it fails with "
+        "suggestion.stale when the block changed since. Whoever made a suggestion can take it "
+        "back with accept=false."
+    ),
+)
+async def decide_suggestion(call: Call, args: DecideSuggestion) -> Outcome:
+    if not args.accept:
+        target = await suggestions.reject(call.session, call.principal, args.thread_id)
+        thread, _ = await service.get_thread(call.session, call.principal, args.thread_id)
+        return await _written(call, target, thread, "Rejected the suggestion:")
+    _, _, target = await suggestions.get(call.session, call.principal, args.thread_id)
+    found = await pages.get_page(
+        call.session, call.principal, target.id, Role.EDITOR, in_trash=False
+    )
+    result = {"thread_id": args.thread_id, "page_id": target.id}
+    text = f"Accepted the suggestion: thread={args.thread_id} page={target.id}"
+    try:
+        await _room_write(
+            call,
+            rooms,
+            target.id,
+            None,
+            workspace_id=target.workspace_id,
+            target_type="page",
+            editor_id=found.access.user_id,
+            metadata=lambda: {"thread_id": str(args.thread_id)},
+            agent_revision=agent_revision(call),
+            draft_change=suggestions.acceptance(call.principal, args.thread_id),
+            committed_result=lambda version: Outcome({**result, "version": version}, text),
+        )
+    except DocumentTooLarge:
+        raise ToolError("page.too_large", "The page would be too large") from None
+    except PageGone:
+        raise ToolError("comment_thread.not_found", "Comment thread not found") from None
+    return call.committed[-1]

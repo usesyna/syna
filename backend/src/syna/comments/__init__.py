@@ -17,6 +17,9 @@ document edits are dropped): ``POST /comment-threads/{id}/anchor`` has the serve
 with ``rooms.write``, for the person who opened the thread, and nothing else in the page
 (``syna.pages.document.anchor_passage``).
 
+A thread can carry a suggested edit of the block it is on (``syna.comments.suggestions``):
+whoever reads the page suggests, an editor accepts and only then the page changes.
+
 ``GET /comment-threads/mine`` lists the threads of a person with the title of what they are
 on and the last comment, and what they have not read: a position per person and thread
 (``comment_thread_reads``), moved by ``POST /comment-threads/{id}/read`` and by writing in

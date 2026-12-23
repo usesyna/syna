@@ -4,7 +4,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
-from syna.comments.models import CommentAgent
+from syna.comments.models import CommentAgent, SuggestionAction, SuggestionStatus
 from syna.memory.schemas import RelatedItem
 from syna.pages.schemas import PageMention
 
@@ -122,6 +122,30 @@ class CommentThreadCreate(BaseModel):
     body: CommentBody
 
 
+class SuggestionCreate(BaseModel):
+    """A suggested edit of one top-level block of a page."""
+
+    block_id: str = Field(min_length=1, max_length=64)
+    action: SuggestionAction = SuggestionAction.REPLACE
+    markdown: Annotated[str, StringConstraints(max_length=20_000)] | None = Field(
+        default=None, description="The new text, in Markdown. Required, except with `delete`."
+    )
+    before: str | None = Field(
+        default=None,
+        description="The text the edit started from, as `suggestion-source` gave it: 409 "
+        "`suggestion.stale` when the block reads otherwise by now.",
+    )
+    note: CommentBody | None = Field(default=None, description="Why, as a first comment.")
+
+    @model_validator(mode="after")
+    def _text(self) -> Self:
+        if (self.markdown is None) != (self.action is SuggestionAction.DELETE):
+            raise ValueError("Give markdown, except with delete")
+        if self.markdown is not None and not self.markdown.strip():
+            raise ValueError("The markdown is empty: suggest to delete the block instead")
+        return self
+
+
 class CommentAnchorWrite(BaseModel):
     """Where a thread's passage is in the page, for the server to mark it."""
 
@@ -200,6 +224,22 @@ class CommentReferences(BaseModel):
     items: list[CommentCitedItem]
 
 
+class SuggestionSource(BaseModel):
+    markdown: str | None = Field(
+        description="The block as Markdown; null when it cannot be rewritten as text."
+    )
+
+
+class CommentSuggestionOut(BaseModel):
+    """The edit a thread proposes. Links the caller cannot open are left out of the texts."""
+
+    action: SuggestionAction
+    status: SuggestionStatus
+    before: str = Field(description="The block as it read, in Markdown.")
+    after: str | None = Field(description="The new text; null to delete the block.")
+    can_accept: bool
+
+
 class CommentThreadOut(BaseModel):
     id: uuid.UUID
     target_type: str
@@ -220,6 +260,7 @@ class CommentThreadOut(BaseModel):
         description="More comments follow: list them with /comment-threads/{id}/comments."
     )
     can_resolve: bool
+    suggestion: CommentSuggestionOut | None = None
 
 
 class CommentThreadPage(BaseModel):

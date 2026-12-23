@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query, status
 
 from syna.auth.principal import PrincipalDep
-from syna.comments import service
+from syna.comments import service, suggestions
 from syna.comments.schemas import (
     CommentAnchor,
     CommentAnchorWrite,
@@ -20,6 +20,8 @@ from syna.comments.schemas import (
     CommentThreadPage,
     CommentWrite,
     MyCommentThreadPage,
+    SuggestionCreate,
+    SuggestionSource,
 )
 from syna.db import SessionDep
 from syna.errors import responses
@@ -233,6 +235,69 @@ async def reopen_comment_thread(
     thread_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> CommentThreadDetail:
     return await _set_resolved(thread_id, principal, session, False)
+
+
+@router.get("/pages/{page_id}/suggestion-source", responses=responses(404, 409))
+async def read_suggestion_source(
+    page_id: uuid.UUID,
+    block_id: Annotated[str, Query(min_length=1, max_length=64)],
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> SuggestionSource:
+    """The text of a top-level block, to suggest an edit of it."""
+    target = await service.get_target(session, principal, "page", page_id)
+    return await suggestions.source(session, principal, target, block_id)
+
+
+@router.post(
+    "/pages/{page_id}/suggestions",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(404, 409, 422),
+)
+async def suggest_edit(
+    page_id: uuid.UUID, payload: SuggestionCreate, principal: PrincipalDep, session: SessionDep
+) -> CommentThreadCreated:
+    """Suggest an edit of a block. Anyone who can read the page may; the page stays as it is
+    until an editor accepts."""
+    target = await service.get_target(session, principal, "page", page_id, lock=True)
+    thread, hidden = await suggestions.create(
+        session,
+        principal,
+        target,
+        block_id=payload.block_id,
+        action=payload.action,
+        markdown=payload.markdown,
+        before=payload.before,
+        note=payload.model_dump(mode="json")["note"],
+    )
+    await session.commit()
+    out, references = await service.thread_out(session, principal, thread, target)
+    return CommentThreadCreated(thread=out, references=references, mentioned_without_access=hidden)
+
+
+@router.post(
+    "/comment-threads/{thread_id}/suggestion/accept", responses=responses(403, 404, 409, 413)
+)
+async def accept_suggestion(
+    thread_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> CommentThreadDetail:
+    """Make the suggested edit in the page and resolve the thread. Editors of the page."""
+    await suggestions.accept(session, principal, thread_id)
+    thread, target = await service.get_thread(session, principal, thread_id)
+    out, references = await service.thread_out(session, principal, thread, target)
+    return CommentThreadDetail(thread=out, references=references)
+
+
+@router.post("/comment-threads/{thread_id}/suggestion/reject", responses=responses(403, 404, 409))
+async def reject_suggestion(
+    thread_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> CommentThreadDetail:
+    """Turn the suggestion down, or take one's own back. The page stays as it is."""
+    await suggestions.reject(session, principal, thread_id)
+    await session.commit()
+    thread, target = await service.get_thread(session, principal, thread_id)
+    out, references = await service.thread_out(session, principal, thread, target)
+    return CommentThreadDetail(thread=out, references=references)
 
 
 @router.patch("/comments/{comment_id}", responses=responses(403, 404, 422))
