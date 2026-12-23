@@ -15,10 +15,12 @@ name. Results that list rows or groups are bounded and paged.
 """
 
 import contextlib
+import re
 import uuid
 from collections.abc import Iterable, Mapping
 from typing import Annotated, Any, Literal
 
+from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from pydantic import AliasChoices, Field, StringConstraints
 from pydantic_core import to_json
@@ -82,6 +84,8 @@ from syna.pages.template_catalog import Language
 from syna.permissions import Role
 from syna.storage.models import Attachment
 
+from syna.workspaces import settings as workspace_settings
+from syna.workspaces.models import Workspace
 type Json = dict[str, Any]
 
 T = PropertyType
@@ -163,6 +167,30 @@ def _require_version_to_rename(
 
 
 async def _row_values(
+_LOCAL_TIME = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?")
+
+
+def _in_zone(value: Any, zone: ZoneInfo) -> Any:
+    """A date value with each time given without an offset read in ``zone``; the service
+    checks the rest."""
+    if isinstance(value, Mapping):
+        return {
+            key: _in_zone(part, zone) if key in ("start", "end") and isinstance(part, str) else part
+            for key, part in value.items()
+        }
+    if not isinstance(value, str) or not _LOCAL_TIME.fullmatch(value.strip()):
+        return value
+    try:
+        return datetime.fromisoformat(value.strip()).replace(tzinfo=zone).isoformat()
+    except ValueError:
+        return value
+
+
+async def _workspace_zone(call: Call, workspace_id: uuid.UUID) -> ZoneInfo:
+    workspace = await call.session.get(Workspace, workspace_id)
+    return ZoneInfo(workspace_settings.get_settings(workspace).time_zone if workspace else "UTC")
+
+
     call: Call, schema: Schema, workspace_id: uuid.UUID, entries: Iterable[Mapping[str, Any]]
 ) -> list[Json]:
     values = [
@@ -171,9 +199,14 @@ async def _row_values(
     by_name: dict[str, list[str]] | None = None
     member_ids: set[uuid.UUID] | None = None
     for entry in values:
+    zone: ZoneInfo | None = None
         for key, value in entry.items():
             prop = schema.get(key)
             if (
+            if prop is not None and prop.type is T.DATE and isinstance(value, str | Mapping):
+                zone = zone or await _workspace_zone(call, workspace_id)
+                entry[key] = _in_zone(value, zone)
+                continue
                 prop is None
                 or prop.type is not T.PERSON
                 or not isinstance(value, list)
@@ -1112,7 +1145,8 @@ async def calculate_database(call: Call, args: CalculateDatabase) -> Outcome:
 VALUES_HELP = (
     "{property id or name: value}. Text, url, email, phone: a string; number: a number; "
     "checkbox: true or false; select and status: an option name or id; multi_select: a list "
-    "of them; date: an ISO date or date-time, or {start, end}; person: a list of user ids "
+    "of them; date: an ISO date or date-time, or {start, end}, where a time without an offset "
+    "is in the time zone of the workspace; person: a list of user ids "
     "(from list_members) or unambiguous display names in the workspace; "
     "files: a list of attachment ids (attachment_id from upload_file or the PUT to a link "
     'from create_upload_link), for example {"Files": ["<attachment_id>"]}; '
