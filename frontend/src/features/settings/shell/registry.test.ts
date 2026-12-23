@@ -41,7 +41,7 @@ describe('who may change what', () => {
   it('lets owners and admins change every page of their workspace', () => {
     for (const role of ['owner', 'admin'] as const) {
       const sections = workspaceSections(workspace('acme', role))
-      expect(sections).toHaveLength(12)
+      expect(sections).toHaveLength(13)
       expect(
         sections.every((section) => workspaceAccess(workspace('acme', role), section) === 'edit'),
       ).toBe(true)
@@ -50,7 +50,7 @@ describe('who may change what', () => {
 
   it('shows a member the rules that apply to them read-only and the rest locked, never hidden', () => {
     const editor = workspace('acme', 'editor')
-    expect(workspaceSections(editor)).toHaveLength(12)
+    expect(workspaceSections(editor)).toHaveLength(13)
     expect(workspaceAccess(editor, 'general')).toBe('read')
     expect(workspaceAccess(editor, 'levels')).toBe('read')
     expect(workspaceAccess(editor, 'models')).toBe('read')
@@ -58,6 +58,7 @@ describe('who may change what', () => {
     expect(workspaceAccess(editor, 'pages')).toBe('read')
     expect(workspaceAccess(editor, 'people')).toBe('edit')
     expect(workspaceAccess(editor, 'emoji')).toBe('edit')
+    expect(workspaceAccess(editor, 'groups')).toBe('edit')
     for (const section of ['access', 'sharing', 'data', 'bots', 'activity'] as const) {
       expect(workspaceAccess(workspace('acme', 'viewer'), section)).toBe('locked')
     }
