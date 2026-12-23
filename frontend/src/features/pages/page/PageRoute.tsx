@@ -49,6 +49,8 @@ import { PagePrivacy, PrivateStrip } from './PagePrivacy'
 import { ShareControl } from '@/features/sharing/ShareControl'
 import { PagePublishButton } from '@/features/sites/PagePublishButton'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
+import { RowChat, RowChatButton } from '@/features/conversations/view/RowChat'
+import { DockedPanel } from '@/features/shell/DockedPanel'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
@@ -271,6 +273,8 @@ function PageView({
   const wide = isHtml || (page.full_width ?? true)
   const isPersonal = workspace.kind === 'personal'
   const trashed = page.trashed_at !== null
+  const [chatOpen, setChatOpen] = useState(false)
+  const chats = isRow && !page.private && !trashed && !isPersonal
   const mayEdit = roleCanEdit(page.role)
   const canEdit = mayEdit && !trashed && status.kind !== 'snapshot'
   const closed = isStopped(status)
@@ -420,6 +424,13 @@ function PageView({
               )}
             </>
           )}
+          {chats ? (
+            <RowChatButton
+              rowId={page.id}
+              open={chatOpen}
+              onToggle={() => setChatOpen(!chatOpen)}
+            />
+          ) : null}
           <CommentsButton />
           {/* On a phone the history is in the menu: the title needs the room. */}
           {phone ? null : (
@@ -772,6 +783,18 @@ function PageView({
           />
         ) : null}
         <CommentsPanel />
+        {chats ? (
+          <DockedPanel
+            label={t('rowChat')}
+            open={chatOpen}
+            onOpenChange={setChatOpen}
+            className="overflow-y-hidden"
+          >
+            {chatOpen ? (
+              <RowChat rowId={page.id} workspace={workspace} onClose={() => setChatOpen(false)} />
+            ) : null}
+          </DockedPanel>
+        ) : null}
       </CommentsProvider>
     </MenuReturnFocus>
   )

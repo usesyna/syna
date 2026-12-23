@@ -162,6 +162,17 @@
     "files_one": "{{count}} file nell'originale",
     "files_other": "{{count}} file nell'originale"
   },
+  "rowChat": {
+    "title": "Chat",
+    "open": "Apri in Messaggi",
+    "close": "Chiudi la chat",
+    "emptyTitle": "Qui non ha ancora scritto nessuno",
+    "emptyBody": "Chi può aprire questa riga può leggere la chat e scriverci.",
+    "start": "Inizia la chat",
+    "older": "Messaggi precedenti",
+    "quiet": "Scrivi il primo messaggio.",
+    "placeholder": "Scrivi su questa riga"
+  },
   "reminder": {
     "title": "Ricordamelo",
     "description": "All’orario scelto riceverai un promemoria privato nelle notifiche.",

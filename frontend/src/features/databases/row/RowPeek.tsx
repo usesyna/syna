@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Copy, Ellipsis, ImagePlus, Maximize2, SmilePlus, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/DropdownMenu'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { pageKeys, usePage, useUpdatePage } from '@/features/pages/api'
+import { RowChat, RowChatButton } from '@/features/conversations/view/RowChat'
 import type { EditorControls } from '@/features/pages/editor/types'
 import { IconPicker } from '@/features/pages/IconPicker'
 import { CoverPicker, PageCover } from '@/features/pages/page/Cover'
@@ -111,6 +112,14 @@ export default function RowPeek({
     (row.data && row.data.database_id !== database.id) ||
     (row.isError && (isApiError(row.error, 404) || isApiError(row.error, 403))) ||
     (page.isError && (isApiError(page.error, 404) || isApiError(page.error, 403)))
+  const [chatOpen, setChatOpen] = useState(false)
+  const chats = Boolean(
+    !gone &&
+    page.data &&
+    !page.data.private &&
+    !page.data.trashed_at &&
+    workspace.kind !== 'personal',
+  )
   const { requestFocus, onEditorReady } = useTitleFocus(editable && !isStopped(status))
 
   useHistoryShortcut(databaseUndoScope(database.id), actions.historyAction, {
@@ -168,6 +177,9 @@ export default function RowPeek({
             {t('rows.openPage')}
           </Button>
         ) : null}
+        {chats ? (
+          <RowChatButton rowId={rowId} open={chatOpen} onToggle={() => setChatOpen(!chatOpen)} />
+        ) : null}
         {!gone && !page.isError && !row.isError && page.data && workspace.kind !== 'personal' ? (
           <LevelControl workspace={workspace} page={page.data} canChange={editable} />
         ) : null}
@@ -210,7 +222,12 @@ export default function RowPeek({
         ) : null}
         {mode === 'center' ? closeButton : null}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      {chats && chatOpen ? (
+        <Suspense fallback={<Skeleton className="m-4 h-24" />}>
+          <RowChat rowId={rowId} workspace={workspace} onClose={() => setChatOpen(false)} />
+        </Suspense>
+      ) : null}
+      <div hidden={chats && chatOpen} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <article
           className={cn(
             'mx-auto px-6 pt-6 pb-12',

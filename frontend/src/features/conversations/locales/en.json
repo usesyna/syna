@@ -162,6 +162,17 @@
     "files_one": "{{count}} file in the original",
     "files_other": "{{count}} files in the original"
   },
+  "rowChat": {
+    "title": "Chat",
+    "open": "Open in Messages",
+    "close": "Close the chat",
+    "emptyTitle": "No one has written here yet",
+    "emptyBody": "Whoever can open this row can read its chat and write in it.",
+    "start": "Start the chat",
+    "older": "Earlier messages",
+    "quiet": "Write the first message.",
+    "placeholder": "Write about this row"
+  },
   "reminder": {
     "title": "Remind me",
     "description": "A private reminder will appear in your notifications at the time you choose.",

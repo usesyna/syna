@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
-from syna.messaging import conversations, guests
+from syna.messaging import conversations, guests, row_conversations
 from syna.messaging.access import ConversationDep
 from syna.messaging.schemas import (
     ChannelCreate,
@@ -51,6 +51,31 @@ async def create_channel(
     created = await conversations.create_channel(session, principal, access, payload)
     await session.commit()
     return await conversations.describe(session, created)
+
+
+@router.get("/rows/{row_id}/conversation", responses=responses(403, 404, 409))
+async def get_row_conversation(
+    row_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> ConversationOut | None:
+    """The conversation of a database row, or null when nobody has started it."""
+    found = await row_conversations.find(session, principal, row_id)
+    if found is None:
+        return None
+    await session.commit()
+    return await conversations.describe(session, found)
+
+
+@router.post("/rows/{row_id}/conversation", responses=responses(403, 404, 409))
+async def open_row_conversation(
+    row_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> ConversationOut:
+    """Start the conversation of a database row, or return the one it has.
+
+    Whoever can open the row reads it and writes in it, and nobody else.
+    """
+    found = await row_conversations.open_row(session, principal, row_id)
+    await session.commit()
+    return await conversations.describe(session, found)
 
 
 @router.get(

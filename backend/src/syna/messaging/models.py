@@ -110,6 +110,10 @@ class Conversation(UpdatedAtMixin, Base):
             "AND is_private AND direct_key IS NOT NULL AND participant_ids IS NOT NULL)",
             name="direct_shape",
         ),
+        CheckConstraint(
+            "page_id IS NULL OR (kind = 'channel' AND NOT is_private AND exclude_from_memory)",
+            name="row_shape",
+        ),
         # One direct conversation per set of people in a workspace.
         Index(
             "uq_conversations_workspace_id_direct_key",
@@ -151,6 +155,11 @@ class Conversation(UpdatedAtMixin, Base):
     audience_id: Mapped[uuid.UUID | None] = mapped_column()
     # Set when every memory item of the conversation has to be written again.
     memory_rebuild_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The row this channel is the conversation of. Only who can open the row reads it, and it
+    # stays out of the memory (``access.row_open``, ``row_conversations``).
+    page_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("pages.id", ondelete="CASCADE"), unique=True
+    )
     direct_key: Mapped[str | None] = mapped_column(String(64))
     participant_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid))
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(

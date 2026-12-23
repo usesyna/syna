@@ -59,6 +59,11 @@ class ConversationOut(BaseModel):
     )
     project_id: uuid.UUID | None = Field(description="The project of a channel.")
     level_rank: int | None = Field(description="The confidentiality level of a channel.")
+    page_id: uuid.UUID | None = Field(
+        default=None,
+        description="The database row this channel is the conversation of, if any: it has the "
+        "name of the row and is read by who can open it.",
+    )
     name: str | None = Field(description="Channels only.")
     topic: str
     description: str

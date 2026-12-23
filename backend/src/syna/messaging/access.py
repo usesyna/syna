@@ -3,6 +3,10 @@
 * A public channel is content of its project at its level: it is readable by
   whoever ``syna.permissions`` lets see that project up to that level.
 * A private channel adds a condition: being one of its members.
+* The conversation of a row is a public channel that is readable only while the row is no
+  more restricted than it (:func:`row_open`): a row made more confidential, limited to some
+  people, moved to another project or put in the trash closes its conversation until someone
+  who can open the row opens it again. A guest never reads it.
 * A direct or group conversation is readable by its participants while their
   membership of the workspace gives access.
 * A guest of the workspace reads the channels they are a member of, up to their
@@ -62,6 +66,7 @@ from syna.messaging.models import (
     ConversationMember,
     Message,
 )
+from syna.pages.models import Page
 from syna.permissions import Principal, Role
 from syna.workspaces.models import WorkspaceMember
 
@@ -128,11 +133,29 @@ def reaches_direct(principal: Principal) -> bool:
     )
 
 
+def row_open() -> ColumnElement[bool]:
+    """Whether a conversation is of no row, or its row is open to everyone who reads it."""
+    return or_(
+        Conversation.page_id.is_(None),
+        select(Page.id)
+        .where(
+            Page.id == Conversation.page_id,
+            Page.trashed_at.is_(None),
+            Page.audience_id.is_(None),
+            Page.project_id == Conversation.project_id,
+            Page.level_rank <= Conversation.level_rank,
+        )
+        .correlate(Conversation)
+        .exists(),
+    )
+
+
 def active_conversation(conversation_id: ColumnElement[uuid.UUID]) -> ColumnElement[bool]:
     """Whether the conversation's owning workspace and project are live."""
     return conversation_id.in_(
         select(Conversation.id).where(
             permissions.active_workspace(Conversation.workspace_id),
+            row_open(),
             or_(
                 Conversation.project_id.is_(None),
                 permissions.active_project(Conversation.project_id),
@@ -159,12 +182,14 @@ def readable_conversations(
     channel = and_(
         Conversation.kind == ConversationKind.CHANNEL,
         scope.c.project_id.is_not(None),
+        row_open(),
         or_(~Conversation.is_private, is_member),
     )
     # Guests reach no project: the channels they were added to, up to their clearance.
     guests = permissions.guest_scope(principal, workspace_id=workspace_id).subquery()
     guest_channel = and_(
         Conversation.kind == ConversationKind.CHANNEL,
+        Conversation.page_id.is_(None),
         is_member,
         permissions.active_project(Conversation.project_id),
         select(guests.c.workspace_id)
@@ -391,6 +416,7 @@ async def readers(
         if not await session.scalar(
             select(Conversation.id).where(
                 Conversation.id == conversation.id,
+                row_open(),
                 permissions.active_project(Conversation.project_id),
             )
         ):
@@ -402,8 +428,12 @@ async def readers(
             conversation.level_rank,
             user_ids,
         )
-        guests = await permissions.guests_with_access(
-            session, conversation.workspace_id, conversation.level_rank, set(user_ids) - allowed
+        guests = (
+            await permissions.guests_with_access(
+                session, conversation.workspace_id, conversation.level_rank, set(user_ids) - allowed
+            )
+            if conversation.page_id is None
+            else set()
         )
         if guests:
             guests &= await member_ids(session, conversation.id, guests)

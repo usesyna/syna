@@ -226,6 +226,7 @@ def conversation_out(
         is_private=conversation.is_private,
         project_id=conversation.project_id,
         level_rank=conversation.level_rank,
+        page_id=conversation.page_id,
         name=conversation.name,
         topic=conversation.topic,
         description=conversation.description,
@@ -243,7 +244,7 @@ def conversation_out(
     )
 
 
-async def _publish_updated(session: AsyncSession, conversation: Conversation) -> None:
+async def publish_updated(session: AsyncSession, conversation: Conversation) -> None:
     await realtime.publish(
         session,
         "conversation.updated",
@@ -460,6 +461,7 @@ async def browse_channels(
         readable_conversations(principal, workspace_id=workspace_id)
         .where(
             Conversation.kind == ConversationKind.CHANNEL,
+            Conversation.page_id.is_(None),
             Conversation.archived_at.is_(None),
         )
         .order_by(func.lower(Conversation.name), Conversation.id)
@@ -556,6 +558,7 @@ async def _ensure_name_free(
         .with_only_columns(Conversation.id)
         .where(
             Conversation.kind == ConversationKind.CHANNEL,
+            Conversation.page_id.is_(None),
             Conversation.archived_at.is_(None),
             func.lower(Conversation.name) == name.lower(),
         )
@@ -565,6 +568,23 @@ async def _ensure_name_free(
         stmt = stmt.where(Conversation.id != except_id)
     if await session.scalar(stmt) is not None:
         raise _conflict("name_taken", "A channel with this name already exists")
+
+
+async def announce_created(session: AsyncSession, conversation: Conversation) -> None:
+    # A name is content: the audit log keeps the id, and a reader who can read the
+    # channel gets its name from the API.
+    await _emit(
+        session,
+        conversation,
+        "conversation.create",
+        exclude_from_memory=conversation.exclude_from_memory,
+    )
+    await realtime.publish(
+        session,
+        "conversation.created",
+        {"conversation": conversation_out(conversation)},
+        recipients(conversation),
+    )
 
 
 async def create_channel(
@@ -608,20 +628,7 @@ async def create_channel(
     member = await _add_member(session, conversation, access.user_id, manager=True)
     if conversation.is_private:
         await _ensure_audience(session, conversation)
-    # A name is content: the audit log keeps the id, and a reader who can read the
-    # channel gets its name from the API.
-    await _emit(
-        session,
-        conversation,
-        "conversation.create",
-        exclude_from_memory=conversation.exclude_from_memory,
-    )
-    await realtime.publish(
-        session,
-        "conversation.created",
-        {"conversation": conversation_out(conversation)},
-        recipients(conversation),
-    )
+    await announce_created(session, conversation)
     return ConversationAccess(
         conversation, access.user_id, member, access.role, access.clearance_rank
     )
@@ -821,6 +828,8 @@ async def update(
     """Change the settings of a channel. Widening its audience must be confirmed."""
     _require_manager(access)
     conversation = access.conversation
+    if conversation.page_id is not None:
+        raise _conflict("of_row", "The conversation of a row follows its row")
     # Who reads its content may change: nothing of it is mirrored into the memory
     # meanwhile (``syna.messaging.mirror``).
     await session.refresh(conversation, with_for_update=True)
@@ -946,7 +955,7 @@ async def update(
     if widened:
         await _check_message_sources(session, conversation, principal)
     if changed or previous_readers is not None:
-        await _publish_updated(session, conversation)
+        await publish_updated(session, conversation)
     if promoted is not None:
         await _publish_manager(session, conversation, promoted)
     if previous_readers is not None:
@@ -972,7 +981,7 @@ async def set_archived(session: AsyncSession, access: ConversationAccess, archiv
     await _emit(
         session, conversation, "conversation.archive" if archived else "conversation.unarchive"
     )
-    await _publish_updated(session, conversation)
+    await publish_updated(session, conversation)
 
 
 # --- Who can read ------------------------------------------------------------

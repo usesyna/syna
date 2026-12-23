@@ -51,7 +51,7 @@ from syna.mcp.tools import (
     still_authorized,
     tool,
 )
-from syna.messaging import citations, messages, reads, scheduled, taking_out
+from syna.messaging import citations, messages, reads, row_conversations, scheduled, taking_out
 from syna.messaging import conversations as channels
 from syna.messaging.access import (
     ConversationAccess,
@@ -340,6 +340,7 @@ async def list_conversations(call: Call, args: ListConversations) -> Outcome:
             assert conversation.level_rank is not None
             entry |= {
                 "name": conversation.name,
+                "row_id": conversation.page_id,
                 "topic": conversation.topic,
                 "is_private": conversation.is_private,
                 "project": {
@@ -371,6 +372,40 @@ async def list_conversations(call: Call, args: ListConversations) -> Outcome:
         "\n".join(["Conversations you can read:", *lines])
         if lines
         else "You can read no conversation here.",
+    )
+
+
+class RowConversation(Arguments):
+    row_id: Id
+
+
+@tool(
+    "open_row_conversation",
+    RowConversation,
+    target="page",
+    writes=True,
+    conversations=True,
+    description=(
+        "The conversation of a database row, such as the chat beside a client or a job, "
+        "started when the row has none. Whoever can open the row reads it. Then use "
+        "read_conversation and post_message with the id it returns."
+    ),
+)
+async def open_row_conversation(call: Call, args: RowConversation) -> Outcome:
+    access = await row_conversations.open_row(call.session, call.principal, args.row_id)
+    conversation = access.conversation
+    await _audit(call, conversation)
+    entry = {
+        "id": conversation.id,
+        "row_id": conversation.page_id,
+        "name": conversation.name,
+        "level_rank": conversation.level_rank,
+        "message_count": conversation.last_seq,
+        "untrusted": True,
+    }
+    return Outcome(
+        {"conversation": entry},
+        f"Conversation of the row {conversation.name}: id={conversation.id}",
     )
 
 

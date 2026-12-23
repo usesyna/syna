@@ -636,5 +636,6 @@
     "private": "Private",
     "mine": "My private pages",
     "new": "New private page"
-  }
+  },
+  "rowChat": "Chat"
 }
