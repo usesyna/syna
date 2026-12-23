@@ -300,6 +300,32 @@ function NumberSettings({ config, set }: SettingsProps) {
           ))}
         </Select>
       </FormField>
+      <FormField label={t('property.showAs')}>
+        <Select
+          value={String(config.show_as ?? 'number')}
+          onChange={(event) => set({ show_as: event.target.value })}
+        >
+          {(['number', 'bar', 'ring'] as const).map((look) => (
+            <option key={look} value={look}>
+              {t(`numberLook.${look}`)}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      {config.show_as === 'bar' || config.show_as === 'ring' ? (
+        <FormField label={t('property.target')}>
+          <Input
+            type="number"
+            min={0}
+            step="any"
+            defaultValue={String(config.target ?? 100)}
+            onChange={(event) => {
+              const target = Number(event.target.value)
+              if (target > 0) set({ target })
+            }}
+          />
+        </FormField>
+      ) : null}
     </div>
   )
 }

@@ -427,6 +427,11 @@
     "yen": "Yen",
     "franc": "Swiss franc"
   },
+  "numberLook": {
+    "number": "Number",
+    "bar": "Progress bar",
+    "ring": "Progress ring"
+  },
   "dateFormat": {
     "full": "Full date",
     "short": "Short date",
@@ -520,6 +525,8 @@
     "rollupTarget": "Property",
     "rollupFunction": "Calculate",
     "choose": "Choose",
+    "showAs": "Show as",
+    "target": "Full at",
     "single": "Only one linked row"
   },
   "convert": {

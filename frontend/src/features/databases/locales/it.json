@@ -427,6 +427,11 @@
     "yen": "Yen",
     "franc": "Franco svizzero"
   },
+  "numberLook": {
+    "number": "Numero",
+    "bar": "Barra di avanzamento",
+    "ring": "Anello di avanzamento"
+  },
   "dateFormat": {
     "full": "Data estesa",
     "short": "Data breve",
@@ -520,6 +525,8 @@
     "rollupTarget": "Proprietà",
     "rollupFunction": "Calcola",
     "choose": "Scegli",
+    "showAs": "Mostra come",
+    "target": "Pieno a",
     "single": "Una sola riga collegata"
   },
   "convert": {

@@ -106,6 +106,8 @@ NUMBER_FORMATS = (
     "yen",
     "franc",
 )
+# How a number is drawn: as text, or against a target as a bar or a ring.
+NUMBER_LOOKS = ("number", "bar", "ring")
 STATUS_GROUPS = ("to_do", "in_progress", "complete")
 ROLLUP_FUNCTIONS = (
     "count",
@@ -312,7 +314,20 @@ def clean_config(
             or not 0 <= precision <= 10
         ):
             raise invalid("precision is a number of decimal places from 0 to 10")
-        return {"format": number_format, "precision": precision}
+        cleaned = {"format": number_format, "precision": precision}
+        look = config.get("show_as", before.get("show_as", "number"))
+        if look not in NUMBER_LOOKS:
+            raise invalid(f"show_as is {', '.join(NUMBER_LOOKS)}")
+        if look != "number":
+            target = config.get("target", before.get("target", 100))
+            if (
+                isinstance(target, bool)
+                or not isinstance(target, int | float)
+                or not 0 < target <= 1e15
+            ):
+                raise invalid("target is the number, above zero, that fills the bar or the ring")
+            cleaned |= {"show_as": look, "target": target}
+        return cleaned
     if kind in OPTION_TYPES:
         previous_options = (
             previous.options if previous is not None and previous.type in OPTION_TYPES else []

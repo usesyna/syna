@@ -91,6 +91,52 @@ function ChipList({
   )
 }
 
+/** A number against its target: the bar or the ring is full when the number reaches it. */
+function Progress({
+  value,
+  target,
+  ring,
+  text,
+  className,
+}: {
+  value: number
+  target: number
+  ring: boolean
+  text: string
+  className?: string
+}) {
+  const share = Math.min(1, Math.max(0, value / target))
+  return (
+    <span className={cn('flex w-full min-w-0 items-center gap-2', className)}>
+      {ring ? (
+        <svg aria-hidden viewBox="0 0 16 16" className="size-4 shrink-0 -rotate-90">
+          <circle cx="8" cy="8" r="6" fill="none" strokeWidth="3" className="stroke-muted" />
+          {share > 0 ? (
+            <circle
+              cx="8"
+              cy="8"
+              r="6"
+              fill="none"
+              strokeWidth="3"
+              pathLength={1}
+              strokeDasharray={`${share} 1`}
+              className="stroke-secondary"
+            />
+          ) : null}
+        </svg>
+      ) : (
+        <span aria-hidden className="h-1.5 min-w-8 flex-1 overflow-hidden rounded-full bg-muted">
+          <span
+            className="block h-full rounded-full bg-secondary"
+            style={{ width: `${share * 100}%` }}
+          />
+        </span>
+      )}
+      <span className="shrink-0 tabular-nums">{text}</span>
+    </span>
+  )
+}
+
 /** How a cell reads, for every property type. Editing happens elsewhere. A value that does not
  * fit its type arrives empty and reads as empty. */
 export const CellDisplay = memo(function CellDisplay({
@@ -122,12 +168,28 @@ export const CellDisplay = memo(function CellDisplay({
         </span>
       ) : null
     case 'number':
+      if (
+        typeof value === 'number' &&
+        (prop.config.show_as === 'bar' || prop.config.show_as === 'ring')
+      )
+        return (
+          <Progress
+            value={value}
+            target={typeof prop.config.target === 'number' ? prop.config.target : 100}
+            ring={prop.config.show_as === 'ring'}
+            text={formatNumber(value, prop.config, ctx.locale)}
+            className={className}
+          />
+        )
+      return typeof value === 'number' ? (
+        <span className={cn('ml-auto truncate tabular-nums', className)}>
+          {formatNumber(value, prop.config, ctx.locale)}
+        </span>
+      ) : null
     case 'unique_id':
       return typeof value === 'number' ? (
         <span className={cn('ml-auto truncate tabular-nums', className)}>
-          {prop.type === 'number'
-            ? formatNumber(value, prop.config, ctx.locale)
-            : cellText(prop, value, ctx)}
+          {cellText(prop, value, ctx)}
         </span>
       ) : null
     case 'select':
