@@ -291,6 +291,11 @@
   height: calc(1em * var(--leading-relaxed) + var(--space-2));
   max-width: 16rem;
 }
+/* Without a height some browsers give a player the 150px of an empty video. */
+.syna-public-doc audio {
+  height: 2.5rem;
+}
+
 .syna-public-doc .media {
   margin-top: var(--space-3);
   max-width: 100%;

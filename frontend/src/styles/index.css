@@ -191,6 +191,11 @@
 }
 
 @layer base {
+  /* Without a height some browsers give a player the 150px of an empty video. */
+  audio {
+    height: 2.5rem;
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
   }
