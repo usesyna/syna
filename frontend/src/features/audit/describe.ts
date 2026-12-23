@@ -383,6 +383,8 @@ export function describeEvent(
       return t('events.pageLock', { actor })
     case 'page.unlock':
       return t('events.pageUnlock', { actor })
+    case 'database.change_row_access':
+      return t(event.metadata.private ? 'events.rowsLimited' : 'events.rowsOpened', { actor })
     case 'page.change_display':
       return t('events.pageDisplay', { actor })
     case 'page.change_cover':

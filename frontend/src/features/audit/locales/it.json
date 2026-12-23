@@ -114,6 +114,8 @@
     "projectAgentGuide": "{{actor}} ha cambiato la guida per gli agenti di {{name}}",
     "pageLock": "{{actor}} ha bloccato la pagina",
     "pageUnlock": "{{actor}} ha sbloccato la pagina",
+    "rowsLimited": "{{actor}} ha limitato chi vede le righe di un database",
+    "rowsOpened": "{{actor}} ha riaperto a tutti le righe di un database",
     "pageDisplay": "{{actor}} ha cambiato le impostazioni di visualizzazione della pagina",
     "workspaceTrash": "{{actor}} ha spostato uno spazio nel cestino.",
     "workspaceRestore": "{{actor}} ha ripristinato uno spazio.",

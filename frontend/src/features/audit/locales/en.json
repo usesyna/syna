@@ -114,6 +114,8 @@
     "projectAgentGuide": "{{actor}} changed the agent guide of {{name}}",
     "pageLock": "{{actor}} locked the page",
     "pageUnlock": "{{actor}} unlocked the page",
+    "rowsLimited": "{{actor}} limited who sees the rows of a database",
+    "rowsOpened": "{{actor}} opened the rows of a database to everyone",
     "pageDisplay": "{{actor}} changed the page display settings",
     "workspaceTrash": "{{actor}} moved a workspace to the trash.",
     "workspaceRestore": "{{actor}} restored a workspace.",
