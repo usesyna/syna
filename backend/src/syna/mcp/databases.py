@@ -2275,6 +2275,7 @@ VIEW_CONFIG_HELP = (
     '("page_cover" for the cover of each row, "body" or a files property); card_size: small, '
     "medium or large; wrap_cells: true or false; property_widths: {property: pixels}; "
     "calculations: {property: function} as in calculate_database (replaces them all); "
+    "frozen: a table keeps its columns up to this property in sight (null: the title only); "
     "chart: settings for the chart layout; "
     "locked: true keeps everyone from changing the layout and settings of the view, its rows "
     "stay editable. Unlock a view (locked: false) only when the person asks for it. "
@@ -2290,7 +2291,7 @@ VIEW_CONFIG_HELP = (
 def _view_config(config: Mapping[str, Any], schema: Schema) -> dict[str, Any]:
     """A view configuration with its properties named by id; the service checks it."""
     out = dict(config)
-    for key in ("group_by", "date_property", "cover"):
+    for key in ("group_by", "date_property", "cover", "frozen"):
         if isinstance(out.get(key), str) and out[key] not in views.COVER_SOURCES:
             out[key] = _property_id(schema, out[key])
     if isinstance(out.get("visible_properties"), list):

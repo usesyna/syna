@@ -10,6 +10,9 @@ import { useViewControls } from '../viewContext'
 
 interface ColumnBox {
   prop: Property
+  left: number
+  frozen: boolean
+  edge: boolean
 }
 
 /**
@@ -22,15 +25,12 @@ export function CalculationsRow({
   template,
   results,
   loading,
-  gutter,
 }: {
   columns: ColumnBox[]
   template: string
   /** The results for these rows, one per column with a calculation. */
   results: CalculationResult[] | undefined
   loading: boolean
-  /** The width of the column of checkboxes before the first column. */
-  gutter: number
 }) {
   const { t } = useTranslation('databases')
   // The calculations are settings of the view shown.
@@ -56,15 +56,16 @@ export function CalculationsRow({
       style={{ gridTemplateColumns: template }}
     >
       <div role="presentation" className="sticky left-0 z-10 bg-surface" />
-      {columns.map((column, index) => (
+      {columns.map((column) => (
         <div
           key={column.prop.id}
           role="gridcell"
           className={cn(
             'min-w-0 border-r border-border bg-surface',
-            index === 0 && 'sticky z-10 shadow-[1px_0_0_var(--color-border)]',
+            column.frozen && 'sticky z-10',
+            column.edge && 'shadow-[1px_0_0_var(--color-border)]',
           )}
-          style={index === 0 ? { left: gutter } : undefined}
+          style={column.frozen ? { left: column.left } : undefined}
         >
           <CalculationCell
             prop={column.prop}

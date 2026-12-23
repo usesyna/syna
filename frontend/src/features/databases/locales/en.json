@@ -527,7 +527,9 @@
     "choose": "Choose",
     "showAs": "Show as",
     "target": "Full at",
-    "single": "Only one linked row"
+    "single": "Only one linked row",
+    "freeze": "Freeze up to this column",
+    "unfreeze": "Unfreeze columns"
   },
   "convert": {
     "title": "Change the type of “{{name}}”",

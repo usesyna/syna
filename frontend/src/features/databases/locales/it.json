@@ -527,7 +527,9 @@
     "choose": "Scegli",
     "showAs": "Mostra come",
     "target": "Pieno a",
-    "single": "Una sola riga collegata"
+    "single": "Una sola riga collegata",
+    "freeze": "Blocca fino a questa colonna",
+    "unfreeze": "Sblocca le colonne"
   },
   "convert": {
     "title": "Cambia il tipo di «{{name}}»",

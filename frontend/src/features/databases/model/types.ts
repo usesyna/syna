@@ -229,6 +229,8 @@ export interface ViewConfig {
   wrap_cells: boolean
   row_limit: RowLimit
   row_open: RowOpenMode
+  /** The table keeps its columns up to this property in sight; null: the title only. */
+  frozen: string | null
   /** `{property id: function}`: the calculations under the columns, in the table and the board. */
   calculations: Record<string, string>
   chart?: ChartConfig | null
@@ -257,6 +259,7 @@ export const DEFAULT_CONFIG: ViewConfig = {
   wrap_cells: false,
   row_limit: 25,
   row_open: 'center',
+  frozen: null,
   calculations: {},
   locked: false,
 }

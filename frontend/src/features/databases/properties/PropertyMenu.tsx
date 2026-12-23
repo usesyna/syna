@@ -9,6 +9,7 @@ import {
   EyeOff,
   Group,
   ListFilter,
+  Pin,
   Repeat,
   Settings2,
   Trash2,
@@ -233,6 +234,21 @@ export function PropertyMenu({
             </div>
             <p className="mt-1 text-xs text-fg-subtle">{t('property.wrapHelp')}</p>
           </div>
+        </>
+      ) : null}
+      {canEditView && controls.view.layout === 'table' && (!isTitle || config.frozen) ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            icon={<Pin aria-hidden />}
+            onSelect={() =>
+              controls.saveConfig({
+                frozen: isTitle || config.frozen === prop.id ? null : prop.id,
+              })
+            }
+          >
+            {t(isTitle || config.frozen === prop.id ? 'property.unfreeze' : 'property.freeze')}
+          </DropdownMenuItem>
         </>
       ) : null}
       {canEditView && !isTitle ? (

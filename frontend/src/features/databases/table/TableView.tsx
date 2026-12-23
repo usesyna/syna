@@ -124,6 +124,9 @@ interface Column {
   left: number
   wraps: boolean
   lineLimit: WrapLimit | undefined
+  /** Stays in sight while the table scrolls sideways; `edge`: the last that does. */
+  frozen: boolean
+  edge: boolean
 }
 
 /** What the rows ask of the table, kept stable so that rows only re-render when they change. */
@@ -313,9 +316,19 @@ export function TableView({
         widthOf(prop, config.property_widths),
         prop.type === 'title' ? titleWidthLimit : Infinity,
       )
-      columns.push({ prop, width, left, wraps, lineLimit })
+      columns.push({ prop, width, left, wraps, lineLimit, frozen: false, edge: false })
       left += width
     }
+    // Columns frozen wider than the limit would leave nothing to scroll: the title alone stays.
+    let last = Math.max(
+      0,
+      columns.findIndex((column) => column.prop.id === config.frozen),
+    )
+    if (last && columns[last]!.left + columns[last]!.width - GUTTER > titleWidthLimit) last = 0
+    columns.forEach((column, index) => {
+      column.frozen = index <= last
+      column.edge = index === last
+    })
     return columns
   }, [visible, config, titleWidthLimit])
   const wrappedColumns = columns.filter((column) => column.wraps)
@@ -405,8 +418,9 @@ export function TableView({
         : undefined
       rowScrollers.get(section?.group.key)?.(pos.row - (section?.start ?? 0))
       const column = columnsRef.current[pos.col]
-      if (!horizontalScroller || !column || pos.col === 0) return
-      const pinned = GUTTER + (columnsRef.current[0]?.width ?? 0)
+      if (!horizontalScroller || !column || column.frozen) return
+      const edge = columnsRef.current.findLast((item) => item.frozen)
+      const pinned = edge ? edge.left + edge.width : GUTTER
       const left = column.left
       const right = left + column.width
       if (left - horizontalScroller.scrollLeft < pinned)
@@ -1460,10 +1474,11 @@ export function TableView({
                       onDrop={(event) => onHeaderDrop(event, column.prop)}
                       className={cn(
                         'group/header relative flex min-w-0 items-center border-r border-border bg-surface',
-                        index === 0 && 'sticky z-10 shadow-[1px_0_0_var(--color-border)]',
+                        column.frozen && 'sticky z-10',
+                        column.edge && 'shadow-[1px_0_0_var(--color-border)]',
                         dragging && 'opacity-50',
                       )}
-                      style={index === 0 ? { left: GUTTER } : undefined}
+                      style={column.frozen ? { left: column.left } : undefined}
                     >
                       <DropdownMenu
                         modal={false}
@@ -1737,7 +1752,6 @@ export function TableView({
                 template={gridTemplate}
                 results={calc.data?.results}
                 loading={calc.isFetching}
-                gutter={GUTTER}
               />
             ) : null}
             {!loading &&
@@ -2051,13 +2065,17 @@ const TableRow = memo(function TableRow({
               'relative flex min-w-0 gap-1.5 border-r border-border px-2',
               column.wraps ? 'items-start py-1.5 leading-5' : 'items-center',
               inline && 'items-stretch py-0',
-              pinned && 'sticky z-10 font-medium shadow-[1px_0_0_var(--color-border)]',
-              pinned &&
-                (selected || open ? 'bg-secondary-soft' : 'bg-surface group-hover/row:bg-subtle'),
+              pinned && 'font-medium',
+              column.frozen && 'sticky z-10',
+              column.edge && 'shadow-[1px_0_0_var(--color-border)]',
+              column.frozen &&
+                (selected || open
+                  ? 'bg-secondary-soft'
+                  : 'bg-surface group-hover/row:bg-subtle'),
               selectedCell && 'bg-secondary-soft/70',
               future &&
                 'bg-secondary-soft/50 text-fg-subtle outline -outline-offset-1 outline-secondary/50',
-              showHandle && !pinned && 'z-[1]',
+              showHandle && !column.frozen && 'z-[1]',
               isCursor && 'z-[11] shadow-[inset_0_0_0_2px_var(--color-focus)]',
               isCursor && pinned && 'shadow-[inset_0_0_0_2px_var(--color-focus)]',
               prop.type === 'checkbox' && canEdit && 'cursor-pointer',
@@ -2069,7 +2087,7 @@ const TableRow = memo(function TableRow({
               copied && col === slice.copied?.left && 'after:border-l',
               copied && col === slice.copied?.right && 'after:border-r',
             )}
-            style={pinned ? { left: GUTTER } : undefined}
+            style={column.frozen ? { left: column.left } : undefined}
           >
             {pinned && row.icon && !inline ? (
               <span aria-hidden className="shrink-0 text-sm">
@@ -2369,7 +2387,6 @@ function GroupSection({
             template={gridTemplate}
             results={results}
             loading={calculating}
-            gutter={GUTTER}
           />
         </div>
       ) : null}
