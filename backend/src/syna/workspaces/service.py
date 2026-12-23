@@ -627,8 +627,9 @@ async def update_member(
                 "The last owner of a workspace cannot be demoted",
                 action="demote",
             )
-        await record("member.change_role", member.role, role)
-        member.role = role
+        # Changed before it is announced: who reads restricted rows follows the new role.
+        previous, member.role = member.role, role
+        await record("member.change_role", previous, role)
     if status is not None and status is not member.status:
         if is_last_owner:
             raise _conflict(
@@ -1188,11 +1189,11 @@ async def update_project_member(
         if after is not None and before is not None and not before.at_least(after):
             permissions.ensure_browser_session(principal)
     if role is not member.role:
-        await _record_project_member(
-            session, "project_member.change_role", actor, user, **{"from": member.role, "to": role}
-        )
-        member.role = role
+        previous, member.role = member.role, role
         await session.flush()
+        await _record_project_member(
+            session, "project_member.change_role", actor, user, **{"from": previous, "to": role}
+        )
     return _project_member_out(member, user)
 
 
