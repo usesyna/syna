@@ -15,6 +15,7 @@ import {
   isGroup,
   isRecordId,
   leafFits,
+  listsRelated,
   makeGroup,
   OPERATORS,
   RELATIVE_DATES,
@@ -333,6 +334,7 @@ function ValueField({
 }) {
   const { t, i18n } = useTranslation('databases')
   const { members, me } = useDatabaseContext()
+  const thisPage = useContext(ThisPageContext)
   const kind = valueKind(prop.type, leaf.operator)
   const value = leaf.value
   switch (kind) {
@@ -350,6 +352,9 @@ function ValueField({
       )
     case 'number':
     case 'any':
+      if (thisPage && listsRelated(prop)) {
+        return <ListedValue value={value} onChange={onChange} />
+      }
       return (
         <input
           aria-label={t('filter.value')}
@@ -465,6 +470,34 @@ function ValueField({
     default:
       return null
   }
+}
+
+/** A value listed from the related rows: some text, or the page the view is shown in. */
+function ListedValue({ value, onChange }: { value: unknown; onChange: (value: unknown) => void }) {
+  const { t } = useTranslation('databases')
+  const here = value === THIS_PAGE
+  return (
+    <div className="flex gap-1.5">
+      <Select
+        aria-label={t('filter.valueKind')}
+        value={here ? THIS_PAGE : 'text'}
+        onChange={(event) => onChange(event.target.value === THIS_PAGE ? THIS_PAGE : undefined)}
+        className={cn(fieldClasses, here ? 'w-full' : 'w-32 shrink-0')}
+      >
+        <option value="text">{t('filter.text')}</option>
+        <option value={THIS_PAGE}>{t('filter.thisPage')}</option>
+      </Select>
+      {here ? null : (
+        <input
+          aria-label={t('filter.value')}
+          value={value === undefined || value === null ? '' : String(value)}
+          placeholder={t('filter.valuePlaceholder')}
+          onChange={(event) => onChange(event.target.value)}
+          className={inputClasses}
+        />
+      )}
+    </div>
+  )
 }
 
 function RelationValue({

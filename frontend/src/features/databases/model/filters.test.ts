@@ -217,4 +217,12 @@ describe('the page a view is shown in', () => {
     expect(lacksThisPage(filter, [client], null)).toBe(true)
     expect(lacksThisPage({ and: [] }, [client], null)).toBe(false)
   })
+
+  it('reaches a page through a rollup that lists a relation of the related rows', () => {
+    const listed = { ...client, type: 'rollup', config: { function: 'show_unique' } } as Property
+    expect(lacksThisPage(filter, [listed], { id: 'acme', parentId: 'clients' })).toBe(false)
+    expect(lacksThisPage(filter, [listed], null)).toBe(true)
+    const counted = { ...listed, config: { function: 'count' } } as Property
+    expect(lacksThisPage(filter, [counted], null)).toBe(false)
+  })
 })

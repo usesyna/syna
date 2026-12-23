@@ -135,3 +135,57 @@ async def test_an_agent_makes_the_view_and_reads_it_for_a_page(api: Api, world: 
     assert {row["title"] for row in rows.data["rows"]} == {"Call", "Invoice"}
     assert sums.data["total"] == 1
     assert nowhere.data["rows"] == []
+
+
+async def test_a_view_follows_the_page_through_the_related_rows(world: World) -> None:
+    """Decisions name a job, and list the client of that job with a rollup."""
+    made = await _clients(world)
+    jobs = await create_database(world.owner, world.general, "Jobs", level_rank=0)
+    client = await add_property(
+        world.owner, jobs, "Client", "relation", database_id=made["clients"]["id"]
+    )
+    decisions = await create_database(world.owner, world.general, "Decisions", level_rank=0)
+    job = await add_property(world.owner, decisions, "Job", "relation", database_id=jobs["id"])
+    listed = await add_property(
+        world.owner,
+        decisions,
+        "Client",
+        "rollup",
+        relation_property_id=job["id"],
+        target_property_id=client["id"],
+        function="show_unique",
+    )
+    for name, owner, level in (
+        ("Tool", "acme", 0),
+        ("Course", "acme", 0),
+        ("Audit", "zulu", 0),
+        ("Merger", "acme", 20),
+    ):
+        row = await create_row(
+            world.owner, jobs, name, level_rank=level, values={client["id"]: [made[owner]["id"]]}
+        )
+        await create_row(
+            world.owner, decisions, f"On {name}", level_rank=0, values={job["id"]: [row["id"]]}
+        )
+    await create_row(world.owner, decisions, "On nothing", level_rank=0)
+    here = {"property": listed["id"], "operator": "contains", "value": "this_page"}
+
+    async def shown(actor, page: str, **leaf) -> set[str]:
+        page_id = made[page]["id"]
+        return set(await titles(actor, decisions, filter={**here, **leaf}, page_id=page_id))
+
+    assert await shown(world.owner, "acme") == {"On Tool", "On Course", "On Merger"}
+    assert await shown(world.owner, "zulu") == {"On Audit"}
+    # A job the reader cannot read is no way to its client, nor is a client they cannot read.
+    assert await shown(world.viewer, "acme") == {"On Tool", "On Course"}
+    assert await shown(world.viewer, "secret") == set()
+    left = await shown(world.owner, "acme", operator="does_not_contain")
+    assert left == {"On Audit", "On nothing"}
+    assert await titles(world.owner, decisions, filter=here) == []
+
+
+async def test_text_that_reads_this_page_stays_text(world: World) -> None:
+    notes = await create_database(world.owner, world.general, "Notes", level_rank=0)
+    await create_row(world.owner, notes, "this_page", level_rank=0)
+    leaf = {"property": "title", "operator": "equals", "value": "this_page"}
+    assert await titles(world.owner, notes, filter=leaf) == ["this_page"]

@@ -417,23 +417,94 @@ def _leaves(node: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
     return [node]
 
 
-def names_this_page(node: Mapping[str, Any] | None) -> bool:
-    return any(leaf.get("value") == THIS_PAGE for leaf in _leaves(node))
+def _stands_for_page(leaf: Mapping[str, Any], schema: Schema) -> bool:
+    """Whether a condition looks for the page the view is shown in: one on a relation, or on a
+    rollup that lists a relation of the related rows (the company of the job of a decision)."""
+    if leaf.get("value") != THIS_PAGE:
+        return False
+    prop = schema.get(str(leaf.get("property")))
+    return prop is not None and (prop.type is T.RELATION or _relayed(prop, schema) is not None)
+
+
+def _relayed(prop: Property, schema: Schema) -> tuple[Property, uuid.UUID, str] | None:
+    """For a rollup that lists everything a property of the related rows holds: the relation it
+    follows, the related database and that property, which must be a relation too."""
+    config = prop.config
+    if (
+        prop.type is not T.ROLLUP
+        or config.get("function") not in ("show_original", "show_unique")
+        or config.get("filter")
+    ):
+        return None
+    relation = schema.get(str(config.get("relation_property_id")))
+    if relation is None or relation.type is not T.RELATION:
+        return None
+    try:
+        database_id = uuid.UUID(str(relation.config.get("database_id")))
+    except ValueError:
+        return None
+    return relation, database_id, str(config.get("target_property_id"))
 
 
 def refuse_this_page(node: Mapping[str, Any] | None) -> None:
     """For filters that are never shown in a page, such as those of rollups and automations."""
-    if names_this_page(node):
+    if any(leaf.get("value") == THIS_PAGE for leaf in _leaves(node)):
         raise invalid("Only the filter of a view can refer to the page it is shown in")
 
 
-def _on_page(node: Mapping[str, Any], page_id: uuid.UUID) -> dict[str, Any]:
+async def _on_page(
+    node: Mapping[str, Any], page_id: uuid.UUID, schema: Schema, computer: Computer
+) -> dict[str, Any]:
     """The filter with :data:`THIS_PAGE` replaced by the page, then checked for the reader like
-    any row a filter names."""
+    any row a filter names. A condition on a rollup becomes one on the relation it follows,
+    naming the related rows that hold the page."""
     for join in ("and", "or"):
         if join in node:
-            return {join: [_on_page(child, page_id) for child in node[join]]}
-    return {**node, "value": str(page_id)} if node.get("value") == THIS_PAGE else dict(node)
+            return {
+                join: [await _on_page(child, page_id, schema, computer) for child in node[join]]
+            }
+    if not _stands_for_page(node, schema):
+        return dict(node)
+    prop = schema.require(node["property"])
+    if prop.type is T.RELATION:
+        return {**node, "value": str(page_id)}
+    relayed = _relayed(prop, schema)
+    assert relayed is not None
+    relation, database_id, target_id = relayed
+    if node["operator"] in ("is_empty", "is_not_empty"):
+        return dict(node)
+    excludes = str(node["operator"]).startswith("does_not")
+    holders: list[uuid.UUID] = []
+    target = (await computer.schema(database_id)).get(target_id)
+    await computer.load_rows([page_id])
+    page = computer.rows.get(page_id)
+    if target is not None and target.type is T.RELATION and isinstance(page, RowData):
+        computer.consume(page)
+        holders = list(
+            await computer.session.scalars(
+                select(DatabaseRow.id)
+                .join(Page, Page.id == DatabaseRow.id)
+                .where(
+                    Page.parent_id == database_id,
+                    Page.trashed_at.is_(None),
+                    computer.reader.page_visible(
+                        Page.id, Page.project_id, Page.level_rank, Page.audience_id
+                    ),
+                    DatabaseRow.values.contains({target.id: [str(page_id)]}),
+                )
+                .order_by(DatabaseRow.id)
+            )
+        )
+    leaves = [
+        {
+            "property": relation.id,
+            "operator": "does_not_contain" if excludes else "contains",
+            "value": str(row_id),
+        }
+        # With nothing that holds the page, a condition no row meets (or, negated, every row).
+        for row_id in holders or [uuid.UUID(int=0)]
+    ]
+    return {"and" if excludes else "or": leaves}
 
 
 def _leaf_key(leaf: Mapping[str, Any]) -> str:
@@ -1260,12 +1331,12 @@ async def plan_for_reader(
                 filters.append(clean_filter(spec.filter, schema))
     tree = {"and": filters} if filters else None
     nowhere = False
-    if tree is not None and names_this_page(tree):
+    if tree is not None and any(_stands_for_page(leaf, schema) for leaf in _leaves(tree)):
         page_id = spec.page_id or (owner.id if owner is not None else None)
         if page_id is None:
             nowhere = True
         else:
-            tree = _on_page(tree, page_id)
+            tree = await _on_page(tree, page_id, schema, computer)
     sorts = []
     if not (suspended or spec.chart_only or spec.chart_bucket is not None):
         sorts = (

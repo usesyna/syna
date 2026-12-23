@@ -251,6 +251,8 @@
     "chooseOption": "Choose an option",
     "chooseRow": "Choose a row",
     "thisPage": "This page",
+    "valueKind": "Kind of value",
+    "text": "Text",
     "needsPage": "This view shows the rows related to the page it is in. Put it in the page of a related row, such as a client, to see them.",
     "choosePage": "Choose a page",
     "searchPages": "Search pages",

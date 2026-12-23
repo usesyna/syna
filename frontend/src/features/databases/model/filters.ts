@@ -279,6 +279,16 @@ export interface ShownIn {
   parentId: string | null
 }
 
+/** Whether a rollup lists what the related rows hold: it can lead from a row to this page. */
+export function listsRelated(prop: Property): boolean {
+  const config = prop.config as { function?: string; filter?: unknown }
+  return (
+    prop.type === 'rollup' &&
+    (config.function === 'show_original' || config.function === 'show_unique') &&
+    !config.filter
+  )
+}
+
 function relatesTo(prop: Property, page: ShownIn): boolean {
   return (prop.config as { database_id?: string }).database_id === page.parentId
 }
@@ -301,7 +311,8 @@ export function lacksThisPage(
   }
   if (node.value !== THIS_PAGE) return false
   const prop = properties.find((item) => item.id === node.property)
-  return !shownIn || !prop || !relatesTo(prop, shownIn)
+  if (prop && listsRelated(prop)) return !shownIn
+  return prop?.type === 'relation' && (!shownIn || !relatesTo(prop, shownIn))
 }
 
 /** The leaves joined by AND at the top of a filter: the conditions every row satisfies. */
