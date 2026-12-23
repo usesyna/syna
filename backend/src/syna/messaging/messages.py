@@ -99,6 +99,8 @@ from syna.messaging.references import (
 )
 from syna.messaging.schemas import (
     CallOut,
+    ConversationFileOut,
+    ConversationFilePage,
     ForwardedOut,
     IntegrationOut,
     LinkPreviewOut,
@@ -1725,6 +1727,54 @@ async def upload_attachment(
     session.add(MessageAttachment(conversation_id=conversation.id, attachment_id=attachment.id))
     await session.flush()
     return attachment
+
+
+async def list_files(
+    session: AsyncSession,
+    conversation: Conversation,
+    principal: Principal,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+) -> ConversationFilePage:
+    """The files posted in a conversation, in its timeline and in its threads, newest first."""
+    rows = (
+        await session.execute(
+            select(Message, Attachment, MessageAttachment)
+            .join(MessageAttachment, MessageAttachment.message_id == Message.id)
+            .join(Attachment, Attachment.id == MessageAttachment.attachment_id)
+            .where(
+                Message.conversation_id == conversation.id,
+                Message.deleted_at.is_(None),
+                Attachment.trashed_at.is_(None),
+                content_visible(principal),
+                *_for(principal),
+            )
+            .order_by(Message.seq.desc(), MessageAttachment.position)
+            .limit(limit + 1)
+            .offset(offset)
+        )
+    ).all()
+    return ConversationFilePage(
+        items=[
+            ConversationFileOut(
+                file=MessageAttachmentOut(
+                    id=attachment.id,
+                    file_name=attachment.file_name,
+                    content_type=attachment.content_type,
+                    size_bytes=attachment.size_bytes,
+                    transcript=posted.transcript,
+                    transcript_state=posted.transcript_state,
+                ),
+                message_id=message.id,
+                thread_root_id=message.thread_root_id,
+                author_id=message.author_id,
+                created_at=message.created_at,
+            )
+            for message, attachment, posted in rows[:limit]
+        ],
+        has_more=len(rows) > limit,
+    )
 
 
 def attachment_visible(user_id: uuid.UUID) -> ColumnElement[bool]:

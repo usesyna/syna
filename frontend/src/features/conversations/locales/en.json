@@ -820,5 +820,11 @@
     "close": "Got it",
     "option": "Welcome message",
     "optionHelp": "Shown once to each person who joins the channel from now on."
+  },
+  "files": {
+    "title": "Files",
+    "none": "No files in this conversation.",
+    "openMessage": "Go to the message",
+    "more": "Show more"
   }
 }

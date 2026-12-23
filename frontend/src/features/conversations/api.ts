@@ -1,5 +1,6 @@
 import {
   queryOptions,
+  useInfiniteQuery,
   useMutation,
   useQueries,
   useQuery,
@@ -61,6 +62,7 @@ export const conversationKeys = {
   timeline: (conversationId: string) => ['messaging', 'timeline', conversationId] as const,
   thread: (rootId: string) => ['messaging', 'thread', rootId] as const,
   pins: (conversationId: string) => ['messaging', 'pins', conversationId] as const,
+  files: (conversationId: string) => ['messaging', 'files', conversationId] as const,
   saved: (workspaceId: string) => ['messaging', 'saved', workspaceId] as const,
   revisions: (messageId: string) => ['messaging', 'revisions', messageId] as const,
   presence: (workspaceId: string) => ['messaging', 'presence', workspaceId] as const,
@@ -634,6 +636,28 @@ export function usePins(conversationId: string, enabled: boolean) {
       ),
     select: (messages: Message[]) => messages.filter(written),
     enabled,
+  })
+}
+
+const FILES_AT_ONCE = 50
+
+/** The files posted in a conversation, newest first. */
+export function useConversationFiles(conversationId: string) {
+  return useInfiniteQuery({
+    queryKey: conversationKeys.files(conversationId),
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      unwrap(
+        api.GET('/api/v1/conversations/{conversation_id}/files', {
+          params: {
+            path: { conversation_id: conversationId },
+            query: { limit: FILES_AT_ONCE, offset: pageParam },
+          },
+          signal,
+        }),
+      ),
+    getNextPageParam: (last, pages) => (last.has_more ? pages.length * FILES_AT_ONCE : undefined),
+    refetchOnMount: 'always',
   })
 }
 

@@ -820,5 +820,11 @@
     "close": "Ho letto",
     "option": "Messaggio di benvenuto",
     "optionHelp": "Lo vede una volta chi entra nel canale da adesso in poi."
+  },
+  "files": {
+    "title": "File",
+    "none": "Nessun file in questa conversazione.",
+    "openMessage": "Vai al messaggio",
+    "more": "Mostra altri"
   }
 }

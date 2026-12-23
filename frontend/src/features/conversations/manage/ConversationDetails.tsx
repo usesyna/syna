@@ -27,6 +27,7 @@ import { GuestTag } from '@/features/guests/GuestTag'
 import { InviteGuests } from '@/features/guests/InviteGuests'
 import { isAdminRole } from '@/api/hooks'
 import { ChannelIntegrations } from '@/features/bots/ChannelIntegrations'
+import { ConversationFiles } from './ConversationFiles'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
@@ -49,7 +50,7 @@ import { PresenceDot } from '../presence/PresenceDot'
 import { PersonName } from '@/features/account/status/PersonStatus'
 import { PeoplePicker } from './PeoplePicker'
 
-export type DetailsTab = 'about' | 'members' | 'notifications' | 'access' | 'integrations'
+export type DetailsTab = 'about' | 'members' | 'files' | 'notifications' | 'access' | 'integrations'
 
 interface DetailsProps {
   conversation: Conversation
@@ -91,6 +92,7 @@ export function ConversationDetails({
           <TabsList className="px-5">
             <TabsTrigger value="about">{t('details.about')}</TabsTrigger>
             <TabsTrigger value="members">{t('details.members')}</TabsTrigger>
+            <TabsTrigger value="files">{t('files.title')}</TabsTrigger>
             {channel && manage ? (
               <TabsTrigger value="access">{t('details.access')}</TabsTrigger>
             ) : null}
@@ -114,6 +116,9 @@ export function ConversationDetails({
             </TabsContent>
             <TabsContent value="members">
               <Members conversation={conversation} people={people} />
+            </TabsContent>
+            <TabsContent value="files">
+              <ConversationFiles conversation={conversation} people={people} onClose={onClose} />
             </TabsContent>
             {channel && manage ? (
               <TabsContent value="access">

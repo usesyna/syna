@@ -129,6 +129,7 @@ allow_guests(
     messages.post_message,
     messages.list_messages,
     messages.list_pinned_messages,
+    messages.list_conversation_files,
     messages.upload_message_attachment,
     messages.download_message_attachment,
     messages.get_message,

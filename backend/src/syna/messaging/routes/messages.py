@@ -19,6 +19,7 @@ from syna.messaging.access import (
 )
 from syna.messaging.models import Message
 from syna.messaging.schemas import (
+    ConversationFilePage,
     MessageAttachmentOut,
     MessageCreate,
     MessageForward,
@@ -141,6 +142,20 @@ async def list_pinned_messages(
     access: ConversationDep, principal: PrincipalDep, session: SessionDep
 ) -> list[MessageOut]:
     return await messages.list_pins(session, access.conversation, principal)
+
+
+@router.get("/conversations/{conversation_id}/files")
+async def list_conversation_files(
+    access: ConversationDep,
+    principal: PrincipalDep,
+    session: SessionDep,
+    limit: PageSize = 50,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+) -> ConversationFilePage:
+    """The files posted in a conversation, newest first."""
+    return await messages.list_files(
+        session, access.conversation, principal, limit=limit, offset=offset
+    )
 
 
 @router.post(

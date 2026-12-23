@@ -3097,6 +3097,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/conversations/{conversation_id}/files': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Conversation Files
+     * @description The files posted in a conversation, newest first.
+     */
+    get: operations['list_conversation_files']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/conversations/{conversation_id}/join': {
     parameters: {
       query?: never
@@ -16013,6 +16033,37 @@ export interface components {
       description: string
       /** Name */
       name: string
+    }
+    /**
+     * ConversationFileOut
+     * @description A file posted in a conversation, with the message that carries it.
+     */
+    ConversationFileOut: {
+      /** Author Id */
+      author_id: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      file: components['schemas']['MessageAttachmentOut']
+      /**
+       * Message Id
+       * Format: uuid
+       */
+      message_id: string
+      /** Thread Root Id */
+      thread_root_id: string | null
+    }
+    /** ConversationFilePage */
+    ConversationFilePage: {
+      /** Has More */
+      has_more: boolean
+      /**
+       * Items
+       * @description Newest first.
+       */
+      items: components['schemas']['ConversationFileOut'][]
     }
     /**
      * ConversationKind
@@ -41603,6 +41654,58 @@ export interface operations {
       }
       /** @description Too many attempts: retry after `params.retry_after` seconds. */
       429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_conversation_files: {
+    parameters: {
+      query?: {
+        limit?: number
+        offset?: number
+      }
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ConversationFilePage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
         headers: {
           [name: string]: unknown
         }

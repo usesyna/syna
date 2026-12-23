@@ -424,6 +424,7 @@ INTERNAL_TOOLS = {
     "list_mentions",
     "list_my_threads",
     "list_pinned_messages",
+    "list_conversation_files",
     "list_saved_messages",
 }
 

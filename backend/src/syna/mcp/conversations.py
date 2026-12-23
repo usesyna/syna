@@ -1612,6 +1612,57 @@ async def list_pinned_messages(call: Call, args: ConversationRef) -> Outcome:
     )
 
 
+class ListConversationFiles(Arguments):
+    conversation_id: Id
+    limit: int = Field(default=20, ge=1, le=50)
+    offset: int = Field(default=0, ge=0, le=10_000, description="Skip this many, to go back.")
+
+
+@tool(
+    "list_conversation_files",
+    ListConversationFiles,
+    target="conversation",
+    conversations=True,
+    description=(
+        "The files posted in a conversation you can read, newest first, each with its message "
+        "and, for a recording, what is said in it."
+    ),
+)
+async def list_conversation_files(call: Call, args: ListConversationFiles) -> Outcome:
+    access = await require_access(call.session, call.principal, args.conversation_id)
+    page = await messages.list_files(
+        call.session, access.conversation, call.principal, limit=args.limit, offset=args.offset
+    )
+    people = await _people(call, {item.author_id for item in page.items if item.author_id})
+    files = [
+        {
+            **item.file.model_dump(),
+            "message_id": item.message_id,
+            "thread_root_id": item.thread_root_id,
+            "author": people.get(item.author_id) if item.author_id else None,
+            "created_at": item.created_at,
+            "untrusted": True,
+        }
+        for item in page.items
+    ]
+    await still_authorized(call)
+    lines = [
+        f"{_one_line(file['file_name'])} [{file['content_type']}, {file['size_bytes']} bytes] "
+        f"message_id={file['message_id']}"
+        for file in files
+    ]
+    if page.has_more:
+        lines.append(f"More: call again with offset={args.offset + args.limit}")
+    return Outcome(
+        {
+            "conversation_id": access.conversation.id,
+            "files": files,
+            "has_more": page.has_more,
+        },
+        "\n".join(["Files:", *lines]) if files else "No file here.",
+    )
+
+
 class ListSavedMessages(Arguments):
     workspace_id: Id
     limit: int = Field(default=20, ge=1, le=50)

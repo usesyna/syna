@@ -325,6 +325,21 @@ class MessageAttachmentOut(BaseModel):
     )
 
 
+class ConversationFileOut(BaseModel):
+    """A file posted in a conversation, with the message that carries it."""
+
+    file: MessageAttachmentOut
+    message_id: uuid.UUID
+    thread_root_id: uuid.UUID | None
+    author_id: uuid.UUID | None
+    created_at: datetime
+
+
+class ConversationFilePage(BaseModel):
+    items: list[ConversationFileOut] = Field(description="Newest first.")
+    has_more: bool
+
+
 class MessageOut(BaseModel):
     id: uuid.UUID
     from_global: bool = False
