@@ -1546,7 +1546,8 @@ class UpdateRow(Arguments):
         "you read, pass version as base_version next. Without base_version the values given "
         "are written over the row as it is, which suits properties nobody else edits. A new "
         "title, given as title or as the title property, always needs base_version. Its body "
-        "is changed with update_page."
+        "is changed with update_page. When the database has a dependency, a new date can move "
+        "the rows that wait for this one: they are in related_rows too."
     ),
 )
 async def update_row(call: Call, args: UpdateRow) -> Outcome:
@@ -1665,6 +1666,7 @@ async def update_rows(call: Call, args: UpdateRows) -> Outcome:
             values=values,
             title=entry.title,
             related=related,
+            batch=row_ids,
         )
         await _audit_write(
             call,
@@ -1941,7 +1943,10 @@ CONFIG_HELP = (
     '{"format", "precision", "show_as" (number, bar or ring), "target" (the number that fills '
     'the bar or ring, 100 without it)}; date: {"date_format", "time_format"}; relation: '
     '{"database_id", "two_way", "related_property_name", "single" (true: one related row at '
-    'most)}; rollup: {"relation_property_id", '
+    'most), "dependency" (on a relation of a database with itself, for the rows a row waits '
+    "for: none, arrows, overlap to move a row that would start too early, or gap to keep the "
+    'distance), "dependency_date" (the date property that moves)}; rollup: '
+    '{"relation_property_id", '
     '"target_property_id" (ids or names), "function", optional "filter"}; rollup and formula '
     'also take "show_as" and "target" when they give a number; ' + ROLLUP_HELP + " Formula: "
     '{"expression"}, see the formula language in add_property; unique_id: '
@@ -1957,6 +1962,8 @@ async def _config(
     """A configuration with the properties of a rollup named by id; the service checks it."""
     config = dict(config)
     check_config_keys(kind, config)
+    if kind is T.RELATION and isinstance(config.get("dependency_date"), str):
+        config["dependency_date"] = _property_id(schema, config["dependency_date"])
     if kind is not T.ROLLUP or not isinstance(config.get("relation_property_id"), str):
         return config
     config["relation_property_id"] = _property_id(schema, config["relation_property_id"])

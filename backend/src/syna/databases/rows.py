@@ -50,7 +50,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import change_history, events, limits, permissions, realtime
 from syna.audiences.service import list_audience_members
-from syna.databases import formula, row_access
+from syna.databases import formula, row_access, shifting
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -1202,6 +1202,8 @@ async def update_row(
     base_schema_version: int | None = None,
     file_upload: tuple[str, Callable[[], Awaitable[uuid.UUID]]] | None = None,
     related: dict[uuid.UUID, int] | None = None,
+    shift: bool = True,
+    batch: Collection[uuid.UUID] = (),
 ) -> DatabaseRowRevision:
     """Change values, the title or the icon of a row; returns the previous revision.
 
@@ -1209,6 +1211,9 @@ async def update_row(
     that version. Values are keyed by property id (or exact name); ``None``
     empties a value. A file upload runs after locking and validating the destination cell.
     The rows a two-way relation changes are noted in ``related`` when given.
+
+    A new date moves the rows that wait for this one, as their dependency says, unless
+    ``shift`` is off; the rows of the same ``batch`` go where the batch puts them.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
     if found.page.trashed_at is not None:
@@ -1299,7 +1304,33 @@ async def update_row(
         audit=False,
     )
     await _announce(session, "database_row.updated", [row.id])
+    if shift:
+        await _shift_following(
+            session, principal, found.database_id, schema, row.id, before, after, batch, related
+        )
     return previous
+
+
+async def _shift_following(
+    session: AsyncSession,
+    principal: Principal,
+    database_id: uuid.UUID,
+    schema: Schema,
+    row_id: uuid.UUID,
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+    batch: Collection[uuid.UUID],
+    related: dict[uuid.UUID, int] | None,
+) -> None:
+    """Move the dates of the rows that wait for a row whose date changed."""
+    moves = await shifting.following_dates(
+        session, Reader(principal), database_id, schema, row_id, before, after, staying=batch
+    )
+    for following_id, values in moves.items():
+        following = await get_row(session, principal, following_id, Role.EDITOR)
+        if related is not None:
+            related.setdefault(following_id, following.row.version)
+        await update_row(session, principal, following, values=values, shift=False)
 
 
 async def row_neighbours(session: AsyncSession, found: RowAccess) -> DatabaseRowMove:
@@ -1676,6 +1707,19 @@ async def bulk_update(
         },
     )
     await _announce(session, "database_row.updated", changed)
+    for row_id in changed:
+        key = str(row_id)
+        await _shift_following(
+            session,
+            principal,
+            database.id,
+            schema,
+            row_id,
+            previous_values[key],
+            next_values[key],
+            row_ids,
+            None,
+        )
     return changed
 
 

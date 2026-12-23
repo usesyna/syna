@@ -322,7 +322,11 @@ async def apply(
     transitions = {}
     for row_id, values in existing.items():
         transitions[row_id] = await rows.update_row(
-            session, database.principal, snapshots[row_id].access, values=values
+            session,
+            database.principal,
+            snapshots[row_id].access,
+            values=values,
+            batch=existing.keys(),
         )
 
     previous_placement = None

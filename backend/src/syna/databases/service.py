@@ -372,6 +372,28 @@ ROLLUP_TARGETS = {
 }
 
 
+def _check_dependency(
+    database_id: uuid.UUID,
+    target_id: uuid.UUID,
+    schema: Schema,
+    prop: Property,
+    config: dict[str, Any],
+) -> None:
+    """A dependency links the rows of one database, once, and moves one of its dates."""
+    if target_id != database_id:
+        raise invalid("A dependency is a relation of a database with itself")
+    if any(other.id != prop.id and other.config.get("dependency") for other in schema.active):
+        raise invalid("A database can have only one dependency")
+    chosen = config.get("dependency_date")
+    if chosen is None:
+        when = next((other for other in schema.active if other.type is T.DATE), None)
+    else:
+        when = schema.get(str(chosen))
+    if when is None or when.type is not T.DATE:
+        raise invalid("A dependency needs a date property of this database")
+    config["dependency_date"] = when.id
+
+
 async def _complete_config(
     session: AsyncSession,
     principal: Principal,
@@ -406,6 +428,8 @@ async def _complete_config(
             if not same_workspace:
                 raise invalid("A relation stays inside its workspace")
         cleaned["database_id"] = str(target_uuid)
+        if "dependency" in cleaned:
+            _check_dependency(found.id, target_uuid, schema, prop, cleaned)
     elif prop.type is T.ROLLUP:
         relation = schema.get(str(cleaned.get("relation_property_id")))
         if relation is None or relation.type is not T.RELATION:

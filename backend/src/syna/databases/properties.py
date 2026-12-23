@@ -108,6 +108,8 @@ NUMBER_FORMATS = (
 )
 # How a number is drawn: as text, or against a target as a bar or a ring.
 NUMBER_LOOKS = ("number", "bar", "ring")
+# What a relation between the rows of one database does to the dates: see ``shifting``.
+DEPENDENCIES = ("arrows", "overlap", "gap")
 STATUS_GROUPS = ("to_do", "in_progress", "complete")
 ROLLUP_FUNCTIONS = (
     "count",
@@ -300,7 +302,15 @@ CONFIG_KEYS: dict[PropertyType, frozenset[str]] = {
     T.BUTTON: frozenset({"label"}),
     T.FORMULA: frozenset({"expression", "show_as", "target"}),
     T.RELATION: frozenset(
-        {"database_id", "two_way", "single", "related_property_id", "related_property_name"}
+        {
+            "database_id",
+            "two_way",
+            "single",
+            "related_property_id",
+            "related_property_name",
+            "dependency",
+            "dependency_date",
+        }
     ),
     T.ROLLUP: frozenset(
         {
@@ -335,6 +345,19 @@ def _number_look(config: Mapping[str, Any], before: Mapping[str, Any]) -> dict[s
     if isinstance(target, bool) or not isinstance(target, int | float) or not 0 < target <= 1e15:
         raise invalid("target is the number, above zero, that fills the bar or the ring")
     return {"show_as": look, "target": target}
+
+
+def _dependency(config: Mapping[str, Any], before: Mapping[str, Any]) -> dict[str, Any]:
+    """Whether a relation says which rows a row waits for, and what moves with them."""
+    mode = config.get("dependency", before.get("dependency"))
+    if mode is None or mode == "none":
+        return {}
+    if mode not in DEPENDENCIES:
+        raise invalid(f"dependency is none, {', '.join(DEPENDENCIES)}")
+    return {
+        "dependency": mode,
+        "dependency_date": config.get("dependency_date", before.get("dependency_date")),
+    }
 
 
 def clean_config(
@@ -415,6 +438,7 @@ def clean_config(
             "related_property_id": before.get("related_property_id"),
             # One related row at most. Rows that had more keep them until they are changed.
             **({"single": True} if config.get("single", before.get("single")) else {}),
+            **_dependency(config, before),
         }
     if kind is T.ROLLUP:
         function = config.get("function", before.get("function", "count"))
