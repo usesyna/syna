@@ -199,6 +199,7 @@ export function useMessageActions(
         author_kind: 'person',
         integration: null,
         call: null,
+        poll: null,
         link_previews: [],
         body,
         mentions: mentionsOf(body),

@@ -29,7 +29,7 @@ name of a channel or the title of a page its readers may not see.
 
 import enum
 import uuid
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -85,6 +85,7 @@ from syna.messaging.models import (
     MessageReminder,
     MessageRevision,
     MessageRow,
+    MessageVote,
     Notification,
     SavedMessage,
     ThreadFollower,
@@ -108,6 +109,8 @@ from syna.messaging.schemas import (
     MessageAttachmentOut,
     MessageOut,
     MessagePage,
+    PollOptionOut,
+    PollOut,
     ReactionOut,
     RevisionOut,
     SavedMessageOut,
@@ -461,6 +464,7 @@ def message_out(
     hidden: bool = False,
     from_global: bool = False,
     row_ids: Sequence[uuid.UUID] = (),
+    votes: Mapping[int, list[uuid.UUID]] | None = None,
 ) -> MessageOut:
     """``hidden``: an answer of the assistant withheld from the reader (:func:`withheld`)."""
     deleted = message.deleted_at is not None
@@ -484,6 +488,16 @@ def message_out(
         else None,
         forwarded=ForwardedOut(message_id=message.forwarded_from_id, **message.forwarded)
         if message.forwarded and not deleted
+        else None,
+        poll=PollOut(
+            options=[
+                PollOptionOut(text=text, user_ids=(votes or {}).get(option, []))
+                for option, text in enumerate(message.poll["options"])
+            ],
+            multiple=message.poll["multiple"],
+            closed_at=message.poll["closed_at"],
+        )
+        if message.poll and not deleted
         else None,
         row_ids=[] if deleted else list(row_ids),
         body=None if deleted else "" if hidden else message.body,
@@ -631,6 +645,14 @@ async def serialize(
             )
             attachments.setdefault(row.message_id, []).append(shown)
         made = await _rows_of(session, ids, reader)
+    votes: dict[uuid.UUID, dict[int, list[uuid.UUID]]] = {}
+    if polls := [message.id for message in messages if message.poll]:
+        for message_id, option, user_id in await session.execute(
+            select(MessageVote.message_id, MessageVote.option, MessageVote.user_id)
+            .where(MessageVote.message_id.in_(polls))
+            .order_by(MessageVote.created_at, MessageVote.id)
+        ):
+            votes.setdefault(message_id, {}).setdefault(option, []).append(user_id)
     results = [
         message_out(
             message,
@@ -640,6 +662,7 @@ async def serialize(
             hidden=message.id in hidden,
             from_global=message.id in merged,
             row_ids=made.get(message.id, ()),
+            votes=votes.get(message.id),
         )
         for message in messages
     ]
@@ -1183,6 +1206,7 @@ async def create_message(
     readers: Collection[uuid.UUID] | None = None,
     call: dict[str, str] | None = None,
     forwarded: Forwarded | None = None,
+    poll: dict[str, Any] | None = None,
 ) -> Message:
     """Add a message to a conversation on behalf of ``author_id``.
 
@@ -1219,6 +1243,7 @@ async def create_message(
         system_event={"event": "call.started", **call} if call else None,
         forwarded_from_id=forwarded.message_id if forwarded else None,
         forwarded=forwarded.quote if forwarded else None,
+        poll=poll,
         body=body,
         mentions=await _mentions(session, conversation, body),
         thread_root_id=root.id if root is not None else None,
@@ -1289,6 +1314,7 @@ async def post_message(
     posted_in_messages: bool = False,
     admitted: bool = False,
     forwarded: Forwarded | None = None,
+    poll: dict[str, Any] | None = None,
 ) -> Message:
     """Post as the caller. Posting in a public channel joins it; a bot never joins.
 
@@ -1324,6 +1350,7 @@ async def post_message(
         wakes_assistant=wakes_assistant,
         call=call,
         forwarded=forwarded,
+        poll=poll,
         integration={"posted_in_messages": True} if posted_in_messages else None,
     )
     if joining and access.member is not None:
@@ -1351,6 +1378,9 @@ async def edit_message(
         raise ApiError(
             status.HTTP_409_CONFLICT, "message.not_editable", "A call message can't be edited"
         )
+    if message.poll is not None:
+        # Who voted answered the question as it was.
+        raise ApiError(status.HTTP_409_CONFLICT, "poll.not_editable", "A poll can't be edited")
     body = body.strip()
     if message.author_kind is AuthorKind.BOT:
         body = without_broadcasts(body)
@@ -1444,13 +1474,21 @@ async def remove_content(
     message.link_previews = []
     message.forwarded = None
     message.forwarded_from_id = None
+    message.poll = None
     if message.author_kind is not AuthorKind.SYSTEM:
         # The link of a call goes with the text.
         message.system_event = None
     message.pinned_at = None
     message.pinned_by_id = None
     await session.flush()
-    for table in (MessageRevision, MessageReaction, Notification, SavedMessage, MessageReminder):
+    for table in (
+        MessageRevision,
+        MessageReaction,
+        MessageVote,
+        Notification,
+        SavedMessage,
+        MessageReminder,
+    ):
         await session.execute(delete(table).where(table.message_id == message.id))
     await notifications.forget_reminder(session, conversation.id, message.id)
     # The quotes of it in other conversations lose their text too.
@@ -1567,6 +1605,82 @@ async def set_reaction(
             },
             about=message,
         )
+
+
+# --- Polls ------------------------------------------------------------------
+
+
+async def post_poll(
+    session: AsyncSession,
+    access: ConversationAccess,
+    *,
+    question: str,
+    options: Sequence[str],
+    multiple: bool = False,
+    thread_root_id: uuid.UUID | None = None,
+) -> Message:
+    return await post_message(
+        session,
+        access,
+        body=question,
+        thread_root_id=thread_root_id,
+        poll={"options": list(options), "multiple": multiple, "closed_at": None},
+    )
+
+
+async def _open_poll(
+    session: AsyncSession, access: ConversationAccess, message: Message
+) -> dict[str, Any]:
+    """The poll of a message, under its lock: votes and closing follow one another."""
+    await require_live_direct_participants(session, access.conversation)
+    await _lock(session, message)
+    _require_live(message)
+    _require_writable(access.conversation)
+    if message.poll is None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "poll.not_found", "This message is not a poll")
+    if message.poll["closed_at"] is not None:
+        raise ApiError(status.HTTP_409_CONFLICT, "poll.closed", "This poll is closed")
+    return message.poll
+
+
+async def vote(
+    session: AsyncSession, access: ConversationAccess, message: Message, options: Collection[int]
+) -> None:
+    """Replace what the caller chose in a poll. No option takes the vote back."""
+    poll = await _open_poll(session, access, message)
+    chosen = set(options)
+    if not chosen <= set(range(len(poll["options"]))) or (len(chosen) > 1 and not poll["multiple"]):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "poll.invalid_choice",
+            "Choose among the options of the poll, only one unless it allows several",
+        )
+    mine = (MessageVote.message_id == message.id, MessageVote.user_id == access.user_id)
+    before = set(await session.scalars(select(MessageVote.option).where(*mine)))
+    if chosen == before:
+        return
+    if gone := before - chosen:
+        await session.execute(delete(MessageVote).where(*mine, MessageVote.option.in_(gone)))
+    session.add_all(
+        MessageVote(message_id=message.id, user_id=access.user_id, option=option)
+        for option in sorted(chosen - before)
+    )
+    await session.flush()
+    await publish_update(session, access.conversation, message)
+
+
+async def close_poll(session: AsyncSession, access: ConversationAccess, message: Message) -> None:
+    """No more votes: its author, or a manager of the channel."""
+    poll = await _open_poll(session, access, message)
+    if message.author_id != access.user_id and not access.can_manage:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "poll.close_not_allowed",
+            "Only its author or a channel manager can close a poll",
+        )
+    message.poll = {**poll, "closed_at": datetime.now(UTC).isoformat()}
+    await session.flush()
+    await publish_update(session, access.conversation, message)
 
 
 # --- Pins -------------------------------------------------------------------

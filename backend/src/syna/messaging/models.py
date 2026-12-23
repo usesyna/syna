@@ -311,6 +311,9 @@ class Message(Base):
         ForeignKey("messages.id", ondelete="SET NULL"), index=True
     )
     forwarded: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # A poll: the body is its question, {"options": [text], "multiple", "closed_at"}. An
+    # option is known by its position (``MessageVote``).
+    poll: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # No stemming: conversations mix languages.
     search: Mapped[Any] = mapped_column(
         TSVECTOR, Computed("to_tsvector('simple', body)", persisted=True)
@@ -341,6 +344,17 @@ class MessageReaction(Base):
     custom_emoji_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("custom_emoji.id", ondelete="SET NULL")
     )
+
+
+class MessageVote(Base):
+    """An option of a poll somebody chose."""
+
+    __tablename__ = "message_votes"
+    __table_args__ = (UniqueConstraint("message_id", "user_id", "option"),)
+
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    option: Mapped[int] = mapped_column(Integer)
 
 
 class MessageAttachment(Base):

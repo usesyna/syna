@@ -827,5 +827,26 @@
     "none": "Nessun file in questa conversazione.",
     "openMessage": "Vai al messaggio",
     "more": "Mostra altri"
+  },
+  "poll": {
+    "new": "Nuovo sondaggio",
+    "question": "Domanda",
+    "options": "Opzioni",
+    "optionNumber": "Opzione {{number}}",
+    "removeOption": "Togli l'opzione {{number}}",
+    "addOption": "Aggiungi opzione",
+    "repeated": "Due opzioni sono uguali.",
+    "allowSeveral": "Si possono scegliere più opzioni",
+    "visible": "Tutti nella conversazione vedono chi ha scelto cosa.",
+    "post": "Pubblica",
+    "option_one": "{{text}}, {{count}} voto",
+    "option_other": "{{text}}, {{count}} voti",
+    "voters_one": "Ha votato {{count}} persona",
+    "voters_other": "Hanno votato {{count}} persone",
+    "voters_zero": "Nessun voto",
+    "several": "Più scelte possibili",
+    "close": "Chiudi il sondaggio",
+    "closed": "Chiuso",
+    "failed": "Il sondaggio non è stato aggiornato"
   }
 }

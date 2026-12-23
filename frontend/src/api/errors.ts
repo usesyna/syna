@@ -20,6 +20,8 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.private_files': 'pagePrivateFiles',
   'page.cover_unsupported': 'pageCoverUnsupported',
   'page.locked': 'pageLocked',
+  'poll.not_editable': 'pollNotEditable',
+  'poll.closed': 'pollClosed',
   'conversation.managers_post': 'conversationManagersPost',
   'page.private_owner': 'pagePrivateOwner',
   'page.private_author': 'pagePrivateAuthor',
@@ -147,6 +149,8 @@ type ErrorKey =
   | 'pagePrivateFiles'
   | 'pageCoverUnsupported'
   | 'pageLocked'
+  | 'pollNotEditable'
+  | 'pollClosed'
   | 'conversationManagersPost'
   | 'pagePrivate'
   | 'network'

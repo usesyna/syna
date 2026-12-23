@@ -79,6 +79,8 @@ from syna.messaging.schemas import (
     Description,
     Emoji,
     MessageOut,
+    PollOptions,
+    PollQuestion,
     ReferenceOut,
     Topic,
     Welcome,
@@ -158,6 +160,25 @@ def _message(
             if message.forwarded
             else {}
         ),
+        **(
+            {
+                "poll": {
+                    "options": [
+                        {
+                            "option": position,
+                            "text": option.text,
+                            "votes": len(option.user_ids),
+                            "mine": me in option.user_ids,
+                        }
+                        for position, option in enumerate(message.poll.options)
+                    ],
+                    "multiple": message.poll.multiple,
+                    "closed": message.poll.closed_at is not None,
+                }
+            }
+            if message.poll
+            else {}
+        ),
         **({"row_ids": message.row_ids} if message.row_ids else {}),
         "untrusted": True,
     }
@@ -184,6 +205,13 @@ def _message_line(message: Json, where: bool = False) -> str:
     if quoted := message.get("forwarded"):
         original = " ".join((quoted["text"] or "(deleted)").split())
         text = f"{text} [forwarded from {quoted['author']}: {original}]".strip()
+    if poll := message.get("poll"):
+        options = ", ".join(
+            f"{option['option']}: {_one_line(option['text'])} {option['votes']}"
+            + ("*" if option["mine"] else "")
+            for option in poll["options"]
+        )
+        text = f"{text} [{'closed poll' if poll['closed'] else 'poll'}: {options}]"
     if message["deleted"]:
         text = "(deleted)"
     elif message["withheld"]:
@@ -871,6 +899,83 @@ async def react_to_message(call: Call, args: ReactToMessage) -> Outcome:
     shown = await _one(call, message)
     verb = "Removed your reaction from" if args.remove else "Reacted to"
     return Outcome({"message": shown}, f"{verb}: {_message_line(shown)}")
+
+
+class CreatePoll(Arguments):
+    conversation_id: Id
+    question: PollQuestion
+    options: PollOptions = Field(description="From 2 to 10 different answers.")
+    multiple: bool = Field(default=False, description="Each person may choose several.")
+    thread_root_id: Id | None = Field(default=None, description="Ask in this thread.")
+
+
+@tool(
+    "create_poll",
+    CreatePoll,
+    target="conversation",
+    writes=True,
+    conversations=True,
+    replay={"message": {"id": "message", "conversation_id": "conversation"}},
+    description="Post a poll in a conversation, as yourself. Everyone in it sees who chose what.",
+)
+async def create_poll(call: Call, args: CreatePoll) -> Outcome:
+    access = await _locked_access(call, args.conversation_id)
+    message = await messages.post_poll(
+        call.session,
+        access,
+        question=args.question,
+        options=args.options,
+        multiple=args.multiple,
+        thread_root_id=args.thread_root_id,
+    )
+    await _audit(call, access.conversation, message_id=message.id)
+    posted = await _one(call, message)
+    return Outcome({"message": posted}, f"Posted: {_message_line(posted)}")
+
+
+class VoteInPoll(Arguments):
+    message_id: Id
+    options: list[int] = Field(
+        max_length=10,
+        description="Every option you choose, by its number in the poll: they replace your "
+        "earlier choice, and an empty list takes your vote back.",
+    )
+
+
+@tool(
+    "vote_in_poll",
+    VoteInPoll,
+    target="message",
+    writes=True,
+    conversations=True,
+    description="Vote in a poll as yourself.",
+)
+async def vote_in_poll(call: Call, args: VoteInPoll) -> Outcome:
+    message, access = await _locked_message(call, args.message_id)
+    await messages.vote(call.session, access, message, args.options)
+    await _audit(call, access.conversation, message_id=message.id)
+    shown = await _one(call, message)
+    return Outcome({"message": shown}, f"Voted: {_message_line(shown)}")
+
+
+class ClosePoll(Arguments):
+    message_id: Id
+
+
+@tool(
+    "close_poll",
+    ClosePoll,
+    target="message",
+    writes=True,
+    conversations=True,
+    description="Close a poll you posted, or one in a channel you manage: no more votes.",
+)
+async def close_poll(call: Call, args: ClosePoll) -> Outcome:
+    message, access = await _locked_message(call, args.message_id)
+    await messages.close_poll(call.session, access, message)
+    await _audit(call, access.conversation, message_id=message.id)
+    shown = await _one(call, message)
+    return Outcome({"message": shown}, f"Closed: {_message_line(shown)}")
 
 
 class PinMessage(Arguments):

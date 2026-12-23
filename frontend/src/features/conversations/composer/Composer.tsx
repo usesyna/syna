@@ -9,7 +9,7 @@ import {
   FormattingToolbarController,
   useCreateBlockNote,
 } from '@blocknote/react'
-import { ArrowUp, AtSign, Paperclip, Smile, TriangleAlert } from 'lucide-react'
+import { ArrowUp, ChartBar, AtSign, Paperclip, Smile, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -29,6 +29,7 @@ import type { Attachment, Conversation } from '../api'
 import type { Readable } from '../audience'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import type { PeopleDirectory } from '../people'
+import { PollDialog } from './PollDialog'
 import { PendingFiles } from './PendingFiles'
 import {
   draftKey,
@@ -191,6 +192,7 @@ function ComposerEditor({
   const [mentioned, setMentioned] = useState(() => mentionedUsers(startBlocks(editing, saved)))
   const [broadcast, setBroadcast] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const [asking, setAsking] = useState(false)
   const [pendingSend, setPendingSend] = useState<'send' | 'schedule' | null>(null)
   const pendingSendRef = useRef<typeof pendingSend>(null)
   const locked = pendingSend === 'send'
@@ -661,6 +663,20 @@ function ComposerEditor({
         >
           <IconButton label={t('composer.emojiButton')} icon={<Smile aria-hidden />} />
         </EmojiPicker>
+        {editing ? null : (
+          <IconButton
+            label={t('poll.new')}
+            icon={<ChartBar aria-hidden />}
+            onClick={() => setAsking(true)}
+          />
+        )}
+        {asking ? (
+          <PollDialog
+            conversation={conversation}
+            rootId={rootId}
+            onClose={() => setAsking(false)}
+          />
+        ) : null}
         {rootId && !editing && !(conversation.managers_post && !conversation.can_manage) ? (
           <Checkbox
             checked={broadcast}

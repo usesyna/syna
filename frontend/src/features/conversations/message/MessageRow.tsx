@@ -62,6 +62,7 @@ import { LinkPreviews } from './LinkPreviews'
 import { MakeRowDialog } from './MakeRowDialog'
 import { MessageBody } from './MessageBody'
 import { MessageRows } from './MessageRows'
+import { Poll } from './Poll'
 import { Reactions } from './Reactions'
 import { ReminderDialog } from './ReminderDialog'
 import { SystemLine } from './SystemLine'
@@ -169,7 +170,7 @@ function MessageRowContent({
   const time = formatTime(message.created_at, i18n.language)
   const canAct = !outgoing && !deleted && !context.readOnly
   // A call message has no text of its own to edit or copy.
-  const editable = mine && !message.call
+  const editable = mine && !message.call && !message.poll
   // Neither a call nor an answer written from sources each reader is checked for.
   // A guest takes nothing out of the conversations they were added to.
   const takeable =
@@ -503,6 +504,14 @@ function MessageRowContent({
                 )}
                 {message.edited_at ? <EditedMark message={message} /> : null}
               </div>
+            ) : null}
+            {message.poll ? (
+              <Poll
+                message={message}
+                people={people}
+                canVote={canAct && !archived}
+                canClose={canAct && !archived && (mine || Boolean(conversation.can_manage))}
+              />
             ) : null}
             {message.forwarded ? <ForwardedQuote quote={message.forwarded} me={people.me} /> : null}
             <LinkPreviews

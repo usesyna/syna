@@ -827,5 +827,26 @@
     "none": "No files in this conversation.",
     "openMessage": "Go to the message",
     "more": "Show more"
+  },
+  "poll": {
+    "new": "New poll",
+    "question": "Question",
+    "options": "Options",
+    "optionNumber": "Option {{number}}",
+    "removeOption": "Remove option {{number}}",
+    "addOption": "Add an option",
+    "repeated": "Two options are the same.",
+    "allowSeveral": "People can choose several options",
+    "visible": "Everyone in the conversation sees who chose what.",
+    "post": "Post",
+    "option_one": "{{text}}, {{count}} vote",
+    "option_other": "{{text}}, {{count}} votes",
+    "voters_one": "{{count}} person voted",
+    "voters_other": "{{count}} people voted",
+    "voters_zero": "No votes yet",
+    "several": "Several choices allowed",
+    "close": "Close the poll",
+    "closed": "Closed",
+    "failed": "The poll was not updated"
   }
 }

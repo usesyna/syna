@@ -39,6 +39,7 @@ function message(seq: number, overrides: Partial<Message> = {}): Message {
     reply_user_ids: [],
     last_reply_at: null,
     reactions: [],
+    poll: null,
     attachments: [],
     created_at: `2026-11-17T09:${String(seq).padStart(2, '0')}:00Z`,
     edited_at: null,

@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from syna.memory.access import ReferenceState
 from syna.messaging.models import (
@@ -325,6 +325,49 @@ class MessageAttachmentOut(BaseModel):
     )
 
 
+PollOption = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+PollQuestion = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+]
+
+
+def _no_repeated_option(options: list[str]) -> list[str]:
+    if len({option.casefold() for option in options}) < len(options):
+        raise ValueError("Two options are the same")
+    return options
+
+
+PollOptions = Annotated[
+    list[PollOption], Field(min_length=2, max_length=10), AfterValidator(_no_repeated_option)
+]
+
+
+class PollCreate(BaseModel):
+    question: PollQuestion
+    options: PollOptions
+    multiple: bool = Field(default=False, description="Each person may choose several options.")
+    thread_root_id: uuid.UUID | None = None
+
+
+class PollVote(BaseModel):
+    options: list[int] = Field(
+        max_length=10,
+        description="The positions of every option the caller chooses, from 0: they replace the "
+        "earlier choice. Empty takes the vote back.",
+    )
+
+
+class PollOptionOut(BaseModel):
+    text: str
+    user_ids: list[uuid.UUID] = Field(description="Who chose it.")
+
+
+class PollOut(BaseModel):
+    options: list[PollOptionOut]
+    multiple: bool
+    closed_at: datetime | None
+
+
 class ConversationFileOut(BaseModel):
     """A file posted in a conversation, with the message that carries it."""
 
@@ -370,6 +413,7 @@ class MessageOut(BaseModel):
     forwarded: ForwardedOut | None = Field(
         default=None, description="Set on a forwarded message: what it quotes."
     )
+    poll: PollOut | None = Field(default=None, description="Set on a poll: `body` is its question.")
     row_ids: list[uuid.UUID] = Field(
         default=[], description="The database rows made from this message."
     )

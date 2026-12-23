@@ -3249,6 +3249,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/conversations/{conversation_id}/polls': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Post Poll
+     * @description Ask the conversation to choose among some options.
+     */
+    post: operations['post_poll']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/conversations/{conversation_id}/preferences': {
     parameters: {
       query?: never
@@ -6593,6 +6613,23 @@ export interface paths {
     patch: operations['edit_message']
     trace?: never
   }
+  '/api/v1/messages/{message_id}/close-poll': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Close Poll */
+    post: operations['close_poll']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/messages/{message_id}/follow': {
     parameters: {
       query?: never
@@ -6808,6 +6845,26 @@ export interface paths {
      */
     get: operations['get_thread']
     put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/messages/{message_id}/vote': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Vote In Poll
+     * @description Choose in a poll, in place of what the caller chose before.
+     */
+    put: operations['vote_in_poll']
     post?: never
     delete?: never
     options?: never
@@ -21755,6 +21812,8 @@ export interface components {
       pinned_at: string | null
       /** Pinned By Id */
       pinned_by_id: string | null
+      /** @description Set on a poll: `body` is its question. */
+      poll: components['schemas']['PollOut'] | null
       /** Reactions */
       reactions: components['schemas']['ReactionOut'][]
       /** Reply Count */
@@ -23788,6 +23847,47 @@ export interface components {
     PersonalMemoryUpdate: {
       /** Text */
       text: string
+    }
+    /** PollCreate */
+    PollCreate: {
+      /**
+       * Multiple
+       * @description Each person may choose several options.
+       */
+      multiple?: boolean
+      /** Options */
+      options: string[]
+      /** Question */
+      question: string
+      /** Thread Root Id */
+      thread_root_id?: string | null
+    }
+    /** PollOptionOut */
+    PollOptionOut: {
+      /** Text */
+      text: string
+      /**
+       * User Ids
+       * @description Who chose it.
+       */
+      user_ids: string[]
+    }
+    /** PollOut */
+    PollOut: {
+      /** Closed At */
+      closed_at: string | null
+      /** Multiple */
+      multiple: boolean
+      /** Options */
+      options: components['schemas']['PollOptionOut'][]
+    }
+    /** PollVote */
+    PollVote: {
+      /**
+       * Options
+       * @description The positions of every option the caller chooses, from 0: they replace the earlier choice. Empty takes the vote back.
+       */
+      options: number[]
     }
     /** PreferencesUpdate */
     PreferencesUpdate: {
@@ -42231,6 +42331,86 @@ export interface operations {
       }
     }
   }
+  post_poll: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PollCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MessageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   update_conversation_preferences: {
     parameters: {
       query?: never
@@ -52959,6 +53139,73 @@ export interface operations {
       }
     }
   }
+  close_poll: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        message_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MessageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   follow_thread: {
     parameters: {
       query?: never
@@ -53858,6 +54105,77 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  vote_in_poll: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        message_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PollVote']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MessageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

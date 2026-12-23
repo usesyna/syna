@@ -27,6 +27,8 @@ from syna.messaging.schemas import (
     MessagePage,
     MessageRowCreate,
     MessageUpdate,
+    PollCreate,
+    PollVote,
     RevisionOut,
     SavedMessageOut,
     ThreadOut,
@@ -318,6 +320,46 @@ async def remove_reaction(emoji: EmojiPath, found: MessageDep, session: SessionD
     message, access = found
     await messages.set_reaction(session, access, message, emoji, present=False)
     await session.commit()
+
+
+@router.post(
+    "/conversations/{conversation_id}/polls",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(403, 404, 409, 422, 429),
+)
+async def post_poll(
+    payload: PollCreate, access: ConversationDep, principal: PrincipalDep, session: SessionDep
+) -> MessageOut:
+    """Ask the conversation to choose among some options."""
+    await lock_person(
+        session,
+        principal.user_id,
+        access.conversation.workspace_id,
+        uses_token=principal.token_id is not None,
+    )
+    access = await require_access(session, principal, access.conversation.id)
+    message = await messages.post_poll(session, access, **payload.model_dump())
+    await session.commit()
+    return await messages.serialize_one(session, message, principal)
+
+
+@router.put("/messages/{message_id}/vote", responses=responses(404, 409, 422))
+async def vote_in_poll(
+    payload: PollVote, found: MessageDep, principal: PrincipalDep, session: SessionDep
+) -> MessageOut:
+    """Choose in a poll, in place of what the caller chose before."""
+    message, access = found
+    await messages.vote(session, access, message, payload.options)
+    await session.commit()
+    return await messages.serialize_one(session, message, principal)
+
+
+@router.post("/messages/{message_id}/close-poll", responses=responses(403, 404, 409))
+async def close_poll(found: MessageDep, principal: PrincipalDep, session: SessionDep) -> MessageOut:
+    message, access = found
+    await messages.close_poll(session, access, message)
+    await session.commit()
+    return await messages.serialize_one(session, message, principal)
 
 
 @router.put("/messages/{message_id}/pin", responses=responses(409))

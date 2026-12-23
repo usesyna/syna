@@ -522,6 +522,33 @@ export function setReaction(messageId: string, emoji: string, present: boolean) 
   )
 }
 
+export function postPoll(conversationId: string, body: Schemas['PollCreate']) {
+  return unwrap(
+    api.POST('/api/v1/conversations/{conversation_id}/polls', {
+      params: { path: { conversation_id: conversationId } },
+      body,
+    }),
+  )
+}
+
+/** Replaces what the person chose in a poll; no option takes the vote back. */
+export function voteInPoll(messageId: string, options: number[]) {
+  return unwrap(
+    api.PUT('/api/v1/messages/{message_id}/vote', {
+      params: { path: { message_id: messageId } },
+      body: { options },
+    }),
+  )
+}
+
+export function closePoll(messageId: string) {
+  return unwrap(
+    api.POST('/api/v1/messages/{message_id}/close-poll', {
+      params: { path: { message_id: messageId } },
+    }),
+  )
+}
+
 /** Removes the preview of one link of a message (its author). */
 export function removeLinkPreview(messageId: string, url: string) {
   return unwrap(
