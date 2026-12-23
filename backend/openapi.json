@@ -13589,6 +13589,39 @@
         "title": "DatabaseTemplateCreate",
         "type": "object"
       },
+      "DatabaseTemplateFromRow": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Needed for a new template.",
+            "title": "Name"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replace the content of this template instead of making one.",
+            "title": "Template Id"
+          }
+        },
+        "title": "DatabaseTemplateFromRow",
+        "type": "object"
+      },
       "DatabaseTemplateOut": {
         "properties": {
           "body": {
@@ -13600,6 +13633,12 @@
             "format": "uuid",
             "title": "Database Id",
             "type": "string"
+          },
+          "has_content": {
+            "default": false,
+            "description": "Whether new rows start with a copy of the page of a row, instead of body.",
+            "title": "Has Content",
+            "type": "boolean"
           },
           "icon": {
             "anyOf": [
@@ -13644,6 +13683,7 @@
           "icon",
           "values",
           "body",
+          "has_content",
           "position"
         ],
         "title": "DatabaseTemplateOut",
@@ -64326,6 +64366,88 @@
           }
         ],
         "summary": "Restore Database Row",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/database-rows/{row_id}/template": {
+      "post": {
+        "description": "Make a template whose new rows start with a copy of the page of this row, its blocks\nand embedded views included. The title and values of the row are not kept.",
+        "operationId": "save_row_as_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "row_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Row Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseTemplateFromRow"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Save Row As Template",
         "tags": [
           "databases"
         ]

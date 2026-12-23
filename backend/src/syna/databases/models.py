@@ -30,7 +30,19 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Double, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy import (
+    Boolean,
+    Computed,
+    DateTime,
+    Double,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -157,6 +169,11 @@ class DatabaseTemplate(ChangeStamp, UpdatedAtMixin, Base):
     values: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     # Plain text, one paragraph per line.
     body: Mapped[str] = mapped_column(Text, server_default="")
+    # The document of the row it was made from, taken over ``body`` when set.
+    state: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    has_content: Mapped[bool] = mapped_column(
+        Boolean, Computed("state IS NOT NULL", persisted=True)
+    )
     position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")

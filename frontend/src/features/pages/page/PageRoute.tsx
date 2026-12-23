@@ -35,6 +35,7 @@ import {
 import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { SaveAsTemplateItem } from '@/features/databases/templates/SaveAsTemplateItem'
 import { CommentRail, CommentsColumn } from '@/features/comments/CommentRail'
 import { CommentsButton } from '@/features/comments/CommentsButton'
 import { CommentsProvider } from '@/features/comments/CommentsContext'
@@ -487,6 +488,13 @@ function PageView({
                         {page.cover ? t('cover.change') : t('cover.add')}
                       </DropdownMenuItem>
                     )}
+                    {!closed && isRow && page.parent_id ? (
+                      <SaveAsTemplateItem
+                        rowId={page.id}
+                        databaseId={page.parent_id}
+                        title={page.title}
+                      />
+                    ) : null}
                     {!closed && page.kind === 'doc' ? (
                       <DropdownMenuItem
                         icon={<Files aria-hidden />}

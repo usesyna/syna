@@ -209,9 +209,13 @@ function TemplateForm({ template, onBack }: { template: Template | null; onBack:
             />
           ))}
         </fieldset>
-        <FormField label={t('templates.body')} help={t('templates.bodyHelp')} optional>
-          <Textarea rows={5} value={body} onChange={(event) => setBody(event.target.value)} />
-        </FormField>
+        {template?.has_content ? (
+          <p className="text-sm text-fg-subtle">{t('templates.contentHelp')}</p>
+        ) : (
+          <FormField label={t('templates.body')} help={t('templates.bodyHelp')} optional>
+            <Textarea rows={5} value={body} onChange={(event) => setBody(event.target.value)} />
+          </FormField>
+        )}
       </DialogBody>
       <DialogFooter>
         <Button variant="ghost" className="mr-auto" onClick={onBack}>

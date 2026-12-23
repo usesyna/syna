@@ -729,6 +729,10 @@
     "hidden": "Always hidden"
   },
   "templates": {
+    "fromRow": "Save as template",
+    "savedFromRow": "New rows can start from this page, views included.",
+    "saveFailed": "The template couldn't be saved",
+    "contentHelp": "New rows start with a copy of the page of a row, its blocks and views included. To change it, save a row as a template again.",
     "menu": "New from a template",
     "title": "Templates",
     "lead": "A template starts a row with a title, values and text already in place.",

@@ -130,6 +130,10 @@ class DatabaseTemplateOut(BaseModel):
     icon: str | None
     values: dict[str, Any] = Field(description="Stored values keyed by property id.")
     body: str = Field(description="Plain text, one paragraph per line.")
+    has_content: bool = Field(
+        default=False,
+        description="Whether new rows start with a copy of the page of a row, instead of body.",
+    )
     position: int
 
 
@@ -172,11 +176,11 @@ class DatabasePropertyCreate(BaseModel):
 class DatabasePropertyUpdate(BaseModel):
     name: Name | None = None
     config: dict[str, Any] | None = None
+    on_page: OnPage | None = Field(default=None, description=ON_PAGE_HELP)
 
 
 class DatabasePropertyMove(BaseModel):
     before_id: str | None = Field(description="Null places the property last.")
-    on_page: OnPage | None = Field(default=None, description=ON_PAGE_HELP)
 
 
 class DatabasePropertyConvert(BaseModel):
@@ -691,6 +695,13 @@ class DatabaseTemplateCreate(BaseModel):
     icon: Icon | None = None
     values: dict[str, Any] = {}
     body: str = Field(default="", max_length=100_000)
+
+
+class DatabaseTemplateFromRow(BaseModel):
+    name: Name | None = Field(default=None, description="Needed for a new template.")
+    template_id: uuid.UUID | None = Field(
+        default=None, description="Replace the content of this template instead of making one."
+    )
 
 
 class DatabaseTemplateUpdate(BaseModel):

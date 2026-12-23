@@ -242,6 +242,7 @@
       "add_property": "Ha aggiunto una proprietà a un database",
       "update_property": "Ha aggiornato una proprietà di un database",
       "delete_property": "Ha rimosso una proprietà da un database",
+      "save_row_template": "Ha salvato una riga come modello",
       "restore_view": "Ha ripristinato una vista di un database",
       "restore_property": "Ha ripristinato una proprietà di un database",
       "create_view": "Ha creato una vista di un database",

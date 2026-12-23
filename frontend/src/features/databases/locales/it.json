@@ -729,6 +729,10 @@
     "hidden": "Sempre nascosta"
   },
   "templates": {
+    "fromRow": "Salva come modello",
+    "savedFromRow": "Le nuove righe possono partire da questa pagina, viste comprese.",
+    "saveFailed": "Non è stato possibile salvare il modello",
+    "contentHelp": "Le nuove righe partono da una copia della pagina di una riga, blocchi e viste compresi. Per cambiarla, salva di nuovo una riga come modello.",
     "menu": "Nuova da un modello",
     "title": "Modelli",
     "lead": "Un modello fa partire una riga con titolo, valori e testo già pronti.",

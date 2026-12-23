@@ -3572,6 +3572,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/database-rows/{row_id}/template': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Save Row As Template
+     * @description Make a template whose new rows start with a copy of the page of this row, its blocks
+     *     and embedded views included. The title and values of the row are not kept.
+     */
+    post: operations['save_row_as_template']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/database-rows/{row_id}/text': {
     parameters: {
       query?: never
@@ -16621,6 +16642,13 @@ export interface components {
       id: string
       /** Name */
       name: string
+      /**
+       * On Page
+       * @description When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), or auto (folded away when it is empty and the row has many).
+       * @default auto
+       * @enum {string}
+       */
+      on_page: 'auto' | 'always' | 'when_filled' | 'hidden'
       type: components['schemas']['PropertyType']
     }
     /** DatabasePropertyUndoConversion */
@@ -16639,16 +16667,14 @@ export interface components {
       } | null
       /** Name */
       name?: string | null
-    }
-    /** DatabaseQuery */
-    DatabaseQuery: {
       /**
        * On Page
        * @description When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), or auto (folded away when it is empty and the row has many).
-       * @default auto
-       * @enum {string}
        */
-      on_page: 'auto' | 'always' | 'when_filled' | 'hidden'
+      on_page?: ('auto' | 'always' | 'when_filled' | 'hidden') | null
+    }
+    /** DatabaseQuery */
+    DatabaseQuery: {
       /** @description Return the readable rows behind this chart bucket. */
       chart_bucket?: components['schemas']['ChartBucketKey'] | null
       /**
@@ -16667,11 +16693,6 @@ export interface components {
       } | null
       /**
        * Filter Mode
-      /**
-       * On Page
-       * @description When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), or auto (folded away when it is empty and the row has many).
-       */
-      on_page?: ('auto' | 'always' | 'when_filled' | 'hidden') | null
        * @description `replace` ignores the filter of the view for this request and uses `filter` alone (none at all when it is absent), to try a filter before saving it.
        * @enum {string}
        */
@@ -17110,6 +17131,19 @@ export interface components {
         [key: string]: unknown
       }
     }
+    /** DatabaseTemplateFromRow */
+    DatabaseTemplateFromRow: {
+      /**
+       * Name
+       * @description Needed for a new template.
+       */
+      name?: string | null
+      /**
+       * Template Id
+       * @description Replace the content of this template instead of making one.
+       */
+      template_id?: string | null
+    }
     /** DatabaseTemplateOut */
     DatabaseTemplateOut: {
       /**
@@ -17122,6 +17156,12 @@ export interface components {
        * Format: uuid
        */
       database_id: string
+      /**
+       * Has Content
+       * @description Whether new rows start with a copy of the page of a row, instead of body.
+       * @default false
+       */
+      has_content: boolean
       /** Icon */
       icon: string | null
       /**
@@ -42972,6 +43012,59 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['DatabaseRowDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  save_row_as_template: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        row_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DatabaseTemplateFromRow']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseTemplateOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

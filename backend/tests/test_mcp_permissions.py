@@ -363,6 +363,7 @@ INTERNAL_TOOLS = {
     "update_view",
     "delete_view",
     "restore_view",
+    "save_row_template",
     "import_csv",
     # Syna's own automation rules: none that writes back to an external system.
     "get_automation",

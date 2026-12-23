@@ -612,6 +612,7 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
         if found.access.role.at_least(Role.EDITOR)
         else []
     )
+    templates = await rows.list_templates(call.session, page.id)
     computer = Computer(call.session, Reader(call.principal))
     schema.all = [
         await views.visible_rollup_property(computer, schema, prop) for prop in schema.all
@@ -638,6 +639,7 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
         "deleted_views": [
             {"id": view.id, "name": view.name, "deleted_at": view.deleted_at} for view in gone
         ],
+        "templates": [{"id": item.id, "name": item.name} for item in templates],
     }
     _depend_on_related(call, computer, page.workspace_id)
     description = (found.database.description or "").strip()
@@ -655,6 +657,8 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
         *(_property_line(prop) for prop in schema.all if prop.deleted_at),
         "Views (the first is the one the database opens with):",
         *(_view_line(view, schema) for view in data["views"]),
+        *(["Row templates (template_id of create_rows):"] if templates else []),
+        *(f"- {item.name} id={item.id}" for item in templates),
         *(["Deleted views (restore_view):"] if gone else []),
         *(f"- {view.name} id={view.id}" for view in gone),
     ]
@@ -1184,6 +1188,11 @@ class NewRow(Arguments):
         max_length=BODY_MAX_CHARS,
         description="The row's page, in Markdown (as create_page takes it).",
     )
+    template_id: Id | None = Field(
+        default=None,
+        description="Start from this template (get_database lists them): its page, with its "
+        "blocks and embedded views, and its values; title, values and body given here win.",
+    )
 
 
 # The most created row ids a text lists; the data has them all.
@@ -1283,7 +1292,21 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
     values = await _row_values(
         call, schema, found.page.workspace_id, (entry.values for entry in args.rows)
     )
-    entries = [(entry.title, value) for entry, value in zip(args.rows, values, strict=True)]
+    templates = {
+        template_id: await rows.get_template(call.session, found, template_id)
+        for template_id in {entry.template_id for entry in args.rows if entry.template_id}
+    }
+    defaults = {
+        template_id: await rows.template_values(call.session, call.principal, found, template)
+        for template_id, template in templates.items()
+    }
+    entries = [
+        (
+            entry.title or (templates[entry.template_id].title if entry.template_id else ""),
+            {**defaults.get(entry.template_id, {}), **value},
+        )
+        for entry, value in zip(args.rows, values, strict=True)
+    ]
     related: dict[uuid.UUID, int] = {}
     row_ids = await rows.create_rows(
         call.session,
@@ -1295,6 +1318,14 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
         related=related,
     )
     for row_id, entry in zip(row_ids, args.rows, strict=True):
+        if entry.template_id is not None:
+            await rows.start_from_template(
+                call.session,
+                found,
+                row_id,
+                templates[entry.template_id],
+                with_body=not entry.body.strip(),
+            )
         if entry.body.strip():
             # A row nobody could open yet: its body is stored with it, in one transaction.
             body, has_inserted_answer = take_inserted_answer(entry.body)
@@ -1337,6 +1368,58 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
     return Outcome(
         {"database_id": found.id, "rows": created, "related_rows": changed},
         f"Created {len(created)} rows, {_created_versions(created)}" + _related_line(changed),
+    )
+
+
+class SaveRowTemplate(Arguments):
+    row_id: Id
+    name: str | None = Field(
+        default=None, max_length=120, description="The name of the template; needed for a new one."
+    )
+    template_id: Id | None = Field(
+        default=None, description="Replace the page of this template instead of making a new one."
+    )
+
+
+@tool(
+    "save_row_template",
+    SaveRowTemplate,
+    target="database_row",
+    writes=True,
+    description=(
+        "Keep the page of a row, with its blocks and embedded views, as a template of its "
+        "database: create_rows starts rows from it with template_id. A view filtered by "
+        "this_page then shows, in each new row, what is related to that row. The title and "
+        "values of the row are not kept."
+    ),
+)
+async def save_row_template(call: Call, args: SaveRowTemplate) -> Outcome:
+    if args.name is None and args.template_id is None:
+        raise ToolError("request.invalid", "Give the name of the new template")
+    found = await get_row_access(call.session, call.principal, args.row_id, Role.EDITOR)
+    database = await get_database(call.session, call.principal, found.database_id, Role.EDITOR)
+    await rooms.flush(found.id)
+    template = await rows.save_row_as_template(
+        call.session,
+        call.principal,
+        found,
+        database,
+        name=args.name,
+        template_id=args.template_id,
+    )
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database_template",
+        target_id=template.id,
+        database_id=str(database.id),
+    )
+    return Outcome(
+        {
+            "database_id": database.id,
+            "template": {"id": template.id, "name": template.name},
+        },
+        f"Saved the template {template.name} id={template.id}",
     )
 
 
@@ -1924,6 +2007,7 @@ class UpdateProperty(Arguments):
     property: PropertyRef
     name: PropertyName | None = Field(default=None, description="A new name.")
     config: dict[str, Any] | None = Field(default=None, max_length=20, description=CONFIG_HELP)
+    on_page: OnPage | None = Field(default=None, description=ON_PAGE_HELP)
     type: PropertyType | None = Field(
         default=None,
         description=(
@@ -2007,7 +2091,6 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
             config=await _config(call, schema, args.type, args.config or {}),
             mapping=args.mapping,
             dry_run=args.dry_run,
-    on_page: OnPage | None = Field(default=None, description=ON_PAGE_HELP)
             preview_token=args.preview_token,
             confirm_loss=args.confirm_loss,
         )
@@ -2082,6 +2165,7 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
             property_id,
             name=args.name,
             config=await _config(call, schema, current.type, config) if config else config,
+            on_page=args.on_page,
         )
     if moving:
         before = _property_id(schema, args.move_before) if args.move_before else None
@@ -2165,7 +2249,6 @@ async def restore_property(call: Call, args: PropertyTarget) -> Outcome:
 
 # --- Views ------------------------------------------------------------------
 
-            on_page=args.on_page,
 VIEW_CONFIG_HELP = (
     "Only the keys given change. visible_properties: properties in display order, or null for "
     "all; filter: as in query_database (with this_page, one view embedded in the page of each "

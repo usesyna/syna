@@ -38,6 +38,7 @@ import { useToast } from '@/lib/toast'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
 import { databaseKeys, invalidateRows, useRow } from '../api'
 import { databaseUndoScope, useDatabaseContext } from '../context'
+import { SaveAsTemplateItem } from '../templates/SaveAsTemplateItem'
 import { RowProperties } from './RowProperties'
 
 import { RowNavigation } from './RowNavigation'
@@ -188,6 +189,11 @@ export default function RowPeek({
               >
                 {t('rows.duplicate')}
               </DropdownMenuItem>
+              <SaveAsTemplateItem
+                rowId={row.data.id}
+                databaseId={row.data.database_id}
+                title={row.data.title}
+              />
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 danger

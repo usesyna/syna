@@ -104,6 +104,7 @@ async def copy_database(
                 icon=template.icon,
                 values=copy.deepcopy(template.values),
                 body=template.body,
+                state=await rows.template_state(session, template.id),
                 position=template.position,
                 created_by_id=access.user_id,
             )

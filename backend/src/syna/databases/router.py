@@ -80,6 +80,7 @@ from syna.databases.schemas import (
     DatabaseRowUpdateResult,
     DatabaseSummary,
     DatabaseTemplateCreate,
+    DatabaseTemplateFromRow,
     DatabaseTemplateOut,
     DatabaseTemplateUpdate,
     DatabaseUpdate,
@@ -1355,6 +1356,25 @@ async def create_database_template(
     template = await rows.save_template(session, principal, found, None, payload.model_dump())
     await session.commit()
     return await _template(session, principal, found, template)
+
+
+@router.post("/database-rows/{row_id}/template", status_code=status.HTTP_201_CREATED)
+async def save_row_as_template(
+    payload: DatabaseTemplateFromRow,
+    found: EditableRow,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabaseTemplateOut:
+    """Make a template whose new rows start with a copy of the page of this row, its blocks
+    and embedded views included. The title and values of the row are not kept."""
+    await rooms.flush(found.id)
+    database = await get_database(session, principal, found.database_id, Role.EDITOR)
+    template = await rows.save_row_as_template(
+        session, principal, found, database, name=payload.name, template_id=payload.template_id
+    )
+    await session.commit()
+    await session.refresh(template)
+    return await _template(session, principal, database, template)
 
 
 @router.patch("/database-templates/{template_id}")

@@ -71,7 +71,7 @@ from syna.databases.compute import (
     row_from,
     rows_select,
 )
-from syna.databases.models import Database, DatabaseRow, DatabaseTemplate
+from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
 from syna.databases.properties import (
     AUTOMATIC,
     COMPUTED,
@@ -567,6 +567,58 @@ def _status_defaults(schema: Schema, values: dict[str, Any], *, keep_null: bool 
                 values[prop.id] = default
 
 
+async def template_state(session: AsyncSession, template_id: uuid.UUID) -> bytes | None:
+    return await session.scalar(
+        select(DatabaseTemplate.state).where(DatabaseTemplate.id == template_id)
+    )
+
+
+async def template_values(
+    session: AsyncSession, principal: Principal, found: DatabaseAccess, template: DatabaseTemplate
+) -> dict[str, Any]:
+    """The values of a template for a new row, without the links the caller cannot read."""
+    schema = Schema(found.database.properties)
+    shown = await visible_values(
+        session,
+        Reader(principal),
+        schema,
+        template.values,
+        project_id=found.page.project_id,
+    )
+    return clean_input(schema, shown, skip_unknown=True, stored=True)[0]
+
+
+async def start_from_template(
+    session: AsyncSession,
+    found: DatabaseAccess,
+    row_id: uuid.UUID,
+    template: DatabaseTemplate,
+    *,
+    with_body: bool,
+) -> None:
+    """Give a row just created with :func:`create_rows` the icon and page of a template."""
+    page = await session.get_one(Page, row_id)
+    page.icon = template.icon
+    await dependencies.inherit(session, found.page, row_id)
+    if not with_body:
+        return
+    state = await template_state(session, template.id)
+    if state is not None:
+        await _store_state(session, row_id, state, found.access.user_id)
+    elif template.body:
+        await _store_body(session, row_id, template.body, found.access.user_id)
+
+
+async def _store_state(
+    session: AsyncSession, page_id: uuid.UUID, state: bytes, editor_id: uuid.UUID
+) -> None:
+    doc = document.for_copy(state)
+    plain, snapshot = document.derive(doc)
+    await pages.store_content(
+        session, page_id, state=doc.get_update(), text=plain, snapshot=snapshot, editor_id=editor_id
+    )
+
+
 async def _store_body(
     session: AsyncSession, page_id: uuid.UUID, body: str, editor_id: uuid.UUID
 ) -> None:
@@ -899,6 +951,7 @@ async def create_row(
     if found.page.trashed_at is not None:
         raise conflict("This database is in the trash")
     template = None
+    state: bytes | None = None
     if template_id is not None:
         await pages.lock_tree(session, found.page.project_id)
         await session.execute(select(Page.id).where(Page.id == found.id).with_for_update(read=True))
@@ -906,7 +959,9 @@ async def create_row(
         template = await get_template(session, found, template_id)
         title = title or template.title
         icon = icon or template.icon
-        body = body if body is not None else template.body
+        if body is None:
+            body = template.body
+            state = await template_state(session, template.id)
 
     async def new_values(schema: Schema) -> tuple[dict[str, Any], str | None]:
         raw: dict[str, Any] = {}
@@ -970,7 +1025,9 @@ async def create_row(
     )
     await session.flush()
     await _sync_two_way(session, schema, page.id, {}, stored, related)
-    if body:
+    if state is not None:
+        await _store_state(session, page.id, state, found.access.user_id)
+    elif body:
         await _store_body(session, page.id, body, found.access.user_id)
     await events.emit(
         session,
@@ -2094,6 +2151,57 @@ async def save_template(
         metadata={"database_id": database.id},
         payload={"name": template.name},
     )
+    return template
+
+
+async def save_row_as_template(
+    session: AsyncSession,
+    principal: Principal,
+    found: RowAccess,
+    database: DatabaseAccess,
+    *,
+    name: str | None = None,
+    template_id: uuid.UUID | None = None,
+) -> DatabaseTemplate:
+    """Keep the page of a row as what the rows of a template start with: a new template, or
+    ``template_id`` with its content replaced.
+
+    Everyone who reads the database reads its templates and the rows made from them, so a
+    row that fewer people read, or whose text depends on other sources, is refused. A view
+    that belongs to the page of the row stays there: its block shows the database's own views.
+    Flush the realtime room of the row first.
+    """
+    permissions.ensure_role(database.access, Role.EDITOR)
+    await pages.lock_tree(session, found.page.project_id)
+    await session.execute(select(Page.id).where(Page.id == found.id).with_for_update(read=True))
+    found = await get_row(session, principal, found.id, Role.EDITOR)
+    database = await get_database(session, principal, database.id, Role.EDITOR)
+    if (
+        found.page.level_rank > database.page.level_rank
+        or found.page.audience_id != database.page.audience_id
+    ):
+        raise conflict("Fewer people can read this row than the database: it cannot be a template")
+    if found.page.has_inserted_answer or await session.scalar(
+        select(dependencies.has_inputs(found.id))
+    ):
+        raise conflict("The text of this row depends on other sources: it cannot be a template")
+    if template_id is not None:
+        template = await get_template(session, database, template_id)
+        if name is not None:
+            template.name = _template_name(name)
+    else:
+        template = await save_template(
+            session, principal, database, None, {"name": name or "", "icon": found.page.icon}
+        )
+    state = await session.scalar(select(Page.state).where(Page.id == found.id))
+    owned = await session.scalars(select(DatabaseView.id).where(DatabaseView.page_id == found.id))
+    template.state = (
+        document.for_copy(state, views={str(view_id): "" for view_id in owned}).get_update()
+        if state
+        else None
+    )
+    template.body = ""
+    await session.flush()
     return template
 
 
