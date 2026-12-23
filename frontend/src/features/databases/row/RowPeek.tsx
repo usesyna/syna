@@ -72,6 +72,7 @@ export default function RowPeek({
   const controlsRef = useRef<EditorControls | null>(null)
   const [writable, setWritable] = useState(false)
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
+  const [bodyHidden, setBodyHidden] = useState(false)
   const [titlePending, setTitlePending] = useState(false)
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
   const onPeople = useCallback(() => undefined, [])
@@ -328,12 +329,22 @@ export default function RowPeek({
                 />
               )}
               <div className="mt-4 border-b border-border pb-4">
-                <RowProperties row={row.data} editable={editable} showAddProperty />
+                <RowProperties
+                  row={row.data}
+                  editable={editable}
+                  showAddProperty
+                  onBodyHidden={setBodyHidden}
+                  stacked={database.page_layout === 'panel'}
+                />
               </div>
               <PageBody
                 workspace={workspace}
                 fallback={<Skeleton className="w-3/4" />}
-                className={cn('mt-5 leading-relaxed', mode === 'center' && 'text-lg')}
+                className={cn(
+                  'mt-5 leading-relaxed',
+                  mode === 'center' && 'text-lg',
+                  bodyHidden && 'hidden',
+                )}
                 pageId={rowId}
                 user={{ id: me.id, name: me.name }}
                 canEdit={editable}

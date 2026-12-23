@@ -43,7 +43,7 @@ import {
   ROW_LIMITS,
   ROW_OPEN_MODES,
 } from '../model/types'
-import type { Property, RowOpenMode, Sort } from '../model/types'
+import type { Database, Property, RowOpenMode, Sort } from '../model/types'
 import { needsFilterReview } from '../model/viewState'
 import { useNewRow } from '../useNewRow'
 import { useViewControls } from '../viewContext'
@@ -652,6 +652,26 @@ function SettingsMenu() {
             <p className="mt-1.5 text-xs text-fg-subtle">{t('settings.rowOpenNote')}</p>
           </fieldset>
           {/* Task settings belong to the database, not to the view shown. */}
+          {canEditDatabase ? (
+            <label className="grid gap-1 text-sm">
+              <span className="text-xs font-semibold text-fg-subtle">{t('pageLayout.title')}</span>
+              <Select
+                value={database.page_layout}
+                onChange={(event) =>
+                  void actions.update({
+                    page_layout: event.target.value as Database['page_layout'],
+                  })
+                }
+                className="[&_select]:h-(--control-sm) [&_select]:text-sm"
+              >
+                {(['stacked', 'panel', 'tabs'] as const).map((layout) => (
+                  <option key={layout} value={layout}>
+                    {t(`pageLayout.${layout}`)}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          ) : null}
           {canEditDatabase ? <TaskSettings /> : null}
           {view.layout === 'calendar' || view.layout === 'timeline' ? (
             <label className="grid gap-1 text-sm">

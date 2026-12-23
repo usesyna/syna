@@ -48,6 +48,7 @@ const database: Database = {
   templates: [],
   deleted_properties: [],
   task_settings: { assigned_property: null, done_property: null, done_option: null },
+  page_layout: 'stacked',
   properties: [{ id: 'title', name: 'Name', type: 'title', config: {}, deleted_at: null }],
   views: [
     {

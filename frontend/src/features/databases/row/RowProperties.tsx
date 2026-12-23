@@ -1,15 +1,18 @@
-import { ChevronDown, ChevronRight, Plus, Table2 } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { ChevronDown, ChevronRight, PanelRight, Plus, Table2, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { useMe } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
-import { Button } from '@/components/ui/Button'
+import { Button, IconButton } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { pagePaths } from '@/features/pages/paths'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
 import { useMembers } from '@/features/people/api'
+import { DockedPanel } from '@/features/shell/DockedPanel'
+import { useShell } from '@/features/shell/ShellContext'
 import { useDatabase, useRow } from '../api'
 import { DatabaseContext, useDatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
@@ -33,15 +36,23 @@ export function RowProperties({
   row,
   editable,
   showAddProperty = false,
+  onBodyHidden,
+  stacked = false,
 }: {
   row: Row
   editable: boolean
   showAddProperty?: boolean
+  /** With tabs, whether the text of the page gives way to the properties. */
+  onBodyHidden?: (hidden: boolean) => void
+  /** Always above the text, whatever the database says: where a panel has no room. */
+  stacked?: boolean
 }) {
   const { t } = useTranslation('databases')
   const { database, actions, openRow, canEdit } = useDatabaseContext()
   const [showEmpty, setShowEmpty] = useState(false)
-  const properties = database.properties.filter((prop) => prop.type !== 'title')
+  const all = database.properties.filter((prop) => prop.type !== 'title')
+  const highlighted = all.filter((prop) => prop.on_page === 'highlight')
+  const properties = all.filter((prop) => prop.on_page !== 'highlight')
   const empty = (prop: Property) => {
     if (prop.type === 'button') return false
     const value = cellValue(row, prop)
@@ -62,7 +73,13 @@ export function RowProperties({
   const hidden = showEmpty ? [] : properties.filter(folds)
   const shown = properties.filter((prop) => !hidden.includes(prop))
 
-  return (
+  const layout = stacked || !onBodyHidden ? 'stacked' : database.page_layout
+  const [tab, setTab] = useState<'text' | 'properties'>('text')
+  const bodyHidden = layout === 'tabs' && tab === 'properties'
+  useEffect(() => onBodyHidden?.(bodyHidden), [onBodyHidden, bodyHidden])
+  const [panelOpen, setPanelOpen] = useState(true)
+  const { panelMode } = useShell()
+  const list = (
     <section aria-label={t('row.properties')} className="grid gap-0.5">
       {row.public_form_submission && (
         <p className="mb-2 text-xs text-fg-subtle">{t('forms.publicSubmission')}</p>
@@ -99,6 +116,81 @@ export function RowProperties({
       {showAddProperty && editable && canEdit ? <AddRowProperty /> : null}
       {row.trashed_at === null && <RowAutomationHistory rowId={row.id} />}
     </section>
+  )
+
+  return (
+    <>
+      {highlighted.length ? (
+        <section
+          aria-label={t('row.highlights')}
+          className="mb-3 flex flex-wrap gap-x-8 gap-y-2 empty:hidden"
+        >
+          {highlighted.map((prop) => (
+            <div key={prop.id} className="max-w-full min-w-32">
+              <PropertyField
+                prop={prop}
+                value={cellValue(row, prop)}
+                editable={editable}
+                rowLevel={row.level_rank}
+                row={row}
+                getCurrentValue={() => actions.currentCellValue(row, prop)}
+                onChange={(display) => void actions.editCell(row, prop, display)}
+                onOpenRelation={(target) => openRow(target, 'page')}
+                configurable={canEdit && editable}
+                above
+              />
+            </div>
+          ))}
+        </section>
+      ) : null}
+      {layout === 'tabs' ? (
+        <>
+          <SegmentedControl
+            label={t('row.layout')}
+            value={tab}
+            onValueChange={setTab}
+            options={[
+              { value: 'text', label: t('row.text') },
+              { value: 'properties', label: t('row.properties') },
+            ]}
+          />
+          {bodyHidden ? <div className="mt-3">{list}</div> : null}
+        </>
+      ) : layout === 'panel' && panelMode === 'docked' ? (
+        <>
+          {panelOpen ? null : (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="-ml-2 text-fg-subtle"
+              onClick={() => setPanelOpen(true)}
+            >
+              <PanelRight aria-hidden className="size-3.5" />
+              {t('row.showProperties')}
+            </Button>
+          )}
+          <DockedPanel
+            label={t('row.properties')}
+            open={panelOpen}
+            onOpenChange={setPanelOpen}
+            className="p-4"
+          >
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-sm font-semibold">{t('row.properties')}</h2>
+              <IconButton
+                size="sm"
+                label={t('row.hideProperties')}
+                icon={<X aria-hidden />}
+                onClick={() => setPanelOpen(false)}
+              />
+            </div>
+            {list}
+          </DockedPanel>
+        </>
+      ) : (
+        list
+      )}
+    </>
   )
 }
 
@@ -144,12 +236,14 @@ export function RowPageProperties({
   rowId,
   editable,
   showDatabaseLink = true,
+  onBodyHidden,
 }: {
   workspace: Workspace
   project: Project
   rowId: string
   editable: boolean
   showDatabaseLink?: boolean
+  onBodyHidden?: (hidden: boolean) => void
 }) {
   const row = useRow(rowId)
   const database = useDatabase(row.data?.database_id)
@@ -187,6 +281,7 @@ export function RowPageProperties({
           row={row.data}
           editable={editable && roleCanEdit(database.data.role)}
           showAddProperty={!showDatabaseLink}
+          onBodyHidden={onBodyHidden}
         />
       </div>
     </RowDatabaseProvider>

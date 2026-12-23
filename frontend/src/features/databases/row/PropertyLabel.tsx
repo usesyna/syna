@@ -12,7 +12,7 @@ import { useDatabaseContext } from '../context'
 import type { Property } from '../model/types'
 
 type OnPage = NonNullable<Property['on_page']>
-const CHOICES: OnPage[] = ['auto', 'always', 'when_filled', 'hidden']
+const CHOICES: OnPage[] = ['auto', 'highlight', 'always', 'when_filled', 'hidden']
 
 /** The name of a property on the page of a row: a menu of when the pages of the rows show it. */
 export function PropertyLabel({

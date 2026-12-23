@@ -217,6 +217,8 @@ function PageView({
   const [snapshotHasContent, setSnapshotHasContent] = useState(false)
   const hasContent = status.kind === 'snapshot' ? snapshotHasContent : liveHasContent
   const [titlePending, setTitlePending] = useState(false)
+  // A row whose page has tabs shows its properties in place of the text.
+  const [bodyHidden, setBodyHidden] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [savingTemplate, setSavingTemplate] = useState(false)
   const openGallery = useOpenTemplateGallery()
@@ -678,6 +680,7 @@ function PageView({
                 rowId={page.id}
                 showDatabaseLink={false}
                 editable={canEdit && !closed}
+                onBodyHidden={setBodyHidden}
               />
             </Suspense>
           ) : null}
@@ -721,7 +724,7 @@ function PageView({
           ) : (
             <PageBody
               workspace={workspace}
-              className="mt-6"
+              className={bodyHidden ? 'hidden' : 'mt-6'}
               fallback={<EditorSkeleton />}
               replacement={
                 status.kind === 'snapshot' ? (

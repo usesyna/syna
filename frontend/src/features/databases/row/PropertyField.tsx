@@ -29,6 +29,8 @@ interface PropertyFieldProps {
   onOpenRelation?: (row: RelationValue) => void
   /** The label opens a menu of when the pages of the rows show the property. */
   configurable?: boolean
+  /** The name stands over the value instead of beside it. */
+  above?: boolean
 }
 
 /** One property of a row as a labelled field: read it, click or press Enter to change it. */
@@ -42,6 +44,7 @@ export function PropertyField({
   onChange,
   onOpenRelation,
   configurable = false,
+  above = false,
 }: PropertyFieldProps) {
   const { t } = useTranslation('databases')
   const { cells } = useDatabaseContext()
@@ -57,7 +60,9 @@ export function PropertyField({
   }
 
   return (
-    <div className="grid grid-cols-[minmax(7rem,8.75rem)_minmax(0,1fr)] items-start">
+    <div
+      className={cn('grid items-start', !above && 'grid-cols-[minmax(7rem,8.75rem)_minmax(0,1fr)]')}
+    >
       <div
         id={configurable ? undefined : labelId}
         className="flex h-8 min-w-0 items-center gap-1.5 pr-2 text-sm text-fg-subtle"
