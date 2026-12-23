@@ -19,6 +19,7 @@ vi.mock('../scheduled/useScheduleSender', () => ({ useScheduleSender: () => ({ z
 vi.mock('../scheduled/ScheduleMenu', () => ({ ScheduleMenu: () => null }))
 vi.mock('../emoji/EmojiPicker', () => ({ EmojiPicker: () => null }))
 vi.mock('../emoji/data', () => ({ useEmojiSections: () => ({ data: [] }) }))
+vi.mock('../groups', () => ({ useMentionGroups: () => ({ data: [] }) }))
 vi.mock('../people', () => ({ usePeopleDirectory: () => ({ name: () => 'Andrea Rossi' }) }))
 
 async function mentionSecondNamesake(role: 'member' | 'guest') {
