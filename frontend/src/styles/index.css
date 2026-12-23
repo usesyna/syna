@@ -2,6 +2,7 @@
 @import './tokens.css';
 @import './palettes.css';
 @import './fonts.css';
+@import './print.css';
 
 /*
  * Maps every role token from tokens.css into the Tailwind theme, so utilities

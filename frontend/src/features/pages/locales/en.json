@@ -717,5 +717,6 @@
     "unlock": "Unlock",
     "locked": "This page is locked: nobody can change it, agents included.",
     "failed": "The lock could not be changed"
-  }
+  },
+  "print": "Print or save as PDF"
 }

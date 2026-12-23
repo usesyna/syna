@@ -203,7 +203,11 @@ function AddRowProperty() {
     <>
       <Popover open={adding} onOpenChange={setAdding}>
         <PopoverTrigger asChild>
-          <Button size="sm" variant="ghost" className="mt-1 -ml-1 w-fit text-fg-subtle">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="mt-1 -ml-1 w-fit text-fg-subtle print:hidden"
+          >
             <Plus aria-hidden className="size-3.5" />
             {t('property.add')}
           </Button>

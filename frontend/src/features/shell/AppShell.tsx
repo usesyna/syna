@@ -166,6 +166,7 @@ export function AppShell({
   return (
     <ShellContext.Provider value={context}>
       <div
+        data-shell
         className={cn(
           'canvas-ambient grid h-dvh grid-cols-1 overflow-hidden',
           sidebarDocked && 'gap-(--shell-gap) p-(--shell-gap)',
@@ -231,6 +232,7 @@ export function AppShell({
 
         <div
           ref={setSheet}
+          data-shell-sheet
           className={cn(
             // Its own stacking context: editor handles and table controls never draw over the sidebar.
             'group/sheet paper relative isolate flex min-h-0 min-w-0 flex-col overflow-hidden',

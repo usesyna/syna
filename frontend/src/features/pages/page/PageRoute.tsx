@@ -7,6 +7,7 @@ import {
   ImagePlus,
   Link2,
   LockKeyhole,
+  Printer,
   RotateCw,
   SmilePlus,
   Trash2,
@@ -35,6 +36,7 @@ import {
 import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { CarryOverDialog, CarryOverItem } from '@/features/databases/row/CarryOverItem'
 import { SaveAsTemplateItem } from '@/features/databases/templates/SaveAsTemplateItem'
 import { CommentRail, CommentsColumn } from '@/features/comments/CommentRail'
 import { CommentsButton } from '@/features/comments/CommentsButton'
@@ -76,6 +78,7 @@ import { MoveDialog } from '../tree/MoveDialog'
 import { usePageActions } from '../usePageActions'
 import { DuplicateItems } from '../DuplicateItems'
 import { CoverPicker, PageCover } from './Cover'
+import { printPage } from './print'
 import { SaveTemplateDialog } from '../templates/SaveTemplateDialog'
 import { useOpenTemplateGallery } from '../templates/galleryContext'
 import { PageDisplayMenu } from './PageDisplayMenu'
@@ -242,6 +245,7 @@ function PageView({
   const [bodyHidden, setBodyHidden] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [savingTemplate, setSavingTemplate] = useState(false)
+  const [carrying, setCarrying] = useState(false)
   const openGallery = useOpenTemplateGallery()
   const [privacyOpen, setPrivacyOpen] = useState(false)
   const [moving, setMoving] = useState(false)
@@ -493,6 +497,14 @@ function PageView({
                   </DropdownMenuItem>
                 ) : null}
                 <ShowInGraphItem type="page" id={page.id} />
+                {isHtml ? null : (
+                  <DropdownMenuItem
+                    icon={<Printer aria-hidden />}
+                    onSelect={() => afterMenu.later(printPage)}
+                  >
+                    {t('print')}
+                  </DropdownMenuItem>
+                )}
                 {phone && !canEdit ? (
                   <DropdownMenuItem
                     icon={<History aria-hidden />}
@@ -530,11 +542,17 @@ function PageView({
                       </DropdownMenuItem>
                     )}
                     {!closed && isRow && page.parent_id ? (
-                      <SaveAsTemplateItem
-                        rowId={page.id}
-                        databaseId={page.parent_id}
-                        title={page.title}
-                      />
+                      <>
+                        <SaveAsTemplateItem
+                          rowId={page.id}
+                          databaseId={page.parent_id}
+                          title={page.title}
+                        />
+                        <CarryOverItem
+                          rowId={page.id}
+                          onOpen={() => afterMenu.later(() => setCarrying(true))}
+                        />
+                      </>
                     ) : null}
                     {!closed && page.kind === 'doc' ? (
                       <DropdownMenuItem
@@ -786,7 +804,9 @@ function PageView({
             />
           )}
           {!isHtml && <EmbeddedList workspace={workspace} pageId={page.id} />}
-          <PageSections workspace={workspace} page={page} />
+          <div className="print:hidden">
+            <PageSections workspace={workspace} page={page} />
+          </div>
           <CommentRail />
         </CommentsColumn>
 
@@ -805,6 +825,9 @@ function PageView({
             page={page}
             onClose={() => setMoving(false)}
           />
+        ) : null}
+        {carrying && canEdit ? (
+          <CarryOverDialog rowId={page.id} title={page.title} onClose={() => setCarrying(false)} />
         ) : null}
         {savingTemplate && canEdit ? (
           <SaveTemplateDialog

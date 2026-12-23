@@ -1,0 +1,45 @@
+/* A page on paper, or saved as PDF: its content alone, as long as it needs to be. */
+@media print {
+  @page {
+    margin: 16mm;
+  }
+
+  html,
+  body,
+  #root,
+  [data-shell],
+  [data-shell-sheet],
+  [data-shell-sheet] > main {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: white !important;
+    box-shadow: none !important;
+  }
+
+  [data-shell] > :not([data-shell-sheet]),
+  [data-shell-sheet] > :not(main),
+  [data-radix-popper-content-wrapper],
+  [data-print='hide'],
+  .bn-side-menu,
+  .bn-block-content:has(.ProseMirror-trailingBreak:only-child)::after {
+    display: none !important;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid;
+  }
+
+  img,
+  figure,
+  tr,
+  pre {
+    break-inside: avoid;
+  }
+}

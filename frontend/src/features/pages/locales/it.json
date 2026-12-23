@@ -717,5 +717,6 @@
     "unlock": "Sblocca",
     "locked": "Pagina bloccata: nessuno può modificarla, nemmeno gli agenti.",
     "failed": "Non è stato possibile cambiare il blocco"
-  }
+  },
+  "print": "Stampa o salva in PDF"
 }
