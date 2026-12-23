@@ -356,6 +356,9 @@ export function EmbeddedView({
     (ownView?.id === wanted ? ownView : undefined) ??
     views.find((item) => item.id === wanted) ??
     views[0]!
+  // A view chosen for the page stands alone. A database that lives in the page keeps its tabs,
+  // and so does a block whose view is gone.
+  const pinned = view.id === savedViewId && database.parent_id !== pageId
   // Settings are saved from a block only by the editors of its page: its own view, and a view
   // of the database by those who also edit the database. Other readers keep changes local.
   const own = Boolean(view.page_id)
@@ -634,8 +637,8 @@ export function EmbeddedView({
           >
             <div className="flex min-h-8 items-center gap-2">
               <PageIcon kind="database" icon={database.icon} className="text-fg-subtle" />
-              {/* The block's own view is named here, its only tab; one of the database's
-                  views is named in its tab, under the title of the database. */}
+              {/* The block's own view is named here; one of the database's views is named beside
+                  the title of the database, or in its tab when the block has tabs. */}
               {own && canEditView ? (
                 <EmbedTitle
                   key={view.id}
@@ -650,6 +653,9 @@ export function EmbeddedView({
                   {own ? view.name : title}
                 </Link>
               )}
+              {pinned && !own ? (
+                <span className="min-w-0 truncate text-sm text-fg-subtle">{view.name}</span>
+              ) : null}
               <span className="flex-1" />
               <Link
                 to={href}
@@ -660,14 +666,16 @@ export function EmbeddedView({
                 <ArrowUpRight aria-hidden className={iconSm} />
               </Link>
             </div>
-            <ViewTabs
-              view={view}
-              onSelect={selectView}
-              onNewOwnView={
-                mayOwnView && view.layout !== 'form' ? () => void newOwnView() : undefined
-              }
-              onLeaveOwnView={mayOwnView ? () => selectView(views[0]!.id) : undefined}
-            />
+            {pinned ? null : (
+              <ViewTabs
+                view={view}
+                onSelect={selectView}
+                onNewOwnView={
+                  mayOwnView && view.layout !== 'form' ? () => void newOwnView() : undefined
+                }
+                onLeaveOwnView={mayOwnView ? () => selectView(views[0]!.id) : undefined}
+              />
+            )}
             {view.layout !== 'form' && (
               <>
                 <Toolbar
