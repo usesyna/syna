@@ -19,6 +19,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.private': 'pagePrivate',
   'page.private_files': 'pagePrivateFiles',
   'page.cover_unsupported': 'pageCoverUnsupported',
+  'page.locked': 'pageLocked',
   'page.private_owner': 'pagePrivateOwner',
   'page.private_author': 'pagePrivateAuthor',
   'page.private_parent': 'pagePrivateParent',
@@ -144,6 +145,7 @@ type ErrorKey =
   | 'pagePrivateOwner'
   | 'pagePrivateFiles'
   | 'pageCoverUnsupported'
+  | 'pageLocked'
   | 'pagePrivate'
   | 'network'
   | 'sessionEnded'
