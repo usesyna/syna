@@ -64,7 +64,9 @@ two columns) leaves its blocks in the page as plain blocks.
 ``:::table-of-contents`` and ``:::breadcrumb`` hold nothing, like ``:::child-pages``.
 ``:::embed`` and ``:::bookmark`` hold one link of the web: the first shows it in the page
 (a video, a map, a file of Figma or Drive), the second as a card with its title and, in a
-second paragraph, its description. A formula is a fenced block of language ``math``, in LaTeX.
+second paragraph, its description. ``:::button`` holds one link: what it opens or does.
+``::::tabs`` holds ``:::tab`` directives; the first paragraph of each is its title and the
+blocks after it are what it shows. A formula is a fenced block of language ``math``, in LaTeX.
 
 Markdown is untrusted input: raw HTML is kept as text, link and image targets go
 through resolvers, and only ``http``, ``https``, ``mailto`` and relative
@@ -110,6 +112,9 @@ DATE_MENTION = "dateMention"
 TOGGLE = "toggleListItem"
 CALLOUT = "callout"
 CHILD_PAGES = "childPages"
+TABS = "tabs"
+TAB = "tab"
+BUTTON = "button"
 # Blocks that hold nothing and are read from the page around them, by the name of their directive.
 _EMPTY_DIRECTIVES = {
     "child-pages": CHILD_PAGES,
@@ -145,7 +150,7 @@ _SAFE_SCHEMES = ("http:", "https:", "mailto:")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 _DIRECTIVE_OPEN = re.compile(
     r"^(:{3,})[ \t]*(paragraph|toggle|callout|columns|column|child-pages"
-    r"|table-of-contents|breadcrumb|image|file|embed|bookmark)"
+    r"|table-of-contents|breadcrumb|image|file|embed|bookmark|button|tabs|tab)"
     r"((?:[ \t]+[a-z]+(?:=[\w.+-]+)?)*)[ \t]*$"
 )
 _DIRECTIVE_CLOSE = re.compile(r"^(:{3,})[ \t]*$")
@@ -483,7 +488,9 @@ class _Converter:
         children = list(node.children)
         if name in _EMPTY_DIRECTIVES:
             return [_container({"type": _EMPTY_DIRECTIVES[name]})]
-        if name in _WEB_BLOCKS:
+        if name == TABS and children and all(_is_directive(child, TAB) for child in children):
+            return [_container({"type": TABS}, [self._tab(child) for child in children])]
+        if name in (*_WEB_BLOCKS, BUTTON):
             web = self._web(name, children)
             return [_container(web)] if web is not None else self.blocks(children)
         if name in ("image", "file"):
@@ -513,8 +520,18 @@ class _Converter:
         # A column outside columns, or columns that cannot be: their blocks stay.
         return self.blocks(children)
 
+    def _tab(self, node: SyntaxTreeNode) -> Json:
+        """A tab: its first paragraph is the title, as plain text."""
+        children, title = list(node.children), ""
+        if "empty" not in node.meta["attributes"] and children and children[0].type == "paragraph":
+            first = children.pop(0)
+            inline = self._flatten(self.inline(first.children[0])) if first.children else []
+            title = "".join(part.get("text", " ") for part in inline).strip()
+        blocks = self.blocks(children) or [_container(_block("paragraph"))]
+        return _container({"type": TAB, "attrs": {"title": title}}, blocks)
+
     def _web(self, kind: str, children: list[SyntaxTreeNode]) -> Json | None:
-        """The block of ``:::embed`` or ``:::bookmark``: a link of the web alone in its first
+        """The block of ``:::embed``, ``:::bookmark`` or ``:::button``: a link of the web alone in its first
         paragraph (a bookmark is titled after it) and, for a bookmark, a second one that
         describes the page."""
         if not 1 <= len(children) <= 2 or any(child.type != "paragraph" for child in children):
@@ -526,6 +543,9 @@ class _Converter:
         text = found[0]["text"].strip()
         links = [m for m in found[0].get("marks") or [] if m["type"] == "link"]
         url = links[0]["attrs"]["href"] if links else text
+        if kind == BUTTON:
+            # The link resolver decides what a button may open.
+            return {"type": kind, "attrs": {"label": text, "url": url}} if links else None
         if not url.lower().startswith("https://"):
             return None
         if kind == "embed":
@@ -984,6 +1004,15 @@ def _block_markdown(block: Json, number: int, directives: bool = False) -> tuple
         expression = str(attrs.get("expression") or "").strip()
         fence = "`" * max(3, max((len(r) for r in re.findall(r"`+", expression)), default=0) + 1)
         return (f"{fence}{MATH}\n{expression}\n{fence}" if expression else ""), 0
+    if kind == BUTTON:
+        url, text = str(attrs.get("url") or ""), " ".join(str(attrs.get("label") or "").split())
+        if not url:
+            return "", 0
+        line = f"[{_escape(text or url)}]({_destination(url)})"
+        if directives:
+            return _directive_markdown(kind, line), 0
+        # What it does in the app means nothing elsewhere: its words stay.
+        return (line if safe_link(url) else _escape(text)), 0
     if kind in _WEB_BLOCKS:
         url = str(attrs.get("url") or "")
         if not url:
@@ -1092,6 +1121,19 @@ def _empty_markdown(kind: str, nested: Json | None, directives: bool) -> str:
     return "\n\n".join(part for part in (text, inner) if part)
 
 
+def _tabs_markdown(block: Json, nested: Json | None, directives: bool) -> str:
+    """Tabs, or one of them: its title, then its blocks. Without directives the title of
+    each is in bold and its blocks follow, in reading order."""
+    inner = _group_markdown(nested, directives) if nested is not None else ""
+    if block["type"] == TABS:
+        return _directive_markdown(TABS, inner) if directives else inner
+    title = _escape(" ".join(str((block.get("attrs") or {}).get("title") or "").split()))
+    if not directives:
+        return "\n\n".join(part for part in (f"**{title}**" if title else "", inner) if part)
+    body = "\n\n".join(part for part in (_escape_line_starts(title), inner) if part)
+    return _directive_markdown(TAB if title else f"{TAB} empty", body)
+
+
 def _columns_markdown(columns: Json) -> str:
     parts = []
     for column in columns.get("content", []):
@@ -1136,6 +1178,8 @@ def _group_markdown(
         number = number + 1 if kind == "numberedListItem" and previous == kind else 1
         if kind in _EMPTY_BLOCKS:
             text = _empty_markdown(kind, nested, directives)
+        elif kind in (TABS, TAB):
+            text = _tabs_markdown(block, nested, directives)
         elif directives and (kind in (TOGGLE, CALLOUT) or (kind == "paragraph" and nested)):
             text = _text_directive(block, nested)
         else:
@@ -1158,6 +1202,7 @@ def _group_markdown(
             SYNCED_BLOCK,
             MATH,
             *_EMPTY_BLOCKS,
+            BUTTON,
             *_WEB_BLOCKS,
             *_EMBEDS,
         ):

@@ -115,6 +115,9 @@ NODE_TYPES = frozenset(
         "math",
         "embed",
         "bookmark",
+        "button",
+        "tabs",
+        "tab",
         "text",
         "hardBreak",
         document.PAGE_MENTION,
@@ -246,6 +249,8 @@ _SITE_ATTRS = frozenset(
 # What a public reader receives of the blocks that show the web or a formula.
 _WEB_ATTRS = {
     "math": ("expression",),
+    "tab": ("title",),
+    "button": ("label", "url"),
     "embed": ("url", "height"),
     "bookmark": ("url", "title", "description", "site"),
 }
@@ -489,6 +494,9 @@ def _node(node: Json, context: _Context) -> Json | None:
         if page_id is not None and page_id in context.pages:
             return {"type": document.PAGE_MENTION, "attrs": {"pageId": str(page_id)}}
         return _site_mention(None) if context.site is not None else None
+    if node_type == document.BUTTON and not str(attrs.get("url") or "").startswith("https://"):
+        # What it does needs an account.
+        return None
     if node_type == document.DATE_MENTION:
         # Without who is reminded.
         if dates.address({"date": attrs.get("date")}) is None:

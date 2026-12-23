@@ -563,3 +563,65 @@ def test_only_a_secure_link_becomes_a_block_of_the_web() -> None:
     assert kinds(":::embed\n[x](javascript:alert)\n:::") == ["paragraph"]
     assert kinds(":::bookmark\n[x](http://example.org)\n:::") == ["paragraph"]
     assert kinds(":::bookmark\nTwo https://a.org links\n:::") == ["paragraph"]
+
+
+TABS = """::::tabs
+:::tab
+Plan
+
+First **step**
+
+- one
+- two
+:::
+
+:::tab
+Costs
+
+:::
+
+:::tab empty
+Text without a title
+:::
+::::"""
+
+
+def test_tabs_are_read_and_written_back() -> None:
+    page = markdown_to_page_content(TABS)
+    group = page["content"][0]["content"]
+    tabs, inside = group[0]["content"]
+    assert tabs["type"] == "tabs"
+    titles = [tab["content"][0]["attrs"]["title"] for tab in inside["content"]]
+    assert titles == ["Plan", "Costs", ""]
+    written = page_content_to_markdown(page, directives=True)
+    again = markdown_to_page_content(written)
+    assert page_content_to_markdown(again, directives=True) == written
+    assert written.count(":::tab") == 4
+    # Elsewhere: titles in bold, then what each holds.
+    plain = page_content_to_markdown(page)
+    assert plain.startswith("**Plan**\n\nFirst **step**\n\n- one\n- two\n\n**Costs**")
+    # A tab on its own, or tabs holding something else, leave their blocks.
+    loose = markdown_to_page_content(":::tab\nAlone\n:::")
+    assert loose["content"][0]["content"][0]["content"][0]["type"] == "paragraph"
+
+
+def test_buttons() -> None:
+    row = "syna://database/0b0f3c52-8a57-4d0c-9a56-5f2f4b1a3c11/new"
+    rule = "syna://automation/0b0f3c52-8a57-4d0c-9a56-5f2f4b1a3c11"
+    for url in ("https://example.org/plan", row, rule):
+        markdown = f":::button\n[Open it]({url})\n:::"
+        page = mcp_content.from_markdown(markdown)
+        block = page["content"][0]["content"][0]["content"][0]
+        assert block == {"type": "button", "attrs": {"label": "Open it", "url": url}}
+        database = document.button_database(block)
+        known = {database: "Tasks"} if database else {}
+        assert mcp_content.to_markdown(page, {}, known).strip() == markdown
+    # The id of a database the reader may not see is not shown.
+    hidden = mcp_content.from_markdown(f":::button\n[New]({row})\n:::")
+    assert "syna://" not in mcp_content.to_markdown(hidden, {}, {})
+    # Never another scheme, and never a link in ordinary text.
+    for bad in ("[x](javascript:alert(1))", "words"):
+        page = mcp_content.from_markdown(f":::button\n{bad}\n:::")
+        assert not any(node["type"] == "button" for node in document.nodes(page))
+    page = mcp_content.from_markdown(f"See [this]({row})")
+    assert "syna://" not in mcp_content.to_markdown(page, {}, {})

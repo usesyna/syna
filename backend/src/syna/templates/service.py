@@ -114,6 +114,10 @@ def _prune(
         "childPages",
     }:
         return {"type": "paragraph"}
+    if kind == document.BUTTON and (
+        structure_only or not str(attrs.get("url") or "").startswith("https://")
+    ):
+        return {"type": "paragraph"}
     if structure_only and kind in {"bookmark", "math"}:
         return {"type": "paragraph"}
     result = node.copy()

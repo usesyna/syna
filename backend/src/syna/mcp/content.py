@@ -68,6 +68,10 @@ _WHITEBOARD_ADDRESS = re.compile(r"syna://whiteboard/([0-9a-fA-F-]{36})")
 _HTML_ADDRESS = re.compile(r"syna://html-page/([0-9a-fA-F-]{36})(?:/height/([0-9]{1,4}))?")
 _SYNCED_ADDRESS = re.compile(r"syna://synced-block/([0-9a-fA-F-]{36})")
 _DATABASE_ADDRESS = re.compile(r"syna://database/([0-9a-fA-F-]{36})(?:/views/([0-9a-fA-F-]{36}))?")
+# What a button of a page does, besides opening an address of the web.
+_BUTTON_ADDRESS = re.compile(
+    r"syna://(?:database/[0-9a-fA-F-]{36}/new|automation/[0-9a-fA-F-]{36})"
+)
 # The id of a block, as the editor makes them; one of another shape is never shown.
 BLOCK_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 _BLOCK_ID = re.compile(BLOCK_ID_PATTERN)
@@ -390,6 +394,8 @@ def _linked(
                 if view is not None:
                     text = views.get((target, view), text)
             return line(text, database_uri(target, view))
+        if (database := document.button_database(node)) is not None and database not in mentioned:
+            return None
         if node.get("type") == document.DATE_MENTION:
             attrs = node.get("attrs") or {}
             href = dates.address(attrs)
@@ -494,7 +500,9 @@ def _keep_addresses(target: str, wiki: bool = False) -> str | Json | None:
         return {"type": kind, "attrs": {attribute: str(address[1])}}
     if not wiki and (date := dates.attrs_of(target)) is not None:
         return {"type": document.DATE_MENTION, "attrs": date}
-    if not wiki and _block_of_address(target) is not None:
+    if not wiki and (
+        _block_of_address(target) is not None or _BUTTON_ADDRESS.fullmatch(target.strip())
+    ):
         return target.strip()
     return safe_link(target, wiki)
 
@@ -532,7 +540,9 @@ def _without_block_link(node: Json) -> Json:
     """A text that links to a whiteboard or a database among other text keeps its words,
     not the link."""
     href = _link_href(node)
-    if href is None or _block_of_address(href) is None:
+    if href is None or (
+        _block_of_address(href) is None and not _BUTTON_ADDRESS.fullmatch(href.strip())
+    ):
         return node
     marks = [mark for mark in node.get("marks") or [] if mark.get("type") != "link"]
     return {**node, "marks": marks} if marks else {"type": "text", "text": node.get("text", "")}

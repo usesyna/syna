@@ -1986,7 +1986,7 @@ class GetPage(ReadTarget):
         "whiteboards [title](syna://whiteboard/<id>) and databases [title](syna://database/<id>). "
         "Saved views use [view name](syna://database/<id>/views/<view id>)."
         " Block directives (:::toggle, :::callout, ::::columns, :::paragraph, "
-        ":::child-pages, :::table-of-contents, :::breadcrumb, :::embed, :::bookmark, :::file, "
+        ":::child-pages, :::table-of-contents, :::breadcrumb, ::::tabs, :::button, :::embed, :::bookmark, :::file, "
         ":::image) are part of the page: keep them when you "
         "write it back. 'version' is the base_version of update_page. A database row starts "
         "with its values, then its body ('body': what update_page writes; values change with "

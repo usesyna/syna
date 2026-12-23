@@ -246,6 +246,10 @@ USER_MENTION = "userMention"
 USER_ATTRIBUTE = "userId"
 # A date in the text, with the person it reminds (see ``syna.pages.dates``).
 DATE_MENTION = "dateMention"
+# A button in the page: ``{label, url}``. Besides a web address it may open a new row
+# (``syna://database/<id>/new``) or run a rule (``syna://automation/<id>``).
+BUTTON = "button"
+_ROW_BUTTON = re.compile(r"syna://database/([0-9a-fA-F-]{36})/new")
 # The block that shows a whiteboard (see "Embedded whiteboards").
 WHITEBOARD_BLOCK = "whiteboard"
 WHITEBOARD_ATTRIBUTE = "whiteboardId"
@@ -273,7 +277,7 @@ ANCHOR_ATTRIBUTE = "threadId"
 ATTACHMENT_URL = re.compile(r"/api/v1/attachments/([0-9a-fA-F-]{36})/content")
 
 # Attributes that hold text a reader sees, on nodes without text content (media blocks).
-_TEXT_ATTRIBUTES = ("caption",)
+_TEXT_ATTRIBUTES = ("title", "label", "caption")
 _LINE_BREAK = "hardBreak"
 # What BlockNote writes on a plain paragraph: writing the same keeps an editor
 # that opens the page from "correcting" the document.
@@ -285,6 +289,17 @@ _PARAGRAPH_ATTRIBUTES = {
 
 type Json = dict[str, Any]
 type _Node = XmlElement | XmlFragment | XmlText
+
+
+def button_database(node: Json) -> uuid.UUID | None:
+    """The database a button of the page adds a row to."""
+    if node.get("type") != BUTTON:
+        return None
+    match = _ROW_BUTTON.fullmatch(str((node.get("attrs") or {}).get("url") or ""))
+    try:
+        return uuid.UUID(match[1]) if match else None
+    except ValueError:
+        return None
 
 
 def is_comment_anchor(mark_type: Any) -> bool:
@@ -647,6 +662,8 @@ def references(snapshot: Json | None) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
         HTML_PAGE_BLOCK: (HTML_PAGE_ATTRIBUTE, pages),
     }
     for node in nodes(snapshot):
+        if (database := button_database(node)) is not None:
+            pages.add(database)
         target = targets.get(node.get("type"))
         if target is None:
             continue
