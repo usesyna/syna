@@ -118,5 +118,30 @@ test('a view filtered by this page follows the page, makes rows for it, and can 
   await page.screenshot({ path: test.info().outputPath('2-client.png'), fullPage: true })
   await more.click()
   await expect(page.getByRole('button', { name: 'Show fewer' })).toBeVisible()
+
+  // The page of a client, kept as a template, is the page of the next one.
+  await page.getByRole('button', { name: 'Page actions' }).click()
+  await page.getByRole('menuitem', { name: 'Save as template' }).click()
+  await expect(
+    page.getByText('New rows can start from this page, views included.').first(),
+  ).toBeVisible()
+  await page.goto(`${pages}/${clients.id}`)
+  await page.getByRole('button', { name: 'New from a template' }).click()
+  const started = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.url().endsWith(`/databases/${clients.id}/rows`),
+  )
+  await page.getByRole('menuitem', { name: 'Acme' }).click()
+  const yankee = (await (await started).json()) as { id: string }
+  await create(request, `databases/${tasks.id}/rows`, {
+    title: 'Yankee task',
+    values: { [client.id]: [yankee.id] },
+  })
+  await page.goto(`${pages}/${yankee.id}`)
+  embed = page.locator('[data-content-type="databaseView"]')
+  await expect(embed.getByText('Yankee task')).toBeVisible()
+  await expect(embed.getByText(/Acme task number/)).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('3-template.png') })
   expect(problems).toEqual([])
 })
