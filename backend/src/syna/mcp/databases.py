@@ -1775,7 +1775,8 @@ CONFIG_HELP = (
     'By type: select and multi_select: {"options": [{"name", "color"}]}; status: options '
     'with a "group" (to_do, in_progress, complete) and "default_option_id"; number: '
     '{"format", "precision"}; date: {"date_format", "time_format"}; relation: '
-    '{"database_id", "two_way", "related_property_name"}; rollup: {"relation_property_id", '
+    '{"database_id", "two_way", "related_property_name", "single" (true: one related row at '
+    'most)}; rollup: {"relation_property_id", '
     '"target_property_id" (ids or names), "function", optional "filter"}; '
     + ROLLUP_HELP
     + " Formula: "

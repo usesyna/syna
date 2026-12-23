@@ -362,6 +362,8 @@ def clean_config(
             "database_id": config.get("database_id", before.get("database_id")),
             "two_way": bool(config.get("two_way", before.get("two_way", False))),
             "related_property_id": before.get("related_property_id"),
+            # One related row at most. Rows that had more keep them until they are changed.
+            **({"single": True} if config.get("single", before.get("single")) else {}),
         }
     if kind is T.ROLLUP:
         function = config.get("function", before.get("function", "count"))
@@ -519,7 +521,10 @@ def clean_value(prop: Property, value: Any, *, stored: bool = False) -> Any:
     if stored and kind in REFERENCE_TYPES:
         return _id_list(prop, value, None)
     if kind is T.RELATION:
-        return _id_list(prop, value, MAX_RELATIONS)
+        ids = _id_list(prop, value, MAX_RELATIONS)
+        if prop.config.get("single") and len(ids) > 1:
+            raise invalid(f"{prop.name}: links to one row only")
+        return ids
     return _id_list(prop, value, MAX_LIST)
 
 

@@ -44,7 +44,7 @@ from math import inf, isfinite, nextafter
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import Select, func, select, text, tuple_, update
+from sqlalchemy import Select, Text, cast, func, select, text, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -352,6 +352,32 @@ def merge(
     return result
 
 
+async def _check_single_partner(
+    session: AsyncSession, prop: Property, partner: str, row_id: uuid.UUID, added: list[str]
+) -> None:
+    """Refuse to give a second link to related rows that take one only."""
+    target = await session.get(Database, uuid.UUID(str(prop.config["database_id"])))
+    other = Schema(target.properties).get(partner) if target is not None else None
+    if other is None or not other.config.get("single"):
+        return
+    taken = await session.scalar(
+        select(DatabaseRow.id)
+        .where(
+            DatabaseRow.id.in_([uuid.UUID(item) for item in added]),
+            func.jsonb_array_length(
+                func.coalesce(
+                    func.nullif(DatabaseRow.values[partner], text("'null'::jsonb")),
+                    text("'[]'::jsonb"),
+                ).op("-")(cast(str(row_id), Text))
+            )
+            > 0,
+        )
+        .limit(1)
+    )
+    if taken is not None:
+        raise invalid(f"{prop.name}: a row chosen is already linked, and it takes one link only")
+
+
 async def _sync_two_way(
     session: AsyncSession,
     schema: Schema,
@@ -374,6 +400,7 @@ async def _sync_two_way(
         params = {"pid": partner, "row": str(row_id)}
         added, removed = sorted(new - old), sorted(old - new)
         if added:
+            await _check_single_partner(session, prop, partner, row_id, added)
             await session.execute(
                 text(
                     "INSERT INTO database_rows (id) SELECT id FROM pages "

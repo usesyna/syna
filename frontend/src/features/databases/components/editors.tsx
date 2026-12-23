@@ -662,9 +662,14 @@ export function RelationEditor({
             key={row.id}
             value={row.id}
             onSelect={() => {
+              const chosen = { id: row.id, title: row.title, icon: row.icon }
+              if ((prop.config as { single?: boolean }).single) {
+                onChange([chosen])
+                onClose()
+                return
+              }
               const current = currentSelection()
-              if (!current.some((item) => item.id === row.id))
-                onChange([...current, { id: row.id, title: row.title, icon: row.icon }])
+              if (!current.some((item) => item.id === row.id)) onChange([...current, chosen])
               setSearch('')
             }}
             className={itemClasses}

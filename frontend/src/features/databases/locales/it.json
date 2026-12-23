@@ -519,7 +519,8 @@
     "rollupRelation": "Relazione",
     "rollupTarget": "Proprietà",
     "rollupFunction": "Calcola",
-    "choose": "Scegli"
+    "choose": "Scegli",
+    "single": "Una sola riga collegata"
   },
   "convert": {
     "title": "Cambia il tipo di «{{name}}»",

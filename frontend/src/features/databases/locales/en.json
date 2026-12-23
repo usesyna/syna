@@ -519,7 +519,8 @@
     "rollupRelation": "Relation",
     "rollupTarget": "Property",
     "rollupFunction": "Calculate",
-    "choose": "Choose"
+    "choose": "Choose",
+    "single": "Only one linked row"
   },
   "convert": {
     "title": "Change the type of “{{name}}”",

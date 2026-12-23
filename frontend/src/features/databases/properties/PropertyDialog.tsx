@@ -531,6 +531,12 @@ function RelationSettings({
         label={t('property.twoWay')}
         className="text-sm"
       />
+      <Switch
+        checked={Boolean(config.single)}
+        onCheckedChange={(single) => set({ single })}
+        label={t('property.single')}
+        className="text-sm"
+      />
       {config.two_way && !locked ? (
         <FormField label={t('property.relatedName')} help={t('property.relatedNameHelp')}>
           <Input
