@@ -535,6 +535,9 @@
     "rowProperty": "A property of the related row"
   },
   "cell": {
+    "showOthers_one": "{{count}} more",
+    "showOthers_other": "{{count}} more",
+    "showFewer": "Show fewer",
     "empty": "Empty",
     "checked": "Checked",
     "unchecked": "Not checked",

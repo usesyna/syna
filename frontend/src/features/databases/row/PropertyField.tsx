@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
@@ -10,6 +11,11 @@ import { useDatabaseContext } from '../context'
 import { isEditable } from '../model/types'
 import type { Property, RelationValue, Row } from '../model/types'
 import { isEmptyValue, rowAgent } from '../model/values'
+import type { CellContext } from '../model/values'
+
+/** Longer relations are folded to their first rows. */
+const FOLD_RELATION_AFTER = 8
+const FOLDED_RELATION_ROWS = 6
 
 interface PropertyFieldProps {
   prop: Property
@@ -83,6 +89,16 @@ export function PropertyField({
           <span id={`${labelId}-empty`} className="text-fg-disabled">
             {t('cell.empty')}
           </span>
+        ) : (prop.type === 'relation' || prop.type === 'page') &&
+          Array.isArray(value) &&
+          value.length > FOLD_RELATION_AFTER ? (
+          <LongRelation
+            key={row?.id}
+            prop={prop}
+            rows={value as RelationValue[]}
+            ctx={cells}
+            onOpenRelation={onOpenRelation}
+          />
         ) : (
           <CellDisplay
             prop={prop}
@@ -116,6 +132,50 @@ export function PropertyField({
           />
         ) : null}
       </div>
+    </div>
+  )
+}
+
+/** A relation with many rows: the first ones, one per line, and the rest on request. */
+function LongRelation({
+  prop,
+  rows,
+  ctx,
+  onOpenRelation,
+}: {
+  prop: Property
+  rows: RelationValue[]
+  ctx: CellContext
+  onOpenRelation?: (row: RelationValue) => void
+}) {
+  const { t } = useTranslation('databases')
+  const [expanded, setExpanded] = useState(false)
+  const Chevron = expanded ? ChevronDown : ChevronRight
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <CellDisplay
+        prop={prop}
+        value={expanded ? rows : rows.slice(0, FOLDED_RELATION_ROWS)}
+        ctx={ctx}
+        wrap
+        stacked
+        onOpenRelation={onOpenRelation}
+      />
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={(event) => {
+          // The field around it opens the editor on click.
+          event.stopPropagation()
+          setExpanded(!expanded)
+        }}
+        className="-ml-1 flex h-6 w-fit cursor-pointer items-center gap-1 rounded-sm px-1 text-xs font-medium text-fg-subtle hover:bg-muted hover:text-fg"
+      >
+        <Chevron aria-hidden className="size-3.5" />
+        {expanded
+          ? t('cell.showFewer')
+          : t('cell.showOthers', { count: rows.length - FOLDED_RELATION_ROWS })}
+      </button>
     </div>
   )
 }

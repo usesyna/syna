@@ -31,6 +31,8 @@ interface CellDisplayProps {
   wrap?: boolean
   /** The line limit of a column in a table. */
   lineLimit?: WrapLimit
+  /** Related rows one per line, with room for their whole title. */
+  stacked?: boolean
   /** Opens a related row, or a page of a page property. */
   onOpenRelation?: (row: RelationValue) => void
   className?: string
@@ -98,6 +100,7 @@ export const CellDisplay = memo(function CellDisplay({
   agent,
   wrap = false,
   lineLimit,
+  stacked = false,
   onOpenRelation,
   className,
 }: CellDisplayProps) {
@@ -276,7 +279,10 @@ export const CellDisplay = memo(function CellDisplay({
               ? rows.map((row) => row.title || t('untitled')).join(', ')
               : undefined
           }
-          defaultClassName={cn('flex min-w-0 gap-1.5', wrap ? 'flex-wrap' : 'overflow-hidden')}
+          defaultClassName={cn(
+            'flex min-w-0 gap-1.5',
+            stacked ? 'flex-col items-start' : wrap ? 'flex-wrap' : 'overflow-hidden',
+          )}
           className={className}
         >
           {rows.map((row) => (
@@ -290,7 +296,7 @@ export const CellDisplay = memo(function CellDisplay({
               }}
               className={cn(
                 'inline-flex shrink-0 cursor-pointer items-center gap-1 text-sm font-medium text-fg underline decoration-border-strong underline-offset-2 hover:decoration-fg',
-                lineLimit === undefined && 'max-w-48',
+                lineLimit === undefined && (stacked ? 'max-w-full' : 'max-w-48'),
               )}
             >
               {row.icon ? (

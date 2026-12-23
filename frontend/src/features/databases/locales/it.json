@@ -535,6 +535,9 @@
     "rowProperty": "Una proprietà della riga collegata"
   },
   "cell": {
+    "showOthers_one": "Altra {{count}}",
+    "showOthers_other": "Altre {{count}}",
+    "showFewer": "Mostra meno",
     "empty": "Vuoto",
     "checked": "Spuntata",
     "unchecked": "Non spuntata",
