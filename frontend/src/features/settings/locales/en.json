@@ -30,6 +30,10 @@
     "nameRequired": "Give the workspace a name.",
     "save": "Save",
     "saved": "Workspace renamed to “{{name}}”",
+    "timeZone": "Time zone",
+    "timeZoneHelp": "Schedules run in it, and times written by agents without a time zone are read in it.",
+    "timeZoneHere": "Use {{zone}}, the one of this device",
+    "timeZoneSaved": "Time zone set to {{zone}}",
     "securityTitle": "Security",
     "securityLead": "Rules for how people reach this workspace."
   },

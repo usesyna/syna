@@ -59,6 +59,7 @@ async def create_workspace(
         slug=payload.slug,
         kind=WorkspaceKind.COMPANY,
         owner_id=principal.user_id,
+        time_zone=payload.time_zone,
     )
     await session.commit()
     return service.workspace_out(workspace, Role.OWNER, UNLIMITED_CLEARANCE)

@@ -15,6 +15,7 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useToast } from '@/lib/toast'
 import { IconField } from './IconField'
 import { SettingsPage } from './SettingsPage'
+import { TimeZoneSetting } from './TimeZoneSetting'
 import { TwoStepRequirement } from './TwoStepRequirement'
 import { WorkspaceTrashLink } from './trash/DeleteTenancy'
 
@@ -29,6 +30,7 @@ export function GeneralPage() {
     >
       {/* A new key per workspace starts the form from its current name. */}
       <NameForm key={workspace.id} />
+      <TimeZoneSetting />
       {isPersonal ? null : (
         <section aria-labelledby="security-title" className="mt-12 border-t border-border pt-8">
           <h2 id="security-title" className="font-display text-xl font-semibold tracking-heading">

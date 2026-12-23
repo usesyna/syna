@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -28,6 +29,8 @@ class Settings(BaseSettings):
     worker_db_max_overflow: int = Field(default=5, ge=0)
     secret_key: SecretStr = SecretStr(DEV_SECRET_KEY)
     public_base_url: str = "http://localhost:5180"
+    # Time zone (`Europe/Rome`) of the workspaces that have not chosen their own.
+    default_time_zone: str = "UTC"
     # Protects first-time setup. When empty, a token is generated and logged at startup.
     setup_token: SecretStr | None = None
     session_lifetime_days: int = Field(default=30, gt=0)
@@ -141,6 +144,15 @@ class Settings(BaseSettings):
     # Without both values Google sign-in and Google Meet calls are off.
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
+
+    @field_validator("default_time_zone")
+    @classmethod
+    def _known_time_zone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("Unknown time zone") from None
+        return value
 
     @field_validator(
         "cors_origins",

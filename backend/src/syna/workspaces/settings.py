@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
+from syna.config import get_settings as app_settings
 from syna.errors import ApiError
 from syna.permissions import UNLIMITED_CLEARANCE, WorkspaceAccess
 from syna.workspaces import service
@@ -59,7 +60,10 @@ class WorkspaceSettings(BaseModel):
     time_zone: str = Field(
         default="UTC",
         max_length=64,
-        description="IANA time zone of the workspace (`Europe/Rome`), used by scheduled rules.",
+        description=(
+            "IANA time zone of the workspace (`Europe/Rome`): scheduled rules run in it, and "
+            "times an agent writes without an offset are read in it."
+        ),
     )
     models: dict[Literal["chat", "fast", "embedding"], ModelOverride] = Field(
         default_factory=dict,
@@ -210,7 +214,10 @@ def rules_of(current: WorkspaceSettings, models: list[RuleModel]) -> WorkspaceRu
 
 
 def get_settings(workspace: Workspace) -> WorkspaceSettings:
-    defaults = {"public_links": "editors" if workspace.kind is WorkspaceKind.PERSONAL else "off"}
+    defaults = {
+        "public_links": "editors" if workspace.kind is WorkspaceKind.PERSONAL else "off",
+        "time_zone": app_settings().default_time_zone,
+    }
     return WorkspaceSettings.model_validate({**defaults, **workspace.settings})
 
 
@@ -273,6 +280,10 @@ async def update_settings(
         calls.check_google(updated)
     workspace.settings = updated.model_dump()
     await session.flush()
+    if "time_zone" in changes:
+        from syna.automations.service import reschedule
+
+        await reschedule(session, workspace.id)
     await events.emit(
         session,
         "workspace.change_settings",

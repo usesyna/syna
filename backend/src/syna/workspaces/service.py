@@ -193,9 +193,12 @@ async def create_workspace(
     kind: WorkspaceKind,
     owner_id: uuid.UUID,
     slug: str | None = None,
+    time_zone: str | None = None,
 ) -> Workspace:
     """Create a workspace with the default levels, its owner and the default project."""
     workspace = Workspace(name=name, kind=kind)
+    if time_zone:
+        workspace.settings = {"time_zone": time_zone}
     await _add_with_slug(
         session,
         workspace,

@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
+import { browserZone } from '@/features/conversations/scheduled/time'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 
@@ -48,7 +49,11 @@ function CreateWorkspaceForm({ onDone }: { onDone: () => void }) {
 
   const create = useMutation({
     mutationFn: (workspaceName: string) =>
-      unwrap(api.POST('/api/v1/workspaces', { body: { name: workspaceName } })),
+      unwrap(
+        api.POST('/api/v1/workspaces', {
+          body: { name: workspaceName, time_zone: browserZone() },
+        }),
+      ),
     onSuccess: async (workspace) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.me })
       notify({ title: t('newWorkspace.created', { name: workspace.name }) })

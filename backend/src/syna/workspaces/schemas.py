@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime
 from typing import Annotated, Literal, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
     AfterValidator,
@@ -24,6 +25,17 @@ from syna.workspaces.models import (
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=63)]
+
+
+def _known_time_zone(value: str) -> str:
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError("Unknown time zone") from None
+    return value
+
+
+TimeZone = Annotated[str, StringConstraints(max_length=64), AfterValidator(_known_time_zone)]
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
 ClearanceRank = Annotated[
@@ -88,6 +100,9 @@ class WorkspaceOut(BaseModel):
 class WorkspaceCreate(BaseModel):
     name: Name
     slug: Slug | None = Field(default=None, description="Derived from the name when omitted.")
+    time_zone: TimeZone | None = Field(
+        default=None, description="IANA time zone (`Europe/Rome`); the instance's when omitted."
+    )
 
 
 class WorkspaceUpdate(BaseModel):

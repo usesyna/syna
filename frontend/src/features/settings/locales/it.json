@@ -30,6 +30,10 @@
     "nameRequired": "Dai un nome allo spazio di lavoro.",
     "save": "Salva",
     "saved": "Spazio di lavoro rinominato in «{{name}}»",
+    "timeZone": "Fuso orario",
+    "timeZoneHelp": "Vale per le pianificazioni e per gli orari che gli agenti scrivono senza indicare il fuso.",
+    "timeZoneHere": "Usa {{zone}}, quello di questo dispositivo",
+    "timeZoneSaved": "Fuso orario impostato su {{zone}}",
     "securityTitle": "Sicurezza",
     "securityLead": "Le regole con cui le persone accedono a questo spazio di lavoro."
   },

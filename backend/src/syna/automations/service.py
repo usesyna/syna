@@ -706,6 +706,22 @@ async def _schedule(
         rule.next_run_at = None
 
 
+async def reschedule(session: AsyncSession, workspace_id: uuid.UUID) -> None:
+    """Move the next runs of the workspace to the same clock time in its new time zone."""
+    from syna.automations.engine import definition_of
+
+    rules = await session.scalars(
+        select(AutomationRule).where(
+            AutomationRule.workspace_id == workspace_id,
+            AutomationRule.enabled,
+            # A run already due still happens, and plans the next one by itself.
+            AutomationRule.next_run_at > datetime.now(UTC),
+        )
+    )
+    for rule in rules:
+        await _schedule(session, rule, definition_of(rule))
+
+
 async def _emit(session: AsyncSession, verb: str, rule: AutomationRule, **metadata: Any) -> None:
     if database_id := _database_of(rule):
         metadata["database_id"] = database_id
