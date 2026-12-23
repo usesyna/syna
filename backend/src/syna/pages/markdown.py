@@ -531,7 +531,8 @@ class _Converter:
         return _container({"type": TAB, "attrs": {"title": title}}, blocks)
 
     def _web(self, kind: str, children: list[SyntaxTreeNode]) -> Json | None:
-        """The block of ``:::embed``, ``:::bookmark`` or ``:::button``: a link of the web alone in its first
+        """The block of ``:::embed``, ``:::bookmark`` or ``:::button``: a link of the web alone
+        in its first
         paragraph (a bookmark is titled after it) and, for a bookmark, a second one that
         describes the page."""
         if not 1 <= len(children) <= 2 or any(child.type != "paragraph" for child in children):
