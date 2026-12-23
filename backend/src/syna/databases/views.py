@@ -21,6 +21,8 @@ an update replaces only the keys it names:
 * ``card_size``: ``small``, ``medium`` or ``large``; ``wrap_cells``: a boolean.
 * ``row_limit``: rows shown at a time in tables and lists (10, 25, 50 or 100), or null for all.
 * ``chart``: the chart type, axis, split, aggregation and appearance.
+* ``default_template``: the id of the row template New starts from in this view, or null for
+  an empty row. A template deleted since counts as none.
 * ``locked``: a boolean. The layout and configuration of a locked view stay as they are
   until it is unlocked; its rows, name and place among the views can still change.
 * ``property_wrap_limits``: ``{property id: 1, 2, 3 or "all"}``. An omitted
@@ -109,6 +111,7 @@ _DEFAULTS: dict[str, Any] = {
     "row_open": "center",
     "calculations": {},
     "chart": None,
+    "default_template": None,
     "locked": False,
 }
 _DATE_TYPES = frozenset({T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
@@ -726,6 +729,12 @@ def clean_config(
             value = clean_chart(value, schema) if value is not None else None
         elif key == "calculations":
             value = calculations.clean_calculations(value, schema)
+        elif key == "default_template":
+            if value is not None:
+                try:
+                    value = str(uuid.UUID(str(value)))
+                except ValueError:
+                    raise invalid("default_template is the id of a row template, or null") from None
         elif key == "row_open":
             if value not in ("side", "center", "full"):
                 raise invalid("row_open is side, center or full")

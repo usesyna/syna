@@ -20,9 +20,11 @@ from syna.databases import rows, views
 from syna.databases.access import DatabaseAccess, load_database
 from syna.databases.form_schemas import (
     FormChoice,
+    FormCondition,
     FormContent,
     FormEditorState,
     FormField,
+    FormFieldSettings,
     FormPreview,
     FormPublish,
     FormReceipt,
@@ -64,6 +66,8 @@ PUBLIC_TYPES = frozenset(
     }
 )
 SUPPORTED_TYPES = PUBLIC_TYPES | {T.PERSON}
+# Fields whose answer can show another one.
+CONDITION_TYPES = OPTION_TYPES | {T.CHECKBOX}
 
 
 def gone() -> ApiError:
@@ -106,6 +110,35 @@ async def _people(session: AsyncSession, workspace_id: uuid.UUID) -> list[FormCh
         .order_by(User.name, User.id)
     )
     return [FormChoice(id=str(person.id), name=person.name) for person in people]
+
+
+def _condition(field: FormFieldSettings, properties: dict[str, Property]) -> FormCondition | None:
+    """What shows the field: a visible field before it, with the answers it still offers."""
+    if field.show_when is None:
+        return None
+    source = properties.get(field.show_when.property_id)
+    if source is None or source.type not in CONDITION_TYPES:
+        raise invalid()
+    offered = (
+        {"true", "false"}
+        if source.type is T.CHECKBOX
+        else {option["id"] for option in source.options}
+    )
+    values = [value for value in dict.fromkeys(field.show_when.values) if value in offered]
+    if not values:
+        raise invalid()
+    return FormCondition(property_id=source.id, values=values)
+
+
+def _is_shown(field: FormField, answers: dict[str, Any]) -> bool:
+    """Whether the answers given so far show the field; one that is not shown has no answer."""
+    if field.show_when is None:
+        return True
+    answer = answers.get(field.show_when.property_id)
+    if isinstance(answer, bool):
+        answer = "true" if answer else "false"
+    given = answer if isinstance(answer, list) else [answer]
+    return any(value in field.show_when.values for value in given)
 
 
 @dataclass(slots=True)
@@ -153,6 +186,7 @@ def _project(
         default = _clean(safe, field.default)
         if prop.type is T.PERSON and set(default) - {choice.id for choice in choices}:
             raise invalid()
+        show_when = _condition(field, properties)
         properties[prop.id] = safe
         fields.append(
             FormField(
@@ -163,6 +197,7 @@ def _project(
                 required=field.required,
                 default=default,
                 choices=choices,
+                show_when=show_when,
             )
         )
     return Projection(
@@ -176,9 +211,14 @@ def _preview(view: DatabaseView, page: Page, settings: FormSettings, schema: Sch
     projection = _project(view.name, settings, schema)
     if not projection.content.fields:
         raise invalid()
+    content = projection.content.model_dump(mode="json")
+    for field in content["fields"]:
+        # Left out when unused: forms confirmed before conditions existed stay confirmed.
+        if field["show_when"] is None:
+            del field["show_when"]
     # Bind confirmation to the actual audience projection and to the destination.
     payload = {
-        "form": projection.content.model_dump(mode="json"),
+        "form": content,
         "hidden": projection.hidden,
         "confirmation": settings.confirmation,
         "redirect_url": settings.redirect_url,
@@ -268,6 +308,16 @@ async def _record(
 async def save(
     session: AsyncSession, found: DatabaseAccess, view_id: uuid.UUID, settings: FormSettings
 ) -> FormEditorState:
+    await change_settings(session, found, view_id, settings)
+    await session.commit()
+    return await editor_state(session, found, view_id)
+
+
+async def change_settings(
+    session: AsyncSession, found: DatabaseAccess, view_id: uuid.UUID, settings: FormSettings
+) -> None:
+    """Replace the settings; whether the form takes answers stays as it is. A public link
+    whose form changes waits for a person to confirm it again."""
     view, form = await _manager(session, found, view_id, write=True)
     database = await load_database(session, found.id)
     settings.enabled = _settings(form).enabled
@@ -314,8 +364,6 @@ async def save(
     form.settings = settings.model_dump(mode="json")
     form.needs_attention = False
     await _record(session, "update", found.page, view.id)
-    await session.commit()
-    return await editor_state(session, found, view_id)
 
 
 async def set_accepting(
@@ -540,8 +588,12 @@ async def submit(
     projection = opened.projection
     if values.keys() - projection.properties.keys():
         raise invalid()
-    visible = {}
+    visible: dict[str, Any] = {}
+    answers: dict[str, Any] = {}
     for field in projection.content.fields:
+        if not _is_shown(field, answers):
+            # Never asked: what was typed before it went away is not kept.
+            continue
         value = _clean(projection.properties[field.id], values.get(field.id, field.default))
         if field.required and (
             is_empty(value) or value is False or (isinstance(value, str) and not value.strip())
@@ -554,13 +606,18 @@ async def submit(
             )
         if field.type is T.PERSON and set(value) - {choice.id for choice in field.choices}:
             raise invalid()
+        answers[field.id] = value
         # The internal receipt describes the respondent's input only.
         if field.id in values:
             visible[field.id] = value
     editor = opened.editor
     raw = {
         **projection.hidden,
-        **{field.id: visible.get(field.id, field.default) for field in projection.content.fields},
+        **{
+            field.id: visible.get(field.id, field.default)
+            for field in projection.content.fields
+            if field.id in answers
+        },
     }
     if submitter is None:
         fixed_people = {

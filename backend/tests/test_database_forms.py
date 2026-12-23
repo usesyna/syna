@@ -1,6 +1,8 @@
 """Forms grant submission access without granting read access to the database."""
 
 import asyncio
+import hashlib
+import json
 import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -20,8 +22,11 @@ from syna.databases.form_routes import (
     form_limiter,
     internal_limiter,
 )
-from syna.databases.models import DatabaseForm, DatabaseRow
+from syna.databases.models import Database, DatabaseForm, DatabaseRow, DatabaseView
+from syna.databases.properties import Schema
+from syna.db import SessionLocal
 from syna.notifications.models import Notification
+from syna.pages.models import Page
 from syna.sharing.limits import public_limiter
 
 from .conftest import Actor, Api, World
@@ -786,3 +791,97 @@ async def test_form_view_redo_keeps_a_collaborator_public_link(world: World, int
     assert redo.status_code == 409, redo.text
     assert redo.json()["detail"] == change_history.MESSAGE
     assert (await collaborator.get(public)).status_code == 200
+
+
+async def conditional(editor: Actor, intake: dict, values: list[str]) -> dict:
+    """The form of ``intake`` with a contact asked only for some categories."""
+    contact = await add_property(editor, intake["database"], "Contact", "text")
+    settings = (await editor.client.get(intake["manager"])).json()["settings"]
+    category = settings["fields"][1]["property_id"]
+    settings["fields"].insert(
+        2,
+        {
+            "property_id": contact["id"],
+            "property_type": "text",
+            "required": True,
+            "show_when": {"property_id": category, "values": values},
+        },
+    )
+    saved = await editor.client.put(intake["manager"], json=settings)
+    return {"response": saved, "category": category, "contact": contact["id"]}
+
+
+async def test_a_field_is_asked_only_for_the_answers_that_show_it(
+    anonymous: AsyncClient, world: World, intake: dict
+) -> None:
+    editor = world.editor
+    settings = (await editor.client.get(intake["manager"])).json()["settings"]
+    feedback = settings["fields"][1]["option_ids"][0]
+    form = await conditional(editor, intake, [feedback])
+    assert form["response"].status_code == 200, form["response"].text
+    path = await publish(editor, intake["manager"])
+    shown = (await anonymous.get(path)).json()["fields"]
+    assert [field["show_when"] for field in shown if field["id"] == form["contact"]] == [
+        {"property_id": form["category"], "values": [feedback]}
+    ]
+
+    asked = await anonymous.post(f"{path}/submissions", json={"values": {"title": "One"}})
+    assert (asked.status_code, asked.json()["code"]) == (422, "database_form.required")
+    answered = await anonymous.post(
+        f"{path}/submissions", json={"values": {"title": "Two", form["contact"]: "me@example.com"}}
+    )
+    assert answered.status_code == 201, answered.text
+    # Another category: the contact is not required, and what was typed in it is not kept.
+    other = await anonymous.post(
+        f"{path}/submissions",
+        json={"values": {"title": "Three", form["category"]: None, form["contact"]: "typed"}},
+    )
+    assert other.status_code == 201, other.text
+    rows = (await run_query(editor, intake["database"]))["rows"]
+    contacts = {row["title"]: row["values"].get(form["contact"]) for row in rows}
+    assert contacts["Two"] == "me@example.com"
+    assert not contacts["Three"]
+
+
+async def test_a_condition_names_an_earlier_field_and_an_answer_it_offers(
+    world: World, intake: dict
+) -> None:
+    refused = await conditional(world.editor, intake, [str(uuid.uuid4())])
+    assert (refused["response"].status_code, refused["response"].json()["code"]) == (
+        422,
+        "database_form.invalid",
+    )
+    settings = (await world.editor.client.get(intake["manager"])).json()["settings"]
+    first, second = settings["fields"][:2]
+    first["show_when"] = {
+        "property_id": second["property_id"],
+        "values": second["option_ids"][:1],
+    }
+    late = await world.editor.client.put(intake["manager"], json=settings)
+    assert late.status_code == 422
+
+
+async def test_forms_confirmed_before_conditions_keep_their_digest(
+    world: World, intake: dict
+) -> None:
+    """The digest of a form without conditions does not mention them."""
+    preview = (await world.editor.client.get(f"{intake['manager']}/public-preview")).json()
+    async with SessionLocal() as session:
+        form = await session.get_one(DatabaseForm, uuid.UUID(intake["manager"].split("/")[-1]))
+        view = await session.get_one(DatabaseView, form.id)
+        page = await session.get_one(Page, view.database_id)
+        database = await session.get_one(Database, view.database_id)
+        content = forms._project(view.name, forms._settings(form), Schema(database.properties))
+        fields = content.content.model_dump(mode="json")
+        for field in fields["fields"]:
+            del field["show_when"]
+        before = {
+            "form": fields,
+            "hidden": content.hidden,
+            "confirmation": form.settings["confirmation"],
+            "redirect_url": form.settings["redirect_url"],
+            "project": str(page.project_id),
+            "level": page.level_rank,
+        }
+    digest = hashlib.sha256(json.dumps(before, sort_keys=True).encode()).hexdigest()
+    assert preview["digest"] == digest

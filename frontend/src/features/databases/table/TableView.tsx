@@ -99,6 +99,7 @@ import type { PropertySetup } from '../properties/AddProperty'
 import { ConvertDialog } from '../properties/ConvertDialog'
 import { PropertyDialog } from '../properties/PropertyDialog'
 import { PropertyMenu } from '../properties/PropertyMenu'
+import { useDefaultTemplate } from '../useNewRow'
 import { useViewControls } from '../viewContext'
 import { useCellDrag } from './cellDrag'
 import type { EditingCell } from './gridStore'
@@ -739,13 +740,18 @@ export function TableView({
 
   // --- New rows --------------------------------------------------------------
 
+  const defaultTemplate = useDefaultTemplate()
   const addRow = useCallback(
     async (extra: Record<string, unknown> = {}, focus = true) => {
       const values = {
         ...valuesForFilter(config.filter, database.properties, me.id, shownIn),
         ...extra,
       }
-      const row = await actions.createRow({ title: '', values })
+      const row = await actions.createRow({
+        title: '',
+        values,
+        template_id: defaultTemplate ?? null,
+      })
       if (!row || !focus) return
       setNewRowId(row.id)
       // The row shows once the lists re-render: wait for it, a frame at a time.
@@ -766,6 +772,7 @@ export function TableView({
       announce(t('announce.rowAdded'))
     },
     [
+      defaultTemplate,
       config.filter,
       database.properties,
       me.id,

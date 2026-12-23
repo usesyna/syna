@@ -14296,7 +14296,7 @@
                 "type": "null"
               }
             ],
-            "description": "Only the keys given are replaced. Set property_wrap_limits to a map of active property ids to 1, 2, 3 or \"all\". Properties without a limit inherit wrap_cells. show_empty_no_value is a boolean (default false). row_limit controls how many rows tables and lists show at a time: 10, 25 (default), 50, 100 or null for all. While locked is true, other settings cannot change: set it to false first.",
+            "description": "Only the keys given are replaced. Set property_wrap_limits to a map of active property ids to 1, 2, 3 or \"all\". Properties without a limit inherit wrap_cells. show_empty_no_value is a boolean (default false). row_limit controls how many rows tables and lists show at a time: 10, 25 (default), 50, 100 or null for all. default_template is the id of the row template new rows of the view start from, or null. While locked is true, other settings cannot change: set it to false first.",
             "title": "Config"
           },
           "filter_revision": {
@@ -16688,6 +16688,37 @@
         "title": "FormChoice",
         "type": "object"
       },
+      "FormCondition": {
+        "additionalProperties": false,
+        "description": "Shows a field only for some answers to one that comes before it.",
+        "properties": {
+          "property_id": {
+            "description": "A select, multi-select, status or checkbox field of the form, before this one.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Property Id",
+            "type": "string"
+          },
+          "values": {
+            "description": "Any of these answers shows the field: option ids, or \"true\" and \"false\".",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "property_id",
+          "values"
+        ],
+        "title": "FormCondition",
+        "type": "object"
+      },
       "FormContent": {
         "properties": {
           "description": {
@@ -16776,6 +16807,16 @@
             "title": "Required",
             "type": "boolean"
           },
+          "show_when": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FormCondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "type": {
             "$ref": "#/components/schemas/PropertyType"
           }
@@ -16787,7 +16828,8 @@
           "help_text",
           "required",
           "default",
-          "choices"
+          "choices",
+          "show_when"
         ],
         "title": "FormField",
         "type": "object"
@@ -16838,6 +16880,16 @@
             "default": false,
             "title": "Required",
             "type": "boolean"
+          },
+          "show_when": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FormCondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -16848,7 +16900,8 @@
           "required",
           "hidden",
           "default",
-          "option_ids"
+          "option_ids",
+          "show_when"
         ],
         "title": "FormFieldSettings",
         "type": "object"
@@ -16895,6 +16948,16 @@
           "required": {
             "title": "Required",
             "type": "boolean"
+          },
+          "show_when": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FormCondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

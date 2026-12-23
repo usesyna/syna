@@ -11,6 +11,21 @@ from syna.sharing.schemas import PublicAppearance
 FieldId = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 
 
+class FormCondition(BaseModel):
+    """Shows a field only for some answers to one that comes before it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    property_id: FieldId = Field(
+        description="A select, multi-select, status or checkbox field of the form, before this one."
+    )
+    values: list[FieldId] = Field(
+        min_length=1,
+        max_length=200,
+        description='Any of these answers shows the field: option ids, or "true" and "false".',
+    )
+
+
 class FormFieldSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -22,6 +37,7 @@ class FormFieldSettings(BaseModel):
     hidden: bool = False
     default: Any = None
     option_ids: list[FieldId] = Field(default_factory=list, max_length=200)
+    show_when: FormCondition | None = None
 
 
 class FormSettings(BaseModel):
@@ -60,6 +76,7 @@ class FormField(BaseModel):
     required: bool
     default: Any
     choices: list[FormChoice]
+    show_when: FormCondition | None = None
 
 
 class FormContent(BaseModel):

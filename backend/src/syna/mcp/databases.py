@@ -42,6 +42,7 @@ from syna.databases.access import (
 from syna.databases.access import get_row as get_row_access
 from syna.databases.assigned import assigned_rows
 from syna.databases.compute import Computer, Used
+from syna.databases.form_schemas import FormFieldSettings, FormSettings
 from syna.databases.models import (
     Database,
     DatabaseRow,
@@ -896,6 +897,51 @@ async def get_database_form(call: Call, args: GetForm) -> Outcome:
     return Outcome(
         {"settings": settings.model_dump(mode="json"), "untrusted": True},
         settings.model_dump_json(),
+    )
+
+
+class UpdateForm(GetForm):
+    fields: list[FormFieldSettings] | None = Field(
+        default=None,
+        max_length=100,
+        description=(
+            "The fields in order, replacing them all: start from get_database_form. option_ids "
+            "lists the options offered. show_when shows a field only for some answers to a "
+            "select, multi-select, status or checkbox field that comes before it."
+        ),
+    )
+    description: str | None = Field(default=None, max_length=2000)
+    confirmation: str | None = Field(
+        default=None, max_length=1000, description="What people read after they answer."
+    )
+
+
+@tool(
+    "update_database_form",
+    UpdateForm,
+    target="database",
+    writes=True,
+    description=(
+        "Change the fields, the description or the confirmation of a form you can edit; what "
+        "you leave out stays. A public link stops working until a person confirms the new form "
+        "in Syna. Opening, closing and publishing a form, its redirect and who it notifies are "
+        "a person's choice in Syna."
+    ),
+)
+async def update_database_form(call: Call, args: UpdateForm) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id)
+    changes = args.model_dump(exclude_none=True, exclude={"database_id", "view_id"})
+    if not changes:
+        raise ToolError("request.invalid", "Give fields, description or confirmation")
+    current = await forms.read_settings(call.session, found, args.view_id)
+    settings = FormSettings.model_validate({**current.model_dump(), **changes})
+    await forms.change_settings(call.session, found, args.view_id, settings)
+    await _audit_write(
+        call, workspace_id=found.page.workspace_id, target_type="database", target_id=found.id
+    )
+    saved = await forms.read_settings(call.session, found, args.view_id)
+    return Outcome(
+        {"settings": saved.model_dump(mode="json"), "untrusted": True}, "Updated the form."
     )
 
 
@@ -2311,6 +2357,7 @@ VIEW_CONFIG_HELP = (
     "the cell of the target property, and the first that matches wins; colors are gray, brown, "
     "orange, yellow, green, blue, purple, pink, red; "
     "chart: settings for the chart layout; "
+    "default_template: the id of the row template that New starts from in this view, or null; "
     "locked: true keeps everyone from changing the layout and settings of the view, its rows "
     "stay editable. Unlock a view (locked: false) only when the person asks for it. "
     "Chart keys are type (bar, stacked, line, area, donut, number), axis, split (stacked), "

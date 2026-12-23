@@ -246,6 +246,8 @@ export interface ViewConfig {
   /** `{property id: function}`: the calculations under the columns, in the table and the board. */
   calculations: Record<string, string>
   chart?: ChartConfig | null
+  /** The row template New starts from in this view; null: an empty row. */
+  default_template: string | null
   /** Until it is unlocked, filters, sorts and groups change only for whoever sets them. */
   locked: boolean
 }
@@ -276,6 +278,7 @@ export const DEFAULT_CONFIG: ViewConfig = {
   frozen: null,
   colors: [],
   calculations: {},
+  default_template: null,
   locked: false,
 }
 

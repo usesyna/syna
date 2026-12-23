@@ -651,6 +651,32 @@ function SettingsMenu() {
             </div>
             <p className="mt-1.5 text-xs text-fg-subtle">{t('settings.rowOpenNote')}</p>
           </fieldset>
+          {database.templates.length > 0 ? (
+            <label className="grid gap-1 text-sm">
+              <span className="text-xs font-semibold text-fg-subtle">
+                {t('settings.defaultTemplate')}
+              </span>
+              <Select
+                value={
+                  database.templates.find((template) => template.id === saved.default_template)
+                    ?.id ?? ''
+                }
+                onChange={(event) =>
+                  void actions.updateView(view.id, {
+                    config: { default_template: event.target.value || null },
+                  })
+                }
+                className="[&_select]:h-(--control-sm) [&_select]:text-sm"
+              >
+                <option value="">{t('settings.emptyRow')}</option>
+                {database.templates.map((template) => (
+                  <option key={template.id} value={template.id}>
+                    {template.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          ) : null}
           {/* Task settings belong to the database, not to the view shown. */}
           {canEditDatabase ? (
             <label className="grid gap-1 text-sm">

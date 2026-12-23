@@ -100,7 +100,10 @@
     "yes": "Sì",
     "no": "No",
     "yourResponse": "La tua risposta",
-    "publicSubmission": "Inviata tramite un modulo pubblico"
+    "publicSubmission": "Inviata tramite un modulo pubblico",
+    "showWhen": "Mostra questo campo",
+    "showAlways": "Sempre",
+    "showFor": "Quando la risposta è"
   },
   "chart": {
     "type": "Tipo",
@@ -233,7 +236,9 @@
     "rowsShown": "Righe da mostrare",
     "allRows": "Tutte",
     "lanes": "Corsie per",
-    "noLanes": "Nessuna corsia"
+    "noLanes": "Nessuna corsia",
+    "defaultTemplate": "Le nuove righe partono da",
+    "emptyRow": "Riga vuota"
   },
   "coloring": {
     "title": "Colori condizionali",

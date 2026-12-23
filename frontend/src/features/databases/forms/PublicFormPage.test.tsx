@@ -28,6 +28,7 @@ const content = {
       required: true,
       default: null,
       choices: [],
+      show_when: null,
     },
     {
       id: 'choice',
@@ -37,6 +38,7 @@ const content = {
       required: false,
       default: 'question',
       choices: [{ id: 'question', name: 'Question' }],
+      show_when: null,
     },
   ],
 }

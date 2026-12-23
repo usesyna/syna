@@ -19,6 +19,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Input, Select, Textarea } from '@/components/ui/Input'
 import type { Property } from '../model/types'
 import { OPTION_TYPES, optionsOf } from '../model/types'
+import { conditionSources, keepValidConditions, shownFields } from './conditions'
 import { FieldControl } from './FieldControl'
 
 type Settings = Schemas['FormSettings']
@@ -51,6 +52,7 @@ function newField(property: Property): Setup {
     help_text: '',
     required: property.type === 'title',
     option_ids: optionsOf(property).map((option) => option.id),
+    show_when: null,
   }
 }
 
@@ -123,7 +125,11 @@ export function FormBuilder({
 
   function change(patch: Partial<Settings>) {
     setSaved(false)
-    setDraft((current) => ({ ...current, ...patch }))
+    setDraft((current) => ({
+      ...current,
+      ...patch,
+      ...(patch.fields ? { fields: keepValidConditions(patch.fields) } : {}),
+    }))
   }
   function updateField(index: number, patch: Partial<Setup>) {
     change({ fields: fields.map((field, at) => (at === index ? { ...field, ...patch } : field)) })
@@ -180,6 +186,8 @@ export function FormBuilder({
                         field={field}
                         property={property}
                         people={people}
+                        sources={conditionSources(fields, index)}
+                        properties={properties}
                         update={(patch) => updateField(index, patch)}
                       />
                     ) : (
@@ -392,7 +400,7 @@ export function FormBuilder({
                 )}
               </div>
               <div className="grid gap-4 text-fg">
-                {audience.form.fields.map((field) => (
+                {shownFields(audience.form.fields, previewValues).map((field) => (
                   <FieldControl
                     key={field.id}
                     field={field}
@@ -438,11 +446,16 @@ function FieldSettings({
   field,
   property,
   people,
+  sources,
+  properties,
   update,
 }: {
   field: Setup
   property: Property
   people: Choice[]
+  /** The fields before it whose answer can show it. */
+  sources: Setup[]
+  properties: Property[]
   update: (patch: Partial<Setup>) => void
 }) {
   const { t } = useTranslation('databases')
@@ -524,6 +537,7 @@ function FieldSettings({
           required: false,
           default: null,
           choices,
+          show_when: null,
         }}
         value={
           field.hidden && property.type === 'person' && Array.isArray(field.default)
@@ -532,8 +546,94 @@ function FieldSettings({
         }
         onChange={(value) => update({ default: value })}
       />
+      {!field.hidden && sources.length > 0 && (
+        <ConditionSettings
+          field={field}
+          sources={sources}
+          properties={properties}
+          update={update}
+        />
+      )}
       {property.type === 'person' && (
         <p className="text-xs text-fg-subtle">{t('forms.peopleInternal')}</p>
+      )}
+    </div>
+  )
+}
+
+function ConditionSettings({
+  field,
+  sources,
+  properties,
+  update,
+}: {
+  field: Setup
+  sources: Setup[]
+  properties: Property[]
+  update: (patch: Partial<Setup>) => void
+}) {
+  const { t } = useTranslation('databases')
+  const condition = field.show_when
+  const propertyOf = (id: string) => properties.find((property) => property.id === id)
+  const answersOf = (source: Setup) => {
+    if (source.property_type === 'checkbox')
+      return [
+        { id: 'true', name: t('forms.yes') },
+        { id: 'false', name: t('forms.no') },
+      ]
+    const property = propertyOf(source.property_id)
+    return (property ? optionsOf(property) : []).filter((option) =>
+      source.option_ids?.includes(option.id),
+    )
+  }
+  const source = sources.find((item) => item.property_id === condition?.property_id)
+  return (
+    <div className="grid gap-2">
+      <FormField label={t('forms.showWhen')}>
+        <Select
+          value={source?.property_id ?? ''}
+          onChange={(event) => {
+            const next = sources.find((item) => item.property_id === event.target.value)
+            const first = next && answersOf(next)[0]
+            update({
+              show_when: first ? { property_id: next.property_id, values: [first.id] } : null,
+            })
+          }}
+        >
+          <option value="">{t('forms.showAlways')}</option>
+          {sources.map((item) => (
+            <option key={item.property_id} value={item.property_id}>
+              {item.label || propertyOf(item.property_id)?.name}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      {condition && source && (
+        <fieldset className="grid max-h-40 gap-2 overflow-y-auto rounded-md border border-border px-3 py-2">
+          <legend className="px-1 text-xs text-fg-muted">{t('forms.showFor')}</legend>
+          {answersOf(source).map((answer) => {
+            const checked = condition.values.includes(answer.id)
+            return (
+              <Checkbox
+                key={answer.id}
+                label={answer.name}
+                checked={checked}
+                // One answer at least: without any the field would never be shown.
+                disabled={checked && condition.values.length === 1}
+                onCheckedChange={(on) =>
+                  update({
+                    show_when: {
+                      ...condition,
+                      values: on
+                        ? [...condition.values, answer.id]
+                        : condition.values.filter((id) => id !== answer.id),
+                    },
+                  })
+                }
+              />
+            )
+          })}
+        </fieldset>
       )}
     </div>
   )

@@ -1708,6 +1708,56 @@ async def test_read_only_tools_list_forms_and_read_configuration_in_scope(api: A
         assert refused.is_error
 
 
+async def test_an_agent_changes_a_form_and_the_default_template_of_a_view(
+    api: Api, world: World
+) -> None:
+    database = await create_database(world.editor, world.general, "Intake", level_rank=0)
+    urgent = await add_property(world.editor, database, "Urgent", "checkbox")
+    reason = await add_property(world.editor, database, "Reason", "text")
+    path = f"/databases/{database['id']}"
+    view = (
+        await world.editor.client.post(f"{path}/views", json={"name": "Report", "layout": "form"})
+    ).json()["id"]
+    template = (
+        await world.editor.client.post(f"{path}/templates", json={"name": "Bug", "title": "Bug"})
+    ).json()["id"]
+    fields = [
+        {"property_id": "title", "property_type": "title", "required": True},
+        {"property_id": urgent["id"], "property_type": "checkbox", "default": False},
+        {
+            "property_id": reason["id"],
+            "property_type": "text",
+            "show_when": {"property_id": urgent["id"], "values": ["true"]},
+        },
+    ]
+    target = {"database_id": database["id"], "view_id": view}
+    async with connect(await token(api, world.editor)) as client:
+        changed = await ok(client, "update_database_form", **target, fields=fields)
+        assert changed.data["settings"]["enabled"] is False
+        assert changed.data["settings"]["fields"][2]["show_when"]["values"] == ["true"]
+        renamed = await ok(client, "update_database_form", **target, description="Tell us")
+        assert len(renamed.data["settings"]["fields"]) == 3
+        table = (await world.editor.client.get(path)).json()["views"][0]["id"]
+        await ok(
+            client,
+            "update_view",
+            database_id=database["id"],
+            view_id=table,
+            config={"default_template": template},
+        )
+    async with connect(await token(api, world.viewer)) as client:
+        refused = await call(client, "update_database_form", **target, description="Mine")
+        assert refused.is_error
+
+    # A copy of the database starts its rows from its own copy of the template.
+    copy = await world.editor.client.post(f"/pages/{database['id']}/duplicate", json={})
+    assert copy.status_code == 201, copy.text
+    copied = (await world.editor.client.get(f"/databases/{copy.json()['id']}")).json()
+    chosen = copied["views"][0]["config"]["default_template"]
+    assert chosen == copied["templates"][0]["id"]
+    assert chosen != template
+
+
 async def _related_view(world: World) -> dict:
     """Tasks related to Projects, with a view grouped and filtered by rows of Projects: one
     above the editor's clearance, one the editor reads at level 10."""

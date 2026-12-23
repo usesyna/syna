@@ -268,6 +268,7 @@
       "approve_fact": "Ha approvato un fatto",
       "reject_fact": "Ha rifiutato un fatto",
       "lock_page": "Ha bloccato o sbloccato una pagina",
+      "update_database_form": "Ha cambiato un modulo",
       "set_page_icon": "Ha cambiato l’icona di una pagina",
       "set_page_cover": "Ha cambiato la copertina di una pagina",
       "create_automation": "Ha creato una regola di automazione",

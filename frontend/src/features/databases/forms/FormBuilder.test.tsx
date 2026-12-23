@@ -51,6 +51,7 @@ function setup() {
           required: true,
           default: null,
           choices: [],
+          show_when: null,
         },
       ],
     },

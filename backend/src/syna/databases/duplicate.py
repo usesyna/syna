@@ -84,6 +84,7 @@ async def copy_database(
     )
     session.add(database)
     view_ids: dict[str, str] = {}
+    copies: list[DatabaseView] = []
     for view in await views.list_views(session, source.id):
         new = DatabaseView(
             database_id=page.id,
@@ -96,20 +97,26 @@ async def copy_database(
         session.add(new)
         await session.flush()
         view_ids[str(view.id)] = str(new.id)
+        copies.append(new)
+    template_ids: dict[str, str] = {}
     for template in await rows.list_templates(session, source.id):
-        session.add(
-            DatabaseTemplate(
-                database_id=page.id,
-                name=template.name,
-                title=template.title,
-                icon=template.icon,
-                values=copy.deepcopy(template.values),
-                body=template.body,
-                state=await rows.template_state(session, template.id),
-                position=template.position,
-                created_by_id=access.user_id,
-            )
+        copied_template = DatabaseTemplate(
+            database_id=page.id,
+            name=template.name,
+            title=template.title,
+            icon=template.icon,
+            values=copy.deepcopy(template.values),
+            body=template.body,
+            state=await rows.template_state(session, template.id),
+            position=template.position,
+            created_by_id=access.user_id,
         )
+        session.add(copied_template)
+        await session.flush()
+        template_ids[str(template.id)] = str(copied_template.id)
+    for new in copies:
+        if (chosen := new.config.get("default_template")) is not None:
+            new.config = {**new.config, "default_template": template_ids.get(chosen)}
     await session.flush()
     await events.emit(
         session,

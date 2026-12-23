@@ -7,6 +7,7 @@ import type { Schemas } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { FieldControl } from './FieldControl'
 import type { Field } from './FieldControl'
+import { shownFields } from './conditions'
 
 type Content = Schemas['FormContent']
 type Receipt = Schemas['FormReceipt'] | Schemas['InternalFormReceipt']
@@ -33,8 +34,15 @@ export function RespondentForm({
 }) {
   const { t, i18n } = useTranslation('databases')
   const [values, setValues] = useState<Record<string, unknown>>({})
+  const shown = shownFields(data.fields, values)
   const submission = useMutation({
-    mutationFn: () => submit(values),
+    mutationFn: () =>
+      // What was typed in a field that went away is not sent.
+      submit(
+        Object.fromEntries(
+          Object.entries(values).filter(([id]) => shown.some((field) => field.id === id)),
+        ),
+      ),
     onSuccess: ({ redirect_url }) => {
       if (!redirect_url) return
       const url = URL.parse(redirect_url)
@@ -98,7 +106,7 @@ export function RespondentForm({
       }}
     >
       <fieldset disabled={submission.isPending} className="grid gap-5">
-        {data.fields.map((field) => (
+        {shown.map((field) => (
           <FieldControl
             key={field.id}
             field={field}

@@ -697,7 +697,8 @@ class DatabaseViewUpdate(BaseModel):
             'property ids to 1, 2, 3 or "all". Properties without a limit inherit wrap_cells. '
             "show_empty_no_value is a boolean (default false). row_limit controls how many "
             "rows tables and lists show at a time: 10, 25 (default), 50, 100 or null for all. "
-            "While locked is true, other settings cannot change: set it to false first."
+            "default_template is the id of the row template new rows of the view start from, or "
+            "null. While locked is true, other settings cannot change: set it to false first."
         ),
     )
     filter_revision: int | None = Field(

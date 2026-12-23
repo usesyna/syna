@@ -100,7 +100,10 @@
     "yes": "Yes",
     "no": "No",
     "yourResponse": "Your response",
-    "publicSubmission": "Submitted through a public form"
+    "publicSubmission": "Submitted through a public form",
+    "showWhen": "Show this field",
+    "showAlways": "Always",
+    "showFor": "When the answer is"
   },
   "chart": {
     "type": "Type",
@@ -233,7 +236,9 @@
     "rowsShown": "Rows shown",
     "allRows": "All",
     "lanes": "Lanes by",
-    "noLanes": "No lanes"
+    "noLanes": "No lanes",
+    "defaultTemplate": "New rows start from",
+    "emptyRow": "An empty row"
   },
   "coloring": {
     "title": "Conditional colors",

@@ -75,5 +75,7 @@ async def test_an_agent_locks_a_page_and_cannot_write_in_a_locked_one(
         )
         assert refused.error["code"] == "page.locked"
         assert (await ok(client, "get_page", id=sample["id"])).data["page"]["locked"] is True
-        assert (await ok(client, "lock_page", id=sample["id"], locked=False)).data["locked"] is False
+        assert (await ok(client, "lock_page", id=sample["id"], locked=False)).data[
+            "locked"
+        ] is False
         assert "locked" not in (await ok(client, "get_page", id=sample["id"])).data["page"]

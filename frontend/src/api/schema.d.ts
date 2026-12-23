@@ -17510,7 +17510,7 @@ export interface components {
     DatabaseViewUpdate: {
       /**
        * Config
-       * @description Only the keys given are replaced. Set property_wrap_limits to a map of active property ids to 1, 2, 3 or "all". Properties without a limit inherit wrap_cells. show_empty_no_value is a boolean (default false). row_limit controls how many rows tables and lists show at a time: 10, 25 (default), 50, 100 or null for all. While locked is true, other settings cannot change: set it to false first.
+       * @description Only the keys given are replaced. Set property_wrap_limits to a map of active property ids to 1, 2, 3 or "all". Properties without a limit inherit wrap_cells. show_empty_no_value is a boolean (default false). row_limit controls how many rows tables and lists show at a time: 10, 25 (default), 50, 100 or null for all. default_template is the id of the row template new rows of the view start from, or null. While locked is true, other settings cannot change: set it to false first.
        */
       config?: {
         [key: string]: unknown
@@ -18478,6 +18478,22 @@ export interface components {
       /** Name */
       name: string
     }
+    /**
+     * FormCondition
+     * @description Shows a field only for some answers to one that comes before it.
+     */
+    FormCondition: {
+      /**
+       * Property Id
+       * @description A select, multi-select, status or checkbox field of the form, before this one.
+       */
+      property_id: string
+      /**
+       * Values
+       * @description Any of these answers shows the field: option ids, or "true" and "false".
+       */
+      values: string[]
+    }
     /** FormContent */
     FormContent: {
       /** Description */
@@ -18511,6 +18527,7 @@ export interface components {
       label: string
       /** Required */
       required: boolean
+      show_when: components['schemas']['FormCondition'] | null
       type: components['schemas']['PropertyType']
     }
     /** FormFieldSettings */
@@ -18542,6 +18559,7 @@ export interface components {
        * @default false
        */
       required: boolean
+      show_when: components['schemas']['FormCondition'] | null
     }
     /** FormFieldSettings */
     FormFieldSettingsInput: {
@@ -18560,6 +18578,7 @@ export interface components {
       property_type: components['schemas']['PropertyType']
       /** Required */
       required?: boolean
+      show_when?: components['schemas']['FormCondition'] | null
     }
     /** FormPreview */
     FormPreview: {
