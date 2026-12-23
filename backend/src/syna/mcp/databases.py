@@ -30,6 +30,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 
 from syna import permissions
 from syna.databases import (
+    ai_fill,
     calculations,
     carrying,
     csvio,
@@ -1951,7 +1952,10 @@ CONFIG_HELP = (
     'also take "show_as" and "target" when they give a number; ' + ROLLUP_HELP + " Formula: "
     '{"expression"}, see the formula language in add_property; unique_id: '
     '{"prefix"}. To change options give the whole list: keep the "id" of an option to keep '
-    "it; an option left out is removed from every row."
+    "it; an option left out is removed from every row. Text, number, select, multi_select, "
+    'status, date, checkbox, url, email and phone also take "ai_prompt" (what a model writes '
+    'there from the rest of the row; empty to stop) and "ai_auto" (true: rows a person writes '
+    "are filled by themselves). See fill_property."
 )
 DESCRIPTION_MAX_CHARS = 10_000
 
@@ -2186,6 +2190,50 @@ async def add_property(call: Call, args: AddProperty) -> Outcome:
         property_id=prop.id,
     )
     return await _property_outcome(call, found, prop.id, "Added")
+
+
+class FillProperty(Arguments):
+    database_id: Id
+    property: PropertyRef
+    row_ids: list[Id] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_BATCH,
+        description="These rows, over what they hold. Without it, every row still empty.",
+    )
+
+
+@tool(
+    "fill_property",
+    FillProperty,
+    target="database",
+    writes=True,
+    description=(
+        "Have the workspace's model write a property on rows of a database you can edit, from "
+        "the ai_prompt in its config (set it with add_property or update_property). It runs in "
+        "the background: read the rows again after a few seconds. A row that does not say "
+        "enough stays empty. It uses paid model calls: when you can write the values yourself, "
+        "use update_rows instead."
+    ),
+)
+async def fill_property(call: Call, args: FillProperty) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    property_id = _property_id(Schema(found.database.properties), args.property)
+    queued, remaining = await ai_fill.queue(
+        call.session, call.principal, found, property_id, args.row_ids
+    )
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database",
+        target_id=found.id,
+        property_id=property_id,
+    )
+    left = f" {remaining} more are empty: call it again for them." if remaining else ""
+    return Outcome(
+        {"queued": queued, "remaining": remaining},
+        f"Filling {queued} rows in the background.{left}",
+    )
 
 
 class UpdateProperty(Arguments):

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import change_history, permissions
 from syna.auth.principal import PrincipalDep
 from syna.databases import (
+    ai_fill,
     calculations,
     carrying,
     csvio,
@@ -71,6 +72,8 @@ from syna.databases.schemas import (
     DatabasePropertyConversion,
     DatabasePropertyConvert,
     DatabasePropertyCreate,
+    DatabasePropertyFill,
+    DatabasePropertyFilling,
     DatabasePropertyMove,
     DatabasePropertyOut,
     DatabasePropertyUndoConversion,
@@ -79,6 +82,7 @@ from syna.databases.schemas import (
     DatabaseQueryResult,
     DatabaseRowCreate,
     DatabaseRowDetail,
+    DatabaseRowFilled,
     DatabaseRowMove,
     DatabaseRowRevision,
     DatabaseRowText,
@@ -451,6 +455,32 @@ async def move_database_property(
     prop = await service.move_property(session, found, property_id, payload.before_id)
     await session.commit()
     return await _property(session, found, prop)
+
+
+@router.post("/databases/{database_id}/properties/{property_id}/fill", status_code=202)
+async def fill_database_property(
+    property_id: str,
+    payload: DatabasePropertyFill,
+    found: EditableDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabasePropertyFilling:
+    """Have a model write the property on many rows, in the background."""
+    queued, remaining = await ai_fill.queue(session, principal, found, property_id, payload.row_ids)
+    await session.commit()
+    return DatabasePropertyFilling(queued=queued, remaining=remaining)
+
+
+@router.post("/database-rows/{row_id}/fill/{property_id}")
+async def fill_database_row_property(
+    property_id: str, found: EditableRow, principal: PrincipalDep, session: SessionDep
+) -> DatabaseRowFilled:
+    """Have a model write one property of a row now. ``filled`` is false when the row does
+    not say enough, or when the value changed meanwhile."""
+    filled = await ai_fill.fill(session, principal, found.id, property_id)
+    await session.commit()
+    row = await _row_out(session, principal, found.id)
+    return DatabaseRowFilled(filled=filled, row=row)
 
 
 @router.post("/databases/{database_id}/properties/{property_id}/convert")

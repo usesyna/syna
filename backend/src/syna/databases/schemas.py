@@ -203,6 +203,22 @@ class DatabasePropertyMove(BaseModel):
     before_id: str | None = Field(description="Null places the property last.")
 
 
+class DatabasePropertyFill(BaseModel):
+    """Rows whose value the model writes from the instructions of the property."""
+
+    row_ids: list[uuid.UUID] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=500,
+        description="These rows, over what they hold; without it, the rows still empty.",
+    )
+
+
+class DatabasePropertyFilling(BaseModel):
+    queued: int
+    remaining: int = Field(description="Empty rows left for another request.")
+
+
 class DatabasePropertyConvert(BaseModel):
     type: PropertyType
     config: dict[str, Any] = {}
@@ -330,6 +346,11 @@ class DatabaseRowDetail(DatabaseRowOut):
     history_revision: str
     role: Role
     users: list[DatabaseUser] = Field(description="Names of the people the cells refer to.")
+
+
+class DatabaseRowFilled(BaseModel):
+    filled: bool
+    row: DatabaseRowDetail
 
 
 class DatabaseRowRevision(BaseModel):

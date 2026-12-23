@@ -325,6 +325,40 @@ CONFIG_KEYS: dict[PropertyType, frozenset[str]] = {
 }
 
 
+# Types a model can fill in from the instructions of the property: see ``ai_fill``.
+FILLABLE = frozenset(
+    {
+        T.TEXT,
+        T.NUMBER,
+        T.SELECT,
+        T.MULTI_SELECT,
+        T.STATUS,
+        T.DATE,
+        T.CHECKBOX,
+        T.URL,
+        T.EMAIL,
+        T.PHONE,
+    }
+)
+CONFIG_KEYS |= {
+    kind: CONFIG_KEYS.get(kind, frozenset()) | {"ai_prompt", "ai_auto"} for kind in FILLABLE
+}
+MAX_PROMPT = 2_000
+
+
+def _instructions(config: Mapping[str, Any], before: Mapping[str, Any]) -> dict[str, Any]:
+    """What a model is told to write in a property, and whether it does so by itself."""
+    prompt = config.get("ai_prompt", before.get("ai_prompt")) or ""
+    if not isinstance(prompt, str) or len(prompt) > MAX_PROMPT:
+        raise invalid(f"ai_prompt is text of at most {MAX_PROMPT} characters")
+    if not prompt.strip():
+        return {}
+    auto = config.get("ai_auto", before.get("ai_auto", False))
+    if not isinstance(auto, bool):
+        raise invalid("ai_auto is true or false")
+    return {"ai_prompt": prompt.strip()} | ({"ai_auto": True} if auto else {})
+
+
 def check_config_keys(kind: PropertyType, config: Mapping[str, Any]) -> None:
     known = CONFIG_KEYS.get(kind, frozenset())
     if unknown := sorted(config.keys() - known):
@@ -370,6 +404,16 @@ def clean_config(
     """
     config = dict(config or {})
     before = previous.config if previous is not None and previous.type is kind else {}
+    cleaned = _clean_own_config(kind, config, before, previous)
+    return cleaned | _instructions(config, before) if kind in FILLABLE else cleaned
+
+
+def _clean_own_config(
+    kind: PropertyType,
+    config: Mapping[str, Any],
+    before: Mapping[str, Any],
+    previous: Property | None,
+) -> dict[str, Any]:
     if kind is T.BUTTON:
         label = config.get("label", before.get("label", ""))
         if not isinstance(label, str) or len(label) > 60:

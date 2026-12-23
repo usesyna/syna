@@ -164,7 +164,14 @@ async def availability(
     session: AsyncSession, found: PageAccess, *, for_answer: bool = False
 ) -> WritingAvailability:
     _check_document(found)
-    workspace = await session.get(Workspace, found.page.workspace_id, populate_existing=True)
+    return await model_for(session, found.page, for_answer=for_answer)
+
+
+async def model_for(
+    session: AsyncSession, page: Page, *, for_answer: bool = False
+) -> WritingAvailability:
+    """The model that can read this page, and whether the ceiling keeps it from doing so."""
+    workspace = await session.get(Workspace, page.workspace_id, populate_existing=True)
     ceiling = get_settings(workspace).external_processing_max_rank
     slot = None
     slots: tuple[llm.Slot, ...] = ("chat", "fast") if for_answer else ("fast", "chat")
@@ -178,11 +185,15 @@ async def availability(
     return WritingAvailability(
         slot=slot,
         ceiling_rank=ceiling,
-        blocked=ceiling is not None and found.page.level_rank > ceiling,
+        blocked=ceiling is not None and page.level_rank > ceiling,
     )
 
 
-def _ceiling_error(ceiling: int | None) -> ApiError:
+def no_model() -> ApiError:
+    return ApiError(409, "page.writing_no_model", "Connect a model to use the writing tools.")
+
+
+def ceiling_error(ceiling: int | None) -> ApiError:
     return ApiError(
         403,
         "page.writing_ceiling",
@@ -200,9 +211,9 @@ async def _complete(
     data: dict,
 ) -> str:
     if state.blocked:
-        raise _ceiling_error(state.ceiling_rank)
+        raise ceiling_error(state.ceiling_rank)
     if state.slot is None:
-        raise ApiError(409, "page.writing_no_model", "Connect a model to use the writing tools.")
+        raise no_model()
     try:
         completion = await llm.complete(
             [llm.Message("user", json.dumps(data, ensure_ascii=False))],
@@ -216,11 +227,9 @@ async def _complete(
         )
     except llm.CeilingExceeded:
         workspace = await session.get(Workspace, found.page.workspace_id, populate_existing=True)
-        raise _ceiling_error(get_settings(workspace).external_processing_max_rank) from None
+        raise ceiling_error(get_settings(workspace).external_processing_max_rank) from None
     except llm.NotConfigured:
-        raise ApiError(
-            409, "page.writing_no_model", "Connect a model to use the writing tools."
-        ) from None
+        raise no_model() from None
     except llm.LlmError:
         raise ApiError(
             502, "page.writing_failed", "The model could not finish the request."
@@ -335,9 +344,9 @@ async def rewrite(
     found = await _lock_context(session, found, context, editing=True)
     state = await availability(session, found)
     if state.blocked:
-        raise _ceiling_error(state.ceiling_rank)
+        raise ceiling_error(state.ceiling_rank)
     if state.slot is None:
-        raise ApiError(409, "page.writing_no_model", "Connect a model to use the writing tools.")
+        raise no_model()
     stored = await _stored(session, found.page.id)
     if stored.version != payload.version:
         raise changed()
@@ -494,9 +503,9 @@ async def _memory(
 async def ask(session: AsyncSession, found: PageAccess, payload: PageQuestion) -> PageAnswer:
     state = await availability(session, found, for_answer=True)
     if state.blocked:
-        raise _ceiling_error(state.ceiling_rank)
+        raise ceiling_error(state.ceiling_rank)
     if state.slot is None:
-        raise ApiError(409, "page.writing_no_model", "Connect a model to use the writing tools.")
+        raise no_model()
     page = found.page
     context = _context(page)
     await rooms.flush(page.id)

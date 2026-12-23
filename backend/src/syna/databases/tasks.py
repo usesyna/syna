@@ -1,4 +1,4 @@
-"""Notify people when one of their open assignments falls due."""
+"""Background work of the databases: due reminders, and the cells a model fills in."""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -11,8 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import jobs
 from syna.auth.models import User, UserKind
 from syna.auth.principal import principal_of_user
+from syna.databases import ai_fill
 from syna.databases.assigned import assigned_query, assignment_date, parse_assignment_date
 from syna.databases.models import ReminderSweep
+from syna.db import SessionLocal
 from syna.notifications import registry
 from syna.notifications.models import Notification, NotificationSettings
 from syna.pages.models import Page
@@ -107,3 +109,19 @@ async def remind_due_rows(session: AsyncSession, now: datetime) -> int:
 @jobs.sweeper("databases.remind_due_rows", cron="0 * * * *")
 async def sweep_due_rows(session: AsyncSession) -> int:
     return await remind_due_rows(session, datetime.now(UTC))
+
+
+@jobs.task(ai_fill.FILL, retries=2)
+async def fill_property(
+    row_id: str, property_id: str, user_id: str, only_empty: bool, auto: bool
+) -> None:
+    async with SessionLocal() as session:
+        await ai_fill.run(
+            session,
+            uuid.UUID(row_id),
+            property_id,
+            uuid.UUID(user_id),
+            only_empty=only_empty,
+            auto=auto,
+        )
+        await session.commit()
