@@ -49,6 +49,8 @@ import { PersonName } from '@/features/account/status/PersonStatus'
 import { formatTime, fullMoment } from '../time'
 import type { TimelineMessage } from '../timeline'
 import { GuestTag } from '@/features/guests/GuestTag'
+import { isGuest } from '@/features/guests/access'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { AssistantBody } from '../assistant/AssistantBody'
 import { QuestionLine } from '../assistant/AnsweringRow'
 import { CallCard } from '@/features/calls/CallCard'
@@ -127,6 +129,7 @@ function MessageRowContent({
 }: MessageRowProps) {
   const { t, i18n } = useTranslation('conversations')
   const { people, actions, conversation } = context
+  const workspace = useCurrentWorkspace()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [picking, setPicking] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -165,7 +168,9 @@ function MessageRowContent({
   // A call message has no text of its own to edit or copy.
   const editable = mine && !message.call
   // Neither a call nor an answer written from sources each reader is checked for.
-  const takeable = !message.call && !message.withheld && writer.kind !== 'assistant'
+  // A guest takes nothing out of the conversations they were added to.
+  const takeable =
+    !message.call && !message.withheld && writer.kind !== 'assistant' && !isGuest(workspace)
 
   function onKeyDown(event: React.KeyboardEvent) {
     if (event.target !== event.currentTarget || !canAct || event.metaKey || event.ctrlKey) return
