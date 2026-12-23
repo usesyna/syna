@@ -23,6 +23,11 @@ test('a table shows bars, colors its rows and keeps its first columns', async ({
   const ring = await property('Ring', 'number', { show_as: 'ring' })
   const client = await property('Client', 'relation', { database_id: clients.id, single: true })
   for (const name of ['One', 'Two', 'Three', 'Four', 'Five', 'Six']) await property(name, 'text')
+  await property('Half', 'formula', {
+    expression: 'prop("Done") / 2',
+    show_as: 'bar',
+    target: 100,
+  })
   for (const title of ['Acme', 'Beta'])
     await request.post(`/api/v1/databases/${clients.id}/rows`, { data: { title, values: {} } })
   for (const [title, value] of [
@@ -35,6 +40,9 @@ test('a table shows bars, colors its rows and keeps its first columns', async ({
   const cell = (row: number, col: number) =>
     page.locator(`[data-cell][data-row="${row}"][data-col="${col}"]`)
   await expect(cell(0, 1)).toContainText('180')
+  // A calculated number is drawn against its target too.
+  await expect(cell(0, 10)).toContainText('90')
+  await expect(cell(0, 10).locator('[style="width: 90%;"]')).toBeAttached()
 
   // A color for the jobs above 100.
   await page.getByRole('button', { name: 'View settings' }).click()

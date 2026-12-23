@@ -288,6 +288,55 @@ DEFAULT_STATUS_OPTIONS = (
 )
 
 
+# The settings each type takes, for who writes them by hand (the MCP tools): one left out of
+# here would be dropped without a word.
+CONFIG_KEYS: dict[PropertyType, frozenset[str]] = {
+    T.NUMBER: frozenset({"format", "precision", "show_as", "target"}),
+    T.SELECT: frozenset({"options"}),
+    T.MULTI_SELECT: frozenset({"options"}),
+    T.STATUS: frozenset({"options", "default_option_id"}),
+    T.DATE: frozenset({"date_format", "time_format"}),
+    T.UNIQUE_ID: frozenset({"prefix"}),
+    T.BUTTON: frozenset({"label"}),
+    T.FORMULA: frozenset({"expression", "show_as", "target"}),
+    T.RELATION: frozenset(
+        {"database_id", "two_way", "single", "related_property_id", "related_property_name"}
+    ),
+    T.ROLLUP: frozenset(
+        {
+            "relation_property_id",
+            "target_property_id",
+            "function",
+            "filter",
+            "show_as",
+            "target",
+        }
+    ),
+}
+
+
+def check_config_keys(kind: PropertyType, config: Mapping[str, Any]) -> None:
+    known = CONFIG_KEYS.get(kind, frozenset())
+    if unknown := sorted(config.keys() - known):
+        raise invalid(
+            f"A {kind.value} property has no setting {', '.join(unknown)}. "
+            + (f"It has: {', '.join(sorted(known))}" if known else "It has no settings")
+        )
+
+
+def _number_look(config: Mapping[str, Any], before: Mapping[str, Any]) -> dict[str, Any]:
+    """How a number, typed or calculated, is drawn: nothing when as text."""
+    look = config.get("show_as", before.get("show_as", "number"))
+    if look not in NUMBER_LOOKS:
+        raise invalid(f"show_as is {', '.join(NUMBER_LOOKS)}")
+    if look == "number":
+        return {}
+    target = config.get("target", before.get("target", 100))
+    if isinstance(target, bool) or not isinstance(target, int | float) or not 0 < target <= 1e15:
+        raise invalid("target is the number, above zero, that fills the bar or the ring")
+    return {"show_as": look, "target": target}
+
+
 def clean_config(
     kind: PropertyType, config: Mapping[str, Any], previous: Property | None = None
 ) -> dict[str, Any]:
@@ -314,20 +363,7 @@ def clean_config(
             or not 0 <= precision <= 10
         ):
             raise invalid("precision is a number of decimal places from 0 to 10")
-        cleaned = {"format": number_format, "precision": precision}
-        look = config.get("show_as", before.get("show_as", "number"))
-        if look not in NUMBER_LOOKS:
-            raise invalid(f"show_as is {', '.join(NUMBER_LOOKS)}")
-        if look != "number":
-            target = config.get("target", before.get("target", 100))
-            if (
-                isinstance(target, bool)
-                or not isinstance(target, int | float)
-                or not 0 < target <= 1e15
-            ):
-                raise invalid("target is the number, above zero, that fills the bar or the ring")
-            cleaned |= {"show_as": look, "target": target}
-        return cleaned
+        return {"format": number_format, "precision": precision} | _number_look(config, before)
     if kind in OPTION_TYPES:
         previous_options = (
             previous.options if previous is not None and previous.type in OPTION_TYPES else []
@@ -371,7 +407,7 @@ def clean_config(
         expression = config.get("expression", before.get("expression"))
         if not isinstance(expression, str) or not expression.strip():
             raise invalid("A formula needs an expression")
-        return {"expression": expression}
+        return {"expression": expression} | _number_look(config, before)
     if kind is T.RELATION:
         return {
             "database_id": config.get("database_id", before.get("database_id")),
@@ -396,7 +432,7 @@ def clean_config(
             ),
             "function": function,
             "filter": tree,
-        }
+        } | _number_look(config, before)
     return {}
 
 

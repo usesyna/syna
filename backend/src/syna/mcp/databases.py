@@ -67,6 +67,7 @@ from syna.databases.properties import (
     Property,
     PropertyType,
     Schema,
+    check_config_keys,
     invalid,
 )
 from syna.databases.query import MAX_FILTER_DEPTH, MAX_SORTS, QuerySpec, query
@@ -1939,9 +1940,8 @@ CONFIG_HELP = (
     'the bar or ring, 100 without it)}; date: {"date_format", "time_format"}; relation: '
     '{"database_id", "two_way", "related_property_name", "single" (true: one related row at '
     'most)}; rollup: {"relation_property_id", '
-    '"target_property_id" (ids or names), "function", optional "filter"}; '
-    + ROLLUP_HELP
-    + " Formula: "
+    '"target_property_id" (ids or names), "function", optional "filter"}; rollup and formula '
+    'also take "show_as" and "target" when they give a number; ' + ROLLUP_HELP + " Formula: "
     '{"expression"}, see the formula language in add_property; unique_id: '
     '{"prefix"}. To change options give the whole list: keep the "id" of an option to keep '
     "it; an option left out is removed from every row."
@@ -1954,6 +1954,7 @@ async def _config(
 ) -> dict[str, Any]:
     """A configuration with the properties of a rollup named by id; the service checks it."""
     config = dict(config)
+    check_config_keys(kind, config)
     if kind is not T.ROLLUP or not isinstance(config.get("relation_property_id"), str):
         return config
     config["relation_property_id"] = _property_id(schema, config["relation_property_id"])

@@ -417,6 +417,20 @@ export const CellDisplay = memo(function CellDisplay({
       const text = cellText(prop, computed, ctx)
       const ignored = computed.ignored ?? 0
       if (isEmptyValue(text) && !ignored) return null
+      if (
+        !ignored &&
+        typeof computed.value === 'number' &&
+        (prop.config.show_as === 'bar' || prop.config.show_as === 'ring')
+      )
+        return (
+          <Progress
+            value={computed.value}
+            target={typeof prop.config.target === 'number' ? prop.config.target : 100}
+            ring={prop.config.show_as === 'ring'}
+            text={text}
+            className={className}
+          />
+        )
       return (
         <span
           className={cn(

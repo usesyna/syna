@@ -194,6 +194,11 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
                 />
               </FormField>
             ) : null}
+            {type === 'rollup' || type === 'formula' ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <LookSettings config={config} set={set} />
+              </div>
+            ) : null}
             {type === 'button' ? (
               <FormField label={t('automation.buttonLabel')} optional>
                 <Input
@@ -300,6 +305,16 @@ function NumberSettings({ config, set }: SettingsProps) {
           ))}
         </Select>
       </FormField>
+      <LookSettings config={config} set={set} />
+    </div>
+  )
+}
+
+/** Whether a number, typed or calculated, is drawn as text, a bar or a ring. */
+function LookSettings({ config, set }: SettingsProps) {
+  const { t } = useTranslation('databases')
+  return (
+    <>
       <FormField label={t('property.showAs')}>
         <Select
           value={String(config.show_as ?? 'number')}
@@ -326,7 +341,7 @@ function NumberSettings({ config, set }: SettingsProps) {
           />
         </FormField>
       ) : null}
-    </div>
+    </>
   )
 }
 

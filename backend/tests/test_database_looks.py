@@ -1,6 +1,7 @@
 """How a view and its cells look: bars, frozen columns, colors, and relations to one row."""
 
-from .conftest import World
+from .conftest import Api, World
+from .mcp_support import call, connect, ok
 from .test_database_groups_by_value import add, database_with
 
 
@@ -28,6 +29,39 @@ async def test_numbers_can_be_drawn_against_a_target(world: World) -> None:
     status, config = await set_config({"show_as": "number"})
     assert status == 200
     assert not {"show_as", "target"} & config.keys()
+
+
+async def test_calculated_numbers_are_drawn_against_a_target_too(api: Api, world: World) -> None:
+    url, _ = await database_with(world, ("Done", "number"))
+    database = url.rsplit("/", 1)[1]
+    made = await world.owner.client.post(
+        f"{url}/properties",
+        json={"name": "Share", "type": "formula", "config": {"expression": 'prop("Done") * 2'}},
+    )
+    assert made.is_success, made.text
+
+    async def share() -> dict:
+        schema = (await world.owner.client.get(url)).json()["properties"]
+        return next(p["config"] for p in schema if p["name"] == "Share")
+
+    async with connect((await api.token(world.owner))[1]["token"]) as client:
+        await ok(
+            client,
+            "update_property",
+            database_id=database,
+            property="Share",
+            config={"show_as": "bar", "target": 50},
+        )
+        saved = await share()
+        assert (saved["show_as"], saved["target"]) == ("bar", 50)
+        assert saved["expression"]
+        # A setting that would not be kept is refused, never answered with an "ok".
+        for name, config in (("Done", {"look": "bar"}), ("Share", {"format": "percent"})):
+            refused = await call(
+                client, "update_property", database_id=database, property=name, config=config
+            )
+            assert refused.error is not None
+    assert await share() == saved
 
 
 async def test_rows_and_cells_take_the_first_color_that_matches(world: World) -> None:
