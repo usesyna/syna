@@ -1390,6 +1390,10 @@ async def update_page(
     page = found.page
     if "cover" in changes:
         await _lock_cover(session, page)
+    if changes.get("page_layout") is not None and page.kind is not PageKind.ROW:
+        raise ApiError(
+            422, "page.layout_of_rows", "Only the page of a database row has properties to place"
+        )
     title = changes.get("title")
     renamed = title is not None and title != page.title
     if renamed:

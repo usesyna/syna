@@ -28,6 +28,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, query_expression
 
 from syna.db import Base, ChangeSequence, string_enum
+from syna.workspaces.models import RowPageLayout
 
 
 class UndoCheckpoint(Base):
@@ -185,6 +186,10 @@ class Page(ChangeSequence, Base):
     # Null follows the project default, which can in turn follow the workspace.
     full_width: Mapped[bool | None] = mapped_column()
     show_subpages: Mapped[bool | None] = mapped_column()
+    # Of a row, where its page shows the properties. NULL follows its database.
+    page_layout: Mapped[RowPageLayout | None] = mapped_column(
+        string_enum(RowPageLayout, "page_layout", length=16)
+    )
     show_backlinks: Mapped[bool | None] = mapped_column()
     # The cover of a doc page or a row (``COVER_KINDS``): an image (an attachment owned by the
     # page, which follows it into the trash, to another project, to another level and out of

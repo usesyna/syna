@@ -234,6 +234,7 @@ async def _database_out(
     found = await get_database(session, principal, database_id, in_trash=None)
     page, schema = found.page, Schema(found.database.properties)
     effective, _, _ = await display.resolve(session, page)
+    layout = await display.layout_default(session, page.project_id)
     computer = Computer(session, Reader(principal))
     shown = [await views.visible_rollup_property(computer, schema, prop) for prop in schema.all]
     return DatabaseOut(
@@ -246,7 +247,9 @@ async def _database_out(
         level_rank=page.level_rank,
         description=found.database.description,
         task_settings=found.database.task_settings or {},
-        page_layout=found.database.page_layout,
+        page_layout=found.database.page_layout or layout.value,
+        page_layout_set=found.database.page_layout is not None,
+        page_layout_default=layout,
         restricted_by=found.database.restricted_by,
         source=await synced.describe(session, principal, page.id),
         properties=[

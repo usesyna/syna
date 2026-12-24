@@ -9,7 +9,7 @@ from syna.databases.models import DatabaseViewLayout, RowPageLayout
 from syna.databases.properties import MAX_LIST, MAX_OPTIONS, PropertyType
 from syna.errors import ErrorResponse
 from syna.pages.models import PageRevisionAgent
-from syna.pages.schemas import PageBreadcrumb, PageCover
+from syna.pages.schemas import PageBreadcrumb, PageCover, PageLayoutDefault
 from syna.workspaces.models import Role
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
@@ -101,7 +101,9 @@ class DatabaseUpdate(BaseModel):
     icon: Icon | None = None
     description: str | None = Field(default=None, max_length=10_000)
     task_settings: TaskSettings | None = None
-    page_layout: RowPageLayout | None = Field(default=None, description=PAGE_LAYOUT_HELP)
+    page_layout: RowPageLayout | None = Field(
+        default=None, description=f"{PAGE_LAYOUT_HELP} Null follows the project."
+    )
     restricted_by: list[str] | None = Field(
         default=None,
         max_length=10,
@@ -205,6 +207,12 @@ class DatabaseOut(BaseModel):
     properties: list[DatabasePropertyOut] = Field(description="In display order.")
     task_settings: TaskSettings = Field(default_factory=TaskSettings)
     page_layout: RowPageLayout = Field(description=PAGE_LAYOUT_HELP)
+    page_layout_set: bool = Field(
+        description="Whether the database chose its layout, or follows its project."
+    )
+    page_layout_default: PageLayoutDefault = Field(
+        description="What the database uses without a choice of its own."
+    )
     restricted_by: list[str] | None = Field(
         default=None,
         description="The person properties that decide who reads each row: the people in them, "

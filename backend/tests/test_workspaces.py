@@ -65,6 +65,7 @@ async def test_new_workspace_enables_all_page_display_defaults(api: Api) -> None
         "full_width": True,
         "show_subpages": True,
         "show_backlinks": True,
+        "page_layout": None,
     }
 
 

@@ -188,11 +188,11 @@ async def update_database(
                 target_id=found.id,
                 metadata={"changed": ["task_settings"]},
             )
-    layout = changes.get("page_layout")
-    if layout is not None and layout != found.database.page_layout:
+    if "page_layout" in changes and changes["page_layout"] != found.database.page_layout:
         await pages.lock_for_content(session, found.page_access)
         database, _ = await lock_schema(session, found)
-        database.page_layout = RowPageLayout(layout)
+        layout = changes["page_layout"]
+        database.page_layout = None if layout is None else RowPageLayout(layout)
         database.schema_version += 1
         await session.flush()
         await events.emit(

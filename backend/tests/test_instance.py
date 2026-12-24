@@ -79,6 +79,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
         "push_public_key": None,
         "palette": "pine",
         "font_pair": "syna",
+        "page_layout": "stacked",
         "can_create_workspace": None,
         "ask_agent_mode": True,
         "maps": None,
@@ -196,6 +197,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "mcp_enabled": True,
         "palette": "pine",
         "font_pair": "syna",
+        "page_layout": "stacked",
         "ask_agent_mode": True,
     }
     assert (await member.get("/instance")).json()["can_create_workspace"] is True
@@ -210,6 +212,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "mcp_enabled": True,
         "palette": "pine",
         "font_pair": "syna",
+        "page_layout": "stacked",
         "ask_agent_mode": True,
     }
 
@@ -288,6 +291,7 @@ async def test_only_instance_admins_reach_the_operator_endpoints(
         "mcp_enabled": True,
         "palette": "pine",
         "font_pair": "syna",
+        "page_layout": "stacked",
         "ask_agent_mode": True,
     }
 

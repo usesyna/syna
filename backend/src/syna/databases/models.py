@@ -49,14 +49,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, ChangeStamp, UpdatedAtMixin, string_enum
-
-
-class RowPageLayout(enum.StrEnum):
-    """Where the page of a row shows its properties."""
-
-    STACKED = "stacked"
-    PANEL = "panel"
-    TABS = "tabs"
+from syna.workspaces.models import RowPageLayout as RowPageLayout
 
 
 class Database(ChangeStamp, Base):
@@ -73,10 +66,9 @@ class Database(ChangeStamp, Base):
         JSONB, server_default=text("'[]'::jsonb")
     )
     task_settings: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
-    page_layout: Mapped[RowPageLayout] = mapped_column(
-        string_enum(RowPageLayout, "page_layout", length=16),
-        default=RowPageLayout.STACKED,
-        server_default="stacked",
+    # NULL follows the project, then the workspace, then the instance.
+    page_layout: Mapped[RowPageLayout | None] = mapped_column(
+        string_enum(RowPageLayout, "page_layout", length=16)
     )
     # Person properties: only the people in them, who created a row and the admins read it.
     # NULL leaves the rows open to everyone who reads the database.

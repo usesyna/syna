@@ -173,6 +173,7 @@ async def _copy_rows(
         copy = await session.get_one(Page, row_id)
         copy.show_subpages = row_page.show_subpages
         copy.show_backlinks = row_page.show_backlinks
+        copy.page_layout = row_page.page_layout
         await copy_cover(session, target.access, row_page, copy)
         copied[row_page.id] = row_id
     return copied

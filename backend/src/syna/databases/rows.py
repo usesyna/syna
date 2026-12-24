@@ -1584,6 +1584,7 @@ async def duplicate_row(
     copy.full_width = now.page.full_width
     copy.show_subpages = now.page.show_subpages
     copy.show_backlinks = now.page.show_backlinks
+    copy.page_layout = now.page.page_layout
     await copy_cover(session, database.access, now.page, copy)
     await pages.copy_content(session, found.id, row_id, editor_id=found.access.user_id)
     copy.has_inserted_answer = bool(

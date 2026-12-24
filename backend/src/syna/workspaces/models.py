@@ -60,6 +60,14 @@ class FactReviewMode(enum.StrEnum):
     QUEUE = "queue"
 
 
+class RowPageLayout(enum.StrEnum):
+    """Where the page of a row shows its properties."""
+
+    STACKED = "stacked"
+    PANEL = "panel"
+    TABS = "tabs"
+
+
 class Workspace(UpdatedAtMixin, Base):
     __tablename__ = "workspaces"
     __table_args__ = (Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),)
@@ -72,6 +80,10 @@ class Workspace(UpdatedAtMixin, Base):
     default_full_width: Mapped[bool] = mapped_column(server_default=text("true"))
     default_show_subpages: Mapped[bool] = mapped_column(server_default=text("true"))
     default_show_backlinks: Mapped[bool] = mapped_column(server_default=text("true"))
+    # Of the pages of rows. NULL follows the instance.
+    default_page_layout: Mapped[RowPageLayout | None] = mapped_column(
+        string_enum(RowPageLayout, "default_page_layout", length=16)
+    )
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     # Filled with sample content (syna.sample) and removable as a whole.
     is_sample: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
@@ -150,6 +162,9 @@ class Project(UpdatedAtMixin, Base):
     default_full_width: Mapped[bool | None] = mapped_column()
     default_show_subpages: Mapped[bool | None] = mapped_column()
     default_show_backlinks: Mapped[bool | None] = mapped_column()
+    default_page_layout: Mapped[RowPageLayout | None] = mapped_column(
+        string_enum(RowPageLayout, "default_page_layout", length=16)
+    )
     fact_review_mode: Mapped[FactReviewMode] = mapped_column(
         string_enum(FactReviewMode, "fact_review_mode"), server_default=FactReviewMode.AUTO.value
     )

@@ -12310,6 +12310,15 @@
             "$ref": "#/components/schemas/RowPageLayout",
             "description": "Where the pages of the rows show the properties: stacked (above the text), panel (beside it) or tabs (properties and text in two tabs)."
           },
+          "page_layout_default": {
+            "$ref": "#/components/schemas/PageLayoutDefault",
+            "description": "What the database uses without a choice of its own."
+          },
+          "page_layout_set": {
+            "description": "Whether the database chose its layout, or follows its project.",
+            "title": "Page Layout Set",
+            "type": "boolean"
+          },
           "parent_id": {
             "anyOf": [
               {
@@ -12425,6 +12434,8 @@
           "properties",
           "task_settings",
           "page_layout",
+          "page_layout_set",
+          "page_layout_default",
           "restricted_by",
           "source",
           "deleted_properties",
@@ -14491,7 +14502,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where the pages of the rows show the properties: stacked (above the text), panel (beside it) or tabs (properties and text in two tabs)."
+            "description": "Where the pages of the rows show the properties: stacked (above the text), panel (beside it) or tabs (properties and text in two tabs). Null follows the project."
           },
           "restricted_by": {
             "anyOf": [
@@ -21802,6 +21813,16 @@
             "description": "Where agents connect to the MCP server; null when it is switched off.",
             "title": "Mcp Url"
           },
+          "page_layout": {
+            "description": "Where the pages of database rows show their properties, unless a workspace, a project, a database or the row says otherwise.",
+            "enum": [
+              "stacked",
+              "panel",
+              "tabs"
+            ],
+            "title": "Page Layout",
+            "type": "string"
+          },
           "palette": {
             "description": "The colour palette of the interface, also shown before signing in.",
             "enum": [
@@ -21870,6 +21891,7 @@
           "push_public_key",
           "palette",
           "font_pair",
+          "page_layout",
           "can_create_workspace",
           "ask_agent_mode",
           "maps"
@@ -21900,6 +21922,16 @@
             "title": "Mcp Enabled",
             "type": "boolean"
           },
+          "page_layout": {
+            "default": "stacked",
+            "enum": [
+              "stacked",
+              "panel",
+              "tabs"
+            ],
+            "title": "Page Layout",
+            "type": "string"
+          },
           "palette": {
             "default": "pine",
             "enum": [
@@ -21928,7 +21960,8 @@
           "mcp_enabled",
           "palette",
           "font_pair",
-          "ask_agent_mode"
+          "ask_agent_mode",
+          "page_layout"
         ],
         "title": "InstanceSettings",
         "type": "object"
@@ -21952,6 +21985,15 @@
           "mcp_enabled": {
             "title": "Mcp Enabled",
             "type": "boolean"
+          },
+          "page_layout": {
+            "enum": [
+              "stacked",
+              "panel",
+              "tabs"
+            ],
+            "title": "Page Layout",
+            "type": "string"
           },
           "palette": {
             "enum": [
@@ -27581,6 +27623,17 @@
           "full_width": {
             "$ref": "#/components/schemas/PageDisplayDefault"
           },
+          "page_layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageLayoutDefault"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of database rows only, null for other pages."
+          },
           "show_backlinks": {
             "$ref": "#/components/schemas/PageDisplayDefault"
           },
@@ -27591,7 +27644,8 @@
         "required": [
           "full_width",
           "show_subpages",
-          "show_backlinks"
+          "show_backlinks",
+          "page_layout"
         ],
         "title": "PageDisplayDefaults",
         "type": "object"
@@ -27791,6 +27845,17 @@
             "title": "Node",
             "type": "string"
           },
+          "page_layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RowPageLayout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the page of a database row shows its properties: stacked (above the text), panel (beside it) or tabs. Null for other pages."
+          },
           "parent_id": {
             "anyOf": [
               {
@@ -27916,6 +27981,7 @@
           "full_width",
           "show_subpages",
           "show_backlinks",
+          "page_layout",
           "display_defaults",
           "display_overrides",
           "cover",
@@ -27936,6 +28002,29 @@
         ],
         "title": "PageKind",
         "type": "string"
+      },
+      "PageLayoutDefault": {
+        "properties": {
+          "source": {
+            "enum": [
+              "database",
+              "project",
+              "workspace",
+              "instance"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/RowPageLayout"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "PageLayoutDefault",
+        "type": "object"
       },
       "PageLevelChange": {
         "description": "Outcome, or preview, of a level change.",
@@ -28385,6 +28474,17 @@
             "title": "Node",
             "type": "string"
           },
+          "page_layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RowPageLayout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the page of a database row shows its properties: stacked (above the text), panel (beside it) or tabs. Null for other pages."
+          },
           "parent_id": {
             "anyOf": [
               {
@@ -28537,6 +28637,7 @@
           "full_width",
           "show_subpages",
           "show_backlinks",
+          "page_layout",
           "display_defaults",
           "display_overrides",
           "cover",
@@ -28747,6 +28848,17 @@
             "title": "Node",
             "type": "string"
           },
+          "page_layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RowPageLayout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the page of a database row shows its properties: stacked (above the text), panel (beside it) or tabs. Null for other pages."
+          },
           "parent_id": {
             "anyOf": [
               {
@@ -28864,6 +28976,7 @@
           "full_width",
           "show_subpages",
           "show_backlinks",
+          "page_layout",
           "display_defaults",
           "display_overrides",
           "cover"
@@ -29645,6 +29758,17 @@
               }
             ],
             "title": "Icon"
+          },
+          "page_layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RowPageLayout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of database rows only. Null follows the database."
           },
           "show_backlinks": {
             "anyOf": [
@@ -31670,6 +31794,16 @@
             ],
             "title": "Full Width"
           },
+          "page_layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RowPageLayout"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "show_backlinks": {
             "anyOf": [
               {
@@ -31696,7 +31830,8 @@
         "required": [
           "full_width",
           "show_subpages",
-          "show_backlinks"
+          "show_backlinks",
+          "page_layout"
         ],
         "title": "ProjectPageDisplay",
         "type": "object"
@@ -31714,6 +31849,16 @@
               }
             ],
             "title": "Full Width"
+          },
+          "page_layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RowPageLayout"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "show_backlinks": {
             "anyOf": [
@@ -48500,6 +48645,17 @@
             "title": "Full Width",
             "type": "boolean"
           },
+          "page_layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RowPageLayout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the pages of rows show their properties. Null follows the instance."
+          },
           "show_backlinks": {
             "default": true,
             "title": "Show Backlinks",
@@ -48514,7 +48670,8 @@
         "required": [
           "full_width",
           "show_subpages",
-          "show_backlinks"
+          "show_backlinks",
+          "page_layout"
         ],
         "title": "WorkspacePageDisplay",
         "type": "object"
@@ -48525,6 +48682,17 @@
           "full_width": {
             "title": "Full Width",
             "type": "boolean"
+          },
+          "page_layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RowPageLayout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the pages of rows show their properties. Null follows the instance."
           },
           "show_backlinks": {
             "title": "Show Backlinks",

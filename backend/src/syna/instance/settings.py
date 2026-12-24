@@ -20,6 +20,9 @@ Palette = Literal["pine", "indigo", "slate", "plum", "ochre", "brick"]
 # The typeface pairs of the interface; the frontend holds the fonts.
 FontPair = Literal["syna", "inter", "editorial", "system"]
 
+# The values of ``syna.workspaces.models.RowPageLayout``.
+RowLayout = Literal["stacked", "panel", "tabs"]
+
 
 class InstanceSettings(BaseModel):
     # Who may create company workspaces.
@@ -33,6 +36,9 @@ class InstanceSettings(BaseModel):
     # Whether Ask Syna may answer in agent mode (``syna.ask.agent``); off, it always answers
     # in answer mode.
     ask_agent_mode: bool = True
+    # Where the pages of database rows show their properties, unless a workspace, a project,
+    # a database or the row says otherwise.
+    page_layout: RowLayout = "stacked"
 
 
 async def get_value(session: AsyncSession, key: str) -> Any | None:

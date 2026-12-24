@@ -61,7 +61,6 @@ from syna.databases.models import (
     DatabaseRow,
     DatabaseView,
     DatabaseViewLayout,
-    RowPageLayout,
 )
 from syna.databases.properties import (
     MAX_LIST,
@@ -105,6 +104,7 @@ from syna.mcp.tools import (
     depend_on,
     tool,
 )
+from syna.pages import display
 from syna.pages import service as pages
 from syna.pages.markdown import take_inserted_answer
 from syna.pages.models import Page, PageKind
@@ -670,13 +670,15 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
     ]
     level = names.level_name(page.workspace_id, page.level_rank)
     source = await synced.describe(call.session, call.principal, page.id)
+    layout = await display.layout_default(call.session, page.project_id)
     data = {
         "database": {
             "id": page.id,
             "uri": content.page_uri(page.id),
             "title": page.title,
             "description": found.database.description,
-            "page_layout": found.database.page_layout,
+            "page_layout": found.database.page_layout or layout.value,
+            "page_layout_from": "database" if found.database.page_layout else layout.source,
             **names.where(page.workspace_id, page.project_id),
             "parent_id": page.readable_parent_id,
             "level": names.level(page.workspace_id, page.level_rank),
@@ -1552,6 +1554,9 @@ async def save_row_template(call: Call, args: SaveRowTemplate) -> Outcome:
     )
 
 
+LAYOUTS = Literal["stacked", "panel", "tabs", "default"]
+
+
 class UpdateRow(Arguments):
     row_id: Id
     base_version: int | None = Field(
@@ -1564,6 +1569,11 @@ class UpdateRow(Arguments):
     )
     title: str | None = Field(default=None, max_length=255)
     values: dict[str, Any] = Field(default_factory=dict, max_length=100, description=VALUES_HELP)
+    page_layout: LAYOUTS | None = Field(
+        default=None,
+        description=f"{PAGE_LAYOUT_HELP} Of this row alone. default "
+        "gives up its own choice and follows its database; leave it out to keep it as it is.",
+    )
 
 
 @tool(
@@ -1590,15 +1600,22 @@ async def update_row(call: Call, args: UpdateRow) -> Outcome:
     _require_version_to_rename(schema, args.title, args.values, args.base_version)
     [values] = await _row_values(call, schema, found.page.workspace_id, [args.values])
     related: dict[uuid.UUID, int] = {}
-    await rows.update_row(
-        call.session,
-        call.principal,
-        found,
-        values=values,
-        title=args.title,
-        base_version=args.base_version,
-        related=related,
-    )
+    if args.values or args.title is not None or args.page_layout is None:
+        await rows.update_row(
+            call.session,
+            call.principal,
+            found,
+            values=values,
+            title=args.title,
+            base_version=args.base_version,
+            related=related,
+        )
+    if args.page_layout is not None:
+        await pages.update_page(
+            call.session,
+            found.page_access,
+            {"page_layout": None if args.page_layout == "default" else args.page_layout},
+        )
     await _audit_write(
         call,
         workspace_id=found.page.workspace_id,
@@ -2208,7 +2225,11 @@ class UpdateDatabase(Arguments):
     database_id: Id
     title: Title | None = None
     description: str | None = Field(default=None, max_length=DESCRIPTION_MAX_CHARS)
-    page_layout: RowPageLayout | None = Field(default=None, description=PAGE_LAYOUT_HELP)
+    page_layout: LAYOUTS | None = Field(
+        default=None,
+        description=f"{PAGE_LAYOUT_HELP} default gives up its own choice and follows the "
+        "project; leave it out to keep it as it is.",
+    )
 
 
 @tool(
@@ -2223,6 +2244,8 @@ async def update_database(call: Call, args: UpdateDatabase) -> Outcome:
     changes = args.model_dump(include={"title", "description", "page_layout"}, exclude_none=True)
     if not changes:
         raise ToolError("request.invalid", "Give a title, a description or a page_layout")
+    if changes.get("page_layout") == "default":
+        changes["page_layout"] = None
     found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
     await service.update_database(call.session, found, changes)
     await _audit_write(

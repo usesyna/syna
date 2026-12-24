@@ -15,7 +15,7 @@ from syna.pages.models import (
     ReferenceTarget,
     VerificationState,
 )
-from syna.workspaces.models import Role
+from syna.workspaces.models import Role, RowPageLayout
 from syna.workspaces.schemas import ContentMoveChange, ProjectPageDisplay, VerificationDays
 
 CoverToken = Literal["pine", "rose", "ochre", "indigo", "clay", "slate"]
@@ -101,10 +101,18 @@ class PageDisplayDefault(BaseModel):
     source: Literal["project", "workspace"]
 
 
+class PageLayoutDefault(BaseModel):
+    value: RowPageLayout
+    source: Literal["database", "project", "workspace", "instance"]
+
+
 class PageDisplayDefaults(BaseModel):
     full_width: PageDisplayDefault
     show_subpages: PageDisplayDefault
     show_backlinks: PageDisplayDefault
+    page_layout: PageLayoutDefault | None = Field(
+        default=None, description="Of database rows only, null for other pages."
+    )
 
 
 class PageVerification(BaseModel):
@@ -156,6 +164,11 @@ class PageOut(PageNode):
     show_backlinks: bool = Field(
         description="Whether the page lists the pages that link to it under the text. Editors "
         "choose it; everyone who opens the page sees it."
+    )
+    page_layout: RowPageLayout | None = Field(
+        default=None,
+        description="Where the page of a database row shows its properties: stacked (above the "
+        "text), panel (beside it) or tabs. Null for other pages.",
     )
     display_defaults: PageDisplayDefaults = Field(
         description="What the page would use without its own overrides."
@@ -230,6 +243,9 @@ class PageUpdate(BaseModel):
     full_width: bool | None = None
     show_subpages: bool | None = None
     show_backlinks: bool | None = None
+    page_layout: RowPageLayout | None = Field(
+        default=None, description="Of database rows only. Null follows the database."
+    )
     cover: PageCoverChange | None = None
 
 

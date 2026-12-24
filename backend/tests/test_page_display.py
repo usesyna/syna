@@ -15,6 +15,8 @@ from .test_pages import create
 DEFAULTS = {"full_width": True, "show_subpages": True, "show_backlinks": True}
 INHERIT = dict.fromkeys(DEFAULTS)
 OPPOSITE = {field: not value for field, value in DEFAULTS.items()}
+# Of the pages of rows: see test_database_page_layout.
+NO_LAYOUT = {"page_layout": None}
 
 
 async def change(client: AsyncClient, path: str, body: dict) -> dict:
@@ -28,9 +30,11 @@ def effective(page: dict) -> dict:
 
 
 def assert_defaults(page: dict, values: dict, sources: dict) -> None:
-    assert page["display_defaults"] == {
-        field: {"value": value, "source": sources[field]} for field, value in values.items()
-    }
+    assert (
+        page["display_defaults"]
+        == {field: {"value": value, "source": sources[field]} for field, value in values.items()}
+        | NO_LAYOUT
+    )
 
 
 async def test_display_resolves_each_field_and_can_return_to_default(world: World) -> None:
@@ -41,32 +45,36 @@ async def test_display_resolves_each_field_and_can_return_to_default(world: Worl
     path = f"/pages/{page['id']}"
 
     assert effective(page) == DEFAULTS
-    assert page["display_overrides"] == INHERIT
+    assert page["display_overrides"] == {**INHERIT, **NO_LAYOUT}
     assert_defaults(page, DEFAULTS, dict.fromkeys(DEFAULTS, "workspace"))
-    assert (await change(admin, workspace, {"page_display": OPPOSITE}))["page_display"] == OPPOSITE
+    assert (await change(admin, workspace, {"page_display": OPPOSITE}))["page_display"] == {
+        **OPPOSITE,
+        **NO_LAYOUT,
+    }
 
     inherited = (await editor.get(path)).json()
     assert effective(inherited) == OPPOSITE
-    assert inherited["display_overrides"] == INHERIT
+    assert inherited["display_overrides"] == {**INHERIT, **NO_LAYOUT}
     assert_defaults(inherited, OPPOSITE, dict.fromkeys(DEFAULTS, "workspace"))
 
     project_display = {"full_width": True, "show_subpages": True, "show_backlinks": None}
-    assert (await change(admin, project, {"page_display": project_display}))[
-        "page_display"
-    ] == project_display
+    assert (await change(admin, project, {"page_display": project_display}))["page_display"] == {
+        **project_display,
+        **NO_LAYOUT,
+    }
     mixed = {"full_width": True, "show_subpages": True, "show_backlinks": False}
     sources = {"full_width": "project", "show_subpages": "project", "show_backlinks": "workspace"}
     assert_defaults((await editor.get(path)).json(), mixed, sources)
 
     # An explicit choice equal to today's default still holds when that default changes.
     override = await change(editor, path, mixed)
-    assert override["display_overrides"] == mixed
+    assert override["display_overrides"] == {**mixed, **NO_LAYOUT}
     await change(admin, project, {"page_display": {"full_width": None, "show_subpages": None}})
     assert effective((await editor.get(path)).json()) == mixed
 
     reset = await change(editor, path, INHERIT)
     assert effective(reset) == OPPOSITE
-    assert reset["display_overrides"] == INHERIT
+    assert reset["display_overrides"] == {**INHERIT, **NO_LAYOUT}
     assert_defaults(reset, OPPOSITE, dict.fromkeys(DEFAULTS, "workspace"))
 
 
@@ -75,8 +83,8 @@ async def test_workspace_and_project_defaults_are_readable_to_editors(world: Wor
     project = f"/projects/{world.general}"
     editor = world.editor.client
     patch = {"page_display": {"full_width": False}}
-    assert (await editor.get(workspace)).json()["page_display"] == DEFAULTS
-    assert (await editor.get(project)).json()["page_display"] == INHERIT
+    assert (await editor.get(workspace)).json()["page_display"] == {**DEFAULTS, **NO_LAYOUT}
+    assert (await editor.get(project)).json()["page_display"] == {**INHERIT, **NO_LAYOUT}
     assert (await editor.patch(workspace, json=patch)).status_code == 403
     assert (await editor.patch(project, json=patch)).status_code == 403
     assert (
@@ -127,7 +135,7 @@ async def test_database_and_rows_use_the_same_display_defaults(world: World) -> 
     duplicate = await editor.post(f"/database-rows/{row['id']}/duplicate")
     assert duplicate.status_code == 201, duplicate.text
     copy = (await editor.get(f"/pages/{duplicate.json()['id']}")).json()
-    assert copy["display_overrides"] == {**INHERIT, "show_backlinks": True}
+    assert copy["display_overrides"] == {**INHERIT, **NO_LAYOUT, "show_backlinks": True}
     await change(world.admin.client, project, {"page_display": {"full_width": None}})
     assert (await editor.get(f"/databases/{database['id']}")).json()["full_width"] is True
     assert (await editor.get(row_path)).json()["full_width"] is True

@@ -20,6 +20,7 @@ from syna.workspaces.models import (
     MembershipStatus,
     ProjectVisibility,
     Role,
+    RowPageLayout,
     WorkspaceKind,
 )
 
@@ -50,6 +51,10 @@ class WorkspacePageDisplay(BaseModel):
     full_width: bool = True
     show_subpages: bool = True
     show_backlinks: bool = True
+    page_layout: RowPageLayout | None = Field(
+        default=None,
+        description="Where the pages of rows show their properties. Null follows the instance.",
+    )
 
 
 class ProjectPageDisplay(BaseModel):
@@ -58,6 +63,7 @@ class ProjectPageDisplay(BaseModel):
     full_width: bool | None = None
     show_subpages: bool | None = None
     show_backlinks: bool | None = None
+    page_layout: RowPageLayout | None = None
 
 
 class WorkspaceOut(BaseModel):

@@ -67,7 +67,6 @@ from syna.databases.models import (
     DatabaseRow,
     DatabaseView,
     DatabaseViewLayout,
-    RowPageLayout,
 )
 from syna.databases.properties import (
     AUTOMATIC,
@@ -96,6 +95,7 @@ from syna.workspaces.models import (
     Project,
     ProjectVisibility,
     Role,
+    RowPageLayout,
     Workspace,
 )
 
@@ -834,6 +834,7 @@ async def _snapshot(
             "full_width": page.full_width,
             "show_subpages": page.show_subpages,
             "show_backlinks": page.show_backlinks,
+            "page_layout": page.page_layout,
             "cover_token": page.cover_token,
             "cover_offset": page.cover_offset,
             "cover_file": str(page.cover_attachment_id)
@@ -923,7 +924,7 @@ async def _snapshot(
             node["database"] = {
                 "description": database.description,
                 "task_settings": copy.deepcopy(database.task_settings or {}),
-                "page_layout": database.page_layout.value,
+                "row_layout": database.page_layout,
                 "properties": properties,
                 "views": database_views,
                 "rows": [
@@ -979,6 +980,17 @@ async def _snapshot(
         "files": files,
         "automations": rules,
     }
+
+
+def _row_layout(spec: Json) -> RowPageLayout | None:
+    """Templates saved before a database could follow its project hold ``page_layout``, where
+    stacked was the value of who never chose."""
+    if "row_layout" in spec:
+        value = spec["row_layout"]
+    else:
+        value = spec.get("page_layout")
+        value = None if value == "stacked" else value
+    return None if value is None else RowPageLayout(value)
 
 
 def _withheld_database(spec: Json) -> Json:
@@ -1981,6 +1993,7 @@ async def apply_saved_template(
             page = await session.get_one(Page, row_id)
             page.show_subpages = row["show_subpages"]
             page.show_backlinks = row["show_backlinks"]
+            page.page_layout = row.get("page_layout")
             if row["cover_token"]:
                 page.cover_token = row["cover_token"]
                 page.cover_offset = row["cover_offset"]
@@ -2022,8 +2035,7 @@ async def apply_saved_template(
                 id=page.id,
                 description=spec["description"],
                 task_settings=copy.deepcopy(spec["task_settings"]),
-                # Templates saved before the layout existed do not have it.
-                page_layout=RowPageLayout(spec.get("page_layout", "stacked")),
+                page_layout=_row_layout(spec),
                 properties=copy.deepcopy(_schema(spec["properties"], set())),
                 next_number=1,
             )

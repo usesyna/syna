@@ -17198,6 +17198,13 @@ export interface components {
       level_rank: number
       /** @description Where the pages of the rows show the properties: stacked (above the text), panel (beside it) or tabs (properties and text in two tabs). */
       page_layout: components['schemas']['RowPageLayout']
+      /** @description What the database uses without a choice of its own. */
+      page_layout_default: components['schemas']['PageLayoutDefault']
+      /**
+       * Page Layout Set
+       * @description Whether the database chose its layout, or follows its project.
+       */
+      page_layout_set: boolean
       /** Parent Id */
       parent_id: string | null
       /**
@@ -18060,7 +18067,7 @@ export interface components {
       description?: string | null
       /** Icon */
       icon?: string | null
-      /** @description Where the pages of the rows show the properties: stacked (above the text), panel (beside it) or tabs (properties and text in two tabs). */
+      /** @description Where the pages of the rows show the properties: stacked (above the text), panel (beside it) or tabs (properties and text in two tabs). Null follows the project. */
       page_layout?: components['schemas']['RowPageLayout'] | null
       /**
        * Restricted By
@@ -21098,6 +21105,12 @@ export interface components {
        */
       mcp_url: string | null
       /**
+       * Page Layout
+       * @description Where the pages of database rows show their properties, unless a workspace, a project, a database or the row says otherwise.
+       * @enum {string}
+       */
+      page_layout: 'stacked' | 'panel' | 'tabs'
+      /**
        * Palette
        * @description The colour palette of the interface, also shown before signing in.
        * @enum {string}
@@ -21142,6 +21155,12 @@ export interface components {
        */
       mcp_enabled: boolean
       /**
+       * Page Layout
+       * @default stacked
+       * @enum {string}
+       */
+      page_layout: 'stacked' | 'panel' | 'tabs'
+      /**
        * Palette
        * @default pine
        * @enum {string}
@@ -21165,6 +21184,11 @@ export interface components {
       font_pair?: 'syna' | 'inter' | 'editorial' | 'system'
       /** Mcp Enabled */
       mcp_enabled?: boolean
+      /**
+       * Page Layout
+       * @enum {string}
+       */
+      page_layout?: 'stacked' | 'panel' | 'tabs'
       /**
        * Palette
        * @enum {string}
@@ -23516,6 +23540,8 @@ export interface components {
     /** PageDisplayDefaults */
     PageDisplayDefaults: {
       full_width: components['schemas']['PageDisplayDefault']
+      /** @description Of database rows only, null for other pages. */
+      page_layout: components['schemas']['PageLayoutDefault'] | null
       show_backlinks: components['schemas']['PageDisplayDefault']
       show_subpages: components['schemas']['PageDisplayDefault']
     }
@@ -23619,6 +23645,8 @@ export interface components {
        * @constant
        */
       node: 'page'
+      /** @description Where the page of a database row shows its properties: stacked (above the text), panel (beside it) or tabs. Null for other pages. */
+      page_layout: components['schemas']['RowPageLayout'] | null
       /** Parent Id */
       parent_id: string | null
       /**
@@ -23679,6 +23707,15 @@ export interface components {
      * @enum {string}
      */
     PageKind: 'doc' | 'database' | 'whiteboard' | 'html' | 'row'
+    /** PageLayoutDefault */
+    PageLayoutDefault: {
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: 'database' | 'project' | 'workspace' | 'instance'
+      value: components['schemas']['RowPageLayout']
+    }
     /**
      * PageLevelChange
      * @description Outcome, or preview, of a level change.
@@ -23877,6 +23914,8 @@ export interface components {
        * @constant
        */
       node: 'page'
+      /** @description Where the page of a database row shows its properties: stacked (above the text), panel (beside it) or tabs. Null for other pages. */
+      page_layout: components['schemas']['RowPageLayout'] | null
       /** Parent Id */
       parent_id: string | null
       /**
@@ -24038,6 +24077,8 @@ export interface components {
        * @constant
        */
       node: 'page'
+      /** @description Where the page of a database row shows its properties: stacked (above the text), panel (beside it) or tabs. Null for other pages. */
+      page_layout: components['schemas']['RowPageLayout'] | null
       /** Parent Id */
       parent_id: string | null
       /**
@@ -24360,6 +24401,8 @@ export interface components {
       full_width?: boolean | null
       /** Icon */
       icon?: string | null
+      /** @description Of database rows only. Null follows the database. */
+      page_layout?: components['schemas']['RowPageLayout'] | null
       /** Show Backlinks */
       show_backlinks?: boolean | null
       /** Show Subpages */
@@ -25168,6 +25211,7 @@ export interface components {
     ProjectPageDisplay: {
       /** Full Width */
       full_width: boolean | null
+      page_layout: components['schemas']['RowPageLayout'] | null
       /** Show Backlinks */
       show_backlinks: boolean | null
       /** Show Subpages */
@@ -25180,6 +25224,7 @@ export interface components {
     ProjectPageDisplayInput: {
       /** Full Width */
       full_width?: boolean | null
+      page_layout?: components['schemas']['RowPageLayout'] | null
       /** Show Backlinks */
       show_backlinks?: boolean | null
       /** Show Subpages */
@@ -32472,6 +32517,8 @@ export interface components {
        * @default true
        */
       full_width: boolean
+      /** @description Where the pages of rows show their properties. Null follows the instance. */
+      page_layout: components['schemas']['RowPageLayout'] | null
       /**
        * Show Backlinks
        * @default true
@@ -32490,6 +32537,8 @@ export interface components {
     WorkspacePageDisplayInput: {
       /** Full Width */
       full_width?: boolean
+      /** @description Where the pages of rows show their properties. Null follows the instance. */
+      page_layout?: components['schemas']['RowPageLayout'] | null
       /** Show Backlinks */
       show_backlinks?: boolean
       /** Show Subpages */
