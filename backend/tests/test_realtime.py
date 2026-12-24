@@ -851,8 +851,11 @@ async def test_a_stream_or_a_person_sending_too_many_frames_is_disconnected(
 
     # Over two streams of the same person: their sum counts too.
     one, two = await streams.connect(world.admin), await streams.connect(world.admin)
+    # Each frame is answered before the next: the two streams are read side by side, and the
+    # one past the limit must be the last sent.
     for stream in (one, two, one, two, one):
         await stream.send(type="ping")
+        await stream.expect("pong")
     await two.send(type="ping")
     assert await two.closed() == CLOSE_TOO_MANY
     # Someone else is not affected.
