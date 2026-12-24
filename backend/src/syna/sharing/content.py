@@ -531,7 +531,7 @@ def _node(node: Json, context: _Context) -> Json | None:
         # Its tone, icon and colour, and nothing else.
         result["attrs"] = callout_attrs(original)
     elif node_type in _WEB_ATTRS:
-        kept = {k: original[k] for k in _WEB_ATTRS[node_type] if _plain(original.get(k))}
+        kept = {k: original.get(k) for k in _WEB_ATTRS[node_type]}
         result["attrs"] = _attrs({k: v for k, v in kept.items() if v is not None}, context)
     elif attrs:
         result["attrs"] = _attrs(attrs, context)

@@ -728,6 +728,29 @@ async def test_the_list_of_child_pages_is_an_empty_block_and_names_only_served_p
     assert "Internal" not in json.dumps(served["content"])
 
 
+async def test_an_embed_and_a_link_card_without_every_attribute_are_public(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=0)
+    url = "https://example.org/talk"
+    await store(
+        root["id"],
+        *(
+            {"type": "blockContainer", "content": [{"type": kind, "attrs": {"url": url}}]}
+            for kind in ("embed", "bookmark")
+        ),
+    )
+    token = (await publish(world.owner, root["id"]))["link"]["token"]
+    served = await read(anonymous, token)
+    assert served.status_code == 200, served.text
+    blocks = served.json()["content"]["content"][0]["content"]
+    assert [block["content"][0] for block in blocks] == [
+        {"type": "embed", "attrs": {"url": url}},
+        {"type": "bookmark", "attrs": {"url": url}},
+    ]
+
+
 async def test_a_callout_is_public_with_its_text_and_its_tone_only(
     world: World, anonymous: AsyncClient
 ) -> None:
