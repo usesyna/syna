@@ -120,7 +120,12 @@ async def test_a_template_used_elsewhere_leaves_out_what_belongs_to_its_project(
     source = await create(world.editor, world.general, "Source")
     other = await create(world.editor, world.general, "Neighbour")
     mention = {"type": "pageMention", "attrs": {"pageId": other["id"]}}
-    await store(source["id"], paragraph(t("See "), mention))
+    block = str(uuid.uuid4())
+    await store(
+        source["id"],
+        paragraph(t("See "), mention),
+        {"type": "syncedBlock", "attrs": {"syncedBlockId": block}},
+    )
     saved = await save(world.editor, source, "Linked", shared=True)
     made = await world.owner.client.post(
         f"/projects/{world.secret}/pages/from-template", json={"template_id": saved}
@@ -128,6 +133,7 @@ async def test_a_template_used_elsewhere_leaves_out_what_belongs_to_its_project(
     assert made.status_code == 201, made.text
     body = (await world.owner.client.get(f"/pages/{made.json()['id']}/content")).json()
     assert other["id"] not in str(body)
+    assert block not in str(body)
 
 
 async def test_templates_are_renamed_and_deleted_by_who_manages_them(world: World) -> None:
@@ -149,6 +155,15 @@ async def test_templates_are_renamed_and_deleted_by_who_manages_them(world: Worl
     assert made.status_code == 201, made.text
     assert (await world.editor.client.delete(url)).status_code == 204
     assert saved not in await gallery(world.editor, world.acme)
+
+    # Who made one keeps it also once they only read.
+    again = await save(world.editor, source, "Mine", shared=False)
+    demoted = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"role": "viewer"}
+    )
+    assert demoted.status_code == 200, demoted.text
+    assert (await gallery(world.editor, world.acme))[again]["can_manage"]
+    assert (await world.editor.client.delete(f"/page-templates/{again}")).status_code == 204
     assert (await world.editor.client.get(f"/pages/{made.json()['id']}")).status_code == 200
 
 

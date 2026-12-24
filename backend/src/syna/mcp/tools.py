@@ -3193,7 +3193,8 @@ class CreatePageFromTemplate(Arguments):
     replay={"page": PAGE_IDS},
     description=(
         "Create a document from a built-in or saved template. Use list_page_templates for IDs. "
-        "Use saved templates in their original project. The new page inherits its destination's "
+        "A saved template with a project_id works only in that project; the others work in every "
+        "project of the workspace. The new page inherits its destination's "
         "level or the template's level, whichever is higher."
     ),
 )

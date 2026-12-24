@@ -128,6 +128,7 @@ def _prune(
     mentioned: set[str],
     structure_only: bool = False,
     keep_text: bool = True,
+    synced: bool = True,
 ) -> Json | None:
     kind = node["type"]
     attrs = node.get("attrs", {})
@@ -152,6 +153,8 @@ def _prune(
         "embed",
         "childPages",
     }:
+        return {"type": "paragraph"}
+    if kind == document.SYNCED_BLOCK and not synced:
         return {"type": "paragraph"}
     if kind == document.BUTTON and (
         structure_only or not str(attrs.get("url") or "").startswith("https://")
@@ -187,6 +190,7 @@ def _prune(
                     mentioned=mentioned,
                     structure_only=structure_only,
                     keep_text=retain,
+                    synced=synced,
                 )
             )
             is not None
@@ -211,6 +215,7 @@ async def _filtered(
     rank: int,
     *,
     structure_only: bool = False,
+    synced: bool = True,
 ) -> Json | None:
     if content is None:
         return None
@@ -247,6 +252,7 @@ async def _filtered(
         },
         mentioned={str(page_id) for page_id in mentions},
         structure_only=structure_only,
+        synced=synced,
     )
 
 
@@ -380,7 +386,7 @@ async def _lock_managed(
     )
     if template is None:
         raise ApiError(404, "page_template.not_found", "Page template not found")
-    await permissions.require_project_access(session, principal, template.project_id, Role.EDITOR)
+    await permissions.require_project_access(session, principal, template.project_id)
     return template
 
 
@@ -466,7 +472,14 @@ async def create_from_page_template(
             raise ApiError(409, "content.source_audience", "This audience cannot read every source")
         rank = max(rank, parent_rank or 0)
         snapshot = await _filtered(
-            session, principal, access.workspace_id, access.project_id, template.content, rank
+            session,
+            principal,
+            access.workspace_id,
+            access.project_id,
+            template.content,
+            rank,
+            # A synced block stays a window on the page it comes from: it goes nowhere else.
+            synced=template.project_id == access.project_id,
         )
     page = await pages.create_page(
         session,
