@@ -233,19 +233,19 @@ describe('the review of a skill version', () => {
     expect(within(bar).getByText('Read 1 of 2')).toBeInTheDocument()
     expect(within(bar).getByRole('button', { name: 'Approve and publish v5' })).toHaveAttribute(
       'aria-keyshortcuts',
-      'A',
+      'Alt+A',
     )
     expect(within(bar).getByRole('button', { name: 'Ask for changes' })).toHaveAttribute(
       'aria-keyshortcuts',
-      'R',
+      'Alt+R',
     )
     expect(screen.queryByRole('textbox', { name: /Note for the authors/ })).not.toBeInTheDocument()
   })
 
-  it('opens the approval with A only once every changed file is read', async () => {
+  it('opens the approval with Alt and A only once every changed file is read', async () => {
     const { sent } = show()
     const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
-    fireEvent.keyDown(document.body, { key: 'a' })
+    fireEvent.keyDown(document.body, { key: 'å', code: 'KeyA', altKey: true })
     expect(
       screen.getByText(
         'Mark every changed file as read first: one is still to read, in the list of files.',
@@ -255,7 +255,7 @@ describe('the review of a skill version', () => {
 
     fireEvent.keyDown(document.body, { key: 'v' })
     await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
-    fireEvent.keyDown(document.body, { key: 'a' })
+    fireEvent.keyDown(document.body, { key: 'å', code: 'KeyA', altKey: true })
     // A key alone never publishes: it opens the approval, in its note.
     const dialog = await screen.findByRole('dialog', { name: 'Approve and publish v5?' })
     await waitFor(() => expect(within(dialog).getByLabelText(/Note for the authors/)).toHaveFocus())
@@ -268,16 +268,31 @@ describe('the review of a skill version', () => {
     )
   })
 
-  it('asks for changes with R, starting in the note', async () => {
+  it('asks for changes with Alt and R, starting in the note', async () => {
     const { sent } = show()
     await screen.findByRole('region', { name: 'Your decision' })
-    fireEvent.keyDown(document.body, { key: 'r' })
+    fireEvent.keyDown(document.body, { key: '®', code: 'KeyR', altKey: true })
     const dialog = await screen.findByRole('dialog', { name: 'Ask for changes' })
     await waitFor(() => expect(within(dialog).getByLabelText('What needs to change')).toHaveFocus())
     // Typed in the note, the keys are text: nothing is approved or sent.
     fireEvent.keyDown(within(dialog).getByLabelText('What needs to change'), { key: 'a' })
     expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
     expect(sent('POST', '/api/v1/skill-versions/v5/request-changes')).toEqual([])
+  })
+
+  it('decides nothing on a letter alone, as a note typed out of its field sends', async () => {
+    show(
+      review({
+        files: review().files.map((file) => ({ ...file, seen: true })),
+        can_approve: true,
+        blockers: [],
+        unseen: [],
+      }),
+    )
+    await screen.findByRole('region', { name: 'Your decision' })
+    for (const key of ['r', 'a', 'R', 'A'])
+      fireEvent.keyDown(document.body, { key, code: `Key${key.toUpperCase()}` })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('gives the focus back to the button of the decision when its dialog closes', async () => {
@@ -290,13 +305,13 @@ describe('the review of a skill version', () => {
       }),
     )
     const changes = await screen.findByRole('button', { name: 'Ask for changes' })
-    fireEvent.keyDown(document.body, { key: 'r' })
+    fireEvent.keyDown(document.body, { key: '®', code: 'KeyR', altKey: true })
     let dialog = await screen.findByRole('dialog', { name: 'Ask for changes' })
     fireEvent.keyDown(within(dialog).getByLabelText('What needs to change'), { key: 'Escape' })
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
     await waitFor(() => expect(changes).toHaveFocus())
 
-    fireEvent.keyDown(document.body, { key: 'a' })
+    fireEvent.keyDown(document.body, { key: 'å', code: 'KeyA', altKey: true })
     dialog = await screen.findByRole('dialog', { name: 'Approve and publish v5?' })
     fireEvent.keyDown(within(dialog).getByLabelText(/Note for the authors/), { key: 'Escape' })
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
@@ -377,7 +392,7 @@ describe('the review of a skill version', () => {
     const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
     expect(approve).not.toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('button', { name: 'Ask for changes' })).toBeInTheDocument()
-    fireEvent.keyDown(document.body, { key: 'a' })
+    fireEvent.keyDown(document.body, { key: 'å', code: 'KeyA', altKey: true })
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
   })
@@ -439,7 +454,7 @@ describe('the review of a skill version', () => {
       expect(api.sent('POST', '/api/v1/skill-versions/v5/approve')).toHaveLength(1),
     )
     expect(screen.getByRole('button', { name: 'Ask for changes', hidden: true })).toBeDisabled()
-    fireEvent.keyDown(document.body, { key: 'r' })
+    fireEvent.keyDown(document.body, { key: '®', code: 'KeyR', altKey: true })
     expect(screen.queryByRole('dialog', { name: 'Ask for changes' })).not.toBeInTheDocument()
     expect(api.sent('POST', '/api/v1/skill-versions/v5/request-changes')).toEqual([])
   })

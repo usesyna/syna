@@ -26,3 +26,8 @@ export function modKeyLabel(): string {
   if (typeof navigator === 'undefined') return 'Ctrl '
   return /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl '
 }
+
+/** The Alt key: ⌥ on Apple devices. */
+export function altKeyLabel(): string {
+  return modKeyLabel() === '⌘' ? '⌥' : 'Alt '
+}

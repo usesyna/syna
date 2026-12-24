@@ -19,7 +19,7 @@ import {
 import { EmptyState } from '@/components/ui/EmptyState'
 import { FormField } from '@/components/ui/FormField'
 import { Textarea } from '@/components/ui/Input'
-import { Kbd } from '@/components/ui/Kbd'
+import { altKeyLabel, Kbd } from '@/components/ui/Kbd'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { canEdit } from '@/features/pages/roles'
 import { fullDate } from '@/features/pages/time'
@@ -161,8 +161,9 @@ function ReviewBody({ review }: { review: SkillReview }) {
     if (!decide.isPending) setDeciding('request-changes')
   }
 
-  // J and K move between the files, V marks the open one as read, A approves and R asks
-  // for changes: never while typing, in a dialog or a menu, nor while a decision is sent.
+  // J and K move between the files and V marks the open one as read. A decision takes Alt
+  // with A (approve) or R (ask for changes), since a letter alone is also what a note typed
+  // out of its field sends. Never while typing, in a dialog or a menu, nor while one is sent.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
@@ -173,8 +174,18 @@ function ReviewBody({ review }: { review: SkillReview }) {
         )
       )
         return
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return
       if (event.defaultPrevented || deciding) return
+      if (event.altKey) {
+        // The key itself: with Option a Mac types another character.
+        const approving = event.code === 'KeyA'
+        if (!inReview || !(approving || (event.code === 'KeyR' && reviewer))) return
+        event.preventDefault()
+        if (event.repeat || decide.isPending) return
+        if (approving) approve()
+        else requestChanges()
+        return
+      }
       const key = event.key.toLowerCase()
       if ((key === 'j' || key === 'k') && current) {
         const next = review.files[review.files.indexOf(current) + (key === 'j' ? 1 : -1)]
@@ -185,11 +196,6 @@ function ReviewBody({ review }: { review: SkillReview }) {
       } else if (key === 'v' && current && reviewer && inReview) {
         event.preventDefault()
         toggleSeen(current)
-      } else if ((key === 'a' || (key === 'r' && reviewer)) && inReview) {
-        event.preventDefault()
-        if (event.repeat || decide.isPending) return
-        if (key === 'a') approve()
-        else requestChanges()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -328,9 +334,9 @@ function ReviewBody({ review }: { review: SkillReview }) {
                   <>
                     <Kbd>V</Kbd>
                     {t('review.keysSeen')}
-                    <Kbd>A</Kbd>
+                    <Kbd>{altKeyLabel()}A</Kbd>
                     {t('review.keysApprove')}
-                    <Kbd>R</Kbd>
+                    <Kbd>{altKeyLabel()}R</Kbd>
                     {t('review.keysChanges')}
                   </>
                 ) : null}
@@ -563,13 +569,13 @@ function DecisionBar({
             ref={changesButton}
             disabled={pending}
             onClick={onRequestChanges}
-            aria-keyshortcuts="R"
+            aria-keyshortcuts="Alt+R"
             className="max-md:flex-1"
           >
             <MessageSquareReply aria-hidden />
             {t('review.requestChanges')}
             <Kbd aria-hidden className="max-md:hidden">
-              R
+              {altKeyLabel()}R
             </Kbd>
           </Button>
         ) : null}
@@ -580,7 +586,7 @@ function DecisionBar({
             aria-disabled={!review.can_approve || pending || undefined}
             onClick={onApprove}
             aria-describedby={reason ? 'skill-approve-reason' : undefined}
-            aria-keyshortcuts="A"
+            aria-keyshortcuts="Alt+A"
             className="max-md:flex-1"
           >
             <Check aria-hidden />
@@ -594,7 +600,7 @@ function DecisionBar({
                   'bg-on-secondary/15 text-on-secondary shadow-none',
               )}
             >
-              A
+              {altKeyLabel()}A
             </Kbd>
           </Button>
         ) : null}
