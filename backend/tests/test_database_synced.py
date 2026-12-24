@@ -135,6 +135,7 @@ async def test_the_items_of_a_source_become_rows(db: AsyncSession, world: World)
             "connector_key": "github",
             "name": "Acme code",
             "item_types": {"issue": 2, "pull_request": 1},
+            "level_rank": 0,
         }
     ]
     database = await _follow(world.editor, world, connection, title="Issues")
@@ -611,3 +612,26 @@ async def test_opening_a_database_to_more_people_closes_it_first(
     restored = await owner.client.post(f"/pages/{database['id']}/restore")
     assert restored.is_success, restored.text
     assert await titles(owner, database) == []
+
+
+async def test_the_database_takes_the_level_of_its_source(db: AsyncSession, world: World) -> None:
+    owner = world.owner
+    connection = await _connection(db, world, level_rank=20)
+    await _import(db, world, connection, 1, "Fix the pump", level_rank=20)
+    await _import(db, world, connection, 2, "Merger", level_rank=30)
+    sources = await owner.client.get(f"/projects/{world.general}/syncable-sources")
+    assert sources.json()[0]["level_rank"] == 20
+    created = await owner.client.post(
+        f"/projects/{world.general}/databases/synced",
+        params={"language": "it"},
+        json={"connection_id": connection, "item_types": ["issue"]},
+    )
+    assert created.status_code == 201, created.text
+    await run_jobs()
+    database = await _get(owner, created.json())
+    assert database["level_rank"] == 20
+    assert await titles(owner, database) == ["Fix the pump"]
+    # What stays out is said to who may read it.
+    assert database["source"]["above_level"] == 1
+    assert [view["name"] for view in database["views"]] == ["Tabella"]
+    assert database["properties"][0]["name"] == "Nome"

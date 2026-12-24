@@ -161,6 +161,9 @@ class SyncableSource(BaseModel):
     connector_key: str
     name: str | None = Field(description="Null for the personal connection of someone else.")
     item_types: dict[str, int] = Field(description="How many items of each type the caller reads.")
+    level_rank: int | None = Field(
+        description="The level its items arrive at: a database that follows it is at least there."
+    )
 
 
 class SyncedDatabaseCreate(BaseModel):
@@ -185,6 +188,9 @@ class DatabaseSourceOut(BaseModel):
         "(the database is in another project), `removed` (the connection is gone)."
     )
     full: bool = Field(description="Whether it holds the most rows it can, the latest ones.")
+    above_level: int = Field(
+        description="Items the caller reads that stay out, being above the level of the database."
+    )
 
 
 class DatabaseOut(BaseModel):

@@ -14131,6 +14131,11 @@
       "DatabaseSourceOut": {
         "description": "What a synced database follows. Its synced columns are read-only and its rows come\nfrom the source alone.",
         "properties": {
+          "above_level": {
+            "description": "Items the caller reads that stay out, being above the level of the database.",
+            "title": "Above Level",
+            "type": "integer"
+          },
           "connector_key": {
             "title": "Connector Key",
             "type": "string"
@@ -14190,7 +14195,8 @@
           "item_types",
           "synced_at",
           "problem",
-          "full"
+          "full",
+          "above_level"
         ],
         "title": "DatabaseSourceOut",
         "type": "object"
@@ -44491,6 +44497,18 @@
             "title": "Item Types",
             "type": "object"
           },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The level its items arrive at: a database that follows it is at least there.",
+            "title": "Level Rank"
+          },
           "name": {
             "anyOf": [
               {
@@ -44508,7 +44526,8 @@
           "connection_id",
           "connector_key",
           "name",
-          "item_types"
+          "item_types",
+          "level_rank"
         ],
         "title": "SyncableSource",
         "type": "object"

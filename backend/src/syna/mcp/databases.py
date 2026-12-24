@@ -449,9 +449,15 @@ def _property(prop: Property) -> Json:
 def _source_line(source: DatabaseSourceOut) -> str:
     where = f"{source.connector_key} ({source.name})" if source.name else source.connector_key
     state = f"stopped: {source.problem}" if source.problem else f"last synced {source.synced_at}"
+    left_out = (
+        f" {source.above_level} items stay out: they are above the level of the database."
+        if source.above_level
+        else ""
+    )
     return (
         f"Follows {', '.join(source.item_types)} of {where}, {state}. Its rows and the columns "
         "marked as from the source change only there; add columns of your own for the rest."
+        + left_out
     )
 
 
@@ -2149,7 +2155,8 @@ class CreateSyncedDatabase(Arguments):
     description=(
         "Create a database whose rows are the items a source (GitHub, Jira, Linear, Google "
         "Drive, a calendar) imports into the project, kept up to date with it. The rows arrive "
-        "within moments and are read only; columns you add are yours to fill."
+        "within moments and are read only; columns you add are yours to fill. The database is "
+        "at least as confidential as what the source brings."
     ),
 )
 async def create_synced_database(call: Call, args: CreateSyncedDatabase) -> Outcome:

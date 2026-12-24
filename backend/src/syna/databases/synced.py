@@ -34,7 +34,13 @@ from syna.auth.principal import principal_of_user
 from syna.connections.models import Connection, ConnectionScope
 from syna.databases import rows, service
 from syna.databases.access import DatabaseAccess, RowAccess, conflict, get_database, get_row
-from syna.databases.models import Database, DatabaseRow, DatabaseSource, DatabaseSourceRow
+from syna.databases.models import (
+    Database,
+    DatabaseRow,
+    DatabaseSource,
+    DatabaseSourceRow,
+    DatabaseView,
+)
 from syna.databases.properties import (
     MAX_OPTIONS,
     Property,
@@ -51,7 +57,7 @@ from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, ProjectAccess, Role
-from syna.workspaces.models import WorkspaceMember
+from syna.workspaces.models import Project, WorkspaceMember
 
 SYNC = "databases.sync_source"
 # Rows written in one transaction, and in one job before it hands over to the next.
@@ -152,6 +158,9 @@ async def available(
             connector_key=connection.connector_key,
             name=_shown_name(principal, connection),
             item_types=dict(sorted(types[connection.id].items())),
+            level_rank=connection.level_rank
+            if connection.level_rank is not None and connection.level_rank <= access.clearance_rank
+            else None,
         )
         for connection in found
     ]
@@ -188,6 +197,13 @@ async def create(
             f"Nothing of type {', '.join(unknown)} here. "
             f"This source has: {', '.join(source.item_types)}",
         )
+    # What a source brings has its level: in a more open database none of it could be shown.
+    if payload.parent_id is None:
+        level_rank = (await session.get_one(Project, access.project_id)).default_level_rank
+    else:
+        parent = await pages.get_page(session, principal, payload.parent_id)
+        level_rank = parent.page.level_rank
+    level_rank = max(level_rank, source.level_rank or 0)
     column = 1 if language == "it" else 0
     names = _BY_CONNECTOR.get(source.connector_key, _DEFAULT)
     found = await service.create_database(
@@ -196,6 +212,7 @@ async def create(
         access,
         title=payload.title,
         parent_id=payload.parent_id,
+        level_rank=level_rank,
         properties=[
             {"name": COLUMNS[name][column], "type": COLUMNS[name][2].value} for name in names
         ],
@@ -204,7 +221,13 @@ async def create(
     schema = Schema(database.properties)
     for prop in schema.all:
         prop.synced = True
+        if language == "it" and prop.type is T.TITLE:
+            prop.name = "Nome"
     database.properties = schema.dump()
+    if language == "it":
+        await session.execute(
+            update(DatabaseView).where(DatabaseView.database_id == found.id).values(name="Tabella")
+        )
     added = [prop for prop in schema.active if prop.type is not T.TITLE]
     session.add(
         DatabaseSource(
@@ -256,6 +279,17 @@ async def describe(
     if source is None:
         return None
     connection = await session.get(Connection, source.connection_id)
+    page = await session.get_one(Page, database_id)
+    above = await session.scalar(
+        _items(principal, source.project_id)
+        .where(
+            MemoryItem.connection_id == source.connection_id,
+            MemoryItem.item_type.in_(source.item_types),
+            MemoryItem.level_rank > page.level_rank,
+        )
+        .with_only_columns(func.count())
+        .order_by(None)
+    )
     return DatabaseSourceOut(
         connector_key=source.connector_key,
         name=_shown_name(principal, connection),
@@ -263,6 +297,7 @@ async def describe(
         synced_at=source.synced_at,
         problem="removed" if connection is None else source.problem,
         full=source.full,
+        above_level=above or 0,
     )
 
 

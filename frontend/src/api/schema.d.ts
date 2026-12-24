@@ -17923,6 +17923,11 @@ export interface components {
      *     from the source alone.
      */
     DatabaseSourceOut: {
+      /**
+       * Above Level
+       * @description Items the caller reads that stay out, being above the level of the database.
+       */
+      above_level: number
       /** Connector Key */
       connector_key: string
       /**
@@ -30628,6 +30633,11 @@ export interface components {
       item_types: {
         [key: string]: number
       }
+      /**
+       * Level Rank
+       * @description The level its items arrive at: a database that follows it is at least there.
+       */
+      level_rank: number | null
       /**
        * Name
        * @description Null for the personal connection of someone else.
