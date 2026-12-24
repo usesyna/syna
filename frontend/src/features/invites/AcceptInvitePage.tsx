@@ -110,6 +110,18 @@ function InviteForm({ token, invite, me }: { token: string; invite: InviteInfo; 
           ? t('invitedBy', { name: invite.invited_by_name, role })
           : t('invited', { role })}
       </p>
+      {invite.role !== 'guest' ? (
+        <p className="mt-1 text-sm">
+          {t(`gets.${invite.role}`, { count: invite.open_projects + invite.projects.length })}
+          {invite.projects.length > 0
+            ? ` ${t('getsNamed', {
+                projects: new Intl.ListFormat(i18n.language).format(
+                  invite.projects.map((project) => project.name),
+                ),
+              })}`
+            : null}
+        </p>
+      ) : null}
       <p className="mt-1 text-sm text-fg-subtle">{t('expires', { date })}</p>
     </>
   )

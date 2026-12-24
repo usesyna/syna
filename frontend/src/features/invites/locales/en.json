@@ -30,5 +30,16 @@
     "guestBody": "The channel may have become private, or guests may have been switched off, since the link was sent. Ask the person who invited you to check and send a new link."
   },
   "alreadyMember": "You're already a member of this workspace.",
-  "open": "Open {{workspace}}"
+  "open": "Open {{workspace}}",
+  "gets": {
+    "viewer_one": "You will read {{count}} project.",
+    "viewer_other": "You will read {{count}} projects.",
+    "editor_one": "You will read and write in {{count}} project.",
+    "editor_other": "You will read and write in {{count}} projects.",
+    "admin_one": "You will manage the workspace and its {{count}} project.",
+    "admin_other": "You will manage the workspace and its {{count}} projects.",
+    "owner_one": "You will own the workspace and its {{count}} project.",
+    "owner_other": "You will own the workspace and its {{count}} projects."
+  },
+  "getsNamed": "They include {{projects}}."
 }

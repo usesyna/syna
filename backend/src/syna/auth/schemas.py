@@ -180,6 +180,11 @@ class InviteInfo(BaseModel):
     projects: list[InviteInfoProject] = Field(
         description="Projects the invite adds the person to. Deleted ones are left out."
     )
+    open_projects: int = Field(
+        default=0,
+        description="How many other projects the role opens: those open to the whole workspace, "
+        "or all of them for an admin.",
+    )
     invited_by_name: str | None
     expires_at: datetime
     account_exists: bool = Field(

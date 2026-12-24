@@ -21,10 +21,10 @@
   "withdrawn": "Invitation for {{email}} withdrawn",
   "dialog": {
     "title": "Invite people to {{workspace}}",
-    "lead": "They'll get a link to join. If they don't have an account yet, they'll create one with name and password.",
+    "lead": "They get a link to join. Without an account, they create one with a name and a password.",
     "emailPlaceholder": "ada@company.com, bob@company.com",
     "emailRequired": "Enter at least one email address.",
-    "role": "Role",
+    "role": "What they can do",
     "clearance": "Clearance",
     "clearanceHelp": "The highest confidentiality level they can see. Content above it stays hidden from them.",
     "submit": "Create invitation",
@@ -39,8 +39,7 @@
     "emailInvalidSome_one": "This doesn't look like an email address: {{emails}}. Check it for typos.",
     "emailInvalidSome_other": "These don't look like email addresses: {{emails}}. Check them for typos.",
     "tooMany": "You can invite up to {{count}} people at a time.",
-    "projects": "Private projects they join",
-    "projectsHelp": "Projects open to the whole workspace need nothing: they'll see them anyway.",
+    "projects": "What they can see",
     "submitMany_one": "Create {{count}} invitation",
     "submitMany_other": "Create {{count}} invitations",
     "linkTitle_one": "Invitation ready",
@@ -48,7 +47,11 @@
     "linksLead": "Send each person their own link. Each works once and is valid until {{date}}.",
     "noneCreated": "No invitation created",
     "skipped_one": "Already a member, so not invited: {{emails}}.",
-    "skipped_other": "Already members, so not invited: {{emails}}."
+    "skipped_other": "Already members, so not invited: {{emails}}.",
+    "openToAll": "open to everyone",
+    "openToAdmins": "open to who manages",
+    "private": "private",
+    "advanced": "Advanced"
   },
   "leadAdmin": "Everyone who can open {{workspace}}. Change what each person can do and see, invite new people, and follow the invitations that haven't been accepted yet.",
   "deactivated": "Account deactivated",
@@ -128,5 +131,34 @@
     "confirm": "Create new link",
     "doneTitle": "New link ready",
     "doneLead": "Send this link to {{email}}. The previous one no longer works. This one works once and is valid until {{date}}."
+  },
+  "can": {
+    "viewer": "Read",
+    "editor": "Write",
+    "admin": "Manage"
+  },
+  "canHelp": {
+    "viewer": "Reads, searches and asks questions.",
+    "editor": "Also writes pages, databases and whiteboards.",
+    "admin": "Also manages people, projects and settings, and opens every project."
+  },
+  "summary": {
+    "title": "What they get",
+    "others_one": "{{count}} other",
+    "others_other": "{{count}} others",
+    "noProjects": "They will not open any project yet.",
+    "can": {
+      "viewer_one": "They can read {{count}} project: {{projects}}.",
+      "viewer_other": "They can read {{count}} projects: {{projects}}.",
+      "editor_one": "They can read and write in {{count}} project: {{projects}}.",
+      "editor_other": "They can read and write in {{count}} projects: {{projects}}.",
+      "admin_one": "They can manage the workspace and its {{count}} project: {{projects}}.",
+      "admin_other": "They can manage the workspace and all its {{count}} projects: {{projects}}.",
+      "owner_one": "They own the workspace and open its {{count}} project: {{projects}}.",
+      "owner_other": "They own the workspace and open all its {{count}} projects: {{projects}}."
+    },
+    "notProjects": "They will not see: {{projects}}.",
+    "notLevels_one": "Content marked {{levels}} stays hidden.",
+    "notLevels_other": "Content marked {{levels}} stays hidden."
   }
 }

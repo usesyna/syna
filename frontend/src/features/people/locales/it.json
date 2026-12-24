@@ -24,7 +24,7 @@
     "lead": "Riceverà un link per entrare. Se non ha ancora un account, ne creerà uno con nome e password.",
     "emailPlaceholder": "ada@azienda.it, bob@azienda.it",
     "emailRequired": "Inserisci almeno un indirizzo email.",
-    "role": "Ruolo",
+    "role": "Cosa può fare",
     "clearance": "Livello di accesso",
     "clearanceHelp": "Il livello di riservatezza più alto che potrà vedere. I contenuti sopra questo livello restano nascosti.",
     "submit": "Crea invito",
@@ -39,8 +39,7 @@
     "emailInvalidSome_one": "Questo non sembra un indirizzo email: {{emails}}. Controlla che sia scritto bene.",
     "emailInvalidSome_other": "Questi non sembrano indirizzi email: {{emails}}. Controlla che siano scritti bene.",
     "tooMany": "Puoi invitare al massimo {{count}} persone alla volta.",
-    "projects": "Progetti privati a cui partecipano",
-    "projectsHelp": "Per i progetti aperti a tutto lo spazio di lavoro non serve nulla: li vedranno comunque.",
+    "projects": "Cosa può vedere",
     "submitMany_one": "Crea {{count}} invito",
     "submitMany_other": "Crea {{count}} inviti",
     "linkTitle_one": "Invito pronto",
@@ -48,7 +47,11 @@
     "linksLead": "Manda a ciascuno il suo link. Ogni link funziona una volta ed è valido fino al {{date}}.",
     "noneCreated": "Nessun invito creato",
     "skipped_one": "Fa già parte dello spazio di lavoro, quindi non è stato invitato: {{emails}}.",
-    "skipped_other": "Fanno già parte dello spazio di lavoro, quindi non sono stati invitati: {{emails}}."
+    "skipped_other": "Fanno già parte dello spazio di lavoro, quindi non sono stati invitati: {{emails}}.",
+    "openToAll": "aperto a tutti",
+    "openToAdmins": "aperto a chi amministra",
+    "private": "privato",
+    "advanced": "Avanzate"
   },
   "leadAdmin": "Tutte le persone che possono aprire {{workspace}}. Cambia cosa può fare e vedere ciascuno, invita nuove persone e segui gli inviti non ancora accettati.",
   "deactivated": "Account disattivato",
@@ -128,5 +131,34 @@
     "confirm": "Crea nuovo link",
     "doneTitle": "Nuovo link pronto",
     "doneLead": "Invia questo link a {{email}}. Il precedente non funziona più. Questo vale una sola volta ed è valido fino al {{date}}."
+  },
+  "can": {
+    "viewer": "Leggere",
+    "editor": "Scrivere",
+    "admin": "Amministrare"
+  },
+  "canHelp": {
+    "viewer": "Legge, cerca e fa domande.",
+    "editor": "In più scrive pagine, database e lavagne.",
+    "admin": "In più gestisce persone, progetti e impostazioni, e apre ogni progetto."
+  },
+  "summary": {
+    "title": "Cosa avrà",
+    "others_one": "un altro",
+    "others_other": "altri {{count}}",
+    "noProjects": "Per ora non aprirà nessun progetto.",
+    "can": {
+      "viewer_one": "Può leggere {{count}} progetto: {{projects}}.",
+      "viewer_other": "Può leggere {{count}} progetti: {{projects}}.",
+      "editor_one": "Può leggere e scrivere in {{count}} progetto: {{projects}}.",
+      "editor_other": "Può leggere e scrivere in {{count}} progetti: {{projects}}.",
+      "admin_one": "Può gestire lo spazio e il suo progetto: {{projects}}.",
+      "admin_other": "Può gestire lo spazio e tutti i suoi {{count}} progetti: {{projects}}.",
+      "owner_one": "È proprietario dello spazio e apre il suo progetto: {{projects}}.",
+      "owner_other": "È proprietario dello spazio e apre tutti i suoi {{count}} progetti: {{projects}}."
+    },
+    "notProjects": "Non vedrà: {{projects}}.",
+    "notLevels_one": "I contenuti di livello {{levels}} restano nascosti.",
+    "notLevels_other": "I contenuti di livello {{levels}} restano nascosti."
   }
 }

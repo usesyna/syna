@@ -34,6 +34,8 @@ import { FormField } from '@/components/ui/FormField'
 import { Select } from '@/components/ui/Input'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
+import { useAccess } from '@/features/settings/api'
+import { AccessSummary } from './AccessSummary'
 import { peopleKeys } from './api'
 import type { Member } from './api'
 import { canManage, grantableRoles, isLastOwner } from './rules'
@@ -174,6 +176,16 @@ function EditMemberForm({
     (level) => level.rank <= workspace.clearance_rank || level.rank === member.clearance_rank,
   )
   const roles = grantableRoles(workspace.role)
+  const access = useAccess(workspace.id)
+  const all = access.data?.projects ?? []
+  const reached = access.data?.members.find((item) => item.user_id === member.user_id)?.projects
+  // An owner or an admin opens every project. Who stops being one keeps the open ones here:
+  // the private ones they were added to are not known apart until it is saved.
+  const manages = (value: Role) => value === 'owner' || value === 'admin'
+  const sees = (project: (typeof all)[number]) =>
+    manages(role) ||
+    project.visibility === 'workspace' ||
+    (!manages(member.role) && Boolean(reached?.some((item) => item.project_id === project.id)))
   const roleChanged = role !== member.role
   const clearanceChanged = role !== 'owner' && clearance !== member.clearance_rank
 
@@ -236,6 +248,15 @@ function EditMemberForm({
             </Select>
           </FormField>
         )}
+        {access.isSuccess && member.status === 'active' ? (
+          <AccessSummary
+            role={role}
+            clearanceRank={clearance}
+            levels={levels.data ?? []}
+            seen={all.filter(sees).map((project) => project.name)}
+            hidden={all.filter((project) => !sees(project)).map((project) => project.name)}
+          />
+        ) : null}
       </DialogBody>
       <DialogFooter>
         <DialogClose asChild>

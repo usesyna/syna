@@ -6,7 +6,7 @@ import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useInstance, useLevels, useProjects } from '@/api/hooks'
-import type { Role, Workspace } from '@/api/hooks'
+import type { Project, Role, Workspace } from '@/api/hooks'
 import { ChoiceList } from '@/components/ChoiceList'
 import { CopyField } from '@/components/CopyField'
 import { FormAlert } from '@/components/FormAlert'
@@ -26,6 +26,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Select, Textarea } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { ServiceNotice } from '@/features/notices/ServiceNotice'
+import { AccessSummary } from './AccessSummary'
 import { peopleKeys } from './api'
 import { MAX_BULK_INVITES, parseEmails } from './rules'
 
@@ -83,10 +84,11 @@ function InviteForm({
     allowed.find((level) => level.rank === general?.default_level_rank) ?? allowed[0] ?? null
   const chosenClearance = clearance ?? fallback?.rank ?? null
   const parsed = parseEmails(emails)
-  // Workspace-wide projects are open to every member: only private ones need picking.
-  const privateProjects = (projects.data ?? []).filter(
-    (project) => project.visibility === 'private',
-  )
+  // Projects open to the workspace are open to every member, and an admin opens them all:
+  // only the private ones are a choice.
+  const live = (projects.data ?? []).filter((project) => !project.archived)
+  const isOpen = (project: Project) => role === 'admin' || project.visibility === 'workspace'
+  const sees = (project: Project) => isOpen(project) || projectIds.includes(project.id)
 
   const create = useMutation({
     mutationFn: (body: Schemas['InviteBulkCreate']) =>
@@ -131,7 +133,7 @@ function InviteForm({
       emails: parsed.valid,
       role,
       clearance_rank: chosenClearance,
-      projects: projectIds.map((project_id) => ({ project_id })),
+      projects: role === 'admin' ? [] : projectIds.map((project_id) => ({ project_id })),
     })
   }
 
@@ -163,40 +165,66 @@ function InviteForm({
           onValueChange={setRole}
           choices={(['viewer', 'editor', 'admin'] as const).map((value) => ({
             value,
-            label: tCommon(`roles.${value}`),
-            description: t(`roleHelp.${value}`),
+            label: t(`can.${value}`),
+            description: t(`canHelp.${value}`),
           }))}
         />
-        <FormField label={t('dialog.clearance')} help={t('dialog.clearanceHelp')}>
-          {levels.isPending ? (
-            <Skeleton className="h-(--control-md)" />
-          ) : (
-            <Select
-              value={chosenClearance ?? ''}
-              onChange={(event) => setClearance(Number(event.target.value))}
-            >
-              {allowed.map((level) => (
-                <option key={level.id} value={level.rank}>
-                  {levelName(level, tCommon)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </FormField>
-        {privateProjects.length > 0 ? (
+        {live.length > 0 ? (
           <fieldset className="grid gap-2">
             <legend className="mb-1.5 text-sm font-semibold">{t('dialog.projects')}</legend>
-            <p className="-mt-1 text-xs leading-snug text-fg-subtle">{t('dialog.projectsHelp')}</p>
-            {privateProjects.map((project) => (
-              <Checkbox
-                key={project.id}
-                label={project.name}
-                checked={projectIds.includes(project.id)}
-                onCheckedChange={(checked) => toggleProject(project.id, checked === true)}
-              />
-            ))}
+            <div className="grid max-h-52 gap-2 overflow-y-auto rounded-md border border-border p-3">
+              {live.map((project) => (
+                <div key={project.id} className="flex items-center justify-between gap-3">
+                  <Checkbox
+                    label={project.name}
+                    checked={sees(project)}
+                    disabled={isOpen(project)}
+                    onCheckedChange={(checked) => toggleProject(project.id, checked === true)}
+                  />
+                  <span className="shrink-0 text-xs text-fg-subtle">
+                    {project.visibility === 'workspace'
+                      ? t('dialog.openToAll')
+                      : role === 'admin'
+                        ? t('dialog.openToAdmins')
+                        : t('dialog.private')}
+                  </span>
+                </div>
+              ))}
+            </div>
           </fieldset>
         ) : null}
+        {chosenClearance !== null && projects.isSuccess ? (
+          <AccessSummary
+            role={role}
+            clearanceRank={chosenClearance}
+            levels={levels.data ?? []}
+            seen={live.filter(sees).map((project) => project.name)}
+            hidden={live.filter((project) => !sees(project)).map((project) => project.name)}
+          />
+        ) : null}
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold text-fg-muted">
+            {t('dialog.advanced')}
+          </summary>
+          <div className="mt-3">
+            <FormField label={t('dialog.clearance')} help={t('dialog.clearanceHelp')}>
+              {levels.isPending ? (
+                <Skeleton className="h-(--control-md)" />
+              ) : (
+                <Select
+                  value={chosenClearance ?? ''}
+                  onChange={(event) => setClearance(Number(event.target.value))}
+                >
+                  {allowed.map((level) => (
+                    <option key={level.id} value={level.rank}>
+                      {levelName(level, tCommon)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </FormField>
+          </div>
+        </details>
       </DialogBody>
       <DialogFooter>
         <DialogClose asChild>

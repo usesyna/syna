@@ -30,5 +30,16 @@
     "guestBody": "Il canale potrebbe essere diventato privato, o gli ospiti potrebbero essere stati disattivati, da quando il link è stato inviato. Chiedi a chi ti ha invitato di controllare e di mandarti un nuovo link."
   },
   "alreadyMember": "Fai già parte di questo spazio di lavoro.",
-  "open": "Apri {{workspace}}"
+  "open": "Apri {{workspace}}",
+  "gets": {
+    "viewer_one": "Potrai leggere {{count}} progetto.",
+    "viewer_other": "Potrai leggere {{count}} progetti.",
+    "editor_one": "Potrai leggere e scrivere in {{count}} progetto.",
+    "editor_other": "Potrai leggere e scrivere in {{count}} progetti.",
+    "admin_one": "Potrai gestire lo spazio e il suo progetto.",
+    "admin_other": "Potrai gestire lo spazio e i suoi {{count}} progetti.",
+    "owner_one": "Avrai lo spazio e il suo progetto.",
+    "owner_other": "Avrai lo spazio e i suoi {{count}} progetti."
+  },
+  "getsNamed": "Tra questi: {{projects}}."
 }

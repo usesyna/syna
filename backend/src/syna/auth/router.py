@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -54,7 +54,7 @@ from syna.realtime.hub import current_cursor
 from syna.security import hash_token
 from syna.workspaces import invites
 from syna.workspaces import service as workspaces
-from syna.workspaces.models import Project, Role, Workspace
+from syna.workspaces.models import Project, ProjectVisibility, Role, Workspace
 from syna.workspaces.schemas import InviteProject
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -770,7 +770,16 @@ async def inspect_invite(token: str, session: SessionDep) -> InviteInfo:
             )
         ).all()
     )
+    others = select(func.count()).where(
+        Project.workspace_id == invite.workspace_id,
+        Project.archived_at.is_(None),
+        Project.id.not_in(names),
+        permissions.active_project(Project.id),
+    )
+    if invite.role not in (Role.OWNER, Role.ADMIN):
+        others = others.where(Project.visibility == ProjectVisibility.WORKSPACE)
     return InviteInfo(
+        open_projects=0 if invite.role is Role.GUEST else await session.scalar(others) or 0,
         workspace_id=workspace.id,
         workspace_slug=workspace.slug,
         workspace_name=workspace.name,
