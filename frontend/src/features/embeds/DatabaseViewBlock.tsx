@@ -7,7 +7,7 @@
  */
 import { createReactBlockSpec } from '@blocknote/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Lock, LockOpen, X } from 'lucide-react'
+import { ArrowUpRight, FileText, Layers, Lock, LockOpen, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -676,7 +676,22 @@ export function EmbeddedView({
               {pinned && !own ? (
                 <span className="min-w-0 truncate text-sm text-fg-subtle">{view.name}</span>
               ) : null}
-              {/* A block without tabs has no view menu: its lock is here. */}
+              {/* A block without tabs has no view menu: its own view and its lock are here. */}
+              {pinned && mayOwnView && view.layout !== 'form' ? (
+                <IconButton
+                  size="xs"
+                  label={own ? tDb('view.useDatabaseViews') : tDb('view.forThisPage')}
+                  icon={
+                    own ? (
+                      <Layers aria-hidden className={iconSm} />
+                    ) : (
+                      <FileText aria-hidden className={iconSm} />
+                    )
+                  }
+                  onClick={() => (own ? selectView(views[0]!.id) : void newOwnView())}
+                  className="text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-focus-within/embed:opacity-100 group-hover/embed:opacity-100 pointer-coarse:opacity-100"
+                />
+              ) : null}
               {pinned && canManageView && view.layout !== 'form' ? (
                 <IconButton
                   size="xs"

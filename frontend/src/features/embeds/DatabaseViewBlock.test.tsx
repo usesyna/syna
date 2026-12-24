@@ -442,6 +442,29 @@ it('makes a view of the block alone from a view of the database', async () => {
   })
 })
 
+it('goes from a chosen view of the database to one of the page and back, without tabs', async () => {
+  const onViewChange = vi.fn()
+  const editor = { onViewChange, canEditPage: true }
+  const { unmount } = setup(true, 'list', false, false, editor)
+  const query = post.getMockImplementation()!
+  post.mockImplementation((path: string, init: never) =>
+    path === '/api/v1/databases/{database_id}/views'
+      ? Promise.resolve({ data: { ...ownView, id: 'new' }, response: { ok: true } })
+      : query(path, init),
+  )
+  const user = userEvent.setup()
+  expect(screen.queryByRole('tab')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'A view for this page only' }))
+  await waitFor(() => expect(onViewChange).toHaveBeenCalledExactlyOnceWith('new'))
+  unmount()
+
+  onViewChange.mockClear()
+  setup(true, 'list', false, false, { ...editor, own: ownView })
+  expect(screen.queryByRole('tab')).toBeNull()
+  await user.click(screen.getByRole('button', { name: "Use the database's views" }))
+  expect(onViewChange).toHaveBeenCalledExactlyOnceWith('view')
+})
+
 it.each(surfaces)('shows 25 rows at a time in the %s', async (_name, embedded, layout) => {
   const { container } = setup(embedded, layout, false)
   const user = userEvent.setup()
