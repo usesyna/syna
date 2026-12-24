@@ -99,8 +99,17 @@ _BY_CONNECTOR = {
     "github": tuple(name for name in _TRACKER if name != "priority"),
     "jira": _TRACKER,
     "linear": _TRACKER,
+    "youtrack": _TRACKER,
     "google_drive": ("kind", "folder", "author", "created", "updated", "link"),
     "google_calendar": ("when", "place", "container", "state", "author", "updated", "link"),
+}
+# What a source can bring, also while it has none of it yet: an empty repository, a setting
+# still off.
+_TYPES = {
+    "github": ("issue", "pull_request", "comment", "document"),
+    "jira": ("issue", "comment"),
+    "linear": ("issue", "comment"),
+    "youtrack": ("issue", "comment"),
 }
 _DEFAULT = ("kind", "labels", "author", "created", "updated", "link")
 _WITH_OPTIONS = (T.SELECT, T.MULTI_SELECT)
@@ -157,7 +166,14 @@ async def available(
             connection_id=connection.id,
             connector_key=connection.connector_key,
             name=_shown_name(principal, connection),
-            item_types=dict(sorted(types[connection.id].items())),
+            item_types=dict(
+                sorted(
+                    {
+                        **dict.fromkeys(_TYPES.get(connection.connector_key, ()), 0),
+                        **types[connection.id],
+                    }.items()
+                )
+            ),
             level_rank=connection.level_rank
             if connection.level_rank is not None and connection.level_rank <= access.clearance_rank
             else None,
@@ -195,7 +211,7 @@ async def create(
             422,
             "database_source.unknown_type",
             f"Nothing of type {', '.join(unknown)} here. "
-            f"This source has: {', '.join(source.item_types)}",
+            f"This source can bring: {', '.join(source.item_types)}",
         )
     # What a source brings has its level: in a more open database none of it could be shown.
     if payload.parent_id is None:

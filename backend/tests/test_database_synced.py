@@ -134,7 +134,8 @@ async def test_the_items_of_a_source_become_rows(db: AsyncSession, world: World)
             "connection_id": connection,
             "connector_key": "github",
             "name": "Acme code",
-            "item_types": {"issue": 2, "pull_request": 1},
+            # Also what it can bring and has not brought yet.
+            "item_types": {"comment": 0, "document": 0, "issue": 2, "pull_request": 1},
             "level_rank": 0,
         }
     ]
@@ -376,7 +377,7 @@ async def test_agents_create_and_stop_them(api: Api, db: AsyncSession, world: Wo
             source_id=connection,
             item_types=["ticket"],
         )
-        assert "This source has: issue" in str(wrong.error)
+        assert "This source can bring: comment, document, issue" in str(wrong.error)
         created = await ok(
             client,
             "create_synced_database",
