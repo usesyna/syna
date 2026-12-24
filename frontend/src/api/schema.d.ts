@@ -905,7 +905,11 @@ export interface paths {
     get?: never
     put?: never
     post?: never
-    /** Revoke Token */
+    /**
+     * Revoke Token
+     * @description Revoke a token. The automations written with it go on, within the limits it had;
+     *     `stop_automations` pauses them too, as after a leak.
+     */
     delete: operations['revoke_token']
     options?: never
     head?: never
@@ -1118,7 +1122,7 @@ export interface paths {
      * Remove Automation Rule Agent Limits
      * @description The owner of a rule an agent wrote lets it run with their full access, beyond the
      *     limits of the agent's token (`agent_limits`); a rule paused because that token was
-     *     revoked resumes. From a browser session only: an access token is refused (403
+     *     revoked with its rules resumes. From a browser session only: an access token is refused (403
      *     `auth.session_required`), and so is anyone but the owner (403
      *     `automation_rule.owner_required`).
      */
@@ -4180,6 +4184,27 @@ export interface paths {
      * @description Restore the property type and values saved by a mapped conversion.
      */
     post: operations['undo_database_property_conversion']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/databases/{database_id}/queries': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Query Database Together
+     * @description Several queries at once, answered in their order: the columns of a board, which would
+     *     otherwise be a request each. One that fails fails them all.
+     */
+    post: operations['query_database_together']
     delete?: never
     options?: never
     head?: never
@@ -14019,7 +14044,7 @@ export interface components {
       owner_id: string | null
       /**
        * Pause Code
-       * @description `owner_lost_access`, `two_step_required` (the workspace requires two-step verification and the owner has not turned it on), `repeated_failures`, `block_removed` or `agent_token_revoked` (the token of `agent_limits` was revoked or expired).
+       * @description `owner_lost_access`, `two_step_required` (the workspace requires two-step verification and the owner has not turned it on), `repeated_failures`, `block_removed` or `agent_token_revoked` (the token of `agent_limits` was revoked together with the rules written with it).
        */
       pause_code: string | null
       /** Pause Reason */
@@ -17460,6 +17485,11 @@ export interface components {
        * @description When the page of a row shows the property: always, when_filled, hidden (folded away with the others not shown), highlight (set apart right under the title), or auto (folded away when it is empty and the row has many).
        */
       on_page?: ('auto' | 'always' | 'when_filled' | 'hidden' | 'highlight') | null
+    }
+    /** DatabaseQueries */
+    DatabaseQueries: {
+      /** Queries */
+      queries: components['schemas']['DatabaseQuery'][]
     }
     /** DatabaseQuery */
     DatabaseQuery: {
@@ -26263,6 +26293,11 @@ export interface components {
        * @description Null keeps the choice.
        */
       include_content?: boolean | null
+      /**
+       * Include Skills
+       * @description Null keeps the choice.
+       */
+      include_skills?: boolean | null
     }
     /** ReindexRequest */
     ReindexRequest: {
@@ -27514,6 +27549,13 @@ export interface components {
        * @enum {string}
        */
       type: 'database_action'
+      /**
+       * Values
+       * @description For `create_row`: the values of the new row by property id, on top of the template's.
+       */
+      values?: {
+        [key: string]: unknown
+      }
     }
     /** RuleDatabaseActionOut */
     RuleDatabaseActionOut: {
@@ -27572,6 +27614,13 @@ export interface components {
        * @enum {string}
        */
       type: 'database_action'
+      /**
+       * Values
+       * @description For `create_row`: the values of the new row by property id, on top of the template's.
+       */
+      values: {
+        [key: string]: unknown
+      }
     }
     /** RuleDateReachedTrigger */
     RuleDateReachedTrigger: {
@@ -28244,6 +28293,11 @@ export interface components {
        * @description Also keep the text of the pages, the rows and their files. Who uses the template receives only what their clearance reads.
        */
       include_content?: boolean
+      /**
+       * Include Skills
+       * @description Bring the skills of the project: new projects get them as drafts to approve. Never those of a private project.
+       */
+      include_skills?: boolean
       /** Name */
       name: string
     }
@@ -28287,6 +28341,8 @@ export interface components {
       pages: number
       /** Rows */
       rows: number
+      /** Skills */
+      skills: number
       /** Source Project Id */
       source_project_id: string | null
       /**
@@ -31171,6 +31227,12 @@ export interface components {
     /** TokenCreated */
     TokenCreated: {
       /**
+       * Automations
+       * @description Automations of yours written with this token that are on and not paused.
+       * @default 0
+       */
+      automations: number
+      /**
        * Created At
        * Format: date-time
        */
@@ -31234,6 +31296,12 @@ export interface components {
     }
     /** TokenOut */
     TokenOut: {
+      /**
+       * Automations
+       * @description Automations of yours written with this token that are on and not paused.
+       * @default 0
+       */
+      automations: number
       /**
        * Created At
        * Format: date-time
@@ -35567,7 +35635,9 @@ export interface operations {
   }
   revoke_token: {
     parameters: {
-      query?: never
+      query?: {
+        stop_automations?: boolean
+      }
       header?: never
       path: {
         token_id: string
@@ -46682,6 +46752,59 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['DatabasePropertyOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  query_database_together: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DatabaseQueries']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseQueryResult'][]
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

@@ -654,6 +654,10 @@ class DatabaseQuery(BaseModel):
     )
 
 
+class DatabaseQueries(BaseModel):
+    queries: list[DatabaseQuery] = Field(min_length=1, max_length=12)
+
+
 class DatabaseRelationGroupLabel(BaseModel):
     id: uuid.UUID
     title: str

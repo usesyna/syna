@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
@@ -107,4 +107,31 @@ it('keeps rows to editors of the database while editors of the page arrange the 
   ).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Column actions' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'New card in To do' })).toBeNull()
+})
+
+it('asks for its columns together, and not for the empty ones', async () => {
+  const counted = {
+    ...result,
+    groups: ['todo', 'doing', 'done'].map((key, index) => ({
+      key,
+      count: index === 2 ? 0 : 1,
+      hidden: false,
+      relation: null,
+    })),
+  }
+  setup({ canEdit: true, canEditView: true })
+  post.mockImplementation((path: string, { body }: { body: { queries?: unknown[] } }) =>
+    Promise.resolve({
+      data: path.endsWith('/queries') ? body.queries!.map(() => result) : counted,
+      response: { ok: true },
+    }),
+  )
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+  await screen.findAllByRole('region')
+  expect(post.mock.calls.map(([path]) => (path as string).split('/').at(-1))).toEqual([
+    'query',
+    'queries',
+  ])
+  const [, { body }] = post.mock.calls[1] as [string, { body: { queries: { group: unknown }[] } }]
+  expect(body.queries.map((query) => query.group)).toEqual([{ key: 'todo' }, { key: 'doing' }])
 })

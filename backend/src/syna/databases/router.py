@@ -80,6 +80,7 @@ from syna.databases.schemas import (
     DatabasePropertyOut,
     DatabasePropertyUndoConversion,
     DatabasePropertyUpdate,
+    DatabaseQueries,
     DatabaseQuery,
     DatabaseQueryResult,
     DatabaseRowCreate,
@@ -998,6 +999,15 @@ async def query_database(
     Totals and group counts only count readable rows.
     """
     return await _run_query(payload, found, principal, session)
+
+
+@router.post("/databases/{database_id}/queries")
+async def query_database_together(
+    payload: DatabaseQueries, found: LiveDatabase, principal: PrincipalDep, session: SessionDep
+) -> list[DatabaseQueryResult]:
+    """Several queries at once, answered in their order: the columns of a board, which would
+    otherwise be a request each. One that fails fails them all."""
+    return [await _run_query(item, found, principal, session) for item in payload.queries]
 
 
 @router.get("/databases/{database_id}/query")

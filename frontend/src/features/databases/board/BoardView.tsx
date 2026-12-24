@@ -12,7 +12,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
+import type { KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -167,7 +167,9 @@ function Lanes({ prop }: { prop: Property }) {
                     visit: setVisitor,
                   }}
                 >
-                  <Board orderFrom={(index + 1) * LANE_ORDER} />
+                  <NearScreen>
+                    <Board orderFrom={(index + 1) * LANE_ORDER} />
+                  </NearScreen>
                 </LaneContext.Provider>
               </ViewControlsContext.Provider>
             ) : null}
@@ -176,6 +178,24 @@ function Lanes({ prop }: { prop: Property }) {
       })}
     </div>
   )
+}
+
+/** Shows its content once it comes near the screen, and keeps it from then on. */
+function NearScreen({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    if (near || !ref.current) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) setNear(true)
+      },
+      { rootMargin: '400px 0px' },
+    )
+    observer.observe(ref.current)
+    return () => observer.disconnect()
+  }, [near])
+  return near ? children : <div ref={ref} className="h-64" />
 }
 
 function laneElement(key: GroupKey) {
@@ -610,6 +630,9 @@ function Board({
             <BoardColumn
               key={String(group.key)}
               group={group}
+              emptyAt={
+                group.count || groupsQuery.isPlaceholderData ? undefined : groupsQuery.dataUpdatedAt
+              }
               order={orderFrom + index}
               groupProp={groupProp}
               width={width}
@@ -687,6 +710,8 @@ interface ColumnProps {
   groupProp: Property
   width: number
   properties: Property[]
+  /** See `RowsOptions`. */
+  emptyAt?: number
   dragging: Dragging | null
   canArrangeGroups: boolean
   first: boolean
@@ -699,6 +724,7 @@ interface ColumnProps {
 
 const BoardColumn = memo(function BoardColumn({
   group,
+  emptyAt,
   order,
   groupProp,
   width,
@@ -728,7 +754,7 @@ const BoardColumn = memo(function BoardColumn({
   const name = groupName(groupProp, group, cells, t, config.group_dates_by)
   const titleProperty = database.properties.find((prop) => prop.type === 'title')
   const newRow = useNewRow()
-  const query = useRows(database.id, spec, { group: group.key, pageSize: PAGE })
+  const query = useRows(database.id, spec, { group: group.key, pageSize: PAGE, emptyAt })
   const rows = useMemo(() => flattenRows(query.data), [query.data])
   useReportRows(
     rows,

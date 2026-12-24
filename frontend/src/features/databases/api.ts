@@ -169,6 +169,68 @@ export function queryRows(
   )
 }
 
+/** As many queries as one request takes (see `DatabaseQueries`). */
+const TOGETHER = 12
+
+interface Waiting {
+  body: Schemas['DatabaseQuery']
+  signal: AbortSignal
+  resolve: (result: QueryResult) => void
+  reject: (error: unknown) => void
+}
+
+const waiting = new Map<string, Waiting[]>()
+
+async function queryTogether(databaseId: string, asked: Waiting[]) {
+  const wanted = asked.filter(({ signal }) => !signal.aborted)
+  const alone = ({ body, signal, resolve, reject }: Waiting) =>
+    queryRows(databaseId, body, signal).then(resolve, reject)
+  if (wanted.length < 2) {
+    wanted.forEach((item) => void alone(item))
+    return
+  }
+  try {
+    const results = await unwrap(
+      api.POST('/api/v1/databases/{database_id}/queries', {
+        params: { path: { database_id: databaseId } },
+        body: { queries: wanted.map((item) => item.body) },
+      }),
+    )
+    wanted.forEach((item, index) => item.resolve(results[index]!))
+  } catch {
+    // One that fails fails them all: each asks again, and shows its own error.
+    wanted.forEach((item) => void alone(item))
+  }
+}
+
+/**
+ * The rows of one group. The columns of a board, or the sections of a table, ask for theirs
+ * at the same moment: they go out together rather than in a request each.
+ */
+function queryGroup(
+  databaseId: string,
+  body: Schemas['DatabaseQuery'],
+  signal: AbortSignal,
+): Promise<QueryResult> {
+  return new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true })
+    const queue = waiting.get(databaseId)
+    const item = { body, signal, resolve, reject }
+    if (queue) {
+      queue.push(item)
+      return
+    }
+    waiting.set(databaseId, [item])
+    setTimeout(() => {
+      const asked = waiting.get(databaseId) ?? []
+      waiting.delete(databaseId)
+      for (let start = 0; start < asked.length; start += TOGETHER) {
+        void queryTogether(databaseId, asked.slice(start, start + TOGETHER))
+      }
+    })
+  })
+}
+
 /** Standalone pages of the project of a database that a page property can point at. */
 export function linkablePages(
   databaseId: string,
@@ -348,6 +410,23 @@ export interface RowsOptions {
   group?: GroupKey
   pageSize?: number
   enabled?: boolean
+  /** When the group was last counted and had no rows: there is nothing to ask for until then. */
+  emptyAt?: number
+}
+
+const NO_ROWS: InfiniteData<QueryResult, string | null> = {
+  pages: [
+    {
+      rows: [],
+      users: [],
+      total: 0,
+      next_cursor: null,
+      groups: null,
+      chart: null,
+      filter_revision: null,
+    },
+  ],
+  pageParams: [null],
 }
 
 export function rowsQueryOptions(
@@ -367,7 +446,7 @@ export function rowsQueryOptions(
         queryClient,
         databaseId,
         spec,
-        queryRows(
+        (group === undefined && !spec.within ? queryRows : queryGroup)(
           databaseId,
           { ...queryBody(spec, group), cursor: pageParam, limit: pageSize },
           signal,
@@ -388,6 +467,7 @@ export function useRows(databaseId: string, spec: QuerySpec, options: RowsOption
   const queryClient = useQueryClient()
   return useInfiniteQuery({
     ...rowsQueryOptions(queryClient, databaseId, spec, options),
+    ...(options.emptyAt ? { initialData: NO_ROWS, initialDataUpdatedAt: options.emptyAt } : {}),
     enabled: options.enabled,
     placeholderData: (previous, query) =>
       // Keep the rows on screen while a new filter or sort loads, but not across databases.

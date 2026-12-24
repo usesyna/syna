@@ -149,7 +149,7 @@ function setup(
       ]
     : null
   let shouldFail = failPage
-  post.mockImplementation(async (_path: string, { body }: { body: Schemas['DatabaseQuery'] }) => {
+  const answer = (body: Schemas['DatabaseQuery']) => {
     const start = Number(body.cursor ?? 0)
     if (start > 0 && shouldFail) {
       shouldFail = false
@@ -169,8 +169,17 @@ function setup(
       chart: null,
       filter_revision: 0,
     }
-    return { data, response: { ok: true } }
-  })
+    return data
+  }
+  post.mockImplementation(
+    async (
+      path: string,
+      { body }: { body: Schemas['DatabaseQuery'] & Schemas['DatabaseQueries'] },
+    ) => ({
+      data: path.endsWith('/queries') ? body.queries.map(answer) : answer(body),
+      response: { ok: true },
+    }),
+  )
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   configure?.(client, database, workspace)
   client.setQueryData(queryKeys.me, { user: { id: 'reader', name: 'Reader' } })

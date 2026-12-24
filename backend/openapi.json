@@ -4470,7 +4470,7 @@
                 "type": "null"
               }
             ],
-            "description": "`owner_lost_access`, `two_step_required` (the workspace requires two-step verification and the owner has not turned it on), `repeated_failures`, `block_removed` or `agent_token_revoked` (the token of `agent_limits` was revoked or expired).",
+            "description": "`owner_lost_access`, `two_step_required` (the workspace requires two-step verification and the owner has not turned it on), `repeated_failures`, `block_removed` or `agent_token_revoked` (the token of `agent_limits` was revoked together with the rules written with it).",
             "title": "Pause Code"
           },
           "pause_reason": {
@@ -12909,6 +12909,24 @@
           }
         },
         "title": "DatabasePropertyUpdate",
+        "type": "object"
+      },
+      "DatabaseQueries": {
+        "properties": {
+          "queries": {
+            "items": {
+              "$ref": "#/components/schemas/DatabaseQuery"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Queries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "queries"
+        ],
+        "title": "DatabaseQueries",
         "type": "object"
       },
       "DatabaseQuery": {
@@ -34166,6 +34184,18 @@
             ],
             "description": "Null keeps the choice.",
             "title": "Include Content"
+          },
+          "include_skills": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null keeps the choice.",
+            "title": "Include Skills"
           }
         },
         "title": "RefreshProjectTemplate",
@@ -37042,6 +37072,13 @@
             "const": "database_action",
             "title": "Type",
             "type": "string"
+          },
+          "values": {
+            "additionalProperties": true,
+            "description": "For `create_row`: the values of the new row by property id, on top of the template's.",
+            "maxProperties": 50,
+            "title": "Values",
+            "type": "object"
           }
         },
         "required": [
@@ -37188,6 +37225,13 @@
             "default": "database_action",
             "title": "Type",
             "type": "string"
+          },
+          "values": {
+            "additionalProperties": true,
+            "description": "For `create_row`: the values of the new row by property id, on top of the template's.",
+            "maxProperties": 50,
+            "title": "Values",
+            "type": "object"
           }
         },
         "required": [
@@ -37201,6 +37245,7 @@
           "filter",
           "template_id",
           "title",
+          "values",
           "steps"
         ],
         "title": "RuleDatabaseActionOut",
@@ -38566,6 +38611,11 @@
             "title": "Include Content",
             "type": "boolean"
           },
+          "include_skills": {
+            "description": "Bring the skills of the project: new projects get them as drafts to approve. Never those of a private project.",
+            "title": "Include Skills",
+            "type": "boolean"
+          },
           "name": {
             "maxLength": 120,
             "minLength": 1,
@@ -38667,6 +38717,10 @@
             "title": "Rows",
             "type": "integer"
           },
+          "skills": {
+            "title": "Skills",
+            "type": "integer"
+          },
           "source_project_id": {
             "anyOf": [
               {
@@ -38699,6 +38753,7 @@
           "rows",
           "files",
           "automations",
+          "skills",
           "updated_at",
           "deleted_at"
         ],
@@ -45821,6 +45876,12 @@
       },
       "TokenCreated": {
         "properties": {
+          "automations": {
+            "default": 0,
+            "description": "Automations of yours written with this token that are on and not paused.",
+            "title": "Automations",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -45964,6 +46025,7 @@
           "suffix",
           "created_at",
           "oauth",
+          "automations",
           "token"
         ],
         "title": "TokenCreated",
@@ -45971,6 +46033,12 @@
       },
       "TokenOut": {
         "properties": {
+          "automations": {
+            "default": 0,
+            "description": "Automations of yours written with this token that are on and not paused.",
+            "title": "Automations",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -46108,7 +46176,8 @@
           "last_mcp_client",
           "suffix",
           "created_at",
-          "oauth"
+          "oauth",
+          "automations"
         ],
         "title": "TokenOut",
         "type": "object"
@@ -53216,6 +53285,7 @@
     },
     "/api/v1/auth/tokens/{token_id}": {
       "delete": {
+        "description": "Revoke a token. The automations written with it go on, within the limits it had;\n`stop_automations` pauses them too, as after a leak.",
         "operationId": "revoke_token",
         "parameters": [
           {
@@ -53226,6 +53296,16 @@
               "format": "uuid",
               "title": "Token Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stop_automations",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Stop Automations",
+              "type": "boolean"
             }
           }
         ],
@@ -54225,7 +54305,7 @@
     },
     "/api/v1/automation-rules/{rule_id}/remove-agent-limits": {
       "post": {
-        "description": "The owner of a rule an agent wrote lets it run with their full access, beyond the\nlimits of the agent's token (`agent_limits`); a rule paused because that token was\nrevoked resumes. From a browser session only: an access token is refused (403\n`auth.session_required`), and so is anyone but the owner (403\n`automation_rule.owner_required`).",
+        "description": "The owner of a rule an agent wrote lets it run with their full access, beyond the\nlimits of the agent's token (`agent_limits`); a rule paused because that token was\nrevoked with its rules resumes. From a browser session only: an access token is refused (403\n`auth.session_required`), and so is anyone but the owner (403\n`automation_rule.owner_required`).",
         "operationId": "remove_automation_rule_agent_limits",
         "parameters": [
           {
@@ -70239,6 +70319,92 @@
           }
         ],
         "summary": "Undo Database Property Conversion",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/databases/{database_id}/queries": {
+      "post": {
+        "description": "Several queries at once, answered in their order: the columns of a board, which would\notherwise be a request each. One that fails fails them all.",
+        "operationId": "query_database_together",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseQueries"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatabaseQueryResult"
+                  },
+                  "title": "Response Query Database Together",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Query Database Together",
         "tags": [
           "databases"
         ]
