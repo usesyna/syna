@@ -311,7 +311,10 @@
     "suggestionDecided": "Qualcuno ha già deciso su questo suggerimento.",
     "suggestionUnchanged": "Il suggerimento non cambia nulla.",
     "suggestionNotText": "Questo blocco non si può riscrivere come testo.",
-    "suggestionBlockGone": "Questo blocco non è più nella pagina."
+    "suggestionBlockGone": "Questo blocco non è più nella pagina.",
+    "databaseSyncedValue": "Questa colonna arriva dalla fonte del database. Modificala lì.",
+    "databaseSyncedRows": "Questo database segue una fonte: le sue righe si aggiungono, rinominano ed eliminano lì.",
+    "databaseSyncedMove": "Un database che segue una fonte resta nel suo progetto. Prima interrompi la sincronizzazione."
   },
   "load": {
     "chunk": "Impossibile caricare questa parte dell’app.",

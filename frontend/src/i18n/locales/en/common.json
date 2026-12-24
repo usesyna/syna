@@ -311,7 +311,10 @@
     "suggestionDecided": "Someone already decided on this suggestion.",
     "suggestionUnchanged": "The suggestion changes nothing.",
     "suggestionNotText": "This block cannot be rewritten as text.",
-    "suggestionBlockGone": "This block is no longer in the page."
+    "suggestionBlockGone": "This block is no longer in the page.",
+    "databaseSyncedValue": "This column is filled from the source of the database. Change it there.",
+    "databaseSyncedRows": "This database follows a source: its rows are added, renamed and removed there.",
+    "databaseSyncedMove": "A database that follows a source stays in its project. Stop syncing it first."
   },
   "load": {
     "chunk": "This part of the app couldn’t load.",

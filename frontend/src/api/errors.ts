@@ -47,6 +47,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.private_doc_only': 'pagePrivateDocOnly',
   'html_page.invalid_source': 'htmlPageInvalidSource',
   'page.private_move': 'pagePrivateMove',
+  'database.synced_value': 'databaseSyncedValue',
+  'database.synced_rows': 'databaseSyncedRows',
+  'database.synced_move': 'databaseSyncedMove',
   'automation_rule.block_changed': 'blockChanged',
   'content.source_audience': 'contentSourceAudience',
   'public_link.source_audience': 'contentSourceAudience',
@@ -143,6 +146,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
 }
 
 type ErrorKey =
+  | 'databaseSyncedValue'
+  | 'databaseSyncedRows'
+  | 'databaseSyncedMove'
   | 'suggestionStale'
   | 'suggestionDecided'
   | 'suggestionUnchanged'
