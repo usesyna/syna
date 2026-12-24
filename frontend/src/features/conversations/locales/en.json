@@ -785,7 +785,6 @@
     },
     "title": "Messages",
     "allMessages": "All messages",
-    "chooseThread": "Select a conversation",
     "type": "Conversation type",
     "tabs": {
       "all": "All",
@@ -826,7 +825,11 @@
       "text": "…",
       "files": "Files",
       "call": "Call"
-    }
+    },
+    "waiting_one": "{{count}} conversation to read",
+    "waiting_other": "{{count}} conversations to read",
+    "upToDate": "You're up to date",
+    "chooseHelp": "Choose a conversation from the list, or write to someone."
   },
   "announcements": {
     "readOnly": "Only the managers post in this channel. You can reply in threads.",
@@ -843,9 +846,12 @@
   },
   "files": {
     "title": "Files",
-    "none": "No files in this conversation.",
-    "openMessage": "Go to the message",
-    "more": "Show more"
+    "none": "No files here yet",
+    "more": "Show more",
+    "noneHelp": "Pictures and documents sent in this conversation are kept here.",
+    "pictures": "Pictures",
+    "documents": "Documents",
+    "openMessageOf": "Go to the message with {{name}}"
   },
   "poll": {
     "new": "New poll",

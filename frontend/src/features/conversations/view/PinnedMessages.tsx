@@ -44,7 +44,7 @@ export function PinnedMessages({
     return <EmptyState icon={Pin} title={t('pins.none')} description={t('pins.empty')} />
   const unknown = t('people.formerMember')
   return (
-    <ul className="grid gap-1" aria-label={t('pins.title')}>
+    <ul className="-mx-3 grid gap-1" aria-label={t('pins.title')}>
       {pins.data.map((message) => (
         <li key={message.id}>
           <button

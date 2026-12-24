@@ -785,7 +785,6 @@
     },
     "title": "Messaggi",
     "allMessages": "Tutti i messaggi",
-    "chooseThread": "Scegli una conversazione",
     "type": "Tipo di conversazione",
     "tabs": {
       "all": "Tutto",
@@ -826,7 +825,11 @@
       "text": "…",
       "files": "File",
       "call": "Chiamata"
-    }
+    },
+    "waiting_one": "{{count}} conversazione da leggere",
+    "waiting_other": "{{count}} conversazioni da leggere",
+    "upToDate": "Hai letto tutto",
+    "chooseHelp": "Scegli una conversazione dall'elenco, o scrivi a qualcuno."
   },
   "announcements": {
     "readOnly": "In questo canale scrivono solo i gestori. Puoi rispondere nei thread.",
@@ -843,9 +846,12 @@
   },
   "files": {
     "title": "File",
-    "none": "Nessun file in questa conversazione.",
-    "openMessage": "Vai al messaggio",
-    "more": "Mostra altri"
+    "none": "Ancora nessun file",
+    "more": "Mostra altri",
+    "noneHelp": "Le immagini e i documenti inviati in questa conversazione restano qui.",
+    "pictures": "Immagini",
+    "documents": "Documenti",
+    "openMessageOf": "Vai al messaggio con {{name}}"
   },
   "poll": {
     "new": "Nuovo sondaggio",

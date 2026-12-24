@@ -1,4 +1,4 @@
-import { ArrowLeft, Hash, Lock, MessagesSquare, PenSquare, Users } from 'lucide-react'
+import { ArrowLeft, Hash, Lock, PenSquare, Users } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
@@ -87,7 +87,7 @@ export function MessagesPage() {
         )}
         {!conversationId ? (
           <div className="grid flex-1 place-items-center p-6">
-            <EmptyState icon={MessagesSquare} title={t('global.chooseThread')} description="" />
+            <NothingOpen />
           </div>
         ) : thread.isPending ? (
           <MessageListSkeleton />
@@ -116,6 +116,29 @@ export function MessagesPage() {
         )}
       </div>
     </div>
+  )
+}
+
+/** What waits for the person while no conversation is open. */
+function NothingOpen() {
+  const { t } = useTranslation('conversations')
+  const dialogs = useConversationDialogs()
+  const list = useGlobalConversations({ kind: 'all', unread_only: false })
+  const stats = list.data?.pages[0]
+  if (!stats) return null
+  const waiting = stats.unread_total
+  return (
+    <EmptyState
+      titleAs="h2"
+      title={waiting ? t('global.waiting', { count: waiting }) : t('global.upToDate')}
+      description={t('global.chooseHelp')}
+      actions={
+        <Button variant="primary" onClick={() => dialogs.open('direct')}>
+          <PenSquare aria-hidden />
+          {t('sidebar.newMessage')}
+        </Button>
+      }
+    />
   )
 }
 
@@ -300,7 +323,7 @@ function MessagesList({
               </span>
             )}
           </span>
-          <span className="flex flex-col items-end gap-1 text-xs text-fg-subtle">
+          <span className="flex flex-col items-end gap-1 self-start pt-0.5 text-xs text-fg-subtle">
             <time dateTime={row.activity_at}>
               {formatMoment(row.activity_at, i18n.language, t)}
             </time>
@@ -348,7 +371,7 @@ function MessagesList({
           maxLength={80}
           shortcut={<Kbd>/</Kbd>}
         />
-        <div className="flex flex-wrap items-center justify-between gap-1">
+        <div className="flex">
           <SegmentedControl
             label={t('global.type')}
             value={kind}
@@ -366,22 +389,6 @@ function MessagesList({
               setHighlight(null)
             }}
           />
-          <Select
-            aria-label={t('global.spaceFilter')}
-            className="max-w-32 min-w-0"
-            value={workspaceId}
-            onChange={(event) => {
-              setWorkspaceId(event.target.value)
-              setHighlight(null)
-            }}
-          >
-            <option value="">{t('global.everySpace')}</option>
-            {workspaces.map((workspace) => (
-              <option key={workspace.id} value={workspace.id}>
-                {label(workspace)}
-              </option>
-            ))}
-          </Select>
         </div>
         <div className="flex items-center justify-between gap-1">
           <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-muted">
@@ -396,8 +403,26 @@ function MessagesList({
             {t('global.unreadOnly')}
             <Kbd>U</Kbd>
           </label>
-          {!groups[0]!.rows.length && markAllButton}
+          {workspaces.length > 1 ? (
+            <Select
+              aria-label={t('global.spaceFilter')}
+              className="ml-auto max-w-40 min-w-0"
+              value={workspaceId}
+              onChange={(event) => {
+                setWorkspaceId(event.target.value)
+                setHighlight(null)
+              }}
+            >
+              <option value="">{t('global.everySpace')}</option>
+              {workspaces.map((workspace) => (
+                <option key={workspace.id} value={workspace.id}>
+                  {label(workspace)}
+                </option>
+              ))}
+            </Select>
+          ) : null}
         </div>
+        {!groups[0]!.rows.length && markAllButton}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2" aria-busy={list.isPending}>
         {list.isError ? (

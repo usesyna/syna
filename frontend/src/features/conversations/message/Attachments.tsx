@@ -144,7 +144,8 @@ function FileCard({ conversationId, file }: { conversationId: string; file: Atta
   )
 }
 
-function Lightbox({
+/** A picture on the whole screen. */
+export function Lightbox({
   conversationId,
   image,
   onClose,
