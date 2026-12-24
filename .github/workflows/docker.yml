@@ -1,6 +1,6 @@
 # Images ghcr.io/<owner>/syna-backend and ghcr.io/<owner>/syna-web.
 #   main:          edge and sha-<short>
-#   tag v1.2.3:    1.2.3, 1.2, 1 (from 1.0.0 on) and latest, then the GitHub release
+#   tag v1.2.3:    1.2.3, v1.2.3, 1.2, 1 (from 1.0.0 on) and latest, then the GitHub release
 #   pull request:  built for amd64 and not pushed, when the paths the images depend on change
 #   by hand:       Actions, ci, "Run workflow" on main: rebuilds edge after the checks
 # The backend builds each platform on a native runner. The web image only copies files
@@ -219,6 +219,7 @@ jobs:
             type=edge,branch=main,enable=${{ steps.newer-inputs.outputs.images == 'false' }}
             type=sha,prefix=sha-,format=short,enable=${{ github.ref == 'refs/heads/main' }}
             type=semver,pattern={{version}}
+            type=semver,pattern=v{{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}},enable=${{ !startsWith(github.ref, 'refs/tags/v0.') }}
       - name: Tag the multi-platform images

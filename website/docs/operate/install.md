@@ -86,8 +86,16 @@ A clone of the repository keeps the same stack in `docker-compose.prod.yml` and 
 
 The stack runs two images of its own, `syna-backend` (the API, the worker and the migrations) and `syna-web` (the web app behind Caddy), next to `pgvector/pgvector:pg17` for the database. There are two ways to get them:
 
-- **Pull the published images** (the default): `ghcr.io/usesyna/syna-backend` and `ghcr.io/usesyna/syna-web`, public and for amd64 and arm64. `SYNA_VERSION` is the tag to run: a release such as `0.1.0` to pin a version, `latest` for the newest release, or `edge` for the main branch. Pin a release on a server you care about. A fork that publishes its own images sets `SYNA_IMAGE_PREFIX` to its registry and account, with the trailing slash.
+- **Pull the published images** (the default): `ghcr.io/usesyna/syna-backend` and `ghcr.io/usesyna/syna-web`, public and for amd64 and arm64. `SYNA_VERSION` is the tag to run, see below. A fork that publishes its own images sets `SYNA_IMAGE_PREFIX` to its registry and account, with the trailing slash.
 - **Build them from a clone**: add `BUILD=1` to `make up` and `make upgrade`. The images are tagged `syna-backend:local` and `syna-web:local` (the file `docker-compose.build.yml` is added to the stack).
+
+| `SYNA_VERSION` | What runs |
+| --- | --- |
+| `0.1.0` or `v0.1.0` | That release, and it never changes. The right choice for a server you care about. |
+| `0.1` | The newest patch of 0.1: fixes arrive with the next `docker compose pull`. |
+| `latest` | The newest release, whatever it changes. |
+| `edge` | The main branch, after its tests passed. For trying what comes next. |
+| `sha-1a2b3c4` | One commit of the main branch, to test a fix or to find where a problem started. |
 
 ## The services
 
