@@ -34,6 +34,7 @@ import { ReferenceMenu } from './ReferenceMenu'
 import { SelectionToolbar } from './SelectionToolbar'
 import { ColumnsInEditor, pageDropCursor } from './columns'
 import { dictionaryFor } from './dictionary'
+import { pasteInPage } from './pastedChecks'
 import { usePastedBlockViews } from './pastedViews'
 import { pageExtensions, pageSchema } from './schema'
 import type { PageEditor } from './schema'
@@ -152,6 +153,7 @@ function BoundEditor({
       extensions: EXTENSIONS,
       dictionary: dictionaryFor(language, i18n.getFixedT(language, 'pages')),
       dropCursor: pageDropCursor,
+      pasteHandler: pasteInPage,
       uploadFile,
       collaboration: {
         provider,
