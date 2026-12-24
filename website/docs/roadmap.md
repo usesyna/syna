@@ -16,3 +16,6 @@ This page lists what the project intends to do after launch, in the order it pla
 ## Known limits
 
 - **No custom domains for public sites.** A [public site](use/sites.md) is served under `/s/` on the address of your instance. This is a limit of the design, not a planned item.
+- **Guests see conversations only.** They cannot open pages until the second item above is built.
+- **The assistant proposes, a person confirms.** In agent mode, Ask Syna never writes by itself.
+- **No calls of its own.** A call opens in Jitsi, in your own video room or in Google Meet; Syna carries no audio or video.

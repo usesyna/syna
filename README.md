@@ -14,48 +14,11 @@ Syna is a self-hosted workspace where people and AI agents work on the same shar
 
 </div>
 
-![Syna](website/assets/screens/page-citation.png)
+![A project roadmap in Syna, as a table with progress bars](website/public/img/f-table.webp)
 
 Syna puts pages, databases, team chat, whiteboards, public sites and forms in one app that runs on your own server. Your team writes in it as in any workspace. Your AI agents read and write through the built-in MCP server, and anyone can ask questions with Ask Syna. Connectors keep the memory current with what happens in GitHub, Jira, Gmail and other tools. Every item has a confidentiality level, and the same check applies to people, search, Ask Syna and agents.
 
 Syna is open source under AGPL-3.0, with no limits on users or features.
-
-It is built for:
-
-- **Individuals** who keep notes, links, mail and code context in many places, and want their assistants to read and add to one archive they host.
-- **Companies that are careful with their data**, which want AI on internal knowledge without giving every document to every person or every agent.
-- **Small product and engineering teams**, which today spread their context over a wiki, a chat tool, an issue tracker and loose documents.
-
-## What you get
-
-- **Pages and databases.** Pages and sub-pages in a block editor with realtime collaboration. Databases with table, board, list, calendar, gallery, timeline, chart and form views, and properties such as relations, rollups and formulas.
-- **Team chat.** Channels, direct and group messages, threads, mentions, reactions, bots and incoming webhooks. Calls start from a conversation through Jitsi rooms, personal meeting links or Google Meet; Syna itself carries no audio or video.
-- **Ask Syna.** Answers with numbered sources you can open, built only from what the person asking may read. It does not fall back on general knowledge.
-- **An MCP server for agents.** Streamable HTTP at `/mcp`, with personal access tokens or OAuth 2.1, so Claude, ChatGPT, Cursor and any client that speaks MCP read and write the same memory as your team.
-- **Connectors.** GitHub, Git, Jira, Linear, YouTrack, Confluence, Slack, Gmail, Google Drive, Google Calendar, IMAP, meeting transcripts and webhooks, plus a capture-by-email address. Routing rules send incoming items to the right workspace, project and level.
-- **Confidentiality levels.** Roles per workspace and project, a level on every item and a clearance for every person. Search, Ask Syna and the MCP server all go through the same check, and agent tokens can be limited to some projects and a maximum level.
-- **Public sites and forms.** Publish a project as a read-only site under `/s/` on your instance's address, and collect answers into a database with a public form.
-- **Whiteboards, automations and living blocks.** Excalidraw whiteboards, rules that run on changes or on a schedule, and page blocks that keep themselves up to date from their sources.
-- **Skills for agents.** Versioned instructions in the Agent Skills format. Editors draft, a project admin approves, and connected agents get only the approved version.
-- **English and Italian.** The whole interface is available in both languages.
-
-The full list, with how each part works, is in the [documentation](https://usesyna.com/docs/).
-
-## Bring your own AI
-
-Syna works without any AI key. Pages, databases, chat, connectors and full-text search all work. Without a model, Ask Syna returns the best passages instead of a written answer, and meaning-based search stays off.
-
-It gives its best with a model you choose: Claude, OpenAI, or a local model through any server that speaks the OpenAI API, such as Ollama or LM Studio. Meaning-based search needs an embedding model from OpenAI or such a server. See [Model providers](https://usesyna.com/docs/operate/model-providers/).
-
-The code contains no telemetry. Syna contacts other systems for your model provider, the sources of your connections, and features such as e-mail and link previews in conversations (a workspace setting, on by default). [What leaves the instance](https://usesyna.com/docs/concepts/what-leaves/) describes these requests.
-
-## Known limits
-
-- Public sites are served under `/s/` on the instance's own address. There are no custom domains.
-- The GitHub connector is not a two-way sync. It imports issues, pull requests and more, and can create issues and comments.
-- Guests take part only in conversations: the channels they were added to, and direct messages with people they meet there. They cannot open pages.
-- In agent mode, Ask Syna only proposes writes. The person who asked confirms each one.
-- A custom connector is a Python package installed next to Syna. Adding one means rebuilding the image; there is no install from the interface.
 
 ## Install
 
@@ -81,6 +44,33 @@ Your Home offers a sample company to explore, which you can remove in one click.
 - [Installation](https://usesyna.com/docs/operate/install/): a real server, with a domain, HTTPS, backups and upgrades.
 
 > Syna is young, and it holds what your team knows. [Back it up](https://usesyna.com/docs/operate/install/#back-up-and-restore) and keep a copy on another machine.
+
+## Features
+
+| | |
+| --- | --- |
+| **Pages** | Realtime editing, sub-pages, comments and suggested edits, history, locked pages, embeds, tabs, dates with reminders, print |
+| **Databases** | Table, board, list, calendar, gallery, timeline, feed, map, chart and form; relations, rollups, formulas, dependencies, sub-items, colors, templates, rows that repeat |
+| **Team chat** | Channels, direct messages, threads, polls, voice messages, scheduled messages, guests, bots and webhooks; calls through Jitsi, your own room or Google Meet |
+| **Ask Syna** | Answers with numbered sources, built only from what the person asking may read |
+| **Agents** | An MCP server at `/mcp` for Claude, ChatGPT, Cursor and any MCP client, with OAuth 2.1 or tokens limited to some projects and a maximum level |
+| **Skills** | Versioned instructions for agents: editors draft, an admin approves, agents get only the approved version |
+| **Connectors** | GitHub, Git, Jira, Linear, YouTrack, Confluence, Slack, Gmail, Google Drive, Google Calendar, IMAP, meeting transcripts and webhooks |
+| **Confidentiality** | Roles per workspace and project, a level on every item, a clearance for every person; the same check for search, answers and agents |
+| **Automations** | Rules that run on a change or on a schedule, and page blocks that keep themselves up to date |
+| **Whiteboards** | Excalidraw boards next to pages, and inside them |
+| **Sharing** | Read-only public links, projects published as a site, public forms |
+| **Import and export** | Notion with its databases, Obsidian, Markdown, CSV; export a workspace at any time |
+| **Sign-in** | Passkeys, two-step verification, single sign-on |
+| **Languages** | English and Italian |
+
+How each part works, and what it does not do, is in the [documentation](https://usesyna.com/docs/). What comes next and today's limits are in the [roadmap](https://usesyna.com/docs/roadmap/).
+
+## Bring your own AI
+
+Syna works without any AI key: pages, databases, chat, connectors and full-text search are all there. With a model of yours, from Claude or OpenAI or a local one through Ollama or LM Studio, it writes answers and searches by meaning. See [Model providers](https://usesyna.com/docs/operate/model-providers/).
+
+There is no telemetry. [What leaves the instance](https://usesyna.com/docs/concepts/what-leaves/) lists every request Syna makes and why.
 
 ## Documentation
 
