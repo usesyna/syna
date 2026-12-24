@@ -50,6 +50,15 @@ async def validate(
         valid &= prop is not None and prop.type is PropertyType.DATE
     if action.type == "database_action" and action.template_id is not None:
         await rows.get_template(session, database, action.template_id)
+    if action.type == "database_action" and action.values:
+        await rows.check_references(
+            session,
+            principal,
+            workspace_id,
+            schema,
+            rows.clean_input(schema, action.values)[0],
+            project_id=database.page.project_id,
+        )
     if action.type == "database_action" and action.operation == "steps":
         from syna.automations.row_steps import validate_steps
 
@@ -171,7 +180,10 @@ async def _create_row(ctx: actions.RunContext) -> None:
                 ctx.principal,
                 database,
                 title=action.title or "",
-                values={action.date_property: {"start": today}} if action.date_property else None,
+                values={
+                    **action.values,
+                    **({action.date_property: {"start": today}} if action.date_property else {}),
+                },
                 template_id=action.template_id,
             )
     except ApiError as error:

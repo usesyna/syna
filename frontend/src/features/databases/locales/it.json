@@ -1217,6 +1217,8 @@
     "doneHelp_other": "{{count}} righe sono nel cestino per 30 giorni."
   },
   "recurring": {
+    "values": "Compila anche: {{names}}.",
+    "clearValues": "Lascia fare al modello",
     "action": "Riga ricorrente",
     "name": "Crea «{{title}}»",
     "when": "Quando",

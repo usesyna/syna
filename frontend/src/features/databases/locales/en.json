@@ -1217,6 +1217,8 @@
     "doneHelp_other": "{{count}} rows are in the trash for 30 days."
   },
   "recurring": {
+    "values": "Also fills in: {{names}}.",
+    "clearValues": "Leave them to the template",
     "action": "Recurring row",
     "name": "Create “{{title}}”",
     "when": "When",

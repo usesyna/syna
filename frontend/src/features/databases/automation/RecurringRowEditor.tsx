@@ -48,6 +48,8 @@ export function RecurringRowEditor({
   )
   const [title, setTitle] = useState(action?.title ?? '')
   const [dateId, setDateId] = useState(action?.date_property ?? '')
+  const [values, setValues] = useState(action?.values ?? {})
+  const filled = database.properties.filter((prop) => prop.id in values)
   const create = useCreateRule(workspace.id)
   const update = useUpdateRule()
   const dates = database.properties.filter((prop) => prop.type === 'date')
@@ -68,6 +70,7 @@ export function RecurringRowEditor({
         template_id: templateId || null,
         title: title.trim() || null,
         date_property: dateId || null,
+        values,
       },
     }
     if (rule) update.mutate({ ...body, ruleId: rule.id }, { onSuccess: onClose })
@@ -137,6 +140,14 @@ export function RecurringRowEditor({
           </FormField>
         ) : null}
       </div>
+      {filled.length > 0 ? (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+          {t('recurring.values', { names: filled.map((prop) => prop.name).join(', ') })}
+          <Button size="xs" variant="ghost" onClick={() => setValues({})}>
+            {t('recurring.clearValues')}
+          </Button>
+        </p>
+      ) : null}
       {issue ? <FormAlert>{errorMessage(issue)}</FormAlert> : null}
       <div className="flex justify-end gap-2 border-t border-border pt-3">
         <Button size="sm" variant="ghost" onClick={onClose}>

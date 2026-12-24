@@ -460,6 +460,12 @@ class RuleDatabaseAction(RuleRowScope):
     title: str | None = Field(
         default=None, max_length=255, description="For `create_row`: instead of the template's."
     )
+    values: dict[str, Any] = Field(
+        default_factory=dict,
+        max_length=50,
+        description="For `create_row`: the values of the new row by property id, on top of the "
+        "template's.",
+    )
     steps: list[RowStep] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode="after")
@@ -470,8 +476,8 @@ class RuleDatabaseAction(RuleRowScope):
             self.filters or self.date_property or self.recipient_property
         ):
             raise ValueError("Use the view filter and row steps for this rule")
-        if self.operation != "create_row" and (self.template_id or self.title):
-            raise ValueError("A template and a title are for the rules that create a row")
+        if self.operation != "create_row" and (self.template_id or self.title or self.values):
+            raise ValueError("A template, a title and values are for the rules that create a row")
         return self
 
 
@@ -745,7 +751,7 @@ class AutomationRuleOut(BaseModel):
             "`owner_lost_access`, `two_step_required` (the workspace requires two-step "
             "verification and the owner has not turned it on), `repeated_failures`, "
             "`block_removed` or `agent_token_revoked` (the token of `agent_limits` was "
-            "revoked or expired)."
+            "revoked together with the rules written with it)."
         )
     )
     pause_reason: str | None

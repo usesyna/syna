@@ -11,6 +11,7 @@ the workspace.
 
 import io
 import uuid
+from datetime import UTC
 from typing import Any
 
 from fastapi import UploadFile
@@ -177,7 +178,7 @@ async def list_page_visits(call: Call, args: ListPageVisits) -> Outcome:
                 f"{seen.people} people, {seen.visits} visits:",
                 *(
                     f"- user {item.user_id}: {item.visits} visits, "
-                    f"last {item.last_at:%Y-%m-%d %H:%M} UTC"
+                    f"last {item.last_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
                     for item in seen.visitors
                 ),
             ]

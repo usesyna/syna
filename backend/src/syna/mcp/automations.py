@@ -4,25 +4,25 @@ Each tool goes through ``syna.automations.service`` with the token's principal, 
 automations API does for a person: who may see a rule, change it or run it is decided
 there. A rule an agent creates or changes here keeps the limits of the token that wrote it
 (``syna.automations.envelope``): every run reads and writes only within the token's
-workspace, projects and level, and only while the token authenticates; revoked or expired,
-the rule pauses. A rule a person wrote and an agent changes here gets the limits of the
+workspace, projects and level, also once the token expired or was revoked. A rule a person wrote and an agent changes here gets the limits of the
 agent's token too, and becomes the rule of the token's person, so an agent never leaves a
 rule running beyond its own reach nor as someone else. Only the owner removes the limits,
-in Syna, and only a person resumes a rule paused because the token it worked within was
-revoked. A run started here counts against the daily budget of the workspace like a run
-started in Syna; only the token's person's own rules run, and only those whose limits are
-within the token's. The signing secret of a webhook never comes through here, and a rule
-that writes back to an external system (a connection action, as its action or as a step of
-a database rule) is set up, changed, resumed and run by a person only: external systems are
-never modified through MCP.
+in Syna, and only a person resumes a rule paused because the token it was written with was
+revoked together with its rules. A run started here counts against the daily budget of the
+workspace like a run started in Syna; only the token's person's own rules run, and only
+those whose limits are within the token's. The signing secret of a webhook never comes
+through here, and a rule that writes back to an external system (a connection action, as its
+action or as a step of a database rule) is set up, changed, resumed and run by a person only:
+external systems are never modified through MCP.
 """
 
 import uuid
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, ValidationError
 
-from syna.automations import envelope, service, webhooks
+from syna.automations import service, webhooks
 from syna.automations.models import AutomationRule, AutomationRun
 from syna.automations.schemas import (
     AutomationRuleCreate,
@@ -30,6 +30,10 @@ from syna.automations.schemas import (
     AutomationRuleUpdate,
     Name,
 )
+from syna.databases import rows
+from syna.databases.access import get_database
+from syna.databases.properties import Schema
+from syna.mcp.databases import _row_values
 from syna.mcp.tools import (
     Arguments,
     Call,
@@ -40,6 +44,8 @@ from syna.mcp.tools import (
     _audit_write,
     tool,
 )
+from syna.workspaces.models import Workspace
+from syna.workspaces.settings import get_settings
 
 RUNS_SHOWN = 10
 
@@ -54,17 +60,22 @@ SHAPES = (
     "memory_item or page event only), digest {target: page|channel, page_id, "
     "conversation_id, per_project, rows, approval}, database_action {database_id, "
     "operation: steps, steps: [{type: set_properties, values: [{property, value}]}, ...]}, or "
-    "database_action {database_id, operation: create_row, template_id, title, date_property} "
-    "with a daily or weekly schedule, for a row that comes back (date_property gets today). "
+    "database_action {database_id, operation: create_row, template_id, title, values, "
+    "date_property} with a daily or weekly schedule, for a row that comes back (date_property "
+    "gets today, values are by property name as in create_rows and win over the template's). "
+    "Hours are in the workspace's time zone, daylight saving included. "
     "Example: {trigger: {type: schedule, every: weekly, weekday: monday, time: '08:00'}, "
     "action: {type: digest, target: page, page_id: ...}}. A living block is added to its "
     "page by a person in Syna."
 )
 LIMITS = (
     "The rule then runs only within the limits of this token (its workspace, projects, level "
-    "and conversations), and only while the token is valid: revoked or expired, the rule "
-    "pauses. Its owner can remove the limits in Syna."
+    "and conversations). They outlive the token: when it expires or is revoked the rule goes "
+    "on, unless its person stops the rules with it. Its owner can remove the limits in Syna."
 )
+
+
+Shape = dict[str, Any]
 
 
 def _webhook_note(rule: AutomationRule) -> str:
@@ -103,14 +114,35 @@ def _run(run: AutomationRun) -> dict[str, Any]:
     }
 
 
-def _run_line(run: AutomationRun) -> str:
+def _run_line(run: AutomationRun, zone: ZoneInfo) -> str:
     skipped = ", ".join(f"{reason} x{count}" for reason, count in run.skipped.items())
     return (
-        f"- {run.created_at:%Y-%m-%d %H:%M} UTC {run.status.value} ({run.trigger}): "
+        f"- {run.created_at.astimezone(zone):%Y-%m-%d %H:%M} {run.status.value} ({run.trigger}): "
         f"read {run.read_count}, wrote {run.written_count}"
         + (f", skipped {skipped}" if skipped else "")
         + (f"\n  {run.error}" if run.error else "")
     )
+
+
+async def _zone_of(call: Call, workspace_id: uuid.UUID) -> ZoneInfo:
+    workspace = await call.session.get(Workspace, workspace_id)
+    return ZoneInfo(get_settings(workspace).time_zone if workspace else "UTC")
+
+
+async def _named_values(call: Call, action: Shape | None) -> Shape | None:
+    """The action with the values of a new row by property id: an agent may give them by
+    name, and people by name, as create_rows takes them."""
+    if not action or not isinstance(action.get("values"), dict) or not action["values"]:
+        return action
+    try:
+        database_id = uuid.UUID(str(action.get("database_id")))
+    except ValueError:
+        return action
+    found = await get_database(call.session, call.principal, database_id)
+    schema = Schema(found.database.properties)
+    [values] = await _row_values(call, schema, found.page.workspace_id, [action["values"]])
+    # Options by id too: the rule goes on when one is renamed.
+    return {**action, "values": rows.clean_input(schema, values)[0]}
 
 
 async def _answer(
@@ -126,6 +158,7 @@ async def _answer(
         if rule.project_id
         else f"{names.workspaces.get(rule.workspace_id, '?')} (whole workspace)"
     )
+    zone = await _zone_of(call, rule.workspace_id)
     lines = [
         f"{verb}: {out.name} [{out.trigger.type} -> {out.action.type}, {out.state}] id={out.id}",
         f"Where: {where}",
@@ -137,12 +170,12 @@ async def _answer(
     if out.pause_reason:
         lines.append(f"Paused ({out.pause_code}): {out.pause_reason}")
     if out.next_run_at:
-        lines.append(f"Next run: {out.next_run_at:%Y-%m-%d %H:%M} UTC")
-    data: dict[str, Any] = {"automation": out.model_dump(mode="json")}
+        lines.append(f"Next run: {out.next_run_at.astimezone(zone):%Y-%m-%d %H:%M} ({zone.key})")
+    data: dict[str, Any] = {"automation": out.model_dump(mode="json"), "time_zone": zone.key}
     if runs is not None:
         data["runs"] = [_run(run) for run in runs]
-        lines.append("Last runs:" if runs else "No run yet that you may see.")
-        lines.extend(_run_line(run) for run in runs)
+        lines.append(f"Last runs ({zone.key}):" if runs else "No run yet that you may see.")
+        lines.extend(_run_line(run, zone) for run in runs)
     elif verb == "Automation":
         data["runs"] = None
         lines.append("Its runs are shown to the people who can change it.")
@@ -182,9 +215,6 @@ async def get_automation(call: Call, args: GetAutomation) -> Outcome:
 
 
 # --- Writing ------------------------------------------------------------------------
-
-
-Shape = dict[str, Any]
 
 
 class CreateAutomation(Arguments):
@@ -285,9 +315,9 @@ def _within_token(call: Call, rule: AutomationRule) -> None:
     ),
 )
 async def create_automation(call: Call, args: CreateAutomation) -> Outcome:
-    payload = _valid(
-        AutomationRuleCreate, args.model_dump(exclude={"workspace_id"}, exclude_unset=True)
-    )
+    values = args.model_dump(exclude={"workspace_id"}, exclude_unset=True)
+    values["action"] = await _named_values(call, args.action)
+    payload = _valid(AutomationRuleCreate, values)
     rule = await service.create_rule(
         call.session, call.principal, args.workspace_id, payload, agent=True
     )
@@ -322,7 +352,10 @@ class UpdateAutomation(Arguments):
     ),
 )
 async def update_automation(call: Call, args: UpdateAutomation) -> Outcome:
-    payload = _valid(AutomationRuleUpdate, args.model_dump(exclude={"id"}, exclude_unset=True))
+    values = args.model_dump(exclude={"id"}, exclude_unset=True)
+    if args.action is not None:
+        values["action"] = await _named_values(call, args.action)
+    payload = _valid(AutomationRuleUpdate, values)
     await _changeable(call, args.id)
     rule = await service.update_rule(call.session, call.principal, args.id, payload, agent=True)
     await _audit_write(
@@ -384,12 +417,6 @@ async def run_automation(call: Call, args: AutomationTarget) -> Outcome:
             "Only your own rules run from here: its owner runs it in Syna.",
         )
     _within_token(call, found.rule)
-    if found.rule.envelope is not None and not await envelope.holds(
-        call.session, found.rule.envelope
-    ):
-        raise ToolError(
-            "automation_rule.agent_token_revoked", envelope.revoked_reason(found.rule.envelope)
-        )
     queued = await service.run_now(call.session, call.principal, args.id)
     await _audit_write(
         call,
