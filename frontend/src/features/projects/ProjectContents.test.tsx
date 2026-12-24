@@ -26,6 +26,7 @@ function showBoards({ hasPreview = false, boards = true, role = 'viewer' } = {})
     id: 'empty',
     version: 2,
     preview_pending: false,
+    level_rank: 0,
     title: '',
     icon: null,
     updated_at: new Date().toISOString(),
@@ -42,7 +43,7 @@ function showBoards({ hasPreview = false, boards = true, role = 'viewer' } = {})
       <MemoryRouter>
         <ProjectContents
           workspace={{ id: 'work', slug: 'work', kind: 'company' } as Workspace}
-          project={{ id: 'project', slug: 'project', role } as Project}
+          project={{ id: 'project', slug: 'project', role, default_level_rank: 0 } as Project}
           before={<p>Latest changes</p>}
           empty={<p>How do you want to start?</p>}
         />
@@ -68,7 +69,8 @@ it('lists the whiteboards with what they look like, and only the name of an empt
   expect(screen.getByRole('link', { name: /Flow.*3 days ago/ })).toHaveTextContent('🧭')
   expect(screen.getByText('Latest changes')).toBeInTheDocument()
   expect(screen.getAllByRole('img')).toHaveLength(1)
-  expect(screen.getAllByText('Internal')).toHaveLength(2)
+  // Only the row whose level is not the project's.
+  expect(screen.getAllByText('Internal')).toHaveLength(1)
 })
 
 it('keeps the way to the trash once a project has nothing left', async () => {

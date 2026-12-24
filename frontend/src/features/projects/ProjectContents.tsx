@@ -152,9 +152,11 @@ export function ProjectContents({
         </div>
         <ul className="border-y border-border">
           {entries.map((entry) => {
-            const level = showLevels
-              ? levels.data?.find((item) => item.rank === entry.level_rank)
-              : undefined
+            // The project's own level is in its header: a row says only a different one.
+            const level =
+              showLevels && entry.level_rank !== project.default_level_rank
+                ? levels.data?.find((item) => item.rank === entry.level_rank)
+                : undefined
             return (
               <li key={entry.id} className="border-b border-border last:border-b-0">
                 <Link
