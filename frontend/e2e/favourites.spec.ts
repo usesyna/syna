@@ -136,6 +136,8 @@ test('dragging changes the order, and another browser of the same person sees it
 }) => {
   await page.goto(`/w/${workspace.slug}`)
   await expect.poll(() => favouriteNames(page)).toEqual(['Roadmap', 'launch-room', 'Launch'])
+  // Rows can be dragged once the saved arrangement of the sidebar has arrived.
+  await expect(favouriteRows(page).last()).toHaveAttribute('draggable', 'true')
   const saved = favouritesSaved(page, 'PUT')
   await favouriteRows(page)
     .filter({ hasText: 'Launch' })

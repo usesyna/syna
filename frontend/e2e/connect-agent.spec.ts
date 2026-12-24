@@ -89,6 +89,7 @@ test('the conversations switch says exactly what off means', async () => {
 test('the connect screen builds the setup with the address of the instance', async ({
   baseURL,
 }) => {
+  test.setTimeout(60_000)
   await page.goto(`/settings/you/tokens/connect?workspace=${slug}`)
   await expect(page.getByRole('heading', { name: 'Connect an agent', level: 1 })).toBeVisible()
   // Step 2 and 3 wait for a token.
@@ -160,7 +161,8 @@ test('the connect screen builds the setup with the address of the instance', asy
     },
   })
   expect(call.ok()).toBe(true)
-  await expect(page.getByText('Your agent just reached Syna.')).toBeVisible({ timeout: 15_000 })
+  // The server writes the count every 15 seconds and the page asks for it every 4.
+  await expect(page.getByText('Your agent just reached Syna.')).toBeVisible({ timeout: 30_000 })
 })
 
 test('the personal and workspace logs identify a write and link to its target', async () => {

@@ -100,6 +100,8 @@ test('legacy filters require review and editing pauses while saving', async ({ p
       filter_revision: db.views[0]!.filter_revision,
     })
     await expect(openFilter).toBeDisabled()
+    // The panel of the filter, with a button of the same name, closes with a short fade.
+    await expect(page.getByRole('textbox', { name: 'Value' })).toBeHidden()
     await expect(page.getByRole('button', { name: 'Remove all filters' })).toBeDisabled()
     await expect(save).toBeDisabled()
   } finally {
