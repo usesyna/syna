@@ -1,7 +1,7 @@
 """Groups by the value of a property (dates, numbers, checkboxes, texts) and conditions on a
 period, in the time zone of the workspace."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -99,7 +99,7 @@ async def test_numbers_texts_and_checkboxes_are_grouped_by_value(world: World) -
 async def test_a_condition_on_a_period(world: World) -> None:
     url, props = await database_with(world, ("When", "date"))
     when = props["When"]
-    today = date.today().isoformat()
+    today = datetime.now(UTC).date().isoformat()
     await add(world, url, "today", {when: {"start": today}})
     await add(world, url, "long ago", {when: {"start": "2001-05-05"}})
     for period, expected in (("this_year", ["today"]), ("past_7_days", ["today"])):

@@ -269,6 +269,7 @@ async def test_invited_person_creates_an_account_and_joins(
         "email": "new.person@example.com",
         "role": "editor",
         "projects": [],
+        "open_projects": 1,
         "invited_by_name": "Olivia Owner",
         "expires_at": info.json()["expires_at"],
         "account_exists": False,
