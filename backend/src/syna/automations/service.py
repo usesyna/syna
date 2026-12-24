@@ -23,7 +23,7 @@ from typing import Any
 
 from fastapi import status
 from pydantic import ValidationError
-from sqlalchemy import Text, and_, cast, func, literal, or_, select, tuple_
+from sqlalchemy import ColumnElement, Text, and_, cast, func, literal, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1312,10 +1312,23 @@ async def _pause_for_revoked_token(session: AsyncSession, event: events.Event) -
         return
     if event.target_type != "token" or event.target_id is None:
         return
+    await _pause_written_with(
+        session, AutomationRule.envelope["token_id"].astext == event.target_id
+    )
+
+
+async def pause_rules_of_agents(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """When every credential of a person is revoked, their agents' rules stop too, also those
+    whose token is long gone."""
+    await _pause_written_with(session, AutomationRule.owner_id == user_id)
+
+
+async def _pause_written_with(session: AsyncSession, which: ColumnElement[bool]) -> None:
     rules = await session.scalars(
         select(AutomationRule)
         .where(
-            AutomationRule.envelope["token_id"].astext == event.target_id,
+            which,
+            AutomationRule.envelope["token_id"].astext.is_not(None),
             AutomationRule.paused_at.is_(None),
         )
         .order_by(AutomationRule.id)

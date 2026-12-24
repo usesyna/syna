@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Collection
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, weblinks
@@ -27,9 +27,14 @@ class _RuleSource:
 
     def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:
         reached = permissions.workspace_scope(principal, workspace_id=workspace_id).subquery()
+        projects = permissions.access_scope(principal).subquery()
         return select(AutomationRule.id).where(
             AutomationRule.owner_id == principal.user_id,
             AutomationRule.workspace_id.in_(select(reached.c.workspace_id)),
+            or_(
+                AutomationRule.project_id.is_(None),
+                AutomationRule.project_id.in_(select(projects.c.project_id)),
+            ),
         )
 
     async def readers(

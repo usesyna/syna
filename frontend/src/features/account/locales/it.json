@@ -288,7 +288,7 @@
     "revokeAutomations_one": "Ha scritto {{count}} automazione attiva, che continua entro gli stessi limiti.",
     "revokeAutomations_many": "Ha scritto {{count}} automazioni attive, che continuano entro gli stessi limiti.",
     "revokeAutomations_other": "Ha scritto {{count}} automazioni attive, che continuano entro gli stessi limiti.",
-    "revokeAutomationsStop": "Fermale insieme al token: spunta se può essere finito in mani sbagliate",
+    "revokeAutomationsStop": "Ferma anche le automazioni che ha scritto: spunta se può essere finito in mani sbagliate",
     "revokeConfirm": "Revoca token",
     "cancel": "Annulla",
     "revoked": "Token «{{name}}» revocato"

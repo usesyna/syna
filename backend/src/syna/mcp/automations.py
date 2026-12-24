@@ -3,17 +3,17 @@
 Each tool goes through ``syna.automations.service`` with the token's principal, as the
 automations API does for a person: who may see a rule, change it or run it is decided
 there. A rule an agent creates or changes here keeps the limits of the token that wrote it
-(``syna.automations.envelope``): every run reads and writes only within the token's
-workspace, projects and level, also once the token expired or was revoked. A rule a person wrote and an agent changes here gets the limits of the
-agent's token too, and becomes the rule of the token's person, so an agent never leaves a
-rule running beyond its own reach nor as someone else. Only the owner removes the limits,
-in Syna, and only a person resumes a rule paused because the token it was written with was
-revoked together with its rules. A run started here counts against the daily budget of the
-workspace like a run started in Syna; only the token's person's own rules run, and only
-those whose limits are within the token's. The signing secret of a webhook never comes
-through here, and a rule that writes back to an external system (a connection action, as its
-action or as a step of a database rule) is set up, changed, resumed and run by a person only:
-external systems are never modified through MCP.
+(``syna.automations.envelope``): every run reads and writes only within the token's workspace,
+projects and level, also once the token expired or was revoked. A rule a person wrote and an
+agent changes here gets the limits of the agent's token too, and becomes the rule of the token's
+person, so an agent never leaves a rule running beyond its own reach nor as someone else. Only
+the owner removes the limits, in Syna, and only a person resumes a rule paused because the token
+it was written with was revoked together with its rules. A run started here counts against the
+daily budget of the workspace like a run started in Syna; only the token's person's own rules
+run, and only those whose limits are within the token's. The signing secret of a webhook never
+comes through here, and a rule that writes back to an external system (a connection action, as
+its action or as a step of a database rule) is set up, changed, resumed and run by a person
+only: external systems are never modified through MCP.
 """
 
 import uuid

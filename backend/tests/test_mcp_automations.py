@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import PersonalAccessToken
+from syna.auth.service import revoke_credentials
 from syna.automations.models import AutomationRule, AutomationWebhookDelivery, RunStatus
 from syna.db import SessionLocal
 from syna.mcp.server import rate_limit
@@ -749,3 +750,25 @@ async def test_changing_who_a_rule_runs_as_moves_its_revision_on(api: Api, world
         stored = await session.get(AutomationRule, uuid.UUID(rule["id"]))
         assert stored is not None
         assert stored.envelope is not None
+
+
+async def test_revoking_every_credential_stops_the_rules_of_tokens_long_gone(
+    api: Api, world: World
+) -> None:
+    page = await create(world.editor, world.general, "Weekly")
+    made = await token(api, world.editor)
+    async with connect(made["token"]) as client:
+        created = await ok(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            **digest(page),
+        )
+    rule_id = created.data["automation"]["id"]
+    assert (await world.editor.client.delete(f"/auth/tokens/{made['id']}")).status_code == 204
+    assert (await load_rule(rule_id)).paused_at is None
+    async with SessionLocal() as session:
+        await revoke_credentials(session, world.editor.id)
+        await session.commit()
+    assert (await load_rule(rule_id)).pause_code == "agent_token_revoked"

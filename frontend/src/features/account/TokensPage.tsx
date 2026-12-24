@@ -301,15 +301,14 @@ function RevokeDialog({ token, onClose }: { token: Token; onClose: () => void })
     >
       <p>{t('tokens.revokeBody')}</p>
       {token.automations ? (
-        <>
-          <p>{t('tokens.revokeAutomations', { count: token.automations })}</p>
-          <Checkbox
-            label={t('tokens.revokeAutomationsStop')}
-            checked={stop}
-            onCheckedChange={(checked) => setStop(checked === true)}
-          />
-        </>
+        <p>{t('tokens.revokeAutomations', { count: token.automations })}</p>
       ) : null}
+      {/* Also with none counted: one may have been written since. */}
+      <Checkbox
+        label={t('tokens.revokeAutomationsStop')}
+        checked={stop}
+        onCheckedChange={(checked) => setStop(checked === true)}
+      />
     </ConfirmDialog>
   )
 }

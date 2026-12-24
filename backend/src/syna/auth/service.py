@@ -127,8 +127,12 @@ async def revoke_credentials(session: AsyncSession, user_id: uuid.UUID) -> dict[
             workspace_id=workspace_id,
             target_type="token",
             target_id=token_id,
-            metadata={"name": name, "user_id": user_id, "stop_automations": True},
+            metadata={"name": name, "user_id": user_id},
         )
+    from syna.automations.service import pause_rules_of_agents
+
+    # Also those of tokens deleted before, which nothing else reaches any more.
+    await pause_rules_of_agents(session, user_id)
     return {"sessions": sessions.rowcount, "tokens": len(revoked)}
 
 
