@@ -10,21 +10,23 @@ Ask in [GitHub Discussions](https://github.com/usesyna/syna/discussions). Use is
 
 The default local ports are PostgreSQL 5440, API 8010 and web 5180. The full guide is the Development section of the [README](../README.md#development).
 
-Backend. You need Docker, [uv](https://docs.astral.sh/uv/) and `make`.
+You need Docker, [uv](https://docs.astral.sh/uv/), `make`, Node.js and pnpm.
 
 ```bash
-cp .env.example .env   # optional: every variable has a development default
+make dev    # database, API, worker and web app with reload, on http://localhost:5180
+make demo   # in another terminal, optional: demo accounts and a sample company
+```
+
+`make dev` needs no configuration. To change a setting, copy `.env.example` to `.env`.
+
+### Each part on its own
+
+```bash
 uv sync                # create .venv with the backend and its development tools
 make db-up             # start PostgreSQL with pgvector
 make migrate           # apply the Alembic migrations
 make api               # API with reload on http://localhost:8010
 make worker            # background jobs worker, in another terminal
-make demo              # optional: demo accounts and a sample company
-```
-
-Frontend. You need Node.js and pnpm.
-
-```bash
 pnpm --dir frontend install
 pnpm --dir frontend dev   # web app on http://localhost:5180
 ```

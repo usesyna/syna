@@ -2,7 +2,20 @@ BACKEND := uv run --directory backend
 # Use the CI duration-balanced file shards, with a separate database per process.
 TEST_PROCESSES ?= $(shell python3 -c 'import os; print(min(8, os.cpu_count() or 1))')
 
-.PHONY: db-up migrate api worker demo test lint format openapi
+API_PORT ?= 8010
+
+.PHONY: dev db-up migrate api worker demo test lint format openapi
+
+# Everything needed to work on Syna, in one terminal: the database, its migrations, the
+# API with reload, the worker and the web app on http://localhost:5180. Ctrl+C stops all
+# but the database.
+dev: db-up
+	uv sync
+	$(MAKE) migrate
+	pnpm --dir frontend install --frozen-lockfile
+	@trap 'trap - INT TERM EXIT; kill 0' INT TERM EXIT; \
+	$(MAKE) api & $(MAKE) worker & \
+	SYNA_API_URL=http://localhost:$(API_PORT) pnpm --dir frontend dev & wait
 
 db-up:
 	docker compose up -d --wait db
@@ -11,7 +24,7 @@ migrate:
 	$(BACKEND) alembic upgrade head
 
 api:
-	$(BACKEND) uvicorn syna.main:app --reload --port 8010
+	$(BACKEND) uvicorn syna.main:app --reload --port $(API_PORT)
 
 worker:
 	$(BACKEND) syna worker
