@@ -81,12 +81,14 @@ const tileSizes: Record<AvatarSize, string> = {
   sm: 'size-5 text-xs',
   md: 'size-6 text-sm',
   lg: 'size-8 text-lg',
+  xl: 'size-9 text-xl',
 }
 const iconSizes: Record<AvatarSize, string> = {
   xs: 'size-2.5',
   sm: 'size-3',
   md: 'size-3.5',
   lg: 'size-4.5',
+  xl: 'size-5',
 }
 
 /**
@@ -100,7 +102,7 @@ export function AuthorAvatar({ author, size = 'lg' }: { author: Author; size?: A
   if (author.kind === 'assistant' || author.kind === 'system') {
     return (
       <span aria-hidden className={cn(tile, tileSizes[size], 'bg-mark-tile text-on-mark-tile')}>
-        <Mark size={size === 'lg' ? 18 : 14} />
+        <Mark size={size === 'xl' ? 20 : size === 'lg' ? 18 : 14} />
       </span>
     )
   }

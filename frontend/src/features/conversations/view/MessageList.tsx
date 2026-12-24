@@ -4,9 +4,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { KeyboardEvent, MutableRefObject, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { cn } from '@/lib/cn'
 import { setReading } from '../events'
 import { MessageRow } from '../message/MessageRow'
+import { DayMenu } from './DayMenu'
+import type { Place } from './DayMenu'
 import type { RowContext } from '../message/MessageRow'
 import { dayKey, dayLabel } from '../time'
 import type { Timeline } from '../timeline'
@@ -17,9 +18,6 @@ import type { Join, Row } from './rows'
 const positions = new Map<string, { key: string; delta: number } | 'bottom'>()
 
 // How close to an edge counts as being there.
-/** Messages read as a centred column: a readable measure, also with the sidebar folded away. */
-export const COLUMN = 'mx-auto w-full max-w-[56rem]'
-
 const EDGE_PX = 48
 const LOAD_AHEAD_PX = 600
 
@@ -61,6 +59,8 @@ interface MessageListProps {
   /** The list is read up to its newest message. */
   onReadToEnd: () => void
   onLeaveEnd: () => void
+  /** Opens the history at another day, or at its beginning. */
+  onJumpTo: (place: Date | 'start') => void
   /** Escape from a message goes back to writing. */
   onEscape: () => void
   /** Filled with a way to start editing a message, for ↑ in the composer. */
@@ -84,6 +84,7 @@ export function MessageList({
   bottomInset,
   onReadToEnd,
   onLeaveEnd,
+  onJumpTo,
   onEscape,
   editRef,
   label,
@@ -95,6 +96,8 @@ export function MessageList({
   const lastTop = useRef(0)
   const settled = useRef(() => {})
   const [showLatest, setShowLatest] = useState(false)
+  // The last message read while at the end: what comes after it is counted as new.
+  const [seenKey, setSeenKey] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [highlight, setHighlight] = useState<string | null>(null)
   const anchor = useRef<{ key: string; delta: number } | null>(null)
@@ -338,8 +341,10 @@ export function MessageList({
   const readIfAtEnd = useCallback(() => {
     const reading = atBottom.current && !timeline.hasNewer && document.visibilityState === 'visible'
     setReading(conversationId, reading && document.hasFocus())
-    if (reading) onReadToEnd()
-  }, [conversationId, timeline.hasNewer, onReadToEnd])
+    if (!reading) return
+    onReadToEnd()
+    setSeenKey(rows.at(-1)?.key ?? null)
+  }, [conversationId, timeline.hasNewer, onReadToEnd, rows])
 
   const onScroll = useCallback(() => {
     const element = scrollRef.current
@@ -390,6 +395,11 @@ export function MessageList({
     }
   }, [readIfAtEnd, lastKey])
 
+  function jumpTo(place: Place) {
+    if (place === 'latest') void jumpToLatest()
+    else onJumpTo(place)
+  }
+
   async function jumpToLatest() {
     onLeaveEnd()
     if (timeline.hasNewer) await loadLatest()
@@ -422,6 +432,25 @@ export function MessageList({
   }
 
   const items = virtualizer.getVirtualItems()
+  // The day of the first row in view, while its own heading is above the view.
+  const top = virtualizer.scrollOffset ?? 0
+  const first = items.find((item) => item.end > top + 12)
+  const dayAt = first
+    ? rows.findLastIndex((row, at) => at <= first.index && row.kind === 'day')
+    : -1
+  const dayRow = rows[dayAt]
+  const floatingDay =
+    dayRow?.kind === 'day' && (virtualizer.measurementsCache[dayAt]?.start ?? top) < top - 4
+      ? dayRow
+      : null
+  const newFrom = seenKey === null ? indexOf('new') : indexOf(seenKey)
+  const newCount =
+    showLatest && newFrom !== -1 && !timeline.hasNewer
+      ? rows
+          .slice(newFrom + 1)
+          .filter((row) => row.kind === 'message' && row.message.author_id !== context.people.me)
+          .length
+      : 0
   const lastMessageKey = [...rows].reverse().find((row) => row.kind === 'message')?.key
   useLayoutEffect(() => {
     if (
@@ -451,7 +480,7 @@ export function MessageList({
           role="log"
           aria-label={label}
           aria-live="off"
-          className={cn(COLUMN, 'relative')}
+          className="relative"
           style={{ height: virtualizer.getTotalSize() }}
         >
           {items.map((item) => {
@@ -475,14 +504,24 @@ export function MessageList({
                   highlighted={row.kind === 'message' && highlight === row.message.id}
                   tabStop={row.key === lastMessageKey}
                   language={i18n.language}
+                  onJump={jumpTo}
                 />
               </div>
             )
           })}
         </div>
-        <div className={COLUMN}>{footer}</div>
+        <div>{footer}</div>
         <div aria-hidden style={{ height: bottomInset }} />
       </div>
+      {floatingDay ? (
+        <div className="pointer-events-none absolute inset-x-0 top-2 z-1 flex justify-center">
+          <DayMenu
+            label={dayLabel(floatingDay.date, i18n.language, t)}
+            onJump={jumpTo}
+            className="pointer-events-auto shadow-pop"
+          />
+        </div>
+      ) : null}
       {showLatest ? (
         <div
           className="pointer-events-none absolute inset-x-0 flex justify-center"
@@ -494,7 +533,7 @@ export function MessageList({
             className="press pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-raised px-3.5 text-sm font-medium text-fg shadow-pop ring-1 ring-border-strong transition-colors duration-(--duration-fast) hover:bg-subtle focus-visible:shadow-focus focus-visible:outline-none"
           >
             <ArrowDown aria-hidden className="size-3.5 text-fg-subtle" />
-            {t('list.jumpToLatest')}
+            {newCount ? t('list.newCount', { count: newCount }) : t('list.jumpToLatest')}
           </button>
         </div>
       ) : null}
@@ -511,6 +550,7 @@ function RowView({
   highlighted,
   tabStop,
   language,
+  onJump,
 }: {
   row: Row
   context: RowContext
@@ -520,16 +560,17 @@ function RowView({
   highlighted: boolean
   tabStop: boolean
   language: string
+  onJump: (place: Place) => void
 }) {
   const { t } = useTranslation('conversations')
   switch (row.kind) {
     case 'start':
-      return <div className="px-4 pt-10 pb-4 sm:px-8">{start}</div>
+      return <div className="px-4 pt-10 pb-4 sm:px-5">{start}</div>
     case 'older':
       return (
-        <div aria-hidden className="grid gap-3 px-4 pt-6 pb-4 sm:px-8">
+        <div aria-hidden className="grid gap-3 px-4 pt-6 pb-4 sm:px-5">
           <div className="flex gap-3">
-            <Skeleton className="size-8 rounded-full" />
+            <Skeleton className="size-9 rounded-full" />
             <div className="grid flex-1 gap-2">
               <Skeleton className="w-40" />
               <Skeleton className="w-3/4" />
@@ -541,9 +582,10 @@ function RowView({
       return (
         <div
           role="separator"
-          className="flex items-center gap-3 px-4 py-3 text-xs font-semibold text-fg-subtle before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border sm:px-8"
+          aria-label={dayLabel(row.date, language, t)}
+          className="flex items-center gap-2 px-4 py-2 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border sm:px-5"
         >
-          {dayLabel(row.date, language, t)}
+          <DayMenu label={dayLabel(row.date, language, t)} onJump={onJump} />
         </div>
       )
     case 'new':
@@ -551,7 +593,7 @@ function RowView({
         <div
           role="separator"
           aria-label={t('list.newMessages')}
-          className="flex items-center gap-3 px-4 py-3 text-xs font-semibold text-accent-text before:h-px before:flex-1 before:bg-accent/45 after:h-px after:flex-1 after:bg-accent/45 sm:px-8"
+          className="flex items-center gap-2 px-4 py-1.5 text-xs font-semibold text-accent-text before:h-px before:flex-1 before:bg-accent/60 sm:px-5"
         >
           {t('list.new')}
         </div>
@@ -559,7 +601,7 @@ function RowView({
     case 'joined': {
       const names = row.userIds.map((id) => context.people.name(id) ?? t('people.someone'))
       return (
-        <p className="py-1 pr-4 pl-[calc(1rem+2rem+0.75rem)] text-sm text-fg-subtle sm:pr-8 sm:pl-[calc(2rem+2rem+0.75rem)]">
+        <p className="py-1 pr-4 pl-16 text-sm text-fg-subtle sm:pr-5 sm:pl-17">
           {names.length > 3
             ? t('list.joinedMany', { names: names.slice(0, 2).join(', '), count: names.length - 2 })
             : t('list.joined', { names: names.join(', '), count: names.length })}
@@ -585,10 +627,10 @@ function RowView({
 export function MessageListSkeleton() {
   return (
     <div aria-hidden className="flex min-h-0 flex-1 flex-col justify-end pb-32">
-      <div className={cn(COLUMN, 'grid gap-5 px-4 sm:px-8')}>
+      <div className="grid gap-5 px-4 sm:px-5">
         {[0.66, 0.4, 0.8, 0.55].map((width, index) => (
           <div key={index} className="flex gap-3">
-            <Skeleton className="size-8 shrink-0 rounded-full" />
+            <Skeleton className="size-9 shrink-0 rounded-full" />
             <div className="grid flex-1 gap-2">
               <Skeleton className="w-32" />
               <Skeleton style={{ width: `${width * 100}%` }} />

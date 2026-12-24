@@ -43,7 +43,7 @@ export function SystemLine({
     <div
       data-message-id={message.id}
       className={cn(
-        'grid grid-cols-[2rem_minmax(0,1fr)] gap-x-3 px-4 py-1 sm:px-8',
+        'grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-3 px-4 py-1 sm:px-5',
         compact && 'grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2.5 px-0 sm:px-0',
       )}
     >

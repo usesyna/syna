@@ -151,6 +151,11 @@ export function recentEmoji(key = RECENT_KEY): string[] {
   }
 }
 
+/** The reactions at hand on a message: what the person used last, then the usual ones. */
+export function quickReactions(count = 3): string[] {
+  return [...new Set([...recentEmoji(), ...QUICK_REACTIONS])].slice(0, count)
+}
+
 export function rememberEmoji(value: string, key = RECENT_KEY): void {
   try {
     const next = [value, ...recentEmoji(key).filter((item) => item !== value)].slice(0, RECENT_MAX)
@@ -158,4 +163,15 @@ export function rememberEmoji(value: string, key = RECENT_KEY): void {
   } catch {
     // storage unavailable
   }
+}
+
+const EMOJI_ONLY =
+  /^(?:\p{RI}{2}|\p{Extended_Pictographic}[\p{EMod}\u{FE0F}]*(?:\u{200D}\p{Extended_Pictographic}[\p{EMod}\u{FE0F}]*)*|\s)+$/u
+
+/** A message of a few emoji and nothing else, drawn larger. `custom`: the `:name:` of the workspace. */
+export function isEmojiOnly(body: string, custom: ReadonlyMap<string, unknown>): boolean {
+  const text = body.trim()
+  if (!text || text.length > 80) return false
+  const rest = text.replace(/:[a-z0-9_+-]+:/g, (name) => (custom.has(name) ? ' ' : name)).trim()
+  return !rest || EMOJI_ONLY.test(rest)
 }

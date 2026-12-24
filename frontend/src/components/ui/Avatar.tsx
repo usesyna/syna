@@ -20,11 +20,12 @@ const sizeClasses = {
   sm: '[--avatar-size:20px]',
   md: '[--avatar-size:24px]',
   lg: '[--avatar-size:32px]',
+  xl: '[--avatar-size:36px]',
 } as const
 
 export type AvatarSize = keyof typeof sizeClasses
 
-const sizePixels: Record<AvatarSize, number> = { xs: 18, sm: 20, md: 24, lg: 32 }
+const sizePixels: Record<AvatarSize, number> = { xs: 18, sm: 20, md: 24, lg: 32, xl: 36 }
 
 /** A stable identity colour for a name, used when none is stored. */
 export function identityFor(name: string): Identity {

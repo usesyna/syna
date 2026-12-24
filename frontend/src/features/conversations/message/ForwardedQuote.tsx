@@ -14,7 +14,7 @@ export function ForwardedQuote({
 }) {
   const { t, i18n } = useTranslation('conversations')
   return (
-    <blockquote className="mt-1 max-w-[68ch] border-l-2 border-border-strong pl-3">
+    <blockquote className="mt-1 max-w-[80ch] border-l-2 border-border-strong pl-3">
       <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-fg-subtle">
         <Forward aria-hidden className="size-3 shrink-0" />
         <span>{t('forward.from', { name: quote.author_name || t('people.formerMember') })}</span>

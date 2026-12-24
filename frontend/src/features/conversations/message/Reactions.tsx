@@ -1,4 +1,5 @@
 import { SmilePlus } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { cn } from '@/lib/cn'
@@ -19,6 +20,8 @@ export function Reactions({
 }) {
   const { t } = useTranslation('conversations')
   const custom = useCustomEmoji()
+  // What was there when the message was drawn stays still: only what arrives after it moves.
+  const [settled] = useState(() => new Map(reactions.map((item) => [item.emoji, item.count])))
   if (!reactions.length) return null
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1">
@@ -38,6 +41,8 @@ export function Reactions({
               className={cn(
                 'inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm border px-1.5 text-xs font-semibold tabular-nums',
                 'transition-colors duration-(--duration-fast) ease-out',
+                !settled.has(reaction.emoji) &&
+                  'motion-safe:animate-[syna-pop-in_var(--duration-base)_var(--ease-spring)]',
                 mine
                   ? 'border-secondary-text/40 bg-secondary-soft text-secondary-text'
                   : 'border-border bg-subtle text-fg-muted hover:border-border-strong',
@@ -52,7 +57,15 @@ export function Reactions({
               ) : (
                 <span className="text-sm leading-none">{reaction.emoji}</span>
               )}
-              {reaction.count}
+              <span
+                key={reaction.count}
+                className={cn(
+                  settled.get(reaction.emoji) !== reaction.count &&
+                    'motion-safe:animate-[syna-count-in_var(--duration-base)_var(--ease-out)]',
+                )}
+              >
+                {reaction.count}
+              </span>
             </button>
           </Tooltip>
         )

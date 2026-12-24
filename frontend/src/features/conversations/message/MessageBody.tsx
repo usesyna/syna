@@ -12,6 +12,7 @@ import { iconSm } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useCustomEmoji, withCustomEmoji } from '../emoji/custom'
+import { isEmojiOnly } from '../emoji/data'
 import { useMentionGroups } from '../groups'
 import { usePeopleDirectory } from '../people'
 import { useChannelName } from '../names'
@@ -198,7 +199,13 @@ export const MessageBody = memo(function MessageBody({
     )
   }
   return (
-    <div className={cn(prose, className)}>
+    <div
+      className={cn(
+        prose,
+        className,
+        isEmojiOnly(body, custom.byValue) && 'text-[2rem] leading-[1.3]',
+      )}
+    >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         skipHtml

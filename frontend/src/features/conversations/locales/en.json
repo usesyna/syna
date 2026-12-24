@@ -92,7 +92,13 @@
     "previewing": "You're previewing #{{name}}. Join to write here and follow what's new.",
     "join": "Join",
     "joined": "You joined #{{name}}",
-    "joinFailed": "Couldn't join the channel"
+    "joinFailed": "Couldn't join the channel",
+    "tabs": "In this conversation",
+    "tab": {
+      "messages": "Messages",
+      "files": "Files",
+      "pinned": "Pinned"
+    }
   },
   "unavailable": {
     "title": "This conversation isn't available",
@@ -108,7 +114,9 @@
     "joined_other": "{{names}} joined",
     "joinedMany_one": "{{names}} and {{count}} other joined",
     "joinedMany_other": "{{names}} and {{count}} others joined",
-    "targetMissing": "That message isn't here anymore, or you can't read it."
+    "targetMissing": "That message isn't here anymore, or you can't read it.",
+    "newCount_one": "{{count}} new message",
+    "newCount_other": "{{count}} new messages"
   },
   "live": {
     "one": "New message from {{name}}",
@@ -345,7 +353,8 @@
   },
   "pins": {
     "title": "Pinned messages",
-    "empty": "Nothing is pinned here. Pin a message from its menu so everyone finds it."
+    "empty": "Pin a message from its menu, and everyone here finds it in this tab.",
+    "none": "Nothing pinned yet"
   },
   "search": {
     "label": "Search messages",
@@ -811,6 +820,12 @@
       "editor": "Editor",
       "admin": "Admin",
       "owner": "Owner"
+    },
+    "you": "You",
+    "preview": {
+      "text": "…",
+      "files": "Files",
+      "call": "Call"
     }
   },
   "announcements": {
@@ -898,5 +913,33 @@
   "buttons": {
     "label": "Answer",
     "failed": "Your answer was not sent"
+  },
+  "days": {
+    "menu": "{{day}}. Jump to another day",
+    "jump": "Jump to",
+    "latest": "The latest messages",
+    "lastWeek": "Last week",
+    "lastMonth": "Last month",
+    "start": "The very beginning",
+    "pick": "A day",
+    "failed": "Couldn't open that day"
+  },
+  "format": {
+    "label": "Formatting",
+    "show": "Show formatting",
+    "hide": "Hide formatting",
+    "bold": "Bold",
+    "italic": "Italic",
+    "strike": "Strikethrough",
+    "code": "Code",
+    "link": "Link",
+    "bulletListItem": "Bulleted list",
+    "numberedListItem": "Numbered list",
+    "quote": "Quote",
+    "codeBlock": "Code block",
+    "address": "Address",
+    "addressPlaceholder": "Paste or type a link",
+    "text": "Text to show",
+    "add": "Add link"
   }
 }

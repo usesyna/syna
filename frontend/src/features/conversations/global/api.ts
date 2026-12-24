@@ -68,6 +68,16 @@ export function fetchGlobalThread(
   )
 }
 
+/** The message a conversation opens at to be read from a moment on. */
+export async function findMessageAt(id: string, moment: Date) {
+  const found = await unwrap(
+    api.GET('/api/v1/global-messages/conversations/{conversation_id}/message-at', {
+      params: { path: { conversation_id: id }, query: { moment: moment.toISOString() } },
+    }),
+  )
+  return found.message_id
+}
+
 export function globalThreadQuery(id: string, { prefetch = false } = {}) {
   const queryKey = globalKeys.thread(id)
   return {

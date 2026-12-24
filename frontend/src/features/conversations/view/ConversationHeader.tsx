@@ -1,18 +1,6 @@
-import {
-  Bell,
-  BellOff,
-  CheckCheck,
-  Info,
-  Lock,
-  LogOut,
-  MoreHorizontal,
-  Pin,
-  Search,
-} from 'lucide-react'
+import { Bell, BellOff, CheckCheck, Info, Lock, LogOut, MoreHorizontal, Search } from 'lucide-react'
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { api, unwrap } from '@/api/client'
-import { globalKeys, useGlobalPreferences } from '../global/api'
+import { useGlobalPreferences } from '../global/api'
 import type { GlobalThread } from '../global/api'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -33,8 +21,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
 import { iconXs } from '@/components/ui/icon'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
-import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { TopBarSlot } from '@/features/shell/WorkspaceContext'
 import { FavouritesProvider, FavouriteStar } from '@/features/sidebar/FavouriteControls'
@@ -43,13 +29,10 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { useLeaveConversation } from '../api'
-import type { Conversation, Member, Message, NotifyLevel } from '../api'
+import type { Conversation, Member, NotifyLevel } from '../api'
 import { ConversationDetails } from '../manage/ConversationDetails'
 import type { DetailsTab } from '../manage/ConversationDetails'
-import { MessageBody } from '../message/MessageBody'
-import { AuthorName } from '../message/author'
 import type { PeopleDirectory } from '../people'
-import { formatTime } from '../time'
 import { othersOf } from '../names'
 import { PresenceDot } from '../presence/PresenceDot'
 import { StatusEmoji, untilText } from '@/features/account/status/PersonStatus'
@@ -65,7 +48,6 @@ interface HeaderProps {
   people: PeopleDirectory
   global: { anchor: string; thread: GlobalThread; onRead: () => void }
   onSearch: () => void
-  onJump: (message: Message) => void
 }
 
 /** What sits in the top bar for a conversation: who can read it, its people, its actions. */
@@ -79,7 +61,6 @@ export function ConversationHeader({
   people,
   global,
   onSearch,
-  onJump,
 }: HeaderProps) {
   const { t } = useTranslation('conversations')
   const navigate = useNavigate()
@@ -160,7 +141,6 @@ export function ConversationHeader({
         </FavouritesProvider>
         {global.thread.writable && <CallIconButton call={call} className="hidden sm:inline-flex" />}
         <IconButton label={t('header.search')} icon={<Search aria-hidden />} onClick={onSearch} />
-        <PinsButton anchor={global.anchor} people={people} onJump={onJump} />
         <IconButton
           label={t('header.details')}
           icon={<Info aria-hidden />}
@@ -242,81 +222,6 @@ export function ConversationHeader({
         />
       ) : null}
     </>
-  )
-}
-
-function PinsButton({
-  anchor,
-  people,
-  onJump,
-}: {
-  anchor: string
-  people: PeopleDirectory
-  onJump: (message: Message) => void
-}) {
-  const { t, i18n } = useTranslation('conversations')
-  const [open, setOpen] = useState(false)
-  const pins = useQuery({
-    queryKey: globalKeys.pins(anchor),
-    enabled: open,
-    queryFn: () =>
-      unwrap(
-        api.GET('/api/v1/global-messages/conversations/{conversation_id}/pins', {
-          params: { path: { conversation_id: anchor } },
-        }),
-      ),
-  })
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <IconButton label={t('pins.title')} icon={<Pin aria-hidden />} />
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-96 p-0">
-        <h3 className="border-b border-border px-3 py-2 text-xs font-semibold text-fg-subtle">
-          {t('pins.title')}
-        </h3>
-        <div className="max-h-96 overflow-y-auto">
-          {pins.isPending ? (
-            <div className="grid gap-2 p-3">
-              <Skeleton className="w-3/4" />
-              <Skeleton className="w-1/2" />
-            </div>
-          ) : pins.isError ? (
-            <p className="p-3 text-sm text-danger-text">{errorMessage(pins.error)}</p>
-          ) : pins.data.length === 0 ? (
-            <p className="px-3 py-4 text-sm text-fg-subtle">{t('pins.empty')}</p>
-          ) : (
-            <ul className="divide-y divide-border">
-              {pins.data.map((message) => (
-                <li key={message.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpen(false)
-                      onJump(message)
-                    }}
-                    className="block w-full cursor-pointer px-3 py-2 text-left hover:bg-subtle"
-                  >
-                    <span className="flex items-baseline gap-2 text-xs text-fg-subtle">
-                      <AuthorName message={message} className="text-fg" />
-                      {formatTime(message.created_at, i18n.language)}
-                    </span>
-                    {message.body ? (
-                      <MessageBody
-                        body={message.body}
-                        withheld={message.withheld}
-                        me={people.me}
-                        className="line-clamp-3 text-sm"
-                      />
-                    ) : null}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </PopoverContent>
-    </Popover>
   )
 }
 

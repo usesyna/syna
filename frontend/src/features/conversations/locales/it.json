@@ -92,7 +92,13 @@
     "previewing": "Stai dando un'occhiata a #{{name}}. Entra per scrivere e seguire le novità.",
     "join": "Entra",
     "joined": "Sei entrato in #{{name}}",
-    "joinFailed": "Non è stato possibile entrare nel canale"
+    "joinFailed": "Non è stato possibile entrare nel canale",
+    "tabs": "In questa conversazione",
+    "tab": {
+      "messages": "Messaggi",
+      "files": "File",
+      "pinned": "Fissati"
+    }
   },
   "unavailable": {
     "title": "Questa conversazione non è disponibile",
@@ -108,7 +114,9 @@
     "joined_other": "{{names}} sono nel canale",
     "joinedMany_one": "{{names}} e un'altra persona sono nel canale",
     "joinedMany_other": "{{names}} e altre {{count}} persone sono nel canale",
-    "targetMissing": "Quel messaggio non c'è più, oppure non puoi leggerlo."
+    "targetMissing": "Quel messaggio non c'è più, oppure non puoi leggerlo.",
+    "newCount_one": "{{count}} nuovo messaggio",
+    "newCount_other": "{{count}} nuovi messaggi"
   },
   "live": {
     "one": "Nuovo messaggio da {{name}}",
@@ -345,7 +353,8 @@
   },
   "pins": {
     "title": "Messaggi fissati",
-    "empty": "Qui non c'è niente di fissato. Fissa un messaggio dal suo menu, così lo trovano tutti."
+    "empty": "Fissa un messaggio dal suo menu: tutti lo ritrovano in questa scheda.",
+    "none": "Ancora niente di fissato"
   },
   "search": {
     "label": "Cerca nei messaggi",
@@ -811,6 +820,12 @@
       "editor": "Redattore",
       "admin": "Amministratore",
       "owner": "Titolare"
+    },
+    "you": "Tu",
+    "preview": {
+      "text": "…",
+      "files": "File",
+      "call": "Chiamata"
     }
   },
   "announcements": {
@@ -898,5 +913,33 @@
   "buttons": {
     "label": "Rispondi",
     "failed": "La risposta non è stata inviata"
+  },
+  "days": {
+    "menu": "{{day}}. Vai a un altro giorno",
+    "jump": "Vai a",
+    "latest": "Gli ultimi messaggi",
+    "lastWeek": "La settimana scorsa",
+    "lastMonth": "Il mese scorso",
+    "start": "L'inizio",
+    "pick": "Un giorno",
+    "failed": "Non si è riusciti ad aprire quel giorno"
+  },
+  "format": {
+    "label": "Formattazione",
+    "show": "Mostra la formattazione",
+    "hide": "Nascondi la formattazione",
+    "bold": "Grassetto",
+    "italic": "Corsivo",
+    "strike": "Barrato",
+    "code": "Codice",
+    "link": "Link",
+    "bulletListItem": "Elenco puntato",
+    "numberedListItem": "Elenco numerato",
+    "quote": "Citazione",
+    "codeBlock": "Blocco di codice",
+    "address": "Indirizzo",
+    "addressPlaceholder": "Incolla o scrivi un link",
+    "text": "Testo da mostrare",
+    "add": "Aggiungi il link"
   }
 }

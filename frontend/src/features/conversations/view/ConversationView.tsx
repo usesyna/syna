@@ -34,8 +34,12 @@ import type { RowContext } from '../message/MessageRow'
 import { conversationTitle, othersOf } from '../names'
 import { usePeopleDirectory } from '../people'
 import { PeerClock } from './PeerClock'
+import { ConversationBar } from './ConversationBar'
+import type { ConversationTab } from './ConversationBar'
 import { ConversationHeader } from './ConversationHeader'
-import { COLUMN, MessageList, MessageListSkeleton } from './MessageList'
+import { ConversationFiles } from '../manage/ConversationFiles'
+import { PinnedMessages } from './PinnedMessages'
+import { MessageList, MessageListSkeleton } from './MessageList'
 import { WelcomeCard } from './WelcomeCard'
 import { ConnectionNotice } from './ConnectionNotice'
 import { SearchPanel } from './SearchPanel'
@@ -50,6 +54,7 @@ const ThreadPanel = lazyWithRecovery(() =>
   import('./ThreadPanel').then(({ ThreadPanel }) => ({ default: ThreadPanel })),
 )
 import {
+  findMessageAt,
   globalKeys,
   postGlobalMessage,
   readGlobalMessages,
@@ -57,7 +62,7 @@ import {
   withGlobalAttachments,
 } from '../global/api'
 import type { GlobalThread } from '../global/api'
-import { MergeExplanation, ThreadHeading } from '../global/ThreadHeading'
+import { MergeExplanation } from '../global/ThreadHeading'
 import { PersonProfile, PersonProfileTrigger } from '../global/PersonProfile'
 import type { ProfilePerson } from '../global/PersonProfile'
 
@@ -132,6 +137,7 @@ export function ConversationView({
   }, [])
   const [composerHeight, setComposerHeight] = useState(120)
   const [searching, setSearching] = useState(false)
+  const [tab, setTab] = useState<ConversationTab>('messages')
   const [profile, setProfile] = useState<ProfilePerson | null>(null)
   const showProfile = useCallback(
     (person: ProfilePerson) => {
@@ -191,6 +197,7 @@ export function ConversationView({
     setLinked(timelineTarget)
     setPendingTarget(timelineTarget)
     setMissingTarget(false)
+    if (timelineTarget) setTab('messages')
   }
   useEffect(() => {
     if (!pendingTarget) return
@@ -384,6 +391,7 @@ export function ConversationView({
   const dragging = useFileDrag({
     enabled: member && thread.writable,
     onDrop: ({ files }) => {
+      setTab('messages')
       if (composer.current) composer.current.addFiles(files)
       else queuedFiles.current.push(...files)
     },
@@ -412,6 +420,18 @@ export function ConversationView({
     t,
     tCommon,
   )
+
+  const jumpTo = (message: Message) => {
+    setTab('messages')
+    void navigate(
+      paths.messageThread(
+        thread.sources.some((source) => source.conversation_id === message.conversation_id)
+          ? anchor
+          : message.conversation_id,
+        { split, reply: message.thread_root_id ?? undefined, message: message.id },
+      ),
+    )
+  }
 
   const intro = (
     <Intro conversation={conversation} title={title} audience={audience} people={people} />
@@ -456,18 +476,15 @@ export function ConversationView({
           setSearching(true)
           if (showThread) closeThread()
         }}
-        onJump={(message) =>
-          void navigate(
-            paths.messageThread(
-              thread.sources.some((source) => source.conversation_id === message.conversation_id)
-                ? anchor
-                : message.conversation_id,
-              { split, reply: message.thread_root_id ?? undefined, message: message.id },
-            ),
-          )
-        }
       />
-      <ThreadHeading thread={thread} title={title} peer={peer} onProfile={showProfile} />
+      <ConversationBar
+        thread={thread}
+        title={title}
+        peer={peer}
+        tab={tab}
+        onTab={setTab}
+        onProfile={showProfile}
+      />
       <MergeExplanation
         key={thread.id}
         thread={thread}
@@ -476,17 +493,40 @@ export function ConversationView({
         me={people.me}
       />
       <ToolPage className="min-h-0 flex-1">
-        <section aria-label={title} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        {tab !== 'messages' ? (
+          <section
+            aria-label={t(`view.tab.${tab}`)}
+            className="min-h-0 min-w-0 flex-1 overflow-y-auto px-2 py-4 sm:px-3"
+          >
+            {tab === 'files' ? (
+              <ConversationFiles
+                conversation={conversation}
+                people={people}
+                onClose={() => setTab('messages')}
+              />
+            ) : (
+              <PinnedMessages anchor={anchor} people={people} onJump={jumpTo} />
+            )}
+          </section>
+        ) : null}
+        <section
+          aria-label={title}
+          hidden={tab !== 'messages'}
+          className={cn(
+            'relative min-h-0 min-w-0 flex-1 flex-col',
+            tab === 'messages' ? 'flex' : 'hidden',
+          )}
+        >
           <ConnectionNotice />
           {missingTarget ? (
             <p
               role="status"
-              className="border-b border-glass-divider bg-glass-hover px-4 py-2 text-sm text-fg-muted sm:px-8"
+              className="border-b border-glass-divider bg-glass-hover px-4 py-2 text-sm text-fg-muted sm:px-5"
             >
               {t('list.targetMissing')}
             </p>
           ) : null}
-          {timeline.query.isPending ? (
+          {tab !== 'messages' ? null : timeline.query.isPending ? (
             <MessageListSkeleton />
           ) : timeline.query.isError ? (
             <div className="grid flex-1 place-items-center p-6">
@@ -518,12 +558,23 @@ export function ConversationView({
                   conversationId={conversation.id}
                   threadId={null}
                   people={people}
-                  className="px-4 pl-[4.25rem] sm:px-8 sm:pl-[5.25rem]"
+                  className="px-4 pl-16 sm:px-5 sm:pl-17"
                 />
               }
               bottomInset={composerHeight}
               onReadToEnd={readToEnd}
               onLeaveEnd={resumeReading}
+              onJumpTo={(place) =>
+                void findMessageAt(anchor, place === 'start' ? new Date(0) : place).then(
+                  (id) => id && setPendingTarget(id),
+                  (error: unknown) =>
+                    notify({
+                      tone: 'error',
+                      title: t('days.failed'),
+                      description: errorMessage(error),
+                    }),
+                )
+              }
               onEscape={() => composer.current?.focus()}
               editRef={startEditing}
               label={t('list.label', { name: title })}
@@ -531,9 +582,9 @@ export function ConversationView({
           )}
           <div
             ref={composerBox}
-            className="absolute inset-x-2 bottom-2 z-(--z-bar) sm:inset-x-6 sm:bottom-4"
+            className="absolute inset-x-2 bottom-2 z-(--z-bar) sm:inset-x-5 sm:bottom-4"
           >
-            <div className={cn(COLUMN, 'sm:max-w-[52rem]')}>
+            <div>
               <EphemeralLines conversationId={conversation.id} me={people.me} className="mb-2" />
               {conversation.membership?.welcome_pending && conversation.welcome ? (
                 <WelcomeCard conversation={conversation} />

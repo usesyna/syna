@@ -42,12 +42,13 @@ import { useRevisions } from '../api'
 import type { Conversation, Message } from '../api'
 import type { Readable } from '../audience'
 import { EmojiPicker } from '../emoji/EmojiPicker'
-import { QUICK_REACTIONS } from '../emoji/data'
+import { quickReactions } from '../emoji/data'
+import { Glyph } from '../emoji/Glyph'
 import { useMentionGroups } from '../groups'
 import type { PeopleDirectory } from '../people'
 import { PresenceDot } from '../presence/PresenceDot'
 import { PersonName } from '@/features/account/status/PersonStatus'
-import { formatTime, fullMoment } from '../time'
+import { formatClock, formatMoment, formatTime, fullMoment } from '../time'
 import type { TimelineMessage } from '../timeline'
 import { GuestTag } from '@/features/guests/GuestTag'
 import { isGuest } from '@/features/guests/access'
@@ -210,7 +211,7 @@ function MessageRowContent({
 
   if (editing) {
     return (
-      <div className={cn('px-4 py-1.5 sm:px-8', compact && 'px-0 sm:px-0')}>
+      <div className={cn('px-4 py-1.5 sm:px-5', compact && 'px-0 sm:px-0')}>
         <Suspense fallback={<Skeleton className="h-12" />}>
           <Composer
             conversation={conversation}
@@ -234,21 +235,21 @@ function MessageRowContent({
     canAct && !archived ? (
       <div
         className={cn(
-          'absolute -top-3.5 right-4 z-2 hidden items-center gap-px rounded-md bg-raised p-0.5 shadow-pop ring-1 ring-border-strong sm:right-8',
+          'absolute -top-3.5 right-4 z-2 hidden items-center gap-px rounded-md bg-raised p-0.5 shadow-pop ring-1 ring-border-strong sm:right-5',
           'group-hover/message:flex group-focus-within/message:flex',
-          (picking || menuOpen || reminding) && 'flex',
+          (picking || menuOpen || reminding || takingOut) && 'flex',
           compact && 'right-0 sm:right-0',
         )}
       >
-        {QUICK_REACTIONS.slice(0, 3).map((emoji) => (
+        {(compact ? [] : quickReactions()).map((emoji) => (
           <button
             key={emoji}
             type="button"
             aria-label={t('reactions.reactWith', { emoji })}
             onClick={() => actions.react(message, emoji)}
-            className="grid size-7 cursor-pointer place-items-center rounded-sm text-base leading-none hover:bg-muted"
+            className="press grid size-7 cursor-pointer place-items-center rounded-sm text-base leading-none hover:bg-muted"
           >
-            {emoji}
+            <Glyph value={emoji} />
           </button>
         ))}
         <EmojiPicker
@@ -266,6 +267,26 @@ function MessageRowContent({
             onClick={() => context.openThread!(message.id)}
           />
         ) : null}
+        {takeable && !compact ? (
+          <IconButton
+            label={t('forward.title')}
+            icon={<Forward aria-hidden />}
+            onClick={() => setTakingOut('forward')}
+          />
+        ) : null}
+        <IconButton
+          label={saved ? t('actions.unsave') : t('actions.save')}
+          shortcut="S"
+          aria-pressed={saved}
+          icon={
+            saved ? (
+              <BookmarkCheck aria-hidden className="text-secondary-text" />
+            ) : (
+              <Bookmark aria-hidden />
+            )
+          }
+          onClick={() => actions.save(message, !saved)}
+        />
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
             <IconButton
@@ -401,7 +422,7 @@ function MessageRowContent({
       onKeyDown={onKeyDown}
       aria-label={t('message.label', { name: author, time })}
       className={cn(
-        'group/message relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-3 px-4 outline-none sm:px-8',
+        'group/message relative grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-3 px-4 outline-none sm:px-5',
         'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:bg-subtle',
         'focus-visible:shadow-[inset_2px_0_0_var(--color-focus)]',
         grouped ? 'py-0.5' : 'pt-2 pb-1',
@@ -416,13 +437,13 @@ function MessageRowContent({
         <time
           dateTime={message.created_at}
           title={fullMoment(message.created_at, i18n.language)}
-          className="mt-[0.2rem] text-right text-2xs leading-6 text-fg-subtle tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100"
+          className="mt-[0.2rem] text-right text-2xs leading-6 whitespace-nowrap text-fg-subtle tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100"
         >
-          {time}
+          {formatClock(message.created_at, i18n.language)}
         </time>
       ) : (
         <span className="relative mt-0.5 self-start">
-          <AuthorAvatar author={writer} size={compact ? 'md' : 'lg'} />
+          <AuthorAvatar author={writer} size={compact ? 'md' : 'xl'} />
           {writer.kind === 'person' && message.author_id && !compact ? (
             <PresenceDot
               presence={people.presence(message.author_id)}
@@ -497,14 +518,14 @@ function MessageRowContent({
                     body={message.body}
                     withheld={message.withheld}
                     me={people.me}
-                    className={cn('max-w-[68ch] min-w-0', compact && 'text-md')}
+                    className={cn('max-w-[80ch] min-w-0', compact && 'text-md')}
                   />
                 ) : (
                   <MessageBody
                     body={message.body}
                     withheld={message.withheld}
                     me={people.me}
-                    className={cn('max-w-[68ch] min-w-0', compact && 'text-md')}
+                    className={cn('max-w-[80ch] min-w-0', compact && 'text-md')}
                   />
                 )}
                 {message.edited_at ? <EditedMark message={message} /> : null}
@@ -695,7 +716,7 @@ function ThreadLink({ message, context }: { message: Message; context: RowContex
       {t('thread.replies', { count: message.reply_count })}
       {message.last_reply_at ? (
         <span className="font-normal text-fg-subtle">
-          {t('thread.lastReply', { time: formatTime(message.last_reply_at, i18n.language) })}
+          {t('thread.lastReply', { time: formatMoment(message.last_reply_at, i18n.language, t) })}
         </span>
       ) : null}
     </button>

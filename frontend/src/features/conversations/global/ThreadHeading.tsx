@@ -1,90 +1,11 @@
-import { BellOff, GitMerge, Hash, Lock, PanelRight, Users } from 'lucide-react'
+import { GitMerge } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Avatar } from '@/components/ui/Avatar'
-import { Button, IconButton } from '@/components/ui/Button'
+import { Button } from '@/components/ui/Button'
 import { errorMessage } from '@/api/errors'
 import { useToast } from '@/lib/toast'
-import { useCommonWorkspaces, useGlobalPreferences } from './api'
+import { useGlobalPreferences } from './api'
 import type { GlobalThread } from './api'
-import { PersonProfileTrigger } from './PersonProfile'
-import type { ProfilePerson } from './PersonProfile'
-
-export function ThreadHeading({
-  thread,
-  title,
-  peer,
-  onProfile,
-}: {
-  thread: GlobalThread
-  title: string
-  peer: ProfilePerson | undefined
-  onProfile: (person: ProfilePerson) => void
-}) {
-  const { t } = useTranslation('conversations')
-  const common = useCommonWorkspaces(peer?.id)
-  const channel = thread.target.kind === 'channel'
-  const Icon = channel ? (thread.target.is_private ? Lock : Hash) : Users
-  const context = channel
-    ? [thread.sources[0]?.workspace_name, thread.project_name].filter(Boolean).join(' · ')
-    : thread.group_workspaces.length
-      ? t('global.groupCommon', { names: thread.group_workspaces.join(', ') })
-      : common.data?.length
-        ? t('global.inCommon', { names: common.data.map((space) => space.name).join(', ') })
-        : common.data
-          ? t('global.noCommon')
-          : null
-  const guest = common.data?.some((space) => space.role === 'guest')
-
-  return (
-    <header className="flex shrink-0 items-center gap-3 border-b border-glass-divider px-4 py-2">
-      {peer ? (
-        <Avatar name={title} userId={peer.id} decorative />
-      ) : (
-        <span className="grid size-8 place-items-center rounded-md bg-subtle text-fg-subtle">
-          <Icon aria-hidden className="size-4" />
-        </span>
-      )}
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <h1 className="truncate font-display text-lg font-semibold tracking-heading">
-            {peer ? (
-              <PersonProfileTrigger
-                person={peer}
-                onProfile={onProfile}
-                className="cursor-pointer hover:underline"
-              >
-                {title}
-              </PersonProfileTrigger>
-            ) : (
-              title
-            )}
-          </h1>
-          {thread.muted_in && (
-            <BellOff
-              role="img"
-              aria-label={t('global.mutedStatus')}
-              className="size-4 shrink-0 text-fg-muted"
-            />
-          )}
-        </div>
-        {(context || guest) && (
-          <p className="truncate text-xs text-fg-muted">
-            {context}
-            {guest ? ` · ${t('global.roles.guest')}` : ''}
-          </p>
-        )}
-      </div>
-      {peer && (
-        <IconButton
-          label={t('global.profile')}
-          icon={<PanelRight />}
-          onClick={() => onProfile(peer)}
-        />
-      )}
-    </header>
-  )
-}
 
 export function MergeExplanation({
   thread,
