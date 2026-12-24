@@ -51,6 +51,7 @@ import type { OpenGallery } from '@/features/pages/templates/galleryContext'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { UserMenuSheet } from '@/features/account/status/UserMenu'
+import { useDraftSync } from '@/features/conversations/composer/draftSync'
 import { useSyncTextSize } from '@/features/account/textSize'
 import { useGoogleReturn } from '@/features/google/useGoogleReturn'
 import { useSyncLanguage } from '@/features/account/useSyncLanguage'
@@ -152,6 +153,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
   const label = useWorkspaceLabel()
   const signOut = useSignOut()
   useSyncLanguage()
+  useDraftSync()
   useSyncTextSize()
   // Coming back from connecting a Google account, wherever it was started.
   useGoogleReturn()

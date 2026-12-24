@@ -37,6 +37,7 @@ import {
   findLegacyDraft,
   findMergedDraft,
   legacyDraftKey,
+  onDraftArrived,
   removeRestoredDraft,
   writeDraft,
 } from './drafts'
@@ -344,6 +345,23 @@ function ComposerEditor({
         : null,
     )
   }, [draft, editor, attachments.ready, attachments.files, persistDraft])
+
+  // A draft continued on another device takes the place of the one here, unless something was
+  // typed or attached since.
+  useEffect(() => {
+    if (!draft) return
+    return onDraftArrived((key, before, arrived) => {
+      if (key !== draft || saveTimer.current !== undefined || pendingSendRef.current) return
+      if (attachments.files.length || arrived?.attachments.length) return
+      const here = blocksToMarkdown(document())
+      if (here !== blocksToMarkdown((before?.blocks ?? []) as Block[])) return
+      const next = (arrived?.blocks ?? []) as Block[]
+      // Nobody is typing here.
+      lastTyping.current = Date.now()
+      editor.replaceBlocks(editor.document, (next.length ? next : [{ type: 'paragraph' }]) as never)
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, editor, attachments.files])
 
   // The files belong to the draft as soon as they are uploaded.
   useEffect(() => {

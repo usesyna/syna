@@ -15271,6 +15271,75 @@
         "title": "DiscoveryOut",
         "type": "object"
       },
+      "DraftOut": {
+        "properties": {
+          "content": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null once it was sent or emptied.",
+            "title": "Content"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "saved_at": {
+            "format": "date-time",
+            "title": "Saved At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "content",
+          "saved_at"
+        ],
+        "title": "DraftOut",
+        "type": "object"
+      },
+      "DraftSave": {
+        "properties": {
+          "content": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null once it was sent or emptied.",
+            "title": "Content"
+          },
+          "key": {
+            "description": "The key the web app keeps the draft under.",
+            "maxLength": 220,
+            "title": "Key",
+            "type": "string"
+          },
+          "saved_at": {
+            "description": "When it was written: the last one is kept.",
+            "format": "date-time",
+            "title": "Saved At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "content",
+          "saved_at"
+        ],
+        "title": "DraftSave",
+        "type": "object"
+      },
       "EdgeType": {
         "enum": [
           "cites",
@@ -77015,6 +77084,121 @@
         "tags": [
           "databases",
           "calendar"
+        ]
+      }
+    },
+    "/api/v1/me/drafts": {
+      "get": {
+        "description": "The messages the caller started and did not send, on any device.",
+        "operationId": "list_drafts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DraftOut"
+                  },
+                  "title": "Response List Drafts",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Drafts",
+        "tags": [
+          "messaging"
+        ]
+      },
+      "put": {
+        "description": "Keep a draft, unless a later one is already there.",
+        "operationId": "save_draft",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Save Draft",
+        "tags": [
+          "messaging"
         ]
       }
     },

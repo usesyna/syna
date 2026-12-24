@@ -421,6 +421,19 @@ class SavedMessage(Base):
     )
 
 
+class MessageDraft(Base):
+    """A message a person started and did not send. Private to that person; ``content`` is null
+    once it was sent or emptied (see :mod:`syna.messaging.drafts`)."""
+
+    __tablename__ = "message_drafts"
+    __table_args__ = (UniqueConstraint("user_id", "key"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    key: Mapped[str] = mapped_column(String(220))
+    content: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class ThreadFollower(Base):
     """Who is notified of the replies of a thread. ``following`` false records an
     explicit choice to stop, which replying or being mentioned later does not undo.

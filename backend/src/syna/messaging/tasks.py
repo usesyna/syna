@@ -8,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs
 from syna.db import SessionLocal
+from syna.messaging import drafts, mirror, reminders, scheduled, unread
 from syna.messaging import guests as _guests  # noqa: F401 - registers guest invite checks
-from syna.messaging import mirror, reminders, scheduled, unread
 from syna.messaging.models import (
     Conversation,
     Message,
@@ -72,6 +72,14 @@ async def purge_unposted_uploads() -> None:
             )
         )
         await storage.purge_attachments(session, list(abandoned))
+        await session.commit()
+
+
+@jobs.periodic("messaging.prune_drafts", cron="37 3 * * *")
+async def prune_drafts() -> None:
+    """Forget the drafts nobody came back to for a month."""
+    async with SessionLocal() as session:
+        await drafts.prune(session)
         await session.commit()
 
 

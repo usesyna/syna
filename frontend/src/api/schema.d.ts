@@ -5786,6 +5786,30 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/drafts': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Drafts
+     * @description The messages the caller started and did not send, on any device.
+     */
+    get: operations['list_drafts']
+    /**
+     * Save Draft
+     * @description Keep a draft, unless a later one is already there.
+     */
+    put: operations['save_draft']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/home': {
     parameters: {
       query?: never
@@ -18255,6 +18279,44 @@ export interface components {
       }
       /** Resources */
       resources: components['schemas']['DiscoveredResource'][]
+    }
+    /** DraftOut */
+    DraftOut: {
+      /**
+       * Content
+       * @description Null once it was sent or emptied.
+       */
+      content: {
+        [key: string]: unknown
+      } | null
+      /** Key */
+      key: string
+      /**
+       * Saved At
+       * Format: date-time
+       */
+      saved_at: string
+    }
+    /** DraftSave */
+    DraftSave: {
+      /**
+       * Content
+       * @description Null once it was sent or emptied.
+       */
+      content: {
+        [key: string]: unknown
+      } | null
+      /**
+       * Key
+       * @description The key the web app keeps the draft under.
+       */
+      key: string
+      /**
+       * Saved At
+       * Format: date-time
+       * @description When it was written: the last one is kept.
+       */
+      saved_at: string
     }
     /**
      * EdgeType
@@ -51287,6 +51349,93 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_drafts: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DraftOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  save_draft: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DraftSave']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
         headers: {
           [name: string]: unknown
         }

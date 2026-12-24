@@ -5,7 +5,8 @@ import type { AttachmentCopy } from './useAttachments'
 
 /*
  * What someone started writing and did not send, per conversation and per
- * thread, kept in this browser so that it survives a reload.
+ * thread, kept in this browser so that it survives a reload. `draftSync` carries it to the
+ * person's other devices.
  */
 
 export interface Draft {
@@ -149,15 +150,73 @@ export function readDraft(key: string): Draft | null {
 }
 
 export function writeDraft(key: string, draft: Omit<Draft, 'savedAt'> | null): boolean {
-  const had = hasDraft(key)
+  const before = readDraft(key)
+  // Opening a conversation writes its draft again: unchanged, it keeps the time it was written.
+  if (before && draft && sameContent(before, draft)) return true
+  if (!before && !draft) return store(key, null)
+  if (!store(key, draft && { ...draft, savedAt: Date.now() })) return false
+  for (const listener of writeListeners) listener(key, draft)
+  if (Boolean(before) !== Boolean(draft)) changed()
+  return true
+}
+
+/** Whatever the order of the fields: the server does not keep it. */
+function sameContent(before: Draft, draft: Omit<Draft, 'savedAt'>): boolean {
+  const flat = (value: unknown) =>
+    JSON.stringify(value, (_, item: unknown) =>
+      item && typeof item === 'object' && !Array.isArray(item)
+        ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)))
+        : item,
+    )
+  return flat(before) === flat({ ...draft, savedAt: before.savedAt })
+}
+
+function store(key: string, draft: Draft | null): boolean {
   try {
-    if (draft) localStorage.setItem(PREFIX + key, JSON.stringify({ ...draft, savedAt: Date.now() }))
+    if (draft) localStorage.setItem(PREFIX + key, JSON.stringify(draft))
     else localStorage.removeItem(PREFIX + key)
+    return true
   } catch {
     return false
   }
-  if (had !== Boolean(draft)) changed()
-  return true
+}
+
+type WriteListener = (key: string, draft: Omit<Draft, 'savedAt'> | null) => void
+const writeListeners = new Set<WriteListener>()
+
+/** Hears every draft written or removed by the person in this tab. */
+export function onDraftWritten(listener: WriteListener): () => void {
+  writeListeners.add(listener)
+  return () => writeListeners.delete(listener)
+}
+
+type ArrivalListener = (key: string, before: Draft | null, draft: Draft | null) => void
+const arrivalListeners = new Set<ArrivalListener>()
+
+/** Hears the drafts that arrive from another device. */
+export function onDraftArrived(listener: ArrivalListener): () => void {
+  arrivalListeners.add(listener)
+  return () => arrivalListeners.delete(listener)
+}
+
+/** Keeps the draft of another device as it was written there. */
+export function keepDraft(key: string, draft: Draft | null): void {
+  const before = readDraft(key)
+  if (!store(key, draft)) return
+  for (const listener of arrivalListeners) listener(key, before, draft)
+  changed()
+}
+
+/** The keys of every draft kept in this browser. */
+export function draftKeys(): string[] {
+  try {
+    return Object.keys(localStorage)
+      .filter((key) => key.startsWith(PREFIX))
+      .map((key) => key.slice(PREFIX.length))
+      .filter(hasDraft)
+  } catch {
+    return []
+  }
 }
 
 export function hasDraft(key: string): boolean {

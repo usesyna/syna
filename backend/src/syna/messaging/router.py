@@ -9,6 +9,7 @@ from syna.messaging.routes import (
     calls,
     commands,
     conversations,
+    drafts,
     emoji,
     global_messages,
     groups,
@@ -27,6 +28,7 @@ router.include_router(conversations.router)
 router.include_router(global_messages.router)
 router.include_router(messages.router)
 router.include_router(reads.router)
+router.include_router(drafts.router)
 router.include_router(presence.router)
 router.include_router(search.router)
 router.include_router(guests.router)
