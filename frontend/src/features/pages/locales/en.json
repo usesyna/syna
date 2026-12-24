@@ -475,7 +475,8 @@
     }
   },
   "subpages": {
-    "title": "Sub-pages"
+    "title": "Sub-pages",
+    "more": "Show more ({{remaining}} remaining)"
   },
   "palette": {
     "group": "Pages",

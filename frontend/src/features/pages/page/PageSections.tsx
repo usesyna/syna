@@ -1,13 +1,15 @@
 import { ChevronRight } from 'lucide-react'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
+import { Button } from '@/components/ui/Button'
 import { iconSm } from '@/components/ui/icon'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { whiteboardPaths } from '@/features/whiteboards/paths'
 import { cn } from '@/lib/cn'
+import { formatNumber } from '@/lib/format'
 import { isPageNode, ROW_PAGE_REFRESH_MS, usePageChildren } from '../api'
 import type { PageOut } from '../api'
 import { BacklinkList, usePageBacklinks } from '../Backlinks'
@@ -19,6 +21,8 @@ import { useSubpagesCollapsed } from '../subpagesPreference'
 
 // Picks up what other people create, rename, move and trash while the page stays open.
 const REFRESH_MS = 20_000
+// A database lists every row as a sub-page: thousands at once would weigh on the page.
+const SHOWN_AT_ONCE = 50
 
 /**
  * The lists under the text of a page: its sub-pages, then the pages that link to it. Each one
@@ -91,7 +95,7 @@ function FoldableSection({
  * tree while the page stays open. Each person's fold is kept for every page.
  */
 export function PageSubpages({ workspace, page }: { workspace: Workspace; page: PageOut }) {
-  const { t } = useTranslation('pages')
+  const { t, i18n } = useTranslation('pages')
   const { t: tBoards } = useTranslation('whiteboards')
   const me = useMe().data!
   const projects = useProjects(workspace.id).data ?? []
@@ -99,7 +103,9 @@ export function PageSubpages({ workspace, page }: { workspace: Workspace; page: 
     page.kind === 'database' || page.kind === 'row' ? ROW_PAGE_REFRESH_MS : REFRESH_MS
   const children = usePageChildren(page.project_id, page.id, true, interval)
   const [collapsed, setCollapsed] = useSubpagesCollapsed(me.user.id)
+  const [limit, setLimit] = useState(SHOWN_AT_ONCE)
   if (!children.data?.length) return null
+  const remaining = children.data.length - limit
   const place = projects.find((project) => project.id === page.project_id)
   return (
     <FoldableSection
@@ -109,7 +115,7 @@ export function PageSubpages({ workspace, page }: { workspace: Workspace; page: 
       onCollapsedChange={setCollapsed}
     >
       <ul className="-mx-2 grid">
-        {children.data.map((node) => {
+        {children.data.slice(0, limit).map((node) => {
           const slug = place?.slug ?? '-'
           return (
             <li key={node.id}>
@@ -142,6 +148,16 @@ export function PageSubpages({ workspace, page }: { workspace: Workspace; page: 
           )
         })}
       </ul>
+      {remaining > 0 ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          className="mt-1"
+          onClick={() => setLimit(limit + SHOWN_AT_ONCE)}
+        >
+          {t('subpages.more', { remaining: formatNumber(remaining, i18n.language) })}
+        </Button>
+      ) : null}
     </FoldableSection>
   )
 }

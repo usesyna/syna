@@ -475,7 +475,8 @@
     }
   },
   "subpages": {
-    "title": "Sottopagine"
+    "title": "Sottopagine",
+    "more": "Mostra altre ({{remaining}} rimaste)"
   },
   "palette": {
     "group": "Pagine",

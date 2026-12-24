@@ -119,6 +119,19 @@ describe('the sections under a page', () => {
     expect(screen.getByRole('link', { name: /Untitled/ })).toBeInTheDocument()
   })
 
+  it('shows the rows of a large database fifty at a time', async () => {
+    const children = Array.from({ length: 120 }, (_, index) =>
+      child({ id: `r${index}`, title: `Row ${index}` }),
+    )
+    setup(host(), { children, backlinks: [] })
+    expect(screen.getByRole('button', { name: /Sub-pages/ })).toHaveTextContent('120')
+    expect(screen.getAllByRole('link')).toHaveLength(50)
+    await userEvent.click(screen.getByRole('button', { name: 'Show more (70 remaining)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show more (20 remaining)' }))
+    expect(screen.getAllByRole('link')).toHaveLength(120)
+    expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull()
+  })
+
   it('renders a section with nothing to show as nothing at all', () => {
     const { container } = setup(host(), { children: [], backlinks: [] })
     expect(screen.queryByRole('heading')).toBeNull()
