@@ -58,6 +58,8 @@ WRITE_TOOLS = {
     "create_note",
     "create_page_from_template",
     "create_database_from_preset",
+    "create_synced_database",
+    "stop_synced_database",
     "add_fact",
     "create_page",
     "update_page",
@@ -629,6 +631,12 @@ async def test_no_tool_reaches_a_privilege_path(
             "list_page_templates": {"workspace_id": world.acme},
             "list_project_templates": {"workspace_id": world.acme},
             "create_page_from_template": {"project_id": world.general, "template_id": "decision"},
+            "create_synced_database": {
+                "project_id": world.general,
+                "source_id": str(uuid.uuid4()),
+                "item_types": ["issue"],
+            },
+            "stop_synced_database": {"database_id": database_id},
             "create_database_from_preset": {
                 "project_id": world.general,
                 "preset": "content-calendar",

@@ -40,6 +40,7 @@ from syna.databases import (
     presets,
     rows,
     service,
+    synced,
     views,
 )
 from syna.databases.access import (
@@ -73,7 +74,14 @@ from syna.databases.properties import (
     invalid,
 )
 from syna.databases.query import MAX_FILTER_DEPTH, MAX_SORTS, QuerySpec, query
-from syna.databases.schemas import ON_PAGE_HELP, PAGE_LAYOUT_HELP, ConversionMapping, OnPage
+from syna.databases.schemas import (
+    ON_PAGE_HELP,
+    PAGE_LAYOUT_HELP,
+    ConversionMapping,
+    DatabaseSourceOut,
+    OnPage,
+    SyncedDatabaseCreate,
+)
 from syna.db import after_outer_commit
 from syna.mcp import content
 from syna.mcp.authorization import Refusal
@@ -431,15 +439,28 @@ def _property(prop: Property) -> Json:
     out: Json = {"id": prop.id, "name": prop.name, "type": prop.type, "config": prop.config}
     if prop.on_page != "auto":
         out["on_page"] = prop.on_page
+    if prop.synced:
+        out["synced"] = True
     if prop.deleted_at is not None:
         out["deleted_at"] = prop.deleted_at
     return out
+
+
+def _source_line(source: DatabaseSourceOut) -> str:
+    where = f"{source.connector_key} ({source.name})" if source.name else source.connector_key
+    state = f"stopped: {source.problem}" if source.problem else f"last synced {source.synced_at}"
+    return (
+        f"Follows {', '.join(source.item_types)} of {where}, {state}. Its rows and the columns "
+        "marked as from the source change only there; add columns of your own for the rest."
+    )
 
 
 def _property_line(prop: Property) -> str:
     """A property with its whole configuration: update_property keeps an option by its id."""
     config = f" config={to_json(prop.config).decode()}" if prop.config else ""
     shown = f" on_page={prop.on_page}" if prop.on_page != "auto" else ""
+    if prop.synced:
+        shown += " (from the source, read only)"
     return f"- {prop.name} ({prop.type}) id={prop.id}{shown}{config}"
 
 
@@ -642,6 +663,7 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
         await views.visible_rollup_property(computer, schema, prop) for prop in schema.all
     ]
     level = names.level_name(page.workspace_id, page.level_rank)
+    source = await synced.describe(call.session, call.principal, page.id)
     data = {
         "database": {
             "id": page.id,
@@ -657,6 +679,7 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
             "can_edit": found.access.role.at_least(Role.EDITOR) and not call.principal.read_only,
             "in_trash": page.trashed_at is not None,
             "untrusted": True,
+            **({"source": source.model_dump(mode="json")} if source is not None else {}),
         },
         "properties": [_property(prop) for prop in schema.active],
         "deleted_properties": [_property(prop) for prop in schema.all if prop.deleted_at],
@@ -676,6 +699,7 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
         + (" (in the trash)" if page.trashed_at else "")
         + ("" if data["database"]["can_edit"] else " (read only)"),
         *([description] if description else []),
+        *([_source_line(source)] if source is not None else []),
         "Properties:",
         *(_property_line(prop) for prop in schema.active),
         *(["Deleted properties (restore_property):"] if deleted else []),
@@ -2100,6 +2124,77 @@ async def create_database_from_preset(call: Call, args: CreateDatabaseFromPreset
     )
     created = await _reloaded(call, found.id)
     return Outcome(created.data, f"Created the database:\n{created.text}")
+
+
+class CreateSyncedDatabase(Arguments):
+    project_id: Id
+    source_id: Id = Field(description="The source to follow, from list_sources.")
+    item_types: list[str] = Field(
+        min_length=1,
+        max_length=20,
+        description="What becomes a row, such as issue, pull_request, document or event. A type "
+        "the source does not have is answered with those it has.",
+    )
+    title: Title = ""
+    parent_id: Id | None = Field(default=None, description="A page, or null for the root.")
+    language: Language = "en"
+
+
+@tool(
+    "create_synced_database",
+    CreateSyncedDatabase,
+    target="project",
+    writes=True,
+    replay=DATABASE_IDS,
+    description=(
+        "Create a database whose rows are the items a source (GitHub, Jira, Linear, Google "
+        "Drive, a calendar) imports into the project, kept up to date with it. The rows arrive "
+        "within moments and are read only; columns you add are yours to fill."
+    ),
+)
+async def create_synced_database(call: Call, args: CreateSyncedDatabase) -> Outcome:
+    access = await permissions.require_project_access(
+        call.session, call.principal, args.project_id, Role.EDITOR
+    )
+    found = await synced.create(
+        call.session,
+        call.principal,
+        access,
+        SyncedDatabaseCreate(
+            connection_id=args.source_id,
+            item_types=args.item_types,
+            title=args.title,
+            parent_id=args.parent_id,
+        ),
+        language=args.language,
+    )
+    await _audit_write(
+        call, workspace_id=found.page.workspace_id, target_type="database", target_id=found.id
+    )
+    created = await _reloaded(call, found.id)
+    return Outcome(created.data, f"Created the database:\n{created.text}")
+
+
+class StopSyncedDatabase(Arguments):
+    database_id: Id
+
+
+@tool(
+    "stop_synced_database",
+    StopSyncedDatabase,
+    target="database",
+    writes=True,
+    description="Stop a database you can edit from following its source. The rows stay as they "
+    "are and become ordinary rows; it cannot be started again on the same database.",
+)
+async def stop_synced_database(call: Call, args: StopSyncedDatabase) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    await synced.stop(call.session, call.principal, found.id)
+    await _audit_write(
+        call, workspace_id=found.page.workspace_id, target_type="database", target_id=found.id
+    )
+    stopped = await _reloaded(call, found.id)
+    return Outcome(stopped.data, f"The database no longer follows a source:\n{stopped.text}")
 
 
 class UpdateDatabase(Arguments):

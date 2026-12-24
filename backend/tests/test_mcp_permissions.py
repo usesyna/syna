@@ -291,6 +291,8 @@ INTERNAL_TOOLS = {
     "list_project_templates",
     "create_page_from_template",
     "create_database_from_preset",
+    "create_synced_database",
+    "stop_synced_database",
     "list_workspaces",
     "list_projects",
     "list_members",
