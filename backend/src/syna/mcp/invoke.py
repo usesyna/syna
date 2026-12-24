@@ -8,6 +8,7 @@ again before its result leaves (``syna.mcp.authorization``). A refusal of any ki
 :class:`~syna.mcp.tools.ToolError` with a stable code; nothing is raised.
 """
 
+import dataclasses
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -47,6 +48,7 @@ from syna.memory.models import MemoryItem
 from syna.messaging.models import Message
 from syna.pages import dependencies
 from syna.pages import service as pages
+from syna.pages.markdown import directive_problems
 from syna.pages.models import Page
 
 logger = logging.getLogger(__name__)
@@ -134,6 +136,79 @@ def _invalid_arguments(exc: ValidationError, spec: tools.ToolSpec) -> tools.Tool
     )
 
 
+# The names the id of what a tool works on goes by, whichever the tool gives it. A row is a
+# page, and so is a database.
+_SAME_ID = (
+    frozenset({"id", "page_id", "row_id"}),
+    frozenset({"id", "page_id", "database_id"}),
+    frozenset({"id", "whiteboard_id"}),
+    frozenset({"id", "conversation_id", "channel_id"}),
+    frozenset({"id", "message_id"}),
+    frozenset({"id", "thread_id"}),
+    frozenset({"id", "project_id"}),
+    frozenset({"id", "source_id"}),
+    frozenset({"id", "automation_id", "rule_id"}),
+    frozenset({"id", "item_id", "memory_id", "memory_item_id"}),
+)
+_ID_OF_TARGET = {
+    "page": "page_id",
+    "database": "database_id",
+    "database_row": "row_id",
+    "source": "source_id",
+    "automation_rule": "automation_id",
+    "memory_item": "item_id",
+}
+
+
+def _own_names(spec: tools.ToolSpec, arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+    """``arguments`` with the id of what the tool works on under the name the tool gives it,
+    when the caller used another of its usual names. Only for a tool that requires that one
+    id, or takes it as ``id``, and never for a name the tool uses for something else."""
+    fields = spec.arguments.model_fields
+    if "id" in fields:
+        own, names = "id", {_ID_OF_TARGET.get(spec.target, "id")}
+    else:
+        required = [key for key, field in fields.items() if field.is_required()]
+        ids = [key for key in required if key.endswith("_id")]
+        if len(ids) != 1:
+            return arguments
+        own, names = ids[0], {ids[0]}
+    if own in arguments:
+        return arguments
+    others = {name for group in _SAME_ID if names & group for name in group if names != {"id"}}
+    given = [key for key in arguments if key in others and key not in fields]
+    if len(given) != 1:
+        return arguments
+    return {own if key == given[0] else key: value for key, value in arguments.items()}
+
+
+def _writing_problems(args: Any) -> list[str]:
+    """What the Markdown of a call meant and the page does not show, one line each."""
+    written = [("", getattr(args, "markdown", None))]
+    rows = getattr(args, "rows", None)
+    if isinstance(rows, list):
+        written += [
+            (f"row {index}, ", getattr(row, "body", None)) for index, row in enumerate(rows, 1)
+        ]
+    return [
+        f"{where}{problem}"
+        for where, text in written
+        if isinstance(text, str) and ":::" in text
+        for problem in directive_problems(text)
+    ]
+
+
+def _with_problems(outcome: tools.Outcome, problems: list[str]) -> tools.Outcome:
+    if not problems:
+        return outcome
+    return dataclasses.replace(
+        outcome,
+        data={**outcome.data, "warnings": problems},
+        text=f"{outcome.text}\nSaved, but some of the Markdown does not show as meant; fix it "
+        "with another write:\n" + "\n".join(f"- {problem}" for problem in problems),
+    )
+
+
 def _shown(call: tools.Call) -> frozenset[tuple[type, Any]]:
     """The rows read again by id before the result left: content it shows unloaded."""
     shown: set[tuple[type, Any]] = set()
@@ -189,7 +264,7 @@ async def invoke(
     try:
         if spec.replay is not None and principal.token_id is not None:
             key, arguments = idempotency.take_key(arguments)
-        args = spec.arguments.model_validate(arguments or {})
+        args = spec.arguments.model_validate(_own_names(spec, arguments or {}))
     except ValidationError as exc:
         return Invocation(None, _invalid_arguments(exc, spec))
     if getattr(args, "dry_run", False):
@@ -226,6 +301,8 @@ async def invoke(
             if key is not None:
                 replayed = await idempotency.claim(call)
             outcome = replayed or await spec.handler(call, args)
+            if spec.writes:
+                outcome = _with_problems(outcome, _writing_problems(args))
             if after is not None:
                 guides = tuple(await after(call, outcome))
             if snapshot:

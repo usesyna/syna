@@ -148,10 +148,28 @@ def callout_attrs(raw: dict[str, object]) -> dict[str, str]:
 _BLOCK_ATTRIBUTES = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
 _SAFE_SCHEMES = ("http:", "https:", "mailto:")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+_DIRECTIVES = [
+    "paragraph",
+    "toggle",
+    "callout",
+    "columns",
+    "column",
+    "child-pages",
+    "table-of-contents",
+    "breadcrumb",
+    "image",
+    "file",
+    "embed",
+    "bookmark",
+    "button",
+    "tabs",
+    "tab",
+]
 _DIRECTIVE_OPEN = re.compile(
-    r"^(:{3,})[ \t]*(paragraph|toggle|callout|columns|column|child-pages"
-    r"|table-of-contents|breadcrumb|image|file|embed|bookmark|button|tabs|tab)"
-    r"((?:[ \t]+[a-z]+(?:=[\w.+-]+)?)*)[ \t]*$"
+    rf"^(:{{3,}})[ \t]*({'|'.join(sorted(_DIRECTIVES, key=len, reverse=True))})"
+    # The braces and quotes of other dialects are read too; the writer never produces them.
+    r"(?P<options>(?:[ \t]+[a-z]+(?:=(?:[\w.+-]+|\"[\w.+-]*\"|'[\w.+-]*'))?)*[ \t]*"
+    r"|[ \t]*\{[ \t]*(?:[a-z]+(?:=(?:[\w.+-]+|\"[\w.+-]*\"|'[\w.+-]*'))?[ \t]*)*\}[ \t]*)$"
 )
 _DIRECTIVE_CLOSE = re.compile(r"^(:{3,})[ \t]*$")
 _TASK = re.compile(r"^\[([ xX])\](?:\s+|$)")
@@ -250,9 +268,9 @@ def _directive_rule(state: StateBlock, start: int, end: int, silent: bool) -> bo
     if silent:
         return True
     attributes: dict[str, str] = {}
-    for word in opening.group(3).split():
+    for word in opening.group("options").strip(" \t{}").split():
         name, _, value = word.partition("=")
-        attributes[name] = value
+        attributes[name] = value.strip("\"'")
     parent, last_line = state.parentType, state.lineMax
     state.parentType = "container"
     state.lineMax = closing
@@ -785,6 +803,94 @@ def markdown_blocks(
     """The blocks of :func:`markdown_to_page_content`, to combine with others."""
     tokens = _parser(wikilinks).parse(text.replace("\x00", ""))
     return _Converter(link, image).blocks(SyntaxTreeNode(tokens).children)
+
+
+# What the opening line of a directive may carry; the others take nothing.
+_DIRECTIVE_OPTIONS: dict[str, dict[str, tuple[str, ...] | None]] = {
+    "paragraph": {"empty": None},
+    "toggle": {"empty": None},
+    "callout": {
+        "empty": None,
+        "tone": CALLOUT_TONES,
+        "icon": CALLOUT_ICONS,
+        "color": CALLOUT_COLORS,
+    },
+    "column": {"width": None},
+    "tab": {"empty": None},
+    "image": {"width": None, "preview": None, "unnamed": None},
+    "file": {"width": None, "preview": None, "unnamed": None},
+}
+_MAX_PROBLEMS = 10
+
+
+def directive_problems(text: str) -> list[str]:
+    """What an author meant as a directive and the page shows as something else, one plain
+    sentence each with its line: a line of colons that stayed text, an option that was left
+    out, a block that does not hold what it needs. Nothing for text that reads as written."""
+    root = SyntaxTreeNode(_parser(False).parse(text.replace("\x00", "")))
+    found: list[tuple[int, str]] = []
+    for node in root.walk():
+        line = node.map[0] + 1 if node.type != "root" and node.map else 0
+        if node.type == "inline":
+            for offset, written in enumerate(node.content.split("\n")):
+                if written.lstrip().startswith(":::"):
+                    found.append((line + offset, _unread_directive(written.strip())))
+        elif node.type == "directive":
+            found += [(line, problem) for problem in _directive_faults(node)]
+    problems = [f"line {line}: {problem}" for line, problem in sorted(found)]
+    if len(problems) > _MAX_PROBLEMS:
+        more = len(problems) - _MAX_PROBLEMS
+        problems = [*problems[:_MAX_PROBLEMS], f"and {more} more like these"]
+    return problems
+
+
+def _unread_directive(written: str) -> str:
+    """Why a line that opens or closes a directive stayed text."""
+    shown = written if len(written) <= 80 else f"{written[:80]}…"
+    if _DIRECTIVE_CLOSE.match(written):
+        return f"{shown!r} closes no block and stays as text"
+    if _DIRECTIVE_OPEN.match(written):
+        return (
+            f"{shown!r} stays as text: its block is never closed. Close it with a line of at "
+            "least as many colons, alone on the line"
+        )
+    name = re.match(r":{3,}[ \t]*([\w-]*)", written)
+    word = name.group(1) if name else ""
+    if word in _DIRECTIVES:
+        known = ", ".join(_DIRECTIVE_OPTIONS.get(word, {})) or "none"
+        return (
+            f"{shown!r} stays as text: options are written name=value, without "
+            f"spaces in them, and the text goes on the next line. Options of {word}: {known}"
+        )
+    return f"{shown!r} stays as text: there is no such block. Blocks: {', '.join(_DIRECTIVES)}"
+
+
+def _directive_faults(node: SyntaxTreeNode) -> list[str]:
+    name, attributes = node.meta["name"], node.meta["attributes"]
+    options = _DIRECTIVE_OPTIONS.get(name, {})
+    faults = []
+    for key, value in attributes.items():
+        if key not in options:
+            known = ", ".join(options) or "none"
+            faults.append(f":::{name} has no option {key}, left out. Its options: {known}")
+        elif (allowed := options[key]) is not None and value not in allowed:
+            faults.append(
+                f":::{name} {key}={value} is not known, left out. {key} is one of: "
+                f"{', '.join(allowed)}"
+            )
+    held = node.children
+    if name == "columns" and (
+        len(held) < 2 or not all(_is_directive(child, "column") for child in held)
+    ):
+        faults.append(
+            "::::columns needs two or more :::column blocks and nothing else: its blocks were "
+            "written one after the other"
+        )
+    if name == TABS and not (held and all(_is_directive(child, TAB) for child in held)):
+        faults.append(
+            "::::tabs holds only :::tab blocks: its blocks were written one after the other"
+        )
+    return faults
 
 
 def markdown_to_page_content(
