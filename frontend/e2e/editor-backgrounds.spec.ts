@@ -86,12 +86,13 @@ test('block backgrounds stay within the text column and the handles follow the h
 
       if (level) {
         await expect(block.getByRole('heading', { level })).toHaveText(text)
-        await line.hover()
         const lineHeight = await line.evaluate((element) =>
           parseFloat(getComputedStyle(element).lineHeight),
         )
         await expect
           .poll(async () => {
+            // A pointer keeps moving: one move alone can be lost while the page settles.
+            await line.hover()
             const handle = await menu.boundingBox()
             return handle
               ? Math.abs(handle.y + handle.height / 2 - ink.y - lineHeight / 2)
