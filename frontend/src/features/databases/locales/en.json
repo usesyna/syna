@@ -1264,5 +1264,33 @@
     "group_one": "{{count}} row here",
     "group_other": "{{count}} rows here",
     "chosen": "Rows of this pin"
+  },
+  "synced": {
+    "from": "Synced from {{source}}: {{types}}.",
+    "at": "Updated {{when}}.",
+    "first": "The first rows are on their way.",
+    "full": "Only the latest 5,000 are kept.",
+    "stop": "Stop syncing",
+    "stopTitle": "Stop syncing this database?",
+    "stopHelp": "The rows stay as they are and become ordinary rows that people can change. Syncing cannot be started again on this database.",
+    "stopFailed": "Syncing couldn't be stopped",
+    "problem": {
+      "access": "Paused: the person who set it up can no longer edit this database.",
+      "moved": "Paused: the database was moved to another project.",
+      "removed": "Paused: the source was removed."
+    },
+    "types": {
+      "issue": "Issues",
+      "pull_request": "Pull requests",
+      "release": "Releases",
+      "comment": "Comments",
+      "message": "Messages",
+      "document": "Documents",
+      "page": "Pages",
+      "file": "Files",
+      "email": "Emails",
+      "event": "Events",
+      "transcript": "Transcripts"
+    }
   }
 }

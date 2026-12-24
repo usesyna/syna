@@ -37,6 +37,12 @@ export function useDatabaseContext(): DatabaseContextValue {
   return value
 }
 
+/** Whether rows are added and trashed here: those of a synced database follow their source. */
+export function useCanAddRows(): boolean {
+  const { canEdit, database } = useDatabaseContext()
+  return canEdit && !database.source
+}
+
 /** Whether the settings of the view shown (filters, sorts, layout, columns) can be saved. */
 export function useCanEditView(): boolean {
   const { canEdit, canEditView } = useDatabaseContext()

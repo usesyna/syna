@@ -4,6 +4,7 @@ import { RowNavigationContext, useViewRowOrder } from '../row/navigation'
 import { Sections } from './Sections'
 
 vi.mock('../context', () => ({
+  useCanAddRows: () => false,
   useDatabaseContext: () => ({
     database: { id: 'db', properties: [{ id: 'stage', type: 'select', config: { options: [] } }] },
     me: { id: 'me' },

@@ -104,7 +104,17 @@
     "referenceHelp": "Checklist items reset. Person mentions, embedded content and attachments are left out. Citations stay within the project and must be readable at the new page’s level.",
     "saved": "Template saved",
     "saveFailed": "Could not save the template. Try again.",
-    "saveAction": "Save template"
+    "saveAction": "Save template",
+    "syncedDatabase": "From a source",
+    "createSynced": "Create synced database",
+    "synced": {
+      "help": "The rows come from a connected source, such as the issues of GitHub or Jira, the files of Google Drive or the events of a calendar, and stay up to date. You can add columns of your own next to them.",
+      "none": "No source brings anything into this project yet.",
+      "open": "Open the sources",
+      "source": "Source",
+      "choose": "Choose a source",
+      "types": "What becomes a row"
+    }
   },
   "untitled": "Untitled",
   "create": {

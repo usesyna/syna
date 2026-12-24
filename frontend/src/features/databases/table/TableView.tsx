@@ -74,7 +74,7 @@ import {
 import { useVirtualRows } from '../components/useVirtualRows'
 import { TypeIcon, tintOf } from '../components/look'
 import { useAnnounce } from '../components/Announcer'
-import { useCanEditView, useDatabaseContext } from '../context'
+import { useCanAddRows, useCanEditView, useDatabaseContext } from '../context'
 import { valuesForFilter, quickFilter } from '../model/filters'
 import { inRange, keyAction, pasteTargets } from '../model/grid'
 import {
@@ -223,6 +223,7 @@ export function TableView({
   const { database, canEdit, actions, cells, me, learnUsers, shownIn } = context
   // Widths and the order of columns are settings of the view shown.
   const canEditView = useCanEditView()
+  const canAddRows = useCanAddRows()
   const controls = useViewControls()
   const { config, visible, spec, saved } = controls
   const announce = useAnnounce()
@@ -1047,7 +1048,7 @@ export function TableView({
         break
       case 'addRow':
         event.preventDefault()
-        if (canEdit) void addRow()
+        if (canAddRows) void addRow()
         break
       case 'selectAll':
         event.preventDefault()
@@ -1825,7 +1826,7 @@ export function TableView({
                 cells={cells}
               />
             ) : null}
-            {!loading && !grouped && canEdit ? (
+            {!loading && !grouped && canAddRows ? (
               <button
                 type="button"
                 onClick={() => void addRow()}
@@ -1855,7 +1856,7 @@ export function TableView({
               <p className="sticky left-0 px-3 py-6 text-sm text-fg-subtle">
                 {spec.filter || spec.search
                   ? t('empty.filtered')
-                  : canEdit
+                  : canAddRows
                     ? t('empty.table')
                     : t('empty.tableReader')}
               </p>
@@ -1889,7 +1890,7 @@ export function TableView({
                   <Maximize2 aria-hidden />
                   {t('rows.openPage')}
                 </ContextMenuPrimitive.Item>
-                {canEdit && nestBy ? (
+                {canAddRows && nestBy ? (
                   <ContextMenuPrimitive.Item
                     className={menuItemClasses}
                     onSelect={() => {
@@ -1936,7 +1937,7 @@ export function TableView({
                     ) : null}
                   </>
                 ) : null}
-                {canEdit ? (
+                {canAddRows ? (
                   <>
                     <ContextMenuPrimitive.Separator className={menuSeparatorClasses} />
                     <ContextMenuPrimitive.Item

@@ -1,10 +1,17 @@
 import type { Schemas } from '@/api/client'
 
-export type Database = Omit<Schemas['DatabaseOut'], 'properties' | 'deleted_properties'> & {
+export type Database = Omit<
+  Schemas['DatabaseOut'],
+  'properties' | 'deleted_properties' | 'source'
+> & {
+  /** What a synced database follows. */
+  source?: Schemas['DatabaseSourceOut'] | null
   properties: Property[]
   deleted_properties: Property[]
 }
-export type Property = Omit<Schemas['DatabasePropertyOut'], 'on_page'> & {
+export type Property = Omit<Schemas['DatabasePropertyOut'], 'on_page' | 'synced'> & {
+  /** Filled from the source the database follows, and read-only. */
+  synced?: boolean
   /** When the page of a row shows it; automatic when missing. */
   on_page?: Schemas['DatabasePropertyOut']['on_page']
 }
@@ -384,8 +391,9 @@ export const PICKABLE_TYPES: PropertyType[] = [
   'unique_id',
 ]
 
-export function isEditable(prop: Pick<Property, 'type'>): boolean {
-  return EDITABLE_TYPES.has(prop.type)
+/** Whether people write its values: not those computed, nor those filled from a source. */
+export function isEditable(prop: Pick<Property, 'type'> & { synced?: boolean }): boolean {
+  return !prop.synced && EDITABLE_TYPES.has(prop.type)
 }
 
 export function optionsOf(prop: Pick<Property, 'config'> | undefined): SelectOption[] {

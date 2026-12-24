@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useAnnounce } from '../components/Announcer'
-import { useCanEditView, useDatabaseContext } from '../context'
+import { useCanAddRows, useCanEditView, useDatabaseContext } from '../context'
 import {
   addDays,
   addMonths,
@@ -37,7 +37,8 @@ const MONTH_LANES = 3
 export function CalendarView() {
   const { t, i18n } = useTranslation('databases')
   const locale = i18n.language
-  const { canEdit, actions, openRow } = useDatabaseContext()
+  const { actions, openRow } = useDatabaseContext()
+  const canAddRows = useCanAddRows()
   const canEditView = useCanEditView()
   const { saveConfig, saved } = useViewControls()
   const announce = useAnnounce()
@@ -278,7 +279,7 @@ export function CalendarView() {
                       {item.row.title || t('untitled')}
                     </button>
                   ))}
-                  {canEdit && prop.type === 'date' ? (
+                  {canAddRows && prop.type === 'date' ? (
                     <button
                       type="button"
                       onClick={() => void create(day)}
@@ -339,7 +340,7 @@ export function CalendarView() {
                         aria-label={new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(
                           day,
                         )}
-                        onDoubleClick={() => canEdit && void create(day)}
+                        onDoubleClick={() => canAddRows && void create(day)}
                         className={cn(
                           'group/day relative border-r border-border px-1.5 pt-1 last:border-r-0',
                           outside && 'bg-subtle/60',
@@ -360,7 +361,7 @@ export function CalendarView() {
                           >
                             {day.getDate()}
                           </span>
-                          {canEdit && prop.type === 'date' ? (
+                          {canAddRows && prop.type === 'date' ? (
                             <button
                               type="button"
                               aria-label={t('calendar.addOn', {

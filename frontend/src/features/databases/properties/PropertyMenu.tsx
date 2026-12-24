@@ -151,7 +151,7 @@ export function PropertyMenu({
           {t('property.aggregate')}
         </DropdownMenuItem>
       ) : null}
-      {canEdit && !isTitle && CONVERTIBLE.includes(prop.type) ? (
+      {canEdit && !isTitle && !prop.synced && CONVERTIBLE.includes(prop.type) ? (
         <MenuPrimitive.Sub>
           <MenuPrimitive.SubTrigger className={cn(menuItemClasses, 'data-[state=open]:bg-muted')}>
             <Repeat aria-hidden />

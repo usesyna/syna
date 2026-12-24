@@ -104,7 +104,17 @@
     "referenceHelp": "Le caselle spuntate tornano vuote. Menzioni di persone, contenuti incorporati e allegati restano fuori. Le citazioni restano nel progetto e devono essere leggibili al livello della nuova pagina.",
     "saved": "Modello salvato",
     "saveFailed": "Impossibile salvare il modello. Riprova.",
-    "saveAction": "Salva il modello"
+    "saveAction": "Salva il modello",
+    "syncedDatabase": "Da una fonte",
+    "createSynced": "Crea database sincronizzato",
+    "synced": {
+      "help": "Le righe arrivano da una fonte collegata, come le issue di GitHub o Jira, i file di Google Drive o gli eventi di un calendario, e restano aggiornate. Accanto puoi aggiungere le tue colonne.",
+      "none": "Nessuna fonte porta ancora qualcosa in questo progetto.",
+      "open": "Apri le fonti",
+      "source": "Fonte",
+      "choose": "Scegli una fonte",
+      "types": "Cosa diventa una riga"
+    }
   },
   "untitled": "Senza titolo",
   "create": {

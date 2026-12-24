@@ -33,7 +33,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover
 import { cn } from '@/lib/cn'
 import { useSearchParams } from 'react-router'
 import { TypeIcon } from '../components/look'
-import { useCanEditView, useDatabaseContext } from '../context'
+import { useCanAddRows, useCanEditView, useDatabaseContext } from '../context'
 import { countLeaves } from '../model/filters'
 import {
   DATE_TYPES,
@@ -73,7 +73,7 @@ export function Toolbar({
   chartSettings?: { open: boolean; onToggle: () => void }
 } = {}) {
   const { t } = useTranslation('databases')
-  const { canEdit } = useDatabaseContext()
+  const canAddRows = useCanAddRows()
   const canEditView = useCanEditView()
   const controls = useViewControls()
   const { config, view } = controls
@@ -159,7 +159,7 @@ export function Toolbar({
       )}
       <SettingsMenu />
       <span className="flex-1" />
-      {canEdit && view.layout !== 'chart' ? (
+      {canAddRows && view.layout !== 'chart' ? (
         <div className="flex items-center">
           <Button
             size="sm"

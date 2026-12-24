@@ -68,6 +68,11 @@ export function databaseQueryOptions(databaseId: string, { prefetch = false } = 
         }),
       ),
     staleTime: 15_000,
+    // The first rows of a synced database arrive in the background.
+    refetchInterval: ({ state }) => {
+      const source = state.data?.source
+      return source && !source.synced_at && !source.problem ? 2_000 : false
+    },
   })
 }
 

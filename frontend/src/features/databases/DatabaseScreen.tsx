@@ -51,6 +51,7 @@ import { useDatabaseRules } from './automation/api'
 import { AutomationPreviewContext, EMPTY_AUTOMATION_PREVIEW } from './automation/preview'
 import type { PreviewRow } from './automation/rules'
 import { Announcer } from './components/Announcer'
+import { SyncedSource } from './components/SyncedSource'
 import { DatabaseContext, databaseUndoScope, useDatabaseContext } from './context'
 import type { DatabaseContextValue } from './context'
 import { defaultLeaf, filterNeedsRepair } from './model/filters'
@@ -885,6 +886,7 @@ function Header({
           {database.description}
         </p>
       ) : null}
+      <SyncedSource database={database} canEdit={canEdit} />
       {database.restricted_by ? (
         <p className="mt-2 flex items-center gap-1.5 text-xs text-fg-subtle">
           <Lock aria-hidden className="size-3.5 shrink-0" />

@@ -31,7 +31,7 @@ import { flattenRows, relocateRow, useRows } from '../api'
 import { useAnnounce } from '../components/Announcer'
 import { GroupLabel, groupName } from '../components/GroupLabel'
 import { RowCard } from '../components/RowCard'
-import { useCanEditView, useDatabaseContext } from '../context'
+import { useCanAddRows, useCanEditView, useDatabaseContext } from '../context'
 import { ListView } from '../list/ListView'
 import { BOARD_COLUMN_WIDTHS } from '../model/layout'
 import { datesByOf, groupValue, newRowInGroup } from '../model/groups'
@@ -191,13 +191,15 @@ function Board({
   orderFrom?: number
 }) {
   const { t } = useTranslation('databases')
-  const { database, canEdit, actions, cells, openRow } = useDatabaseContext()
+  const { database, canEdit: canEditRows, actions, cells, openRow } = useDatabaseContext()
   const canEditView = useCanEditView()
   const controls = useViewControls()
   const { config, spec, saved } = controls
   const queryClient = useQueryClient()
   const announce = useAnnounce()
   const groupProp = database.properties.find((prop) => prop.id === config.group_by)
+  // A card moves by changing its group, which a synced column does not allow.
+  const canEdit = canEditRows && !groupProp?.synced
   const usable = groupProp && GROUPABLE_TYPES.has(groupProp.type)
   const canArrangeGroups =
     canEditView && (groupProp?.type !== 'relation' || config.group_by === saved.group_by)
@@ -711,7 +713,16 @@ const BoardColumn = memo(function BoardColumn({
   onHide,
 }: ColumnProps) {
   const { t } = useTranslation('databases')
-  const { database, canEdit, actions, cells, learnUsers, openRow } = useDatabaseContext()
+  const {
+    database,
+    canEdit: canEditRows,
+    actions,
+    cells,
+    learnUsers,
+    openRow,
+  } = useDatabaseContext()
+  const canAddRows = useCanAddRows()
+  const canEdit = canEditRows && !groupProp.synced
   const canEditView = useCanEditView()
   const { spec, config } = useViewControls()
   const name = groupName(groupProp, group, cells, t, config.group_dates_by)
@@ -796,7 +807,7 @@ const BoardColumn = memo(function BoardColumn({
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
-        {canEdit ? (
+        {canAddRows ? (
           <IconButton
             size="xs"
             label={t('board.addIn', { name })}
@@ -870,7 +881,7 @@ const BoardColumn = memo(function BoardColumn({
           {t('rows.loadMore', { count: Math.min(PAGE, group.count - rows.length) })}
         </Button>
       ) : null}
-      {canEdit ? (
+      {canAddRows ? (
         <Button
           size="sm"
           variant="ghost"

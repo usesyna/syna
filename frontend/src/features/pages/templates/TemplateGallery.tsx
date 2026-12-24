@@ -7,6 +7,7 @@ import {
   Files,
   FileText,
   Layers,
+  RefreshCw,
   Signpost,
   Table2,
   Target,
@@ -40,8 +41,11 @@ import { automationKeys } from '@/features/automations/api'
 import { invalidatePages, pageKeys } from '@/features/pages/api'
 import { pagePaths } from '@/features/pages/paths'
 import { canEditIn } from '@/features/pages/roles'
+import { sourcePaths } from '@/features/sources/paths'
 import { cn } from '@/lib/cn'
 import { DatabasePresetPreview } from './DatabasePresetPreview'
+import { SyncedSourceChoice } from './SyncedSourceChoice'
+import type { SyncedChoice } from './SyncedSourceChoice'
 import type { GalleryKind, GalleryParent } from './galleryContext'
 import { pageTemplateKey } from './keys'
 
@@ -89,6 +93,7 @@ export function TemplateGallery({
   const [destination, setDestination] = useState(request.parent ? 'parent' : source.id)
   const [blankDestination, setBlankDestination] = useState(destination)
   const [examples, setExamples] = useState(false)
+  const [followed, setFollowed] = useState<SyncedChoice | null>(null)
   const whereId = useId()
   const projects = useProjects(workspace.id)
   const levels = useLevels(workspace.id)
@@ -123,8 +128,9 @@ export function TemplateGallery({
   const template = isBlankPage
     ? undefined
     : (filtered.find((item) => item.id === selection) ?? filtered[0])
+  const isSynced = isDatabase && selection === 'synced'
   const preset =
-    selection === 'blank'
+    selection === 'blank' || isSynced
       ? undefined
       : (presets.data?.find((item) => item.id === selection) ?? presets.data?.[0])
   const destinations = (projects.data ?? [source]).filter(canEditIn)
@@ -163,19 +169,26 @@ export function TemplateGallery({
       const params = { path: { project_id: target.project.id } }
       const parent_id = target.parent?.id ?? null
       if (isDatabase) {
-        const page = preset
+        const page = isSynced
           ? await unwrap(
-              api.POST('/api/v1/projects/{project_id}/databases/from-preset', {
-                params,
-                body: { preset: preset.id, parent_id, language, example_rows: examples },
+              api.POST('/api/v1/projects/{project_id}/databases/synced', {
+                params: { ...params, query: { language } },
+                body: { ...followed!, parent_id },
               }),
             )
-          : await unwrap(
-              api.POST('/api/v1/projects/{project_id}/databases', {
-                params,
-                body: { title: '', parent_id },
-              }),
-            )
+          : preset
+            ? await unwrap(
+                api.POST('/api/v1/projects/{project_id}/databases/from-preset', {
+                  params,
+                  body: { preset: preset.id, parent_id, language, example_rows: examples },
+                }),
+              )
+            : await unwrap(
+                api.POST('/api/v1/projects/{project_id}/databases', {
+                  params,
+                  body: { title: '', parent_id },
+                }),
+              )
         if (preset) void client.invalidateQueries({ queryKey: automationKeys.all })
         client.setQueryData(databaseKeys.detail(page.id), page)
         if (parent_id) void invalidateSubpageValues(client)
@@ -205,11 +218,16 @@ export function TemplateGallery({
     },
   })
   const primary = isDatabase
-    ? preset
-      ? t('templates.createPreset', { name: preset.name })
-      : t('templates.createBlankDatabase')
+    ? isSynced
+      ? t('templates.createSynced')
+      : preset
+        ? t('templates.createPreset', { name: preset.name })
+        : t('templates.createBlankDatabase')
     : t(isBlankPage ? 'templates.createBlankPage' : 'templates.use')
-  const canCreate = where && (isBlankPage || (query.isSuccess && (isDatabase || template)))
+  const canCreate =
+    where &&
+    (isBlankPage || (query.isSuccess && (isDatabase || template))) &&
+    (!isSynced || followed)
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (canCreate && !create.isPending) create.mutate()
@@ -280,8 +298,27 @@ export function TemplateGallery({
                     <Table2 aria-hidden className={iconSm} />
                     {t('templates.blankDatabase')}
                   </button>
+                  <button
+                    type="button"
+                    className={cn(picker, 'w-auto shrink-0 md:w-full')}
+                    aria-pressed={isSynced}
+                    onClick={() => {
+                      setSelection('synced')
+                      create.reset()
+                    }}
+                  >
+                    <RefreshCw aria-hidden className={iconSm} />
+                    {t('templates.syncedDatabase')}
+                  </button>
                 </nav>
-                {preset ? (
+                {isSynced && where ? (
+                  <SyncedSourceChoice
+                    key={where.project.id}
+                    projectId={where.project.id}
+                    sourcesPath={sourcePaths.catalogue(workspace.slug, where.project.slug)}
+                    onChange={setFollowed}
+                  />
+                ) : preset ? (
                   <DatabasePresetPreview
                     preset={preset}
                     examples={examples}

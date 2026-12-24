@@ -1264,5 +1264,33 @@
     "group_one": "{{count}} riga qui",
     "group_other": "{{count}} righe qui",
     "chosen": "Righe di questo segnaposto"
+  },
+  "synced": {
+    "from": "Sincronizzato da {{source}}: {{types}}.",
+    "at": "Aggiornato {{when}}.",
+    "first": "Le prime righe stanno arrivando.",
+    "full": "Restano solo le ultime 5.000.",
+    "stop": "Interrompi",
+    "stopTitle": "Interrompere la sincronizzazione?",
+    "stopHelp": "Le righe restano come sono e diventano righe normali, che le persone possono modificare. Su questo database la sincronizzazione non si può riattivare.",
+    "stopFailed": "Non è stato possibile interrompere la sincronizzazione",
+    "problem": {
+      "access": "In pausa: chi l'ha impostato non può più modificare questo database.",
+      "moved": "In pausa: il database è stato spostato in un altro progetto.",
+      "removed": "In pausa: la fonte è stata rimossa."
+    },
+    "types": {
+      "issue": "Issue",
+      "pull_request": "Pull request",
+      "release": "Release",
+      "comment": "Commenti",
+      "message": "Messaggi",
+      "document": "Documenti",
+      "page": "Pagine",
+      "file": "File",
+      "email": "Email",
+      "event": "Eventi",
+      "transcript": "Trascrizioni"
+    }
   }
 }

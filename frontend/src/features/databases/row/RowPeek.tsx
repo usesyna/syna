@@ -194,16 +194,18 @@ export default function RowPeek({
             <DropdownMenuContent align="end">
               <PageDisplayMenu page={page.data} projectName={project?.name} showWidth={false} />
               <DropdownMenuSeparator />
-              <DropdownMenuItem
-                icon={<Copy aria-hidden />}
-                onSelect={() =>
-                  void actions.duplicateRow(row.data!).then((copy) => {
-                    if (copy) openRow(copy)
-                  })
-                }
-              >
-                {t('rows.duplicate')}
-              </DropdownMenuItem>
+              {!database.source ? (
+                <DropdownMenuItem
+                  icon={<Copy aria-hidden />}
+                  onSelect={() =>
+                    void actions.duplicateRow(row.data!).then((copy) => {
+                      if (copy) openRow(copy)
+                    })
+                  }
+                >
+                  {t('rows.duplicate')}
+                </DropdownMenuItem>
+              ) : null}
               <SaveAsTemplateItem
                 rowId={row.data.id}
                 databaseId={row.data.database_id}
@@ -213,17 +215,21 @@ export default function RowPeek({
                 rowId={row.data.id}
                 onOpen={() => setTimeout(() => setCarrying(true))}
               />
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                danger
-                icon={<Trash2 aria-hidden />}
-                onSelect={() => {
-                  onClose()
-                  void actions.trashRows([row.data!])
-                }}
-              >
-                {t('rows.trash')}
-              </DropdownMenuItem>
+              {!database.source ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    danger
+                    icon={<Trash2 aria-hidden />}
+                    onSelect={() => {
+                      onClose()
+                      void actions.trashRows([row.data!])
+                    }}
+                  >
+                    {t('rows.trash')}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
@@ -320,7 +326,7 @@ export default function RowPeek({
                 ) : null}
                 <TitleField
                   page={page.data}
-                  editable={editable}
+                  editable={editable && !database.source}
                   onEnter={requestFocus}
                   onPendingChange={setTitlePending}
                   className={

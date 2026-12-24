@@ -18,7 +18,7 @@ import {
   RelationEditor,
 } from '../components/editors'
 import { TypeIcon } from '../components/look'
-import { useDatabaseContext } from '../context'
+import { useCanAddRows, useDatabaseContext } from '../context'
 import type { Property, Row } from '../model/types'
 import { MAX_MERGE, MergeDialog } from './MergeDialog'
 
@@ -43,10 +43,11 @@ const BULK_TYPES = new Set([
 export function SelectionBar({ rows, onClear }: { rows: Row[]; onClear: () => void }) {
   const { t } = useTranslation('databases')
   const { database, actions } = useDatabaseContext()
+  const canTrash = useCanAddRows()
   const [prop, setProp] = useState<Property | null>(null)
   const [value, setValue] = useState<unknown>(null)
   const [merging, setMerging] = useState(false)
-  const editable = database.properties.filter((item) => BULK_TYPES.has(item.type))
+  const editable = database.properties.filter((item) => BULK_TYPES.has(item.type) && !item.synced)
 
   function apply(display: unknown) {
     if (!prop) return
@@ -114,23 +115,25 @@ export function SelectionBar({ rows, onClear }: { rows: Row[]; onClear: () => vo
           ) : null}
         </PopoverContent>
       </Popover>
-      {rows.length > 1 && rows.length <= MAX_MERGE ? (
+      {canTrash && rows.length > 1 && rows.length <= MAX_MERGE ? (
         <Button size="sm" variant="ghost" onClick={() => setMerging(true)}>
           <Merge aria-hidden className="size-3.5" />
           {t('merge.action')}
         </Button>
       ) : null}
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={() => {
-          void actions.trashRows(rows)
-          onClear()
-        }}
-      >
-        <Trash2 aria-hidden className="size-3.5" />
-        {t('rows.trash')}
-      </Button>
+      {canTrash ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            void actions.trashRows(rows)
+            onClear()
+          }}
+        >
+          <Trash2 aria-hidden className="size-3.5" />
+          {t('rows.trash')}
+        </Button>
+      ) : null}
       <IconButton label={t('rows.clearSelection')} icon={<X aria-hidden />} onClick={onClear} />
       {merging ? (
         <MergeDialog rows={rows} onClose={() => setMerging(false)} onMerged={onClear} />

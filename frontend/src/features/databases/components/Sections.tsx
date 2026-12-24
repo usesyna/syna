@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useRows } from '../api'
-import { useDatabaseContext } from '../context'
+import { useCanAddRows, useDatabaseContext } from '../context'
 import type { GroupKey, Property, QueryGroup, Row } from '../model/types'
 import { newRowInGroup } from '../model/groups'
 import { orderGroups } from '../model/viewState'
@@ -188,7 +188,8 @@ function Section({
 }) {
   const { t } = useTranslation('databases')
   const { key: groupKey, count } = group
-  const { database, canEdit, learnUsers } = useDatabaseContext()
+  const { database, learnUsers } = useDatabaseContext()
+  const canAddRows = useCanAddRows()
   const { spec, config } = useViewControls()
   const newRow = useNewRow()
   const reveal = useContext(RevealRowContext)
@@ -237,7 +238,7 @@ function Section({
           <GroupLabel prop={groupProp} group={group} />
           <span className="text-xs font-medium text-fg-subtle tabular-nums">{count}</span>
         </button>
-        {canEdit ? (
+        {canAddRows ? (
           <button
             type="button"
             aria-label={t('rows.newIn')}
