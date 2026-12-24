@@ -77,7 +77,8 @@ async function upload(file: typeof vault, source: 'Notion' | 'Obsidian') {
 
 test('the project page leads to the import, and each source explains how to export', async () => {
   await page.goto(projectPath)
-  await page.getByRole('link', { name: 'Import', exact: true }).click()
+  await page.getByRole('main').getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Import…', exact: true }).click()
   await expect(page).toHaveURL(/\/import$/)
   await expect(
     page.getByRole('heading', { name: 'Import from Notion or Obsidian', level: 1 }),
