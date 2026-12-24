@@ -193,18 +193,6 @@ function InviteForm({
             </div>
           </fieldset>
         ) : null}
-        {chosenClearance !== null && projects.isSuccess ? (
-          <AccessSummary
-            role={role}
-            clearanceRank={chosenClearance}
-            levels={levels.data ?? []}
-            projects={projects.data.map((project) => ({
-              // Out of the lists, yet still read and found in search.
-              name: project.archived ? t('summary.archived', { name: project.name }) : project.name,
-              role: sees(project) ? role : null,
-            }))}
-          />
-        ) : null}
         <details>
           <summary className="cursor-pointer text-sm font-semibold text-fg-muted">
             {t('dialog.advanced')}
@@ -229,6 +217,21 @@ function InviteForm({
           </div>
         </details>
       </DialogBody>
+      {chosenClearance !== null && projects.isSuccess ? (
+        // Always in sight, also while the choices above scroll.
+        <div className="px-5 pb-3">
+          <AccessSummary
+            role={role}
+            clearanceRank={chosenClearance}
+            levels={levels.data ?? []}
+            projects={projects.data.map((project) => ({
+              // Out of the lists, yet still read and found in search.
+              name: project.archived ? t('summary.archived', { name: project.name }) : project.name,
+              role: sees(project) ? role : null,
+            }))}
+          />
+        </div>
+      ) : null}
       <DialogFooter>
         <DialogClose asChild>
           <Button>{t('dialog.cancel')}</Button>
