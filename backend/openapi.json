@@ -29679,6 +29679,12 @@
       },
       "PageTemplateOut": {
         "properties": {
+          "can_manage": {
+            "default": false,
+            "description": "Whether the caller may rename or delete it.",
+            "title": "Can Manage",
+            "type": "boolean"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -29716,6 +29722,7 @@
                 "type": "null"
               }
             ],
+            "description": "The only project it can be used in; null for every project of the workspace.",
             "title": "Project Id"
           },
           "scope": {
@@ -29734,6 +29741,7 @@
           "description",
           "scope",
           "project_id",
+          "can_manage",
           "level_rank",
           "preview"
         ],
@@ -31438,6 +31446,28 @@
         "title": "ProjectFilePage",
         "type": "object"
       },
+      "ProjectHome": {
+        "properties": {
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page the project opens on, or null for its overview.",
+            "title": "Page Id"
+          }
+        },
+        "required": [
+          "page_id"
+        ],
+        "title": "ProjectHome",
+        "type": "object"
+      },
       "ProjectMemberAdd": {
         "properties": {
           "role": {
@@ -31711,6 +31741,12 @@
       },
       "ProjectOut": {
         "properties": {
+          "archived": {
+            "default": false,
+            "description": "Put away: left out of the sidebar and the lists, still readable and found by search.",
+            "title": "Archived",
+            "type": "boolean"
+          },
           "default_level_rank": {
             "title": "Default Level Rank",
             "type": "integer"
@@ -31792,6 +31828,7 @@
           "verification_days",
           "verification_reset_on_edit",
           "is_default",
+          "archived",
           "page_display",
           "role"
         ],
@@ -32333,6 +32370,18 @@
       "ProjectUpdate": {
         "description": "Only the fields present in the body change. A null icon removes it.",
         "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Not for the default project, which receives new captures.",
+            "title": "Archived"
+          },
           "confirm_widening": {
             "description": "Required to change the visibility from `private` to `workspace`: it gives every member of the workspace access. Preview it first with `dry_run`.",
             "title": "Confirm Widening",
@@ -32450,6 +32499,12 @@
             "title": "Applied",
             "type": "boolean"
           },
+          "archived": {
+            "default": false,
+            "description": "Put away: left out of the sidebar and the lists, still readable and found by search.",
+            "title": "Archived",
+            "type": "boolean"
+          },
           "default_level_rank": {
             "title": "Default Level Rank",
             "type": "integer"
@@ -32542,6 +32597,7 @@
           "verification_days",
           "verification_reset_on_edit",
           "is_default",
+          "archived",
           "page_display",
           "role",
           "applied",
@@ -46892,6 +46948,38 @@
           "last_seen_at"
         ],
         "title": "UnroutedItemOut",
+        "type": "object"
+      },
+      "UpdatePageTemplate": {
+        "description": "Only the fields present in the body change.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "UpdatePageTemplate",
         "type": "object"
       },
       "UpdateProjectTemplate": {
@@ -79256,7 +79344,7 @@
     },
     "/api/v1/me/projects": {
       "get": {
-        "description": "Reachable projects, with review and source indicators computed under the caller's access.",
+        "description": "Reachable projects, with review and source indicators computed under the caller's\naccess. The archived ones are listed apart, with ``archived``.",
         "operationId": "project_directory",
         "parameters": [
           {
@@ -79368,6 +79456,16 @@
             "schema": {
               "default": false,
               "title": "Writable",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archived",
               "type": "boolean"
             }
           },
@@ -86316,6 +86414,164 @@
         "summary": "Deny Oauth Request",
         "tags": [
           "oauth"
+        ]
+      }
+    },
+    "/api/v1/page-templates/{template_id}": {
+      "delete": {
+        "description": "Delete a saved template for good. The pages made from it stay.",
+        "operationId": "delete_page_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Delete Page Template",
+        "tags": [
+          "page templates"
+        ]
+      },
+      "patch": {
+        "description": "Rename or describe a saved template (who made it, or an admin of its project).",
+        "operationId": "update_page_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePageTemplate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Page Template",
+        "tags": [
+          "page templates"
         ]
       }
     },
@@ -93552,6 +93808,188 @@
         "summary": "List Project Stale Pages",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/home": {
+      "get": {
+        "description": "The page the project opens on, when one is chosen and the caller can read it.",
+        "operationId": "get_project_home",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectHome"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Project Home",
+        "tags": [
+          "pages"
+        ]
+      },
+      "put": {
+        "description": "Open the project on one of its pages, or on its overview again with null.",
+        "operationId": "choose_project_home",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectHome"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectHome"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Choose Project Home",
+        "tags": [
+          "pages"
         ]
       }
     },

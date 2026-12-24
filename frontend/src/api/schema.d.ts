@@ -6093,7 +6093,8 @@ export interface paths {
     }
     /**
      * Project Directory
-     * @description Reachable projects, with review and source indicators computed under the caller's access.
+     * @description Reachable projects, with review and source indicators computed under the caller's
+     *     access. The archived ones are listed apart, with ``archived``.
      */
     get: operations['project_directory']
     put?: never
@@ -7443,6 +7444,30 @@ export interface paths {
     options?: never
     head?: never
     patch?: never
+    trace?: never
+  }
+  '/api/v1/page-templates/{template_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Delete Page Template
+     * @description Delete a saved template for good. The pages made from it stay.
+     */
+    delete: operations['delete_page_template']
+    options?: never
+    head?: never
+    /**
+     * Update Page Template
+     * @description Rename or describe a saved template (who made it, or an admin of its project).
+     */
+    patch: operations['update_page_template']
     trace?: never
   }
   '/api/v1/pages/{page_id}': {
@@ -8800,6 +8825,30 @@ export interface paths {
      */
     get: operations['list_project_stale_pages']
     put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/home': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Project Home
+     * @description The page the project opens on, when one is chosen and the caller can read it.
+     */
+    get: operations['get_project_home']
+    /**
+     * Choose Project Home
+     * @description Open the project on one of its pages, or on its overview again with null.
+     */
+    put: operations['choose_project_home']
     post?: never
     delete?: never
     options?: never
@@ -24400,6 +24449,12 @@ export interface components {
     }
     /** PageTemplateOut */
     PageTemplateOut: {
+      /**
+       * Can Manage
+       * @description Whether the caller may rename or delete it.
+       * @default false
+       */
+      can_manage: boolean
       /** Description */
       description: string
       /** Id */
@@ -24410,7 +24465,10 @@ export interface components {
       name: string
       /** Preview */
       preview: string
-      /** Project Id */
+      /**
+       * Project Id
+       * @description The only project it can be used in; null for every project of the workspace.
+       */
       project_id: string | null
       /**
        * Scope
@@ -25095,6 +25153,14 @@ export interface components {
       /** Next Cursor */
       next_cursor: string | null
     }
+    /** ProjectHome */
+    ProjectHome: {
+      /**
+       * Page Id
+       * @description The page the project opens on, or null for its overview.
+       */
+      page_id: string | null
+    }
     /** ProjectMemberAdd */
     ProjectMemberAdd: {
       /** Role */
@@ -25193,6 +25259,12 @@ export interface components {
     }
     /** ProjectOut */
     ProjectOut: {
+      /**
+       * Archived
+       * @description Put away: left out of the sidebar and the lists, still readable and found by search.
+       * @default false
+       */
+      archived: boolean
       /** Default Level Rank */
       default_level_rank: number
       fact_review_mode: components['schemas']['FactReviewMode']
@@ -25480,6 +25552,11 @@ export interface components {
      */
     ProjectUpdate: {
       /**
+       * Archived
+       * @description Not for the default project, which receives new captures.
+       */
+      archived?: boolean | null
+      /**
        * Confirm Widening
        * @description Required to change the visibility from `private` to `workspace`: it gives every member of the workspace access. Preview it first with `dry_run`.
        */
@@ -25513,6 +25590,12 @@ export interface components {
        * @description False for a dry run: nothing changed.
        */
       applied: boolean
+      /**
+       * Archived
+       * @description Put away: left out of the sidebar and the lists, still readable and found by search.
+       * @default false
+       */
+      archived: boolean
       /** Default Level Rank */
       default_level_rank: number
       fact_review_mode: components['schemas']['FactReviewMode']
@@ -31697,6 +31780,16 @@ export interface components {
        * @description Where it waits; it is filed there or nowhere.
        */
       workspace_id: string
+    }
+    /**
+     * UpdatePageTemplate
+     * @description Only the fields present in the body change.
+     */
+    UpdatePageTemplate: {
+      /** Description */
+      description?: string | null
+      /** Name */
+      name?: string | null
     }
     /**
      * UpdateProjectTemplate
@@ -52680,6 +52773,7 @@ export interface operations {
         review?: boolean
         attention?: boolean
         writable?: boolean
+        archived?: boolean
         limit?: number
         offset?: number
       }
@@ -56865,6 +56959,122 @@ export interface operations {
         content: {
           'application/json': components['schemas']['OAuthRedirect']
         }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  delete_page_template: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        template_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_page_template: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        template_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpdatePageTemplate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
@@ -61522,6 +61732,135 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_project_home: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ProjectHome']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  choose_project_home: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ProjectHome']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ProjectHome']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

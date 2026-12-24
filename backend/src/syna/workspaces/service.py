@@ -11,6 +11,7 @@ import unicodedata
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping
+from datetime import UTC, datetime
 
 from fastapi import status
 from sqlalchemy import ColumnElement, Select, delete, func, or_, select, update
@@ -729,6 +730,7 @@ def project_out(project: Project, role: Role) -> ProjectOut:
         verification_days=project.verification_days,
         verification_reset_on_edit=project.verification_reset_on_edit,
         is_default=project.is_default,
+        archived=project.archived_at is not None,
         page_display=ProjectPageDisplay(**page_display_defaults(project)),
         role=role,
     )
@@ -942,6 +944,7 @@ async def update_project(
     page_display: ProjectPageDisplay | None = None,
     verification_days: int | None = None,
     verification_reset_on_edit: bool | None = None,
+    archived: bool | None = None,
     confirm_widening: bool = False,
     dry_run: bool = False,
     principal: Principal | None = None,
@@ -1040,6 +1043,14 @@ async def update_project(
         project.fact_review_mode = fact_review_mode
     if page_display is not None:
         await _update_page_display(session, project, page_display)
+    if archived is not None and archived is not (project.archived_at is not None):
+        if archived and project.is_default:
+            raise _conflict(
+                "project.default_not_archived",
+                "The default project receives new captures: choose another one first",
+            )
+        await record("project.archive" if archived else "project.unarchive", not archived, archived)
+        project.archived_at = datetime.now(UTC) if archived else None
     policy: dict[str, int | bool] = {}
     if verification_days is not None and verification_days != project.verification_days:
         policy["verification_days"] = verification_days

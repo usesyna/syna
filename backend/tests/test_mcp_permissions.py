@@ -325,6 +325,7 @@ INTERNAL_TOOLS = {
     "trash_page",
     "restore_page",
     "set_workspace_icon",
+    "set_project_home",
     "set_project_icon",
     "create_project",
     "save_project_template",

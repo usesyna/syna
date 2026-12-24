@@ -72,10 +72,12 @@ async def project_directory(
     review: bool = False,
     attention: bool = False,
     writable: bool = False,
+    archived: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[DirectoryProject]:
-    """Reachable projects, with review and source indicators computed under the caller's access."""
+    """Reachable projects, with review and source indicators computed under the caller's
+    access. The archived ones are listed apart, with ``archived``."""
     reviews, _ = _review_inbox(principal, workspace_id, None, require_evidence=True)
     counts = (
         reviews.with_only_columns(MemoryItem.project_id, func.count().label("count"))
@@ -107,6 +109,7 @@ async def project_directory(
         .join_from(Project, scope, scope.c.project_id == Project.id)
         .outerjoin(counts, counts.c.project_id == Project.id)
         .join(Workspace, Workspace.id == Project.workspace_id)
+        .where(Project.archived_at.is_not(None) if archived else Project.archived_at.is_(None))
     )
     if search.strip():
         projects = projects.where(
@@ -286,6 +289,7 @@ async def update_project(
         icon=payload.icon,
         icon_set="icon" in payload.model_fields_set,
         page_display=payload.page_display,
+        archived=payload.archived,
         confirm_widening=payload.confirm_widening,
         dry_run=payload.dry_run,
         principal=principal,

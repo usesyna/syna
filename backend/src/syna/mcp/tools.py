@@ -1059,6 +1059,7 @@ async def list_projects(call: Call, args: ListProjects) -> Outcome:
                 "is_default": project.is_default,
                 "default_level": names.level(project.workspace_id, project.default_level_rank),
                 "fact_review_mode": project.fact_review_mode,
+                "archived": project.archived,
             }
         )
         lines.append(
@@ -1067,6 +1068,7 @@ async def list_projects(call: Call, args: ListProjects) -> Outcome:
             f"role={project.role}{' (can write)' if can_write else ''}; default level "
             f"{names.level_name(project.workspace_id, project.default_level_rank)}"
             + ("; new facts wait for review" if project.fact_review_mode == "queue" else "")
+            + ("; archived" if project.archived else "")
         )
     return Outcome({"projects": out}, _lines("Projects:", lines, "No project is reachable."))
 

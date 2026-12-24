@@ -244,6 +244,11 @@ class ProjectOut(BaseModel):
     verification_days: VerificationDays = Field(default=90, description="Zero means never expires.")
     verification_reset_on_edit: bool = False
     is_default: bool
+    archived: bool = Field(
+        default=False,
+        description="Put away: left out of the sidebar and the lists, still readable and "
+        "found by search.",
+    )
     page_display: ProjectPageDisplay
     role: Role = Field(description="Role of the caller in the project.")
 
@@ -300,6 +305,9 @@ class ProjectUpdate(BaseModel):
     page_display: ProjectPageDisplay | None = None
     verification_days: VerificationDays | None = None
     verification_reset_on_edit: bool | None = None
+    archived: bool | None = Field(
+        default=None, description="Not for the default project, which receives new captures."
+    )
     confirm_widening: bool = Field(
         default=False,
         description="Required to change the visibility from `private` to `workspace`: it "

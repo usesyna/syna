@@ -148,6 +148,7 @@ class Project(UpdatedAtMixin, Base):
             postgresql_where=text("is_default"),
         ),
         Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),
+        Index(None, "home_page_id", postgresql_where=text("home_page_id IS NOT NULL")),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
@@ -171,6 +172,13 @@ class Project(UpdatedAtMixin, Base):
     verification_days: Mapped[int] = mapped_column(Integer, server_default=text("90"))
     verification_reset_on_edit: Mapped[bool] = mapped_column(server_default=text("false"))
     is_default: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # The page shown when the project is opened, for whoever can read it
+    # (``syna.pages.project_home``); None for the overview.
+    home_page_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("pages.id", ondelete="SET NULL", use_alter=True)
+    )
+    # Put away: out of the sidebar and the lists, still readable and searchable.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     was_default_when_trashed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     trash_replacement_id: Mapped[uuid.UUID | None] = mapped_column()

@@ -34,6 +34,7 @@ from syna.mcp.tools import (
     _with_icon,
     tool,
 )
+from syna.pages import project_home
 from syna.pages.template_catalog import Language
 from syna.permissions import Role
 from syna.templates import project_catalog, saved
@@ -147,6 +148,41 @@ async def set_workspace_icon(call: Call, args: SetWorkspaceIcon) -> Outcome:
         {"workspace": {"id": workspace.id, "name": workspace.name, "icon": workspace.icon}},
         f"{'Set the icon of' if args.icon else 'Removed the icon of'} the workspace: "
         f"{_with_icon(workspace.icon, workspace.name)}",
+    )
+
+
+class SetProjectHome(Arguments):
+    project_id: Id
+    page_id: Id | None = Field(
+        default=None,
+        description="A document or a database of the project. Omit it to go back to the overview.",
+    )
+
+
+@tool(
+    "set_project_home",
+    SetProjectHome,
+    target="project",
+    writes=True,
+    description=(
+        "Choose the page a project you administer opens on, or go back to its overview (omit "
+        "page_id). Whoever cannot read the page still gets the overview."
+    ),
+)
+async def set_project_home(call: Call, args: SetProjectHome) -> Outcome:
+    access = await permissions.require_project_access(
+        call.session, call.principal, args.project_id, Role.ADMIN
+    )
+    home = await project_home.choose(call.session, call.principal, access, args.page_id)
+    project = await call.session.get_one(Project, access.project_id)
+    await _audit_write(
+        call, workspace_id=project.workspace_id, target_type="project", target_id=project.id
+    )
+    return await _project_outcome(
+        call,
+        project,
+        access.role,
+        "Chose the home page of the project" if home.page_id else "Back to the overview of",
     )
 
 

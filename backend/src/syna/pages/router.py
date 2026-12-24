@@ -32,6 +32,7 @@ from syna.pages import (
     duplicate,
     locking,
     privacy,
+    project_home,
     reading,
     realtime,
     references,
@@ -114,6 +115,7 @@ def _page(
 
 AsProjectMember = Annotated[ProjectAccess, Depends(require_project_role(Role.VIEWER))]
 AsProjectEditor = Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))]
+AsProjectAdmin = Annotated[ProjectAccess, Depends(require_project_role(Role.ADMIN))]
 Readable = Annotated[PageAccess, Depends(_page())]
 Editable = Annotated[PageAccess, Depends(_page(Role.EDITOR, in_trash=False))]
 Trashed = Annotated[PageAccess, Depends(_page(Role.EDITOR, in_trash=True))]
@@ -546,6 +548,30 @@ async def duplicate_page(
             PageSkipped(id=item.id, kind=item.kind, reason=item.reason) for item in done.skipped
         ],
     )
+
+
+# --- The home of a project ---------------------------------------------------
+
+
+@router.get("/projects/{project_id}/home")
+async def get_project_home(
+    access: AsProjectMember, principal: PrincipalDep, session: SessionDep
+) -> project_home.ProjectHome:
+    """The page the project opens on, when one is chosen and the caller can read it."""
+    return await project_home.get(session, principal, access)
+
+
+@router.put("/projects/{project_id}/home", responses=errors.responses(403, 404, 409))
+async def choose_project_home(
+    payload: project_home.ProjectHome,
+    access: AsProjectAdmin,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> project_home.ProjectHome:
+    """Open the project on one of its pages, or on its overview again with null."""
+    home = await project_home.choose(session, principal, access, payload.page_id)
+    await session.commit()
+    return home
 
 
 # --- Trash ------------------------------------------------------------------
