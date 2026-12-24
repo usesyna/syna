@@ -14,6 +14,7 @@ from alembic import op
 from pycrdt import XmlElement, XmlFragment
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
+from sqlalchemy.orm import defer
 from sqlalchemy.util import await_only
 
 from syna.pages import document, writing_scope
@@ -26,6 +27,15 @@ depends_on: str | Sequence[str] | None = None
 
 
 async def _convert(connection: AsyncConnection) -> None:
+    # The model has the columns that later revisions add: they are not there to read yet.
+    there = await connection.run_sync(
+        lambda bind: {column["name"] for column in sa.inspect(bind).get_columns("pages")}
+    )
+    later = [
+        defer(getattr(Page, column.key))
+        for column in sa.inspect(Page).column_attrs
+        if column.columns[0].name not in there
+    ]
     async with AsyncSession(connection) as session:
         for model in (Page, PageRevision):
             # Copies can contain an orphan marker even if their original was deleted.
@@ -35,8 +45,8 @@ async def _convert(connection: AsyncConnection) -> None:
                 .execution_options(yield_per=32)
             )
             async for id, state in rows:
-                row = await session.get(model, id)
-                page = row if model is Page else await session.get(Page, row.page_id)
+                row = await session.get(model, id, options=later if model is Page else [])
+                page = row if model is Page else await session.get(Page, row.page_id, options=later)
                 doc = document.load(state)
                 root = doc.get(document.FRAGMENT, type=XmlFragment)
                 changed = False
