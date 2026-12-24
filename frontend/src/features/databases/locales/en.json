@@ -920,6 +920,7 @@
     "lifted": "Picked up “{{title}}”. Use the arrows to move it, Space to drop it, Escape to cancel.",
     "over": "Over {{group}}, position {{position}} of {{count}}",
     "dropped": "“{{title}}” moved to {{group}}, position {{position}}",
+    "droppedLane": "“{{title}}” moved to {{group}}, lane {{lane}}",
     "removedFrom": "“{{title}}” removed from {{group}}",
     "cancelled": "Move cancelled",
     "setupTitle": "Choose the columns of the board",

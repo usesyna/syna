@@ -1,7 +1,17 @@
 import { useReportEmptyView, useReportRows } from '../row/navigation'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, EyeOff, Plus } from 'lucide-react'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  createContext,
+  memo,
+  use,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
@@ -41,7 +51,24 @@ interface DropTarget {
   key: GroupKey
   /** Position among the cards of the column, the moved card left out. */
   index: number
+  /** The lane it is in, when that is not the one the card comes from. */
+  lane?: { key: GroupKey }
 }
+
+interface LaneState {
+  prop: Property
+  group: QueryGroup
+  groups: QueryGroup[]
+  /** A card of another lane held over this one. */
+  visiting: Dragging | null
+  /** Tells the other lanes that a card of this one is held over them. */
+  visit: (dragging: Dragging | null) => void
+}
+
+const LaneContext = createContext<LaneState | null>(null)
+// The key of no column: a card held over another lane has no target in its own.
+const ELSEWHERE = '\0elsewhere'
+const keyOf = (value: string | undefined): GroupKey => (value === 'null' ? null : (value ?? null))
 
 interface Dragging {
   row: Row
@@ -80,6 +107,7 @@ function Lanes({ prop }: { prop: Property }) {
   )
   const lanes = useRows(database.id, lanesSpec, { pageSize: 1 })
   const [closed, setClosed] = useState<Set<GroupKey>>(() => new Set())
+  const [visitor, setVisitor] = useState<Dragging | null>(null)
   const groups = (lanes.data?.pages[0]?.groups ?? []).filter((group) => group.count > 0)
   const scoped = useMemo(
     () =>
@@ -107,6 +135,7 @@ function Lanes({ prop }: { prop: Property }) {
         return (
           <section
             key={String(group.key)}
+            data-board-lane={String(group.key)}
             aria-label={t('board.lane', {
               name: groupName(prop, group, cells, t, config.group_dates_by),
             })}
@@ -129,7 +158,17 @@ function Lanes({ prop }: { prop: Property }) {
             </button>
             {open ? (
               <ViewControlsContext.Provider value={scoped.get(group.key)!}>
-                <Board orderFrom={(index + 1) * LANE_ORDER} />
+                <LaneContext.Provider
+                  value={{
+                    prop,
+                    group,
+                    groups,
+                    visiting: visitor?.target.lane?.key === group.key ? visitor : null,
+                    visit: setVisitor,
+                  }}
+                >
+                  <Board orderFrom={(index + 1) * LANE_ORDER} />
+                </LaneContext.Provider>
               </ViewControlsContext.Provider>
             ) : null}
           </section>
@@ -137,6 +176,10 @@ function Lanes({ prop }: { prop: Property }) {
       })}
     </div>
   )
+}
+
+function laneElement(key: GroupKey) {
+  return document.querySelector(`[data-board-lane="${String(key)}"]`)
 }
 
 /** A column per group, with cards moved between them. */
@@ -174,6 +217,10 @@ function Board({
   const width = BOARD_COLUMN_WIDTHS[config.card_size] ?? BOARD_COLUMN_WIDTHS.medium
   const sorted = spec.sorts.length > 0
   const boardRef = useRef<HTMLDivElement>(null)
+  const lane = use(LaneContext)
+  const visitLane = lane?.visit
+  const laneKey = lane?.group.key
+  const visiting = lane?.visiting
   const [dragging, setDragging] = useState<Dragging | null>(null)
   const draggingRef = useRef<Dragging | null>(null)
   useLayoutEffect(() => {
@@ -194,8 +241,8 @@ function Board({
   )
 
   /** The cards of a column as the DOM shows them, the moved one left out. */
-  const cardsOf = useCallback((key: GroupKey, except?: string) => {
-    const column = boardRef.current?.querySelector<HTMLElement>(
+  const cardsOf = useCallback((key: GroupKey, except?: string, within?: Element | null) => {
+    const column = (within ?? boardRef.current)?.querySelector<HTMLElement>(
       `[data-board-column="${String(key)}"]`,
     )
     return Array.from(column?.querySelectorAll<HTMLElement>('[data-card-id]') ?? []).filter(
@@ -209,9 +256,38 @@ function Board({
       const { row, fromKey, target } = state
       const destination = groups.find((item) => item.key === target.key)
       if (!destination) return
-      const cards = cardsOf(target.key, row.id)
+      const other = target.lane && lane?.groups.find((item) => item.key === target.lane!.key)
+      if (target.lane && !other) return
+      const cards = cardsOf(target.key, row.id, target.lane && laneElement(target.lane.key))
       const beforeId = cards[target.index]?.dataset.cardId ?? null
       const afterId = target.index > 0 ? (cards[target.index - 1]?.dataset.cardId ?? null) : null
+      if (lane && other) {
+        const at = actions.currentCellValue(row, lane.prop)
+        const next = groupValue(lane.prop, at, lane.group.key, other)
+        const current = actions.currentCellValue(row, groupProp)
+        const value =
+          fromKey === target.key ? current : groupValue(groupProp, current, fromKey, destination)
+        if (next === undefined || value === undefined) return
+        void actions.editCells(
+          [
+            { row, prop: lane.prop, display: next },
+            ...(fromKey === target.key ? [] : [{ row, prop: groupProp, display: value }]),
+          ],
+          {
+            placement: sorted
+              ? undefined
+              : { row_id: row.id, before_id: beforeId, after_id: afterId },
+          },
+        )
+        announce(
+          t('board.droppedLane', {
+            title: row.title || t('untitled'),
+            group: nameOf(target.key),
+            lane: groupName(lane.prop, other, cells, t, config.group_dates_by),
+          }),
+        )
+        return
+      }
       const sameSpot =
         fromKey === target.key &&
         cardsOf(fromKey).findIndex((card) => card.dataset.cardId === row.id) === target.index
@@ -260,6 +336,9 @@ function Board({
       announce,
       t,
       nameOf,
+      lane,
+      cells,
+      config.group_dates_by,
     ],
   )
 
@@ -267,14 +346,23 @@ function Board({
 
   const targetAt = useCallback(
     (x: number, y: number, rowId: string): DropTarget | null => {
+      const over =
+        laneKey === undefined
+          ? null
+          : (document
+              .elementsFromPoint(x, y)
+              .map((element) => element.closest<HTMLElement>('[data-board-lane]'))
+              .find(Boolean) ?? null)
+      const overKey = keyOf(over?.dataset.boardLane)
+      const visited = over && overKey !== laneKey ? over : null
       const columns = Array.from(
-        boardRef.current?.querySelectorAll<HTMLElement>('[data-board-column]') ?? [],
+        (visited ?? boardRef.current)?.querySelectorAll<HTMLElement>('[data-board-column]') ?? [],
       )
       for (const column of columns) {
         const box = column.getBoundingClientRect()
         if (x < box.left || x > box.right) continue
-        const key = column.dataset.boardColumn === 'null' ? null : column.dataset.boardColumn!
-        const cards = cardsOf(key, rowId)
+        const key = keyOf(column.dataset.boardColumn)
+        const cards = cardsOf(key, rowId, visited)
         let index = cards.length
         for (let i = 0; i < cards.length; i += 1) {
           const rect = cards[i]!.getBoundingClientRect()
@@ -283,11 +371,11 @@ function Board({
             break
           }
         }
-        return { key, index }
+        return visited ? { key, index, lane: { key: overKey } } : { key, index }
       }
       return null
     },
-    [cardsOf],
+    [cardsOf, laneKey],
   )
 
   const startPointer = useCallback(
@@ -332,11 +420,14 @@ function Board({
         if (
           target &&
           current &&
-          (target.key !== current.target.key || target.index !== current.target.index)
+          (target.key !== current.target.key ||
+            target.index !== current.target.index ||
+            target.lane?.key !== current.target.lane?.key)
         ) {
           const next = { ...current, target }
           draggingRef.current = next
           setDragging(next)
+          visitLane?.(next.target.lane ? next : null)
         }
       }
       const finish = (commit: boolean) => {
@@ -348,6 +439,7 @@ function Board({
         const state = draggingRef.current
         draggingRef.current = null
         setDragging(null)
+        visitLane?.(null)
         if (commit && state) drop(state)
       }
       const onUp = () => {
@@ -370,7 +462,7 @@ function Board({
       window.addEventListener('keydown', onKey, true)
       requestAnimationFrame(place)
     },
-    [canEdit, targetAt, drop, announce, t],
+    [canEdit, targetAt, drop, announce, t, visitLane],
   )
 
   useEffect(() => {
@@ -483,6 +575,11 @@ function Board({
     })
   }
 
+  const held = useMemo<Dragging | null>(() => {
+    if (dragging?.target.lane) return { ...dragging, target: { key: ELSEWHERE, index: -1 } }
+    return dragging ?? (visiting ? { ...visiting, fromKey: ELSEWHERE } : null)
+  }, [dragging, visiting])
+
   if (!usable)
     return (
       <>
@@ -515,7 +612,7 @@ function Board({
               groupProp={groupProp}
               width={width}
               properties={properties}
-              dragging={dragging}
+              dragging={held}
               canArrangeGroups={canArrangeGroups}
               first={index === 0}
               last={index === shown.length - 1}

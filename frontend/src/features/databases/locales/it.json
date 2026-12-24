@@ -920,6 +920,7 @@
     "lifted": "Hai preso «{{title}}». Usa le frecce per spostarla, Spazio per lasciarla, Esc per annullare.",
     "over": "Su {{group}}, posizione {{position}} di {{count}}",
     "dropped": "«{{title}}» spostata in {{group}}, posizione {{position}}",
+    "droppedLane": "«{{title}}» spostata in {{group}}, corsia {{lane}}",
     "removedFrom": "«{{title}}» rimossa da {{group}}",
     "cancelled": "Spostamento annullato",
     "setupTitle": "Scegli le colonne della bacheca",
