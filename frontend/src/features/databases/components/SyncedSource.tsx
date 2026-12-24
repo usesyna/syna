@@ -59,6 +59,7 @@ export function SyncedSource({ database, canEdit }: { database: Database; canEdi
             ? t('synced.at', { when: timeAgo(source.synced_at, i18n.language) })
             : t('synced.first')}
       </span>
+      {source.above_level ? <span>{t('synced.above', { count: source.above_level })}</span> : null}
       {source.full ? <span>{t('synced.full')}</span> : null}
       {canEdit ? (
         <Button size="xs" variant="ghost" loading={stop.isPending} onClick={() => setAsking(true)}>

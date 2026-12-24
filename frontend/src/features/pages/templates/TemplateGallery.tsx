@@ -153,7 +153,9 @@ export function TemplateGallery({
   const destinationRank = where?.parent?.level_rank ?? where?.project.default_level_rank
   const levelRank =
     template?.level_rank == null
-      ? destinationRank
+      ? isSynced && followed
+        ? Math.max(followed.level_rank, destinationRank ?? 0)
+        : destinationRank
       : Math.max(template.level_rank, destinationRank ?? 0)
   const level =
     workspace.kind !== 'personal' && where
@@ -173,7 +175,12 @@ export function TemplateGallery({
           ? await unwrap(
               api.POST('/api/v1/projects/{project_id}/databases/synced', {
                 params: { ...params, query: { language } },
-                body: { ...followed!, parent_id },
+                body: {
+                  connection_id: followed!.connection_id,
+                  item_types: followed!.item_types,
+                  title: followed!.title,
+                  parent_id,
+                },
               }),
             )
           : preset

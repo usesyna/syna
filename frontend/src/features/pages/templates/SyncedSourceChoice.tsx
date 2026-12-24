@@ -11,7 +11,12 @@ import { Select } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { serviceName, sourceName, useItemTypeName } from '@/features/databases/synced'
 
-export type SyncedChoice = { connection_id: string; item_types: string[]; title: string }
+export type SyncedChoice = {
+  connection_id: string
+  item_types: string[]
+  title: string
+  level_rank: number
+}
 type Source = Schemas['SyncableSource']
 
 /** Which source fills the new database, and with which of its items. */
@@ -43,6 +48,7 @@ export function SyncedSourceChoice({
       ? {
           connection_id: source.connection_id,
           item_types: types,
+          level_rank: source.level_rank ?? 0,
           title: `${serviceName(source)}: ${types.map(typeName).join(', ')}`,
         }
       : null

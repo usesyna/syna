@@ -28,8 +28,15 @@ it('takes a source and the items that become rows', async () => {
       connector_key: 'github',
       name: 'Acme code',
       item_types: { issue: 3, pull_request: 2 },
+      level_rank: 30,
     },
-    { connection_id: 'c2', connector_key: 'google_drive', name: null, item_types: { document: 7 } },
+    {
+      connection_id: 'c2',
+      connector_key: 'google_drive',
+      name: null,
+      item_types: { document: 7 },
+      level_rank: null,
+    },
   ])
   const user = userEvent.setup()
   const source = screen.getByRole('combobox', { name: 'Source' })
@@ -40,6 +47,7 @@ it('takes a source and the items that become rows', async () => {
   expect(onChange).toHaveBeenLastCalledWith({
     connection_id: 'c1',
     item_types: ['pull_request'],
+    level_rank: 30,
     title: 'GitHub: Pull requests',
   })
   await user.click(screen.getByRole('checkbox', { name: /Pull requests/ }))
@@ -49,6 +57,7 @@ it('takes a source and the items that become rows', async () => {
   expect(onChange).toHaveBeenLastCalledWith({
     connection_id: 'c2',
     item_types: ['document'],
+    level_rank: 0,
     title: 'Google Drive: Documents',
   })
 })

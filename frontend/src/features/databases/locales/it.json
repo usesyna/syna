@@ -1291,6 +1291,8 @@
       "email": "Email",
       "event": "Eventi",
       "transcript": "Trascrizioni"
-    }
+    },
+    "above_one": "{{count}} elemento resta fuori: è più riservato di questo database.",
+    "above_other": "{{count}} elementi restano fuori: sono più riservati di questo database."
   }
 }

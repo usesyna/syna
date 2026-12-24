@@ -1291,6 +1291,8 @@
       "email": "Emails",
       "event": "Events",
       "transcript": "Transcripts"
-    }
+    },
+    "above_one": "{{count}} item stays out: it is above the level of this database.",
+    "above_other": "{{count}} items stay out: they are above the level of this database."
   }
 }
