@@ -228,7 +228,7 @@ test('an inline table scrolls independently of its document on desktop and phone
     })
   }
 
-  const tableScroller = embed.locator('[data-embed-scroller]')
+  const tableScroller = embed.locator('[data-database-table-scroller]')
   const viewport = page.viewportSize()!
   try {
     for (const [fullWidth, width] of [
@@ -547,7 +547,15 @@ test('edit cells with the keyboard only', async () => {
   await page.keyboard.press('Enter')
   await expect(grid(page).locator('[role=row][data-row-id]')).toHaveCount(2)
 
-  // Everything was stored.
+  // Everything was stored: a reload only once the last changes reached the server.
+  await expect
+    .poll(async () => {
+      const stored = await adaContext.request.post(`/api/v1/databases/${databaseId}/query`, {
+        data: {},
+      })
+      return stored.text()
+    })
+    .toMatch(/12\.5[\s\S]*Brief the support team|Brief the support team[\s\S]*12\.5/)
   await page.reload()
   await expect(cell(page, 'Write the press kit', 2)).toContainText('High')
   await expect(cell(page, 'Write the press kit', 4)).toContainText('12.5')
@@ -1155,7 +1163,7 @@ test('import rows from a CSV file and export them again', async () => {
 
 test('several thousand rows scroll without the page growing', async () => {
   test.setTimeout(560_000)
-  const big = await json<{ id: string }>(
+  const big = await json<{ id: string; views: { id: string }[] }>(
     adaContext.request,
     'post',
     `/api/v1/projects/${projectId}/databases`,
@@ -1171,6 +1179,10 @@ test('several thousand rows scroll without the page growing', async () => {
       ],
     },
   )
+  // Without a row limit the table loads its rows as they come into view.
+  await json(adaContext.request, 'patch', `/api/v1/database-views/${big.views[0]!.id}`, {
+    config: { row_limit: null },
+  })
   const count = 2500
   const lines = ['Name,Kind,Count']
   for (let index = 1; index <= count; index += 1)
@@ -1200,7 +1212,8 @@ test('several thousand rows scroll without the page growing', async () => {
     await page.waitForTimeout(150)
     expect(await rendered.count()).toBeLessThan(80)
   }
-  await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight))
+  // The end of the table: the short list of sub-pages comes after it.
+  await grid(page).evaluate((element) => element.scrollIntoView({ block: 'end' }))
   await expect(
     grid(page)
       .locator('[role=row][data-row-id]')
@@ -1233,8 +1246,14 @@ test('changing column wrap keeps the top visible row and its offset deep in the 
     { title: 'Scroll anchor', properties: [{ name: 'Empty', type: 'text' }] },
   )
   const viewId = database.views[0]!.id
+  // Nothing under the table to scroll past while its rows load.
+  await json(adaContext.request, 'patch', `/api/v1/pages/${database.id}`, { show_subpages: false })
   await json(adaContext.request, 'patch', `/api/v1/database-views/${viewId}`, {
-    config: { property_widths: { title: 150 }, property_wrap_limits: { title: 3 } },
+    config: {
+      property_widths: { title: 150 },
+      property_wrap_limits: { title: 3 },
+      row_limit: null,
+    },
   })
   await json(adaContext.request, 'post', `/api/v1/databases/${database.id}/import`, {
     csv: [
@@ -1337,6 +1356,7 @@ test('wrap columns independently and keep variable-height rows aligned while scr
       name: 'Planning',
       layout: 'table',
       config: {
+        row_limit: null,
         property_widths: {
           title: 150,
           [database.properties.find((prop) => prop.name === 'Labels')!.id]: 120,

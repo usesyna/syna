@@ -136,7 +136,7 @@ test('undo and redo database edits, refuse a concurrent edit, and undo sidebar c
 
   await card.click()
   const peek = page.locator('[data-row-peek]')
-  const notesField = peek.getByRole('button', { name: 'Notes' })
+  const notesField = peek.getByRole('button', { name: /^Notes/ })
   await notesField.click()
   const editor = peek.getByRole('textbox', { name: 'Notes' })
   await editor.fill('Sent')
@@ -181,7 +181,7 @@ test('undo and redo database edits, refuse a concurrent edit, and undo sidebar c
   await dialog.getByRole('button', { name: 'Move here' }).click()
   const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' })
   await expect(breadcrumb.getByRole('link', { name: 'Campaign' })).toBeVisible()
-  await expect(page.getByText('Item moved', { exact: true })).toBeVisible()
+  await expect(page.getByText('“Checklist” moved to Campaign', { exact: true })).toBeVisible()
   await sidebar.getByRole('link', { name: 'Checklist' }).focus()
   await page.keyboard.press('ControlOrMeta+z')
   await expect(breadcrumb.getByRole('link', { name: 'Campaign' })).toHaveCount(0)

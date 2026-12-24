@@ -265,11 +265,11 @@ test('opens and edits centered rows from an inline table and board', async ({ pa
     .poll(() => dialog.evaluate((element) => element.contains(document.activeElement)))
     .toBe(true)
 
-  await dialog.getByRole('button', { name: 'Effort' }).click()
+  await dialog.getByRole('button', { name: /^Effort/ }).click()
   const effort = dialog.getByRole('textbox', { name: 'Effort' })
   await effort.fill('42')
   await effort.press('Enter')
-  await expect(dialog.getByRole('button', { name: 'Effort' })).toHaveText('42')
+  await expect(dialog.getByRole('button', { name: /^Effort/ })).toHaveText('42')
 
   await body.locator('.bn-inline-content').first().click()
   for (let index = 1; index <= 24; index++) {

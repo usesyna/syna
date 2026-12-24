@@ -285,7 +285,7 @@ test('a direct conversation between two people', async () => {
   await dialog.getByRole('searchbox', { name: 'To' }).fill('Margaret')
   await dialog.getByRole('option', { name: /Margaret Hamilton/ }).click()
   await dialog.getByRole('button', { name: 'Open conversation' }).click()
-  await expect(ada1.getByRole('heading', { name: 'Margaret Hamilton' })).toBeVisible()
+  await expect(ada1.getByRole('heading', { name: 'Margaret Hamilton', level: 1 })).toBeVisible()
   await send(ada1, 'Just between us')
   await grace1.goto(`/w/${slug}`)
   const row = sidebar(grace1).getByRole('link', { name: /^Ada Lovelace/ })

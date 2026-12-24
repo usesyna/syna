@@ -27,7 +27,9 @@ test.afterAll(async () => {
 
 test('a fresh workspace says what Syna is, offers the sample company and its first steps', async () => {
   await page.goto('/w/first-run')
-  await expect(page.getByRole('heading', { name: 'Welcome, Ada', level: 1 })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: /^Good (morning|afternoon|evening), Ada/, level: 1 }),
+  ).toBeVisible()
   await expect(
     page.getByText("Syna is where your company's knowledge lives", { exact: false }),
   ).toBeVisible()

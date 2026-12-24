@@ -197,6 +197,8 @@ async def main(workspace_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUI
                     deleted=deleted,
                     failed=failed,
                     errors=errors,
+                    # Nothing outside the project: without it the details are withheld.
+                    reach=[],
                     error_code="source_error" if status is RunStatus.FAILED else None,
                     message="Two items could not be stored." if failed else None,
                 )

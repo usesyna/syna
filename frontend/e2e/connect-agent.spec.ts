@@ -47,7 +47,7 @@ test('a read-only token limited to one project is described in one sentence', as
   await expect(review.getByText('Only in the project Atlas', { exact: false })).toBeVisible()
   await expect(review.getByText('Change, create or delete anything.')).toBeVisible()
   await expect(
-    review.getByText('See who the members are, create other tokens, or change protections'),
+    review.getByText('Create tokens, change membership or change security settings'),
   ).toBeVisible()
   await expect(
     review.getByText('Receive conversation text of any kind', { exact: false }),
@@ -134,11 +134,13 @@ test('the connect screen builds the setup with the address of the instance', asy
   for (const area of ['Knowledge', 'Databases', 'Whiteboards', 'Conversations']) {
     await expect(can.getByRole('term').filter({ hasText: area })).toBeVisible()
   }
-  await expect(can.getByText('Writing: a read-write token, and the editor role')).toBeVisible()
+  await expect(can.getByText(/^Writes require a read-write token/)).toBeVisible()
   await expect(page.getByText('create_page')).toHaveCount(0)
 
   const never = page.getByRole('region', { name: 'What an agent can never do' })
-  await expect(never.getByText('Change who can read something.', { exact: false })).toBeVisible()
+  await expect(
+    never.getByText('grant access or change sharing settings.', { exact: false }),
+  ).toBeVisible()
   await expect(never.getByText('recorded in the activity log', { exact: false })).toBeVisible()
   await expect(page.getByText('marked as untrusted content', { exact: false })).toBeVisible()
 
@@ -192,7 +194,6 @@ test('the personal and workspace logs identify a write and link to its target', 
   const row = page
     .getByRole('listitem')
     .filter({ has: page.getByRole('button', { name: tokenName, exact: true }) })
-  await expect(row).toContainText('Cursor test client')
   await expect(row).toContainText('1 write')
   await row.getByRole('button', { name: tokenName, exact: true }).click()
   await expect(row.getByRole('link', { name: 'Open Agent field notes' })).toHaveAttribute(
@@ -200,9 +201,7 @@ test('the personal and workspace logs identify a write and link to its target', 
     /\/pages\//,
   )
   const history = page.getByRole('region', { name: 'What my agents did' })
-  await expect(
-    history.getByText('Created a page “Agent field notes” · Cursor test client'),
-  ).toBeVisible()
+  await expect(history.getByText(`Created a page “Agent field notes” · ${tokenName}`)).toBeVisible()
   await history.getByRole('link', { name: 'Workspace activity log' }).click()
   await expect(page.getByRole('combobox', { name: 'What happened' })).toHaveValue('mcp.write')
   await expect(page.getByRole('link', { name: 'Open Agent field notes' })).toBeVisible()

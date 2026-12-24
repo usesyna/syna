@@ -117,7 +117,9 @@ test('search finds words as they are typed, narrows by source and opens a memory
   await expect(field).toBeFocused()
   await field.pressSequentially('signing keys', { delay: 30 })
   const results = page.getByRole('list', { name: 'Results' })
-  await expect(results.getByRole('link', { name: /ATL-142 Rotate the signing keys/ })).toBeVisible()
+  await expect(
+    results.locator('a[data-result]').filter({ hasText: /ATL-142 Rotate the signing keys/ }),
+  ).toBeVisible()
   await expect(
     results.getByRole('link', { name: 'Signing keys rotate every 90 days' }),
   ).toBeVisible()
@@ -169,12 +171,15 @@ test('no results say which filters narrow them, and recent searches come back', 
   await page.getByRole('button', { name: 'Remove all filters' }).click()
   await expect(page).not.toHaveURL(/kind=/)
   await expect(
-    page.getByRole('list', { name: 'Results' }).getByRole('link', { name: /Okta is the first/ }),
+    page
+      .getByRole('list', { name: 'Results' })
+      .locator('a[data-result]')
+      .filter({ hasText: /Okta is the first/ }),
   ).toBeVisible()
 
   await page.getByRole('button', { name: 'Clear the search' }).click()
   const recent = page.getByRole('region', { name: 'Recent searches' })
-  await recent.getByRole('button', { name: 'signing keys', exact: true }).click()
+  await recent.getByRole('button', { name: 'source:jira signing keys', exact: true }).click()
   await expect(page).toHaveURL(/q=signing\+keys/)
 })
 
@@ -219,7 +224,7 @@ test('cite a memory and link a page with @, and each reader sees what they may',
   await page.keyboard.press('Enter')
   await page.keyboard.type('and read ')
   // The slash menu opens the same picker for pages only.
-  await page.keyboard.type('/link', { delay: 40 })
+  await page.keyboard.type('/link a page', { delay: 40 })
   await page.keyboard.press('Enter')
   await page.keyboard.type('key rot', { delay: 40 })
   await expect(
@@ -296,11 +301,13 @@ test('a whiteboard in the results opens the whiteboard, never a page', async () 
   const results = page.getByRole('list', { name: 'Results' })
   await expect(async () => {
     await page.goto(`/w/${WORKSPACE}/search?q=flowchart`)
-    await expect(results.getByRole('link', { name: /Quarterly flowchart/ })).toBeVisible({
+    await expect(
+      results.locator('a[data-result]').filter({ hasText: /Quarterly flowchart/ }),
+    ).toBeVisible({
       timeout: 2_000,
     })
   }).toPass({ timeout: 30_000 })
-  const link = results.getByRole('link', { name: /Quarterly flowchart/ })
+  const link = results.locator('a[data-result]').filter({ hasText: /Quarterly flowchart/ })
   await expect(link).toHaveAttribute(
     'href',
     `/w/${WORKSPACE}/p/${projectSlug}/whiteboards/${board.id}`,

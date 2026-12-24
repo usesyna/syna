@@ -188,7 +188,7 @@ test('publish a project, browse and search anonymously, then withdraw the comple
       'Getting started',
     )
     await expect(reader.getByText('Bring a waterproof notebook.')).toBeVisible()
-    const embed = reader.getByRole('region', { name: /scroll .* horizontally/i })
+    const embed = reader.getByRole('region', { name: /table scroll area$/ })
     await expect(embed.getByRole('table')).toContainText('Rain jacket')
     expect(await embed.evaluate((element) => element.clientWidth)).toBeGreaterThan(960)
     expect(await embed.evaluate((element) => element.scrollWidth)).toBeGreaterThan(1400)
@@ -196,7 +196,7 @@ test('publish a project, browse and search anonymously, then withdraw the comple
     await expect(reader.getByRole('heading', { level: 1, name: 'Packing list' })).toBeVisible()
     await test.step('scroll the compact table with the title pinned on desktop and phone', async () => {
       const table = reader.getByRole('table')
-      const scroller = reader.getByRole('region', { name: /scroll .* horizontally/i })
+      const scroller = reader.getByRole('region', { name: /table scroll area$/ })
       const title = table.getByRole('rowheader', { name: 'Rain jacket' })
       const end = reader.locator('[data-scroll-edge="end"]')
       const start = reader.locator('[data-scroll-edge="start"]')
@@ -257,7 +257,9 @@ test('publish a project, browse and search anonymously, then withdraw the comple
       const rowLink = reader.getByRole('link', { name: 'Open row' })
       await expect(reader.getByRole('listitem').filter({ has: rowLink })).toContainText('Clothing')
       await rowLink.click()
-      await expect(reader.getByRole('heading', { level: 1, name: 'Rain jacket' })).toBeVisible()
+      const peek = reader.getByRole('dialog')
+      await expect(peek.getByRole('heading', { name: 'Rain jacket' })).toBeVisible()
+      await peek.getByRole('button', { name: 'Close' }).click()
       await reader.setViewportSize({ width: 1440, height: 900 })
     })
     await nav.getByRole('link', { name: 'Route sketch' }).click()

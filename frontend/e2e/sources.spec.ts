@@ -161,6 +161,11 @@ test('sources in trouble come first, with the problem and its fix', async () => 
   await expect(shared.getByText('Sign-in refused.')).toBeVisible()
   await expect(shared.getByRole('button', { name: 'Retry' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Yours' })).toContainText('My Linear issues')
+  // The numbers of one workspace show once the sidebar holds only that one.
+  await page
+    .getByRole('button', { name: /^Only / })
+    .first()
+    .click()
   await expect(
     page.getByRole('region', { name: 'Overview of the workspace sources' }),
   ).toContainText('Need attention')
@@ -232,7 +237,7 @@ test('a rule shows what it would take, then where what came next went', async ()
 
   // The titles it would take show up while the condition is typed.
   await page.getByRole('combobox', { name: 'If', exact: true }).selectOption({ label: 'the text' })
-  await page.getByRole('textbox', { name: 'is', exact: true }).fill('481')
+  await page.getByRole('textbox', { name: 'contains', exact: true }).fill('481')
   await expect(page.getByText('Among what it would take')).toBeVisible()
   await expect(page.getByRole('listitem').filter({ hasText: 'Deploy 481 finished' })).toBeVisible()
   await page.getByRole('button', { name: 'Add rule' }).click()

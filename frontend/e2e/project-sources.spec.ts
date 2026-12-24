@@ -147,6 +147,8 @@ test('a reader sees neither the tab nor the mark', async ({ browser }) => {
   await expect(projectTabs(readerPage).getByRole('link')).toHaveText([
     'Overview',
     'Memories',
+    'Files',
+    'Skills',
     'Graph',
   ])
   await expect(

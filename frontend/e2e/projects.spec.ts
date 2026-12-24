@@ -62,7 +62,7 @@ test.afterAll(async () => {
 
 const tabs = (target: Page, name: string) => target.getByRole('navigation', { name })
 
-test('an admin walks the eight tabs of a project while its header stays', async () => {
+test('an admin walks the tabs of a project while its header stays', async () => {
   const base = `/w/${WORKSPACE}/p/${launch.slug}`
   await page.goto(base)
   const header = page.getByRole('heading', { name: 'Launch', level: 1 })
@@ -74,6 +74,8 @@ test('an admin walks the eight tabs of a project while its header stays', async 
     'Overview',
     /^Review inbox/,
     'Memories',
+    'Files',
+    'Skills',
     'Automations',
     'Sources',
     'Health',
@@ -189,6 +191,8 @@ test('a reader sees only the tabs they can use, and the others answer as before'
   await expect(tabs(readerPage, 'Sections of Launch').getByRole('link')).toHaveText([
     'Overview',
     'Memories',
+    'Files',
+    'Skills',
     'Graph',
   ])
   await expect(tabs(readerPage, 'Sections of all projects')).toHaveCount(0)

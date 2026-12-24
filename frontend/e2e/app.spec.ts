@@ -63,7 +63,9 @@ test('first run: setup creates the admin and lands in a personal workspace', asy
   )
   expect(personal).toBeDefined()
   await expect(page).toHaveURL(new RegExp(`/w/${personal.slug}$`))
-  await expect(page.getByRole('heading', { name: 'Welcome, Ada' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: /^Good (morning|afternoon|evening), Ada/ }),
+  ).toBeVisible()
   // Nobody to invite in a personal workspace, and no roles on show.
   await expect(page.getByRole('region', { name: 'First steps' })).toBeVisible()
   await expect(page.getByText('Invite your team')).toHaveCount(0)
@@ -159,7 +161,9 @@ test('invite a second person, who joins from another browser', async ({ browser 
   await bobPage.getByRole('button', { name: 'Create account and join' }).click()
 
   await expect(bobPage).toHaveURL(/\/w\/acme-corp$/)
-  await expect(bobPage.getByRole('heading', { name: 'Welcome, Bob' })).toBeVisible()
+  await expect(
+    bobPage.getByRole('heading', { name: /^Good (morning|afternoon|evening), Bob/ }),
+  ).toBeVisible()
   // Editors don't invite people: their first steps stay about contributing.
   await expect(bobPage.getByRole('region', { name: 'First steps' })).toBeVisible()
   await expect(bobPage.getByText('Invite your team')).toHaveCount(0)
@@ -222,7 +226,9 @@ test('create an access token, use it, and revoke it', async ({ request }) => {
 
 test('an expired session sends to sign in, and back to the same page', async () => {
   await page.goto('/w/acme-corp')
-  await expect(page.getByRole('heading', { name: 'Welcome, Ada' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: /^Good (morning|afternoon|evening), Ada/ }),
+  ).toBeVisible()
   // Let the home finish loading, so that the first request without a session is the click.
   await page.waitForLoadState('networkidle')
   await context.clearCookies()

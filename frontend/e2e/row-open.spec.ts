@@ -205,7 +205,7 @@ test('row navigation crosses an unloaded grouped list page in previews and full 
   const preview = await view('Preview', 'center')
   const fullPage = await view('Full page', 'full')
   const rows = []
-  for (let index = 1; index <= 31; index++) {
+  for (let index = 1; index <= 26; index++) {
     rows.push(
       await create<{ id: string }>(request, `databases/${database.id}/rows`, {
         title: `Task ${index}`,
@@ -213,23 +213,23 @@ test('row navigation crosses an unloaded grouped list page in previews and full 
       }),
     )
   }
-  const beforeBoundary = rows[29]!
-  const afterBoundary = rows[30]!
+  const beforeBoundary = rows[24]!
+  const afterBoundary = rows[25]!
   const databaseUrl = `${base}/${database.id}`
 
   await page.goto(`${databaseUrl}?v=${preview.id}`)
-  await expect(page.getByRole('button', { name: 'Load 1 more' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Show more/ })).toBeVisible()
   await expect(tableRow(page, afterBoundary.id)).toHaveCount(0)
   await tableRow(page, beforeBoundary.id).click()
   const dialog = page.getByRole('dialog', { name: 'Open row' })
-  await expect(dialog).toContainText('30 of 31')
+  await expect(dialog).toContainText('25 of 26')
   await dialog.getByRole('button', { name: 'Next row' }).click()
-  await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('Task 31')
-  await expect(dialog).toContainText('31 of 31')
+  await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('Task 26')
+  await expect(dialog).toContainText('26 of 26')
   await expect(dialog.getByRole('button', { name: 'Next row' })).toBeDisabled()
 
   await page.goto(`${databaseUrl}?v=${fullPage.id}`)
-  await expect(page.getByRole('button', { name: 'Load 1 more' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Show more/ })).toBeVisible()
   await expect(tableRow(page, afterBoundary.id)).toHaveCount(0)
   await tableRow(page, beforeBoundary.id).click()
   await expect(page).toHaveURL(`${base}/${beforeBoundary.id}`)

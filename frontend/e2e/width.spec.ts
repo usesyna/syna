@@ -124,9 +124,9 @@ test('an editor narrows a full-width page and the viewer sees the override', asy
 
   // The viewer's open page follows without a reload.
   await expect.poll(() => widthOf(column(reader)), { timeout: 40_000 }).toBeLessThan(READING_MAX)
-  // The viewer's menu holds only the graph: no switch.
+  // The viewer's menu has nothing that changes the page: no switch.
   await reader.getByRole('button', { name: 'Page actions' }).click()
-  await expect(reader.getByRole('menuitem')).toHaveText(['Show in graph'])
+  await expect(reader.getByRole('menuitem')).toHaveText(['Show in graph', 'Print or save as PDF'])
   await reader.keyboard.press('Escape')
 
   // A viewer opening the page afterwards gets the reading column straight away.

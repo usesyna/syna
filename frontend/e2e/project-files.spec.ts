@@ -151,6 +151,7 @@ test('cleans up the nine screenshots an agent uploaded twice, and inserts a file
 
   // Every file in the table; Space opens Quick Look, I inserts the file into a page.
   await page.getByRole('button', { name: 'Clear the lens' }).click()
+  await expect(page.getByText('9 identical copies,')).toHaveCount(0)
   await page.getByRole('radio', { name: 'All files' }).click()
   const table = page.getByRole('grid', { name: 'Files of the project' })
   await expect(table.getByRole('row')).toHaveCount(19)

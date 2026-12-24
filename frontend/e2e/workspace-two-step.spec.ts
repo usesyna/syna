@@ -97,7 +97,9 @@ test('a member inside is met by an explanation, not by errors', async () => {
 
   // Other workspaces stay usable.
   await bobPage.getByRole('link', { name: 'Go to my workspace' }).click()
-  await expect(bobPage.getByRole('heading', { name: /Welcome, Bob/ })).toBeVisible()
+  await expect(
+    bobPage.getByRole('heading', { name: /^Good (morning|afternoon|evening), Bob/ }),
+  ).toBeVisible()
 })
 
 test('turning it on returns to the page that was wanted', async () => {
