@@ -88,6 +88,9 @@ ALLOWED = {
     ("PUT", "/me/sidebar"),
     ("DELETE", "/me/sidebar"),
     ("GET", "/me/sidebar/contents"),
+    # What the guest started writing, on their own devices only.
+    ("GET", "/me/drafts"),
+    ("PUT", "/me/drafts"),
     # Favourites are the guest's own, resolved with what the guest may open.
     ("GET", "/workspaces/{workspace_id}/favourites"),
     ("POST", "/workspaces/{workspace_id}/favourites"),

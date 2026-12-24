@@ -15,6 +15,8 @@ import type { Draft } from './drafts'
 
 const PUSH_AFTER_MS = 1500
 const PULL_EVERY_MS = 15_000
+// After what the screen needs first.
+const FIRST_PULL_MS = 1200
 const EMPTIED_KEY = 'syna.draftsEmptied'
 
 type Remote = Schemas['DraftOut']
@@ -116,13 +118,14 @@ export function useDraftSync(): void {
         }, PUSH_AFTER_MS),
       )
     })
-    void pull()
+    const first = setTimeout(() => void pull(), FIRST_PULL_MS)
     window.addEventListener('focus', onVisible)
     window.addEventListener('pagehide', flush)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       stopped = true
       stopListening()
+      clearTimeout(first)
       for (const timer of waiting.values()) clearTimeout(timer)
       window.removeEventListener('focus', onVisible)
       window.removeEventListener('pagehide', flush)
