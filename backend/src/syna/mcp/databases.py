@@ -1510,6 +1510,17 @@ class SaveRowTemplate(Arguments):
     template_id: Id | None = Field(
         default=None, description="Replace the page of this template instead of making a new one."
     )
+    title: str | None = Field(
+        default=None, max_length=255, description="The title its rows start with."
+    )
+    values: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "The values its rows start with, by property name or id, as create_rows takes them: "
+            "an owner, a status, a project. They replace the ones it had; leave it out to keep "
+            "them, {} to have none."
+        ),
+    )
 
 
 @tool(
@@ -1521,7 +1532,8 @@ class SaveRowTemplate(Arguments):
         "Keep the page of a row, with its blocks and embedded views, as a template of its "
         "database: create_rows starts rows from it with template_id. A view filtered by "
         "this_page then shows, in each new row, what is related to that row. The title and "
-        "values of the row are not kept."
+        "values of the row are not kept: give the ones its rows start with in title and "
+        "values."
     ),
 )
 async def save_row_template(call: Call, args: SaveRowTemplate) -> Outcome:
@@ -1538,6 +1550,18 @@ async def save_row_template(call: Call, args: SaveRowTemplate) -> Outcome:
         name=args.name,
         template_id=args.template_id,
     )
+    if args.values is not None or args.title is not None:
+        changes: Json = {"title": args.title}
+        if args.values is not None:
+            [changes["values"]] = await _row_values(
+                call,
+                Schema(database.database.properties),
+                found.page.workspace_id,
+                [args.values],
+            )
+        template = await rows.save_template(
+            call.session, call.principal, database, template, changes
+        )
     await _audit_write(
         call,
         workspace_id=found.page.workspace_id,
@@ -1646,6 +1670,9 @@ class RowUpdate(Arguments):
 
 
 class UpdateRows(Arguments):
+    database_id: Id | None = Field(
+        default=None, description="Optional: refuse rows that are not of this database."
+    )
     rows: list[RowUpdate] = Field(min_length=1, max_length=MAX_BATCH)
 
 
@@ -1672,6 +1699,12 @@ async def update_rows(call: Call, args: UpdateRows) -> Outcome:
         entry.row_id: await get_row_access(call.session, call.principal, entry.row_id, Role.EDITOR)
         for entry in args.rows
     }
+    if args.database_id is not None and (
+        other := [key for key, found in accesses.items() if found.database_id != args.database_id]
+    ):
+        raise ToolError(
+            "request.invalid", f"Not rows of this database: {', '.join(map(str, other))}"
+        )
     named: dict[uuid.UUID, Schema] = {}
     for entry in args.rows:
         database_id = accesses[entry.row_id].database_id
@@ -2170,10 +2203,10 @@ class CreateSyncedDatabase(Arguments):
     writes=True,
     replay=DATABASE_IDS,
     description=(
-        "Create a database whose rows are the items a source (GitHub, Jira, Linear, Google "
-        "Drive, a calendar) imports into the project, kept up to date with it. The rows arrive "
-        "within moments and are read only; columns you add are yours to fill. The database is "
-        "at least as confidential as what the source brings."
+        "Create a database whose rows are the items a source (GitHub, Jira, Linear, YouTrack, "
+        "Google Drive, a calendar) imports into the project, kept up to date with it. The rows "
+        "arrive within moments and are read only; columns you add are yours to fill. The "
+        "database is at least as confidential as what the source brings."
     ),
 )
 async def create_synced_database(call: Call, args: CreateSyncedDatabase) -> Outcome:

@@ -6,7 +6,7 @@ from syna.mcp.server import rate_limit
 
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row
-from .mcp_support import connect, ok
+from .mcp_support import call, connect, ok
 from .test_database_block_views import block_view, shown_views
 from .test_database_view_block import view_block
 from .test_page_duplicate import content_of
@@ -108,6 +108,47 @@ async def test_an_agent_saves_a_template_and_starts_rows_from_it(api: Api, world
     assert not shown_views(await _blocks(world.editor, plain))
     read = (await world.editor.client.get(f"/database-rows/{first}")).json()
     assert read["icon"] == "🏢"
+
+
+async def test_an_agent_gives_a_template_the_values_its_rows_start_with(
+    api: Api, world: World
+) -> None:
+    made = await _model(world)
+    clients = made["clients"]
+    await add_property(world.owner, clients, "City", "text")
+    await add_property(world.owner, clients, "Owner", "person")
+    _, token = await api.token(world.editor)
+    model = made["model"]["id"]
+    async with connect(token["token"]) as client:
+        saved = await ok(
+            client,
+            "save_row_template",
+            row_id=model,
+            name="Monday",
+            title="Weekly review",
+            values={"City": "Como", "Owner": [str(world.editor.id)]},
+        )
+        template = saved.data["template"]["id"]
+        # Another page for the same template keeps what its rows start with.
+        await ok(client, "save_row_template", row_id=model, template_id=template)
+        made_rows = await ok(
+            client, "create_rows", database_id=clients["id"], rows=[{"template_id": template}]
+        )
+        row = await ok(client, "get_row", row_id=made_rows.data["rows"][0]["id"])
+        assert row.data["row"]["title"] == "Weekly review"
+        assert "Como" in row.text
+        read = (await world.editor.client.get(f"/database-rows/{row.data['row']['id']}")).json()
+        assert [str(world.editor.id)] in read["values"].values()
+        await ok(client, "save_row_template", row_id=model, template_id=template, values={})
+        made_rows = await ok(
+            client, "create_rows", database_id=clients["id"], rows=[{"template_id": template}]
+        )
+        bare = await ok(client, "get_row", row_id=made_rows.data["rows"][0]["id"])
+        assert "Como" not in bare.text
+        wrong = await call(
+            client, "save_row_template", row_id=model, name="Wrong", values={"Town": "Como"}
+        )
+        assert "Town" in wrong.error["message"]
 
 
 async def test_a_property_says_when_the_page_shows_it(api: Api, world: World) -> None:
