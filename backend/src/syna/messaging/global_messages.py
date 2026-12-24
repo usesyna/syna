@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Literal, NamedTuple
 
-from sqlalchemy import String, and_, any_, cast, func, literal, or_, select, true, tuple_
+from sqlalchemy import String, and_, any_, case, cast, func, literal, or_, select, true, tuple_
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -641,6 +641,11 @@ async def list_conversations(
         Conversation.direct_key,
         Conversation.workspace_id,
         func.coalesce(Conversation.last_message_at, Conversation.created_at).label("activity"),
+        # Nobody wrote in a direct conversation that was only opened: it is no activity.
+        case(
+            (Conversation.kind != ConversationKind.CHANNEL, Conversation.last_message_at),
+            else_=func.coalesce(Conversation.last_message_at, Conversation.created_at),
+        ).label("written"),
         conversations.unread_messages(messages.content_visible(principal))
         .exists()
         .label("has_unread"),
@@ -651,6 +656,7 @@ async def list_conversations(
         select(
             func.array_agg(aggregate_order_by(rows.c.id, rows.c.id))[1].label("id"),
             func.max(rows.c.activity).label("activity"),
+            func.max(rows.c.written).label("written"),
             func.bool_or(rows.c.has_unread).label("has_unread"),
             func.bool_or(rows.c.favourite).label("favourite"),
             func.array_agg(rows.c.id).label("source_ids"),
@@ -683,7 +689,7 @@ async def list_conversations(
         stmt = stmt.where(grouped.c.has_unread)
     if sidebar:
         # What the person is part of now: a channel nobody writes in stays in the full list.
-        recent = grouped.c.activity > func.now() - SIDEBAR_ACTIVITY
+        recent = grouped.c.written > func.now() - SIDEBAR_ACTIVITY
         stmt = stmt.where(or_(grouped.c.favourite, grouped.c.has_unread, recent))
     if workspace_id is not None:
         peers = permissions.workspace_members_with_access(workspace_id, guests=True).where(
