@@ -643,6 +643,20 @@ function ComposerEditor({
           </BlockNoteView>
         </EditorColorScheme>
       </div>
+      {/* On its own line: in the panel of a thread it does not fit beside the buttons. */}
+      {rootId && !editing && !(conversation.managers_post && !conversation.can_manage) ? (
+        <Checkbox
+          checked={broadcast}
+          onCheckedChange={(value) => {
+            markEdited()
+            setBroadcast(value === true)
+          }}
+          label={
+            conversation.kind === 'channel' ? t('composer.alsoSend') : t('composer.alsoSendDirect')
+          }
+          className="px-3 pb-1.5 text-xs text-fg-muted"
+        />
+      ) : null}
       <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
         {editing ? null : (
           <>
@@ -694,21 +708,6 @@ function ComposerEditor({
             conversation={conversation}
             rootId={rootId}
             onClose={() => setAsking(false)}
-          />
-        ) : null}
-        {rootId && !editing && !(conversation.managers_post && !conversation.can_manage) ? (
-          <Checkbox
-            checked={broadcast}
-            onCheckedChange={(value) => {
-              markEdited()
-              setBroadcast(value === true)
-            }}
-            label={
-              conversation.kind === 'channel'
-                ? t('composer.alsoSend')
-                : t('composer.alsoSendDirect')
-            }
-            className="ml-1.5 text-xs whitespace-nowrap text-fg-muted"
           />
         ) : null}
         <span className="ml-auto hidden items-center gap-1 pr-2 text-xs whitespace-nowrap text-fg-subtle @xl:inline-flex">
