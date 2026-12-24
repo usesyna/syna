@@ -56,9 +56,13 @@ export function PageVerification({
   const canVerify = verification.can_verify && !closed
   const canAssign = canEdit && !closed
 
+  // An ordinary page has no summary to confirm: its own edit, not indexed yet, would refuse it.
+  const confirmsSummary =
+    summary && (summary.derived_from.length > 0 || summary.needs_redo || summary.possibly_stale)
+
   function renew() {
     verify.mutate(
-      { pageId: page.id, summaryRevision: summary?.revision },
+      { pageId: page.id, summaryRevision: confirmsSummary ? summary.revision : undefined },
       {
         onSuccess: (updated) => {
           setOpen(false)
