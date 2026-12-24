@@ -22,6 +22,9 @@ Where mail comes from
   connector's client (``SYNA_CAPTURE_MAIL_IMAP_*``; a private server must be allowed
   in ``SYNA_CONNECTOR_ALLOWED_HOSTS``). It reads what arrived since the last poll.
 
+* An incoming webhook's of a channel: the message is posted there
+  (``syna.messaging.hooks``).
+
 The answer to a provider never says whether an address exists or what happened to
 the mail.
 
@@ -86,6 +89,8 @@ from syna.connections import engine
 from syna.connections.errors import Sentence
 from syna.connections.models import Connection, ConnectionState
 from syna.instance import settings as instance_settings
+from syna.messaging import hooks
+from syna.messaging.integration_models import IncomingWebhook
 from syna.ratelimit import RateLimiter
 from syna.storage.service import upload_limit_bytes
 
@@ -166,6 +171,17 @@ async def deliver(
             await _to_inbox(session, address.user_id, message, raw, outcome)
         elif address.connection_id is not None:
             await _to_connection(session, address.connection_id, message, raw, outcome)
+    for webhook in list(
+        await session.scalars(
+            select(IncomingWebhook)
+            .where(IncomingWebhook.mail_token.in_(tokens))
+            .order_by(IncomingWebhook.id)
+        )
+    ):
+        result = await hooks.receive_mail(session, webhook, message, _external_id(message, raw))
+        outcome.kept += result == "posted"
+        outcome.refused += result == "refused"
+        outcome.duplicate += result == "duplicate"
     await session.flush()
     return outcome
 

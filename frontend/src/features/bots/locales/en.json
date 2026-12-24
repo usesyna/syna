@@ -151,7 +151,9 @@
       "rate_limited": "refused: too many requests",
       "invalid": "refused: not a usable payload",
       "archived": "refused: channel archived"
-    }
+    },
+    "emailLabel": "Email address of {{name}}",
+    "emailHelp": "Mail sent or forwarded here is posted in the channel. Keep the address private."
   },
   "secret": {
     "title": "Copy it now",

@@ -31,6 +31,7 @@ from syna.memory.models import MemoryItem
 from syna.storage.backend import get_storage
 
 from .conftest import Actor, World
+from .messaging import create_channel
 
 DOMAIN = "in.example.com"
 SECRET = "inbound-secret-0123456789"
@@ -907,3 +908,57 @@ async def test_a_message_that_fails_is_polled_again_before_it_is_passed_over(
     titles = [kept["title"] for kept in await inbox(world.editor)]
     assert "Mail 7" in titles
     assert "Mail 6" not in titles
+
+
+# --- Into a channel ---------------------------------------------------------
+
+
+async def test_mail_to_a_webhook_is_posted_in_its_channel_once(
+    world: World, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "orders")
+    made = await world.editor.client.post(
+        f"/conversations/{channel['id']}/webhooks", json={"name": "Orders"}
+    )
+    assert made.status_code == 201, made.text
+    address = made.json()["email"]
+    assert address.endswith("@" + DOMAIN)
+    raw = message(
+        "shop@supplier.example",
+        address,
+        subject="Order 7 shipped",
+        body=f"On its way, [[user:{world.owner.id}]].",
+        files=[("label.pdf", "application/pdf", b"%PDF-")],
+    )
+    assert (await inbound.deliver(db, raw)).kept == 1
+    await db.commit()
+    assert (await inbound.deliver(db, raw)).duplicate == 1
+    await db.commit()
+    unverified = message("shop@supplier.example", address, headers={"Authentication-Results": None})
+    assert (await inbound.deliver(db, unverified)).refused == 1
+    await db.commit()
+
+    page = await world.editor.client.get(f"/conversations/{channel['id']}/messages")
+    [posted] = [item for item in page.json()["items"] if item["author_kind"] == "integration"]
+    assert posted["body"].startswith("**Order 7 shipped**")
+    for part in ("shop@supplier.example", "On its way", "label.pdf"):
+        assert part in posted["body"]
+    # A mention written in a mail reaches nobody.
+    assert posted["mentions"] == []
+
+    paused = await world.editor.client.patch(
+        f"/webhooks/{made.json()['id']}", json={"paused": True}
+    )
+    assert paused.is_success, paused.text
+    assert (await inbound.deliver(db, message("shop@supplier.example", address))).refused == 1
+
+
+async def test_a_webhook_has_no_address_while_the_instance_receives_no_mail(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "capture_mail_domain", None)
+    channel = await create_channel(world.editor, world.general, "orders")
+    made = await world.editor.client.post(
+        f"/conversations/{channel['id']}/webhooks", json={"name": "Orders"}
+    )
+    assert made.json()["email"] is None

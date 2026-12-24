@@ -335,6 +335,12 @@ function HookRow({
           {log ? t('webhooks.hideLog') : t('webhooks.showLog')}
         </button>
       </p>
+      {hook.email ? (
+        <div className="grid gap-1">
+          <CopyField label={t('webhooks.emailLabel', { name: hook.name })} value={hook.email} />
+          <p className="text-xs text-fg-subtle">{t('webhooks.emailHelp')}</p>
+        </div>
+      ) : null}
       {log ? (
         deliveries.isPending ? (
           <ListLoading rows={1} />

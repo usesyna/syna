@@ -227,6 +227,10 @@ class IncomingWebhookOut(BaseModel):
     icon: str
     auth: WebhookAuth
     url: str = Field(description="The address to POST to: keep it private.")
+    email: str | None = Field(
+        description="Mail sent here is posted in the channel: keep it private. Null while the "
+        "instance receives no mail."
+    )
     paused: bool
     created_by_id: uuid.UUID | None
     created_at: datetime

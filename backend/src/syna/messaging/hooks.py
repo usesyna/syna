@@ -27,6 +27,12 @@ such as ``[[user:<id>]]``); a ``title`` is shown in bold above it; posts with
 the same ``thread_key`` go to the same thread (the first one starts it). The
 answer is 200 ``{"message_id"}``.
 
+By e-mail: a webhook also has an address of the instance's inbound mail
+(``syna.capture.inbound``, null while the instance receives none). Mail sent there is posted
+in the channel with its subject, who sent it, its text and the names of its files, once per
+message. The address is the secret; mail whose sender the receiving server did not verify is
+refused. A mention written in a mail stays text.
+
 Posts are messages with ``author_kind`` ``integration``, the webhook's name
 and icon, and no author. Their text is untrusted input. The log of a webhook
 keeps the last :data:`LOG_SIZE` requests: time, outcome, size, never content.
@@ -47,7 +53,7 @@ import json
 import time
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import status
 from pydantic import BaseModel, StringConstraints, ValidationError
@@ -57,6 +63,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import secrets_equal, verify_hmac_sha256
 
 from syna import crypto, events, permissions
+from syna.capture import mail
+from syna.capture.service import mail_domain
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.messaging import messages
@@ -88,6 +96,8 @@ LOG_SIZE = 50
 # Rejected requests kept in the log, apart from the others.
 REJECTED_LOG_SIZE = 10
 SECRET_PREFIX = "syna_hook_"
+# What of the text of a mail is posted.
+MAIL_TEXT_LENGTH = 8000
 
 limiter = RateLimiter(limit=REQUESTS_PER_MINUTE, window=60.0)
 rejections = RateLimiter(limit=REJECTED_PER_MINUTE, window=60.0)
@@ -234,6 +244,7 @@ def webhook_out(webhook: IncomingWebhook) -> IncomingWebhookOut:
         icon=webhook.icon,
         auth=webhook.auth,
         url=address(webhook),
+        email=mail.address(webhook.mail_token, domain) if (domain := mail_domain()) else None,
         paused=webhook.paused_at is not None,
         created_by_id=webhook.created_by_id,
         created_at=webhook.created_at,
@@ -279,6 +290,7 @@ async def create_webhook(
         auth=payload.auth,
         hook_id=new_token(),
         secret=crypto.encrypt(secret),
+        mail_token=mail.new_token(),
         created_by_id=access.user_id,
     )
     session.add(webhook)
@@ -363,6 +375,62 @@ async def revoke(session: AsyncSession, webhook: IncomingWebhook) -> None:
     await _emit(session, "webhook.revoke", webhook)
     await session.delete(webhook)
     await session.flush()
+
+
+async def receive_mail(
+    session: AsyncSession, webhook: IncomingWebhook, message: mail.Mail, external_id: str
+) -> Literal["posted", "refused", "duplicate"]:
+    """Post a mail sent to the address of a webhook. The caller commits."""
+    size = len(message.text)
+    source = f"webhook:{webhook.id}"
+    if not mail.authenticated(message.authentication):
+        if rejections.hit(str(webhook.id)) is None:
+            await _log(session, webhook, "rejected", status.HTTP_403_FORBIDDEN, size)
+        return "refused"
+    conversation = await session.scalar(
+        select(Conversation).where(
+            Conversation.id == webhook.conversation_id, active_conversation(Conversation.id)
+        )
+    )
+    if webhook.paused_at is not None:
+        await _log(session, webhook, "paused", status.HTTP_409_CONFLICT, size)
+        return "refused"
+    if conversation is None or conversation.archived_at is not None:
+        await _log(session, webhook, "archived", status.HTTP_409_CONFLICT, size)
+        return "refused"
+    # The thread of a mail is its receipt: the same one, delivered twice, is posted once.
+    key = "mail:" + hashlib.sha256(external_id.encode()).hexdigest()
+    await session.refresh(conversation, with_for_update=ROW_LOCK)
+    if await session.scalar(
+        select(IntegrationThread.id).where(
+            IntegrationThread.conversation_id == conversation.id,
+            IntegrationThread.source == source,
+            IntegrationThread.key == key,
+        )
+    ):
+        return "duplicate"
+    if limiter.hit(str(webhook.id)) is not None:
+        await _log(session, webhook, "rate_limited", status.HTTP_429_TOO_MANY_REQUESTS, size)
+        return "refused"
+    sender = " ".join(filter(None, (message.sender_name, f"({message.sender})")))
+    names = ", ".join(file.name for file in message.files)
+    lines = [f"\u2709\ufe0f {sender}", message.text[:MAIL_TEXT_LENGTH]]
+    if names:
+        lines.append(f"\U0001f4ce {names}")
+    await post_integration_message(
+        session,
+        conversation,
+        name=webhook.display_name or webhook.name,
+        icon=webhook.icon,
+        # References are written "[[user:...]]": from a mail they stay text.
+        body="\n\n".join(line for line in lines if line.strip()).replace("[[", "[ ["),
+        title=(message.subject or "\u2026").replace("[[", "[ [").replace("*", ""),
+        thread_key=key,
+        source=source,
+    )
+    webhook.last_used_at = datetime.now(UTC)
+    await _log(session, webhook, "posted", status.HTTP_200_OK, size)
+    return "posted"
 
 
 async def list_deliveries(

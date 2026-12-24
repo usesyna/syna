@@ -151,7 +151,9 @@
       "rate_limited": "rifiutata: troppe richieste",
       "invalid": "rifiutata: contenuto non utilizzabile",
       "archived": "rifiutata: canale archiviato"
-    }
+    },
+    "emailLabel": "Indirizzo email di {{name}}",
+    "emailHelp": "Le email inviate o inoltrate qui vengono pubblicate nel canale. Tieni riservato questo indirizzo."
   },
   "secret": {
     "title": "Copialo adesso",
