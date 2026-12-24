@@ -11,7 +11,6 @@ import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import { DotSeparator } from '@/components/ui/Citation'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { EmptyState } from '@/components/ui/EmptyState'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { useShortcuts } from '@/features/memories/keys'
@@ -72,6 +71,7 @@ export function SourcesPage() {
 function AllSources() {
   const { t } = useTranslation('sources')
   const shell = useContext(ShellPageContext)!
+  const { canCreate, createPath } = useNewSource()
   const me = useMe().data
   const label = useWorkspaceLabel()
   const spaces = (me?.workspaces ?? []).filter((workspace) => workspace.role !== 'guest')
@@ -108,6 +108,7 @@ function AllSources() {
           <p className="max-w-[62ch] text-sm text-fg-muted">{t('instance.allLead')}</p>
         )}
       </header>
+      {canCreate && !none ? <ConnectSource path={createPath} /> : null}
       <div className="mt-6 grid gap-12">
         {pending ? (
           <RowsLoading />
@@ -120,9 +121,7 @@ function AllSources() {
             />
           </div>
         ) : none ? (
-          <div className={gutter}>
-            <EmptyState title={t('empty.title')} description={t('empty.body')} />
-          </div>
+          <EmptySources canCreate={canCreate} project={null} />
         ) : null}
         {!pending && instanceSources?.length ? (
           <section aria-labelledby="sources-all-instance">
@@ -159,23 +158,47 @@ function AllSources() {
   )
 }
 
-function WorkspaceSources() {
-  const { t } = useTranslation('sources')
+/** Where a new source starts: in the project, or in the workspace of the page. */
+function useNewSource() {
   const workspace = useCurrentWorkspace()
   const navigate = useNavigate()
   const scope = useProjectScope()
-  const connections = useConnections(workspace.id)
   const projects = useProjects(workspace.id).data ?? []
+  const canCreate = sourcesTab(workspace, [], projects, scope ?? undefined).canAdd
+  const createPath = sourcePaths.catalogue(workspace.slug, scope?.slug)
+  useShortcuts({ c: () => void navigate(createPath) }, canCreate)
+  return { canCreate, createPath }
+}
+
+function ConnectSource({ path }: { path: string }) {
+  const { t } = useTranslation('sources')
+  return (
+    <TopBarSlot slot="actions">
+      <Tooltip content={t('home.connect')} shortcut="c">
+        <Button asChild variant="primary" size="sm">
+          <Link to={path}>
+            <Plus aria-hidden />
+            {t('home.connect')}
+          </Link>
+        </Button>
+      </Tooltip>
+    </TopBarSlot>
+  )
+}
+
+function WorkspaceSources() {
+  const { t } = useTranslation('sources')
+  const workspace = useCurrentWorkspace()
+  const scope = useProjectScope()
+  const connections = useConnections(workspace.id)
   const isAdmin = workspace.kind === 'company' && isAdminRole(workspace.role)
   const overview = useOverview(workspace.id, isAdmin && !scope)
   const incoming = useWorkspaceRoutingRules(workspace.id, isAdmin && !scope)
   const unrouted = useWorkspaceUnrouted(workspace.id, isAdmin && !scope)
   // On a project's tab too: the rows say what of theirs waits to be sorted.
   const waiting = useWaitingIn(workspace)
-  const canCreate = sourcesTab(workspace, [], projects, scope ?? undefined).canAdd
-  const createPath = sourcePaths.catalogue(workspace.slug, scope?.slug)
+  const { canCreate, createPath } = useNewSource()
   useScopedTitle(t('title'))
-  useShortcuts({ c: () => void navigate(createPath) }, canCreate)
 
   const list = (connections.data ?? []).filter(
     (connection) => !scope || connection.project_id === scope.id,
@@ -192,18 +215,7 @@ function WorkspaceSources() {
           </p>
         )}
       </header>
-      {canCreate && !empty ? (
-        <TopBarSlot slot="actions">
-          <Tooltip content={t('home.connect')} shortcut="c">
-            <Button asChild variant="primary" size="sm">
-              <Link to={createPath}>
-                <Plus aria-hidden />
-                {t('home.connect')}
-              </Link>
-            </Button>
-          </Tooltip>
-        </TopBarSlot>
-      ) : null}
+      {canCreate && !empty ? <ConnectSource path={createPath} /> : null}
       <div className={empty ? undefined : 'mt-6'}>
         {connections.isPending ? (
           <RowsLoading />
