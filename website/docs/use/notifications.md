@@ -15,13 +15,16 @@ What notifies you:
 
 | Notification | When |
 | --- | --- |
-| Mentioned you | Someone mentioned you in a conversation you can read, or in a comment. |
+| Mentioned you | Someone mentioned you, or a [group](conversations.md#write) you are in, in a conversation you can read, or mentioned you in a comment. |
 | Sent you a message | A new message in a direct or group conversation. |
 | Replied in a thread | A reply in a thread you follow. |
 | Posted | A message in a conversation you set to **Every message**. |
 | Added you to a conversation | Someone added you to a channel or a group. |
 | Replied to a comment, started a discussion, resolved a discussion | Comment threads on pages and memories you take part in. |
 | A scheduled message could not be sent | One of your scheduled messages failed; open it to fix it or send it now. |
+| Message reminder | The time you chose with **Remind me** on a message came. |
+| Reminder from a page | A date written in a page with a reminder for you came. |
+| An automation stopped | Syna paused a [rule](rules.md#when-a-rule-does-not-run) you own; open it to see why and resume it. |
 
 What each conversation notifies you about is chosen in the conversation itself: see [Conversations](conversations.md#notifications-for-a-conversation).
 

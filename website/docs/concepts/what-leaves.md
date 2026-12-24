@@ -3,7 +3,7 @@ title: What leaves the instance
 description: Where your data lives, which requests leave your server and why, and how the external processing ceiling keeps the most sensitive content away from model providers.
 ---
 
-Syna runs on your server. Its data stays in two places you control, and it only contacts other systems for reasons you configure. The code contains no telemetry and no analytics.
+Syna runs on your server. Its data stays in two places you control, and it contacts other systems only for the reasons listed below. Most are things you configure; maps and address lookup work from the start, and the operator can turn them off. The code contains no telemetry and no analytics.
 
 ## Where the data lives
 
@@ -16,7 +16,11 @@ Both are part of every [backup](../operate/install.md#back-up-and-restore), toge
 
 | To | When | What is sent |
 | --- | --- | --- |
-| The model provider of the workspace | Embedding content for search, answering a question, rewriting a follow-up question, running a rule that needs a model, testing the model settings | Text within the workspace's ceiling, as described below |
+| The model provider of the workspace | Embedding content for search, answering a question, rewriting a follow-up question, running a rule that needs a model, filling a database property, testing the model settings | Text within the workspace's ceiling, as described below |
+| The transcription endpoint | Someone sends a voice message, when the operator set `SYNA_TRANSCRIPTION_MODEL` | The recording, within the workspace's ceiling; in direct and group conversations, only when the workspace has no ceiling |
+| The address lookup service, by default OpenStreetMap's Nominatim | A person or an agent asks to find an address for a database, for example **Find on the map** or **Find them on the map** | The text searched and the person's language, from your server; nothing when the database is above the ceiling. `SYNA_GEOCODER_URL` sets another service; empty turns the lookup off |
+| The map tile service, by default OpenStreetMap | Someone opens a map | The reader's browser fetches the images of the area on screen directly, so the service sees their IP address and what they look at. `SYNA_MAP_TILES_URL` sets another service; empty turns maps off |
+| YouTube, Vimeo, Loom, Figma, Google Maps, Google Drive and Docs | Someone opens a page, published ones included, that embeds one of their addresses | The reader's browser loads the frame directly from that service |
 | The sources of connections | Every sync, every webhook that needs the full object, every write-back action | The credentials of the connection and the requests its connector makes |
 | Google, to connect an account | A person connects, uses or disconnects their Google account, when the operator set a Google OAuth client | Token, account and revocation requests to `oauth2.googleapis.com` and `openidconnect.googleapis.com`. The consent screen at `accounts.google.com` is opened by the person's browser. When an account is disconnected, Syna revokes the grant at Google unless another Syna user still uses it, and retries later if Google does not confirm. If the stored grant can no longer be read with the current `SYNA_SECRET_KEY`, Syna drops it without contacting Google |
 | The Google Meet API | Someone starts a Google Meet call from a conversation | A request to `meet.googleapis.com` with that person's grant, to create a meeting; Syna posts the link it returns |
@@ -25,7 +29,7 @@ Both are part of every [backup](../operate/install.md#back-up-and-restore), toge
 | Anyone with a public link | When a workspace allows public links and someone publishes a page | The published pages, read-only |
 | Your mail server | Invitations and notification e-mails, when the operator configured SMTP | The e-mail; whether it carries message text follows the person's and the workspace's choice |
 | The push services of browsers | Push notifications to devices that turned them on | An encrypted notification; whether it carries message text follows the same choice |
-| Public web pages | A link posted in a conversation (for its preview) or captured without its text | A request for the page; only its title, description and site name are kept for a preview |
+| Public web pages | A link posted in a conversation (for its preview), a link card added to a page, or a link captured without its text | A request for the page; only its title, description and site name are kept for a preview. A card in a page also keeps a small copy of the page's picture, so readers never call the other site |
 | The events address of a bot | Events of the conversations the bot is in, when an admin set an address | Signed events of those conversations |
 
 A request to a destination someone chose, such as a model endpoint or a source, must use https and a public address. An operator can allow named hosts or address ranges on a private network: `SYNA_LLM_ALLOWED_HOSTS` for model servers, `SYNA_CONNECTOR_ALLOWED_HOSTS` for sources such as an internal Jira, `SYNA_OIDC_ALLOWED_HOSTS` for an identity provider. Calls to model providers never follow redirects.

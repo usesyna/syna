@@ -5,7 +5,7 @@ description: Talk in channels and direct conversations next to the work: threads
 
 Conversations are where a team talks: a channel for a project, a direct conversation between two people, a group of a few. They sit in the same workspace as the pages and memory they are about, and what is said in them can become searchable knowledge for exactly the people who can read it.
 
-Everything here is in the **Conversations** section of the sidebar: **Threads**, **Saved** and **Scheduled** at the top, then the channels grouped by project, then **Direct messages**. The **+** next to the section title starts a new channel or a new message, and **Browse channels** lists the channels you can join.
+Everything here is in the **Conversations** section of the sidebar: **Threads**, **Saved** and **Drafts & scheduled** at the top, then the channels grouped by project, then **Direct messages**. The **+** next to the section title starts a new channel or a new message, and **Browse channels** lists the channels you can join.
 
 ## Who can read a conversation
 
@@ -18,13 +18,19 @@ Everything here is in the **Conversations** section of the sidebar: **Threads**,
 
 A channel belongs to a project and has a confidentiality level, like a page: its messages take that level. The top of every conversation says who can read it ("Everyone in Dispatch 3.0 launch up to Internal", "Only its 3 members"); **Details** shows the rest. Direct and group conversations belong to no project and have no level. See [Roles, levels and projects](../concepts/access.md#private-audiences).
 
-Everyone who can read a conversation can write in it, viewers included.
+Everyone who can read a conversation can write in it, viewers included. The exception is an [announcement channel](#announcement-channels).
 
 ## Start a channel or a message
 
 - **New channel**: choose the project, a name (up to 80 characters, such as `release-planning`), a topic, **Public** or **Private**, and the level. You need the editor role in the project. A public channel can be found and joined by everyone who reads the project at that level; a private one only by the people you add.
 - **New message**: pick one person, or several to start a group. Only the people you pick can read it.
 - **Browse channels** lists the public channels of the projects you reach, and the private ones you are in. Open one with **Preview** to read it before you **Join**.
+
+To group conversations your own way, choose **New section…** from the menu next to the **Conversations** title, then **Move to section** in the menu of a conversation: see [Sidebar](sidebar.md#your-own-sections-for-conversations).
+
+## The chat of a database row
+
+A database row, such as a client or a job, has its own chat. Open the row and select **Chat**; the first message starts it, and **Open in Messages** shows it with your other conversations. Whoever can open the row reads and writes it, guests excepted, and it takes the project, the level and the name of the row. On a database that limits each row to its people (**Who sees the rows**), only those people read the chat, and bots and webhooks have no part in it. A row that is private for another reason has no chat. A row's chat is not listed in **Browse channels**, and its messages are not kept as knowledge.
 
 ## Write
 
@@ -33,8 +39,29 @@ Type in the box at the bottom and press Enter to send; Shift+Enter starts a new 
 - **Mentions**: type `@` to pick a person, a channel, a page or a memory. `@here` reaches everyone in the conversation who is online, `@everyone` everyone in it. If you mention someone who cannot read the conversation, the box tells you before you send: the mention will not reach them.
 - **Pages and memories** you mention appear as chips. Each reader sees them with their own access: a page they cannot open shows as restricted, without its title.
 - **Links** to public web pages get a preview with the title, description and site name; no image is fetched. Remove a preview from its own **×**. An admin can turn previews off for the workspace; links posted by bots and webhooks get none unless the admin allowed it (see [Notifications](notifications.md#what-a-workspace-allows)).
+- **Groups**: mention several people at once, such as `@design`. Owners and admins create groups in **Settings**, **Groups**; every member can see and mention them. A mention of a group notifies only those of its people who can read the conversation, and gives access to nothing. A workspace has up to 100 groups of up to 200 people each.
 - **Commands**: type `/` for the commands you can use here: `/help`, `/shrug`, `/topic` to show or change the topic, `/mute`, `/status`, and the commands of the bots in the conversation.
 - **Emoji**: the emoji button, or `:name:` for the workspace's custom emoji.
+
+In a direct conversation, a line above the box shows the other person's local time when it differs from yours.
+
+### Undo a message just sent
+
+For 15 seconds after you send a message, **Undo send** appears under it. It deletes the message and puts the text back in the box. It is offered for messages of text only: not with files, and not after an edit or a reply.
+
+### Drafts
+
+What you write and do not send is kept as a draft and follows you to your other devices. Only you can read it. **Drafts & scheduled** in the sidebar lists your drafts, with **Keep writing**, above the scheduled messages; the entry shows when you have one or the other. A draft is kept for 30 days on the server, and only the 300 most recent ones.
+
+## Voice messages
+
+Select **Record a voice message** next to the message box, speak, then **Finish the recording**, or **Discard the recording**. It goes with the message you send, and a recording stops by itself after 10 minutes. Your browser asks for permission to use the microphone the first time. A voice message plays in place, with its wave, its length and a speed of 1, 1.5 or 2 times.
+
+When the operator has set up a model for it (see [Model providers](../operate/model-providers.md#written-transcripts-of-voice-messages)), Syna writes out what is said under the recording, a moment after you send it. The text is for reading: search does not find it. A recording above the workspace's [external processing limit](../admin/models-and-usage.md#the-external-processing-ceiling) is not sent to the model, and in direct and group conversations any limit keeps it in Syna.
+
+## Polls
+
+Select **New poll** next to the message box, write the question and 2 to 10 options, choose whether **People can choose several options**, and **Post**. Everyone in the conversation, guests included, votes and sees who chose what. You can change your vote while the poll is open. Its author, or a manager of the channel, can **Close the poll**.
 
 ### Edit, delete, react, pin, save
 
@@ -45,7 +72,15 @@ Hover a message, or use its **More actions** button, for what you can do with it
 - **Add reaction** with any emoji; select a reaction to add or remove yours.
 - **Pin to conversation** keeps a message in the pinned list of the conversation, for everyone.
 - **Save for later** puts it in your **Saved** list, which only you see. The S key does the same on a selected message.
+- **Forward…** posts the message, quoted, in another conversation of the same workspace, with a note of yours if you want one. The files stay where they are. A message of a channel goes only to a channel at its level or above, or to a direct or group conversation.
+- **Create a task or decision…** makes a row of a database you can edit: choose the database and a title. The page of the row quotes the message and links back to it, and the row takes at least the level of the conversation. The message then shows the row with its status, which you can change there. Those who can read the database see the quote.
 - **Mark unread from here** and **Copy link** do what they say.
+
+Answers of the assistant, posts of rules and system lines cannot be forwarded or made into a row. Guests can do neither.
+
+## Files of a conversation
+
+**Details**, **Files** lists the files posted in the conversation, threads included, newest first, each with **Go to the message**.
 
 ## Threads
 
@@ -55,7 +90,7 @@ A thread keeps the replies to one message together. Starting a thread's message,
 
 Write a message, then use the arrow beside **Send** and choose **Send later**: in 30 minutes, in 3 hours, tomorrow morning, Monday morning, or a date and time at least a minute away. Times are on the clock of the workspace, and the dialog says which zone.
 
-**Scheduled** in the sidebar lists what waits, what was sent recently and what could not be sent, with **Send now**, **Edit**, **Reschedule** and **Delete**. A message is not sent when, at its time, you can no longer write in the conversation or the channel was archived: it stays in the list with the reason, and the text is yours to keep. You can have up to 100 messages waiting.
+**Drafts & scheduled** in the sidebar lists what waits, what was sent recently and what could not be sent, with **Send now**, **Edit**, **Reschedule** and **Delete**. A message is not sent when, at its time, you can no longer write in the conversation or the channel was archived: it stays in the list with the reason, and the text is yours to keep. You can have up to 100 messages waiting.
 
 ## Find a message
 
@@ -65,7 +100,7 @@ The search button at the top of a conversation searches that conversation, or al
 
 When your workspace has calls turned on, the top bar of a conversation has a **Start a call** button, and a thread has **Start a call in this thread**. It posts a message that says you started a call, with a **Join** button that opens your company's own video service in a new tab and the name of that service next to it. There is no audio or video inside Syna: the call happens in Meet, Zoom, Jitsi or whichever service your workspace uses.
 
-Depending on how an admin set calls up, the link is a new room on the company's server, or your own meeting link. If your workspace uses people's own links and you have not saved yours, Syna asks for it the first time; you can change or remove it later in **Account**, **Profile**, **Meeting link**. A call message notifies like any message and can be replied to and deleted, but not edited. Syna does not know when a call ends.
+Depending on how an admin set calls up, the link is a new room on the company's server, or your own meeting link. If your workspace uses people's own links and you have not saved yours, Syna asks for it the first time; you can change or remove it later in **Account**, **Profile**, **Meeting link**. A call message notifies like any message and can be replied to and deleted, but not edited. Syna does not know when a call ends. A workspace can also keep a register of its calls, one row of a database for each: see [Calls](../admin/calls.md#keep-a-register-of-calls).
 
 Everyone who reads the conversation can open the link, and so can bots added to it, which receive it like any message. Anyone who gets the link can try to join, as the video service allows. Search, notification e-mails and push notifications only say that someone started a call. How an admin turns calls on is in [Calls](../admin/calls.md).
 
@@ -101,12 +136,19 @@ Your status, away and a running pause are shown next to your name to the people 
 
 The people who manage a channel (its creator, whoever a manager makes manager, and the admins of its project among those who can read it) use **Details**:
 
-- **About**: the topic, shown at the top of the channel, and a description.
+- **About**: the topic, shown at the top of the channel, a description, and a **Welcome message** of up to 2,000 characters. Each person who joins from then on sees it until they select **Got it**.
 - **Members**: add people, make someone a manager, remove someone. Adding someone to a private channel lets them read its whole history.
 - **Access**: public or private, the level, and **Keep messages as searchable knowledge**. A change that lets more people read the channel shows how many would start reading it and its messages, and asks you to confirm.
+- **Access**, **Only managers post**: see [announcement channels](#announcement-channels).
 - **Archive channel**: the history stays readable, nobody can write. **Unarchive** brings it back.
 
 Leave a channel from **More**, **Leave channel**.
+
+The chat of a row has no settings of its own: it follows its row.
+
+### Announcement channels
+
+With **Only managers post** turned on, only the people who manage the channel start messages in it. Everyone else reads, reacts and replies in threads.
 
 ## What becomes knowledge
 

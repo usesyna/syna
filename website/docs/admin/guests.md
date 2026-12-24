@@ -8,13 +8,13 @@ A guest is someone from another company who takes part in some of your channels:
 ## What a guest can do
 
 - Read and write in the channels they were added to, up to the clearance they were given, with their whole history.
-- Use threads, reactions, files, emoji, commands and the bots of those channels.
+- Use threads, reactions, files, voice messages, polls, emoji, commands and the bots of those channels.
 - Open a direct conversation only with people they already share a conversation with, and see only those people. A conversation counts only while the guest can still read it: if a channel's level was raised above their clearance, its people drop out of what they see, even though the membership remains.
 - Keep their own profile, status and notification settings.
 
 ## What a guest never reaches
 
-Projects, pages, databases, whiteboards, memory, search, Ask Syna, the member list, the settings. Every other part of the app shows "This part of Syna isn't available to guests", and every other route of the API refuses them. A guest is never in the audience of anything in the memory: when the assistant is asked a question in a channel with a guest in it, it does not answer from the memory. Guests have no personal workspace, and they cannot use the agent server.
+Projects, pages, databases, whiteboards, memory, search, Ask Syna, the member list, the settings. Guests also cannot read the chat of a database row, forward a message, make a row from one, or press the buttons of a bot. Every other part of the app shows "This part of Syna isn't available to guests", and every other route of the API refuses them. A guest is never in the audience of anything in the memory: when the assistant is asked a question in a channel with a guest in it, it does not answer from the memory. Guests have no personal workspace, and they cannot use the agent server.
 
 A rule never posts in a channel that has a guest in it. See [Rules](../use/rules.md).
 

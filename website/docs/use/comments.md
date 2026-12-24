@@ -1,6 +1,6 @@
 ---
 title: Comments
-description: Discuss a page, a database row or a memory item in threads, on the whole of it or on one passage, and resolve them when you are done.
+description: Discuss a page, a database row or a memory item in threads, suggest edits for an editor to accept, and resolve threads when you are done.
 ---
 
 Comments let people discuss content where it lives: a question on a sentence of a page, a correction on an imported ticket, a note on a database row. Comments are grouped in threads, and each thread is open or resolved.
@@ -40,6 +40,22 @@ You can edit your own comments (they are shown as edited) and delete them. Admin
 
 Anyone who can read a comment can add or remove an emoji reaction.
 
+## Suggest an edit
+
+A suggestion proposes a change to one block of a page or a row, without changing it. Anyone who can read the page can make one, viewers included.
+
+Select some text and choose **Suggest an edit**. Then pick what you propose for that block:
+
+- **Rewrite**: change how it reads;
+- **Add below**: add text after it;
+- **Remove**: take the whole block away.
+
+You can add a line that says why, then choose **Send suggestion**. A block that holds more than text, or a link you cannot open, cannot be rewritten: you can add below it or remove it.
+
+The suggestion is a comment thread that shows the old and the new text, so people can reply to it. An editor of the page chooses **Accept**, which changes the page, or **Reject**. Its author can choose **Take back**. Deciding resolves the thread. If the block changed after the suggestion was made, a rewrite or a removal can no longer be accepted: suggest it again on the new text.
+
+Agents can suggest edits too, and accept or reject them when a person asks.
+
 ## Resolve a thread
 
 Resolve a thread when the discussion is over. The person who opened it, or an editor of the page or item, can resolve it and reopen it later. Lists of threads show open threads by default, and resolved ones on request.
@@ -60,3 +76,5 @@ All routes are under `/api/v1`. See [API](../develop/api.md).
 | `POST /comment-threads` | Open a thread, with an optional `anchor` quote. |
 | `POST /comment-threads/{thread_id}/comments` | Reply. |
 | `POST /comment-threads/{thread_id}/resolve` | Resolve; `/reopen` reopens. |
+| `POST /pages/{page_id}/suggestions` | Suggest an edit of one block. |
+| `POST /comment-threads/{thread_id}/suggestion/accept` | Accept a suggestion; `/suggestion/reject` rejects it or takes it back. |

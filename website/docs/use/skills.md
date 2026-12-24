@@ -40,6 +40,8 @@ An admin of the project reads the proposal in the **Review** tab, file by file, 
 
 To approve, the reviewer marks every changed file as read, then chooses **Approve and publish**. Approving needs a signed-in browser, not an access token, and applies to the exact content shown: if the proposal changed meanwhile, the approval is refused. The reviewer can also ask for changes, which sends the proposal back to its authors as a draft with a note.
 
+In the review, **J** and **K** move between the files and **V** marks the open one as read. **Alt+A** approves and **Alt+R** asks for changes (**Option** on a Mac). A letter alone never decides.
+
 The approved version is published. The **Versions** tab lists every version with who approved it and when. You can also:
 
 - propose an earlier version again (a rollback), which needs a new approval,
@@ -49,6 +51,10 @@ The approved version is published. The **Versions** tab lists every version with
 A skill can also be duplicated into another project. The copy starts as a draft and needs its own approval.
 
 The **Usage** tab shows which Claude Code installations have synced which version. For Claude.ai it shows only who downloaded a zip.
+
+## Skills in project templates
+
+When a workspace admin saves a project as a template, **Include the skills** brings them along. A project made from the template gets each skill as a draft, taken from the approved version, or from the current draft when it was never approved. An admin has to approve it again before agents receive it. A private project's skills are never included, and whoever uses the template gets only the skills they can read, in the same workspace.
 
 ## How agents get skills
 

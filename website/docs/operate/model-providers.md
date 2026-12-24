@@ -3,12 +3,12 @@ title: Model providers
 description: Configure the instance's default models for answers, rules and embeddings, use a model server on your own network, and run without any model.
 ---
 
-Syna uses models for three things, called slots:
+Syna uses models for three things, called slots (writing out voice messages has [its own settings](#written-transcripts-of-voice-messages)):
 
 | Slot | Used for | Providers |
 | --- | --- | --- |
 | `chat` | Answers of Ask Syna and of the agent server's `ask` tool | `anthropic` or `openai_compatible` |
-| `fast` | Rules (summaries, fact extraction, classification, digests, living blocks) and the rewriting of follow-up questions | `anthropic` or `openai_compatible` |
+| `fast` | Rules (summaries, fact extraction, classification, digests, living blocks), filling database properties and the rewriting of follow-up questions | `anthropic` or `openai_compatible` |
 | `embedding` | Vectors for meaning-based search | `openai_compatible` only |
 
 The environment variables below set the instance defaults. Each workspace can override any slot with its own provider, endpoint, model and key; see [Models and usage](../admin/models-and-usage.md).
@@ -36,7 +36,19 @@ How the chat and fast slots are resolved:
 2. The key is `SYNA_LLM_API_KEY`, or else the key of that provider.
 3. The models are `SYNA_LLM_CHAT_MODEL` and `SYNA_LLM_FAST_MODEL`, or else the defaults: `claude-opus-5-5` and `claude-haiku-5-5` with Anthropic, `gpt-5.5` and `gpt-5.4-mini` with an OpenAI-compatible provider.
 
-A slot without a key is not configured. Run `make up` after changing these settings, or `prod up -d --wait` if you installed from the downloaded compose file (`prod` is defined in [Installation](install.md#day-to-day)).
+A slot without a key is not configured. Run `docker compose up -d --wait` after changing these settings.
+
+## Written transcripts of voice messages
+
+Syna can write out what people say in [voice messages](../use/conversations.md#voice-messages). It is off until you set a model, served by an OpenAI-compatible transcription endpoint. These settings are for the whole instance; workspaces cannot override them.
+
+| Setting | Meaning |
+| --- | --- |
+| `SYNA_TRANSCRIPTION_MODEL` | The model, for example `gpt-4o-mini-transcribe`. Empty: voice messages are only audio. |
+| `SYNA_TRANSCRIPTION_BASE_URL` | The endpoint. Default `https://api.openai.com/v1`. |
+| `SYNA_TRANSCRIPTION_API_KEY` | Its key. Empty: `OPENAI_API_KEY`, which is only used when the endpoint is OpenAI's. |
+
+Without a model or a key, recordings are sent to nobody. Run `docker compose up -d --wait` after changing these settings.
 
 ## A model server on your network
 

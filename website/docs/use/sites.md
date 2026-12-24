@@ -39,6 +39,8 @@ A site shows pages, databases, whiteboards and HTML pages. These never appear on
 - anything above the highest published level,
 - anything outside the site. A reference to it shows a placeholder.
 
+Tabs, formulas, tables of contents and dates show on the site, dates without their reminders. A button shows only when it opens a web link. Videos and audio that you confirmed play in the page. Embedded links and link preview cards show as a placeholder, and the path of the page block is left out.
+
 Databases show only the properties and views you reviewed, as a table, board or list. A row opens as its own page. A relation to something the site does not serve shows a placeholder. Whiteboards are read-only and can be panned and zoomed. Files are downloadable only if they were part of what you confirmed.
 
 Visitors find their way with a menu of the pages, breadcrumbs and a search box that searches the site only. The site is not indexed by search engines and is never cached. Visits are counted without cookies, and the count shows in the **Site** tab.

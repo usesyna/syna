@@ -88,9 +88,23 @@ Confirm to run the import in the background, and follow its progress. The import
 
 ### What an archive becomes
 
-**Notion.** Each page becomes a page, with its children under it. The trailing Notion ids are removed from titles. Links between exported pages, including `notion.so` links, become links between the new pages. A Notion database becomes a page that shows its rows as a table (the first 1,000 rows), with the row pages as children. It does not become a Syna [database](databases.md).
+**Notion.** Each page becomes a page, with its children under it. The trailing Notion ids are removed from titles. Links between exported pages, including `notion.so` links, become links between the new pages. A Notion database becomes a Syna [database](databases.md), and each row keeps its page.
 
-**Obsidian.** Folders become parent pages. The `title` in front matter names the page, `aliases` are extra names for wikilinks, and tags and other front matter keys appear in a small table at the top of the page. `[[Note]]`, `[[Note|alias]]` and `[[Note#Heading]]` become page links. `![[image.png]]` shows the image, `![[file.pdf]]` links to the stored file, and `![[Note]]` becomes a link to that page (reported as degraded). The `.obsidian` and `.trash` folders are not imported.
+The export holds only text, so Syna reads the type of each column from its values. A column becomes something other than text only when every filled value fits:
+
+| What the column holds | Property |
+| --- | --- |
+| Links to rows of one other database in the export | Relation |
+| `Yes` or `No` in every row | Checkbox |
+| Dates | Date |
+| Numbers | Number |
+| Web addresses, email addresses | URL, Email |
+| A few short values that come back, or any short values in a column named like Status, Priority, Type or Tags | Select, or multi-select |
+| Anything else | Text |
+
+Check the types after the import and change them where needed. Times written without a time zone are read in the time zone of the workspace. A database takes at most 5,000 rows and 100 columns; what is left out is listed in the analysis.
+
+**Obsidian.** Folders become parent pages, and a CSV file becomes a database in the same way. The `title` in front matter names the page, `aliases` are extra names for wikilinks, and tags and other front matter keys appear in a small table at the top of the page. `[[Note]]`, `[[Note|alias]]` and `[[Note#Heading]]` become page links. `![[image.png]]` shows the image, `![[file.pdf]]` links to the stored file, and `![[Note]]` becomes a link to that page (reported as degraded). The `.obsidian` and `.trash` folders are not imported.
 
 **Both.** Images and files linked from a page are stored with it, one copy per page that links them, so that each copy follows the level and trash of its page. Files nobody links to are stored too and listed at the end of the page of their folder. Links that cannot be resolved keep their text and are reported.
 

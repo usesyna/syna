@@ -43,6 +43,10 @@ Pausing a connection (`POST /connections/{id}/pause`) stops imports and keeps wh
 
 The Webhook connector never syncs: content arrives only when the sender pushes it. The Meeting transcripts connector syncs only for Fathom and Fireflies.
 
+## Show a source as a database
+
+What a connection imports can also be a [database](../use/databases.md#databases-that-follow-a-source): one row for each issue, file, event or other item, kept up to date with each sync, with columns of your own next to those of the source. Start a new database in the connection's project and choose **From a source**.
+
 ## Write back to the source
 
 Connectors that can act in their source (create an issue, add a comment, post a message, save a draft) list their actions with `GET /connections/{id}/actions`, each with the shape of its input and output, and run one with `POST /connections/{id}/actions/{action}` and an `input`. Actions are available while the connection is active or in `error`, to the editors of its target project (for a personal connection, to its owner). Every attempt that reaches the source is recorded in the audit log as `connection.run_action`, failures included. Rules can call them too: see [Rules](../use/rules.md). Each connector page lists its actions.

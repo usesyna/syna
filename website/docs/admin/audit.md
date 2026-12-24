@@ -66,9 +66,9 @@ Actions are grouped by what they concern. The list is not exhaustive: new featur
 | Access tokens | `token.create`, `token.revoke` of tokens tied to a workspace |
 | Connections | `connection.create`, `connection.update`, `connection.retarget`, `connection.activate`, `connection.pause`, `connection.resume`, `connection.retry`, `connection.request_sync`, `connection.sync`, `connection.run_action`, `connection.accept_unrestricted`, `connection.keep_restricted`, `connection.delete`, `connection.purge` |
 | Public links | `public_link.create`, `public_link.update`, `public_link.resume`, `public_link.suspend`, `public_link.revoke` |
-| Pages and whiteboards | `page.create`, `page.rename`, `page.move`, `page.trash`, `page.restore`, `page.purge`, `page.change_level`, and the same verbs for `whiteboard` |
+| Pages and whiteboards | `page.create`, `page.rename`, `page.move`, `page.trash`, `page.restore`, `page.purge`, `page.change_level`, and the same verbs for `whiteboard`; `page.lock`, `page.unlock` |
 | Memory | `memory_item.raise_level`, `memory_item.lower_level`, `memory_item.change_audience`, `memory_item.trash`, `memory_item.restore`, `memory_item.purge`, `memory_item.verify`, `memory_report.create`, `memory_report.resolve` |
-| Databases and files | `database.export`, `database.import`, `attachment.create`, `attachment.trash`, `attachment.purge` |
+| Databases and files | `database.change_row_access` (who sees the rows), `database.follow_source`, `database.unfollow_source`, `database.export`, `database.import`, `attachment.create`, `attachment.trash`, `attachment.purge` |
 | Rules | `automation_rule.*` events such as run and pause |
 | Conversations | `conversation.create`, `conversation.update`, `conversation.archive`, `conversation.unarchive`, `conversation.change_visibility`, `conversation.change_level`, `conversation.change_memory`, `conversation_member.add`, `conversation_member.change_role`, `conversation_member.remove`, `member.convert_guest` |
 | Bots and webhooks | `bot.create`, `bot.update`, `bot.deactivate`, `bot.reactivate`, `bot_token.*`, `bot.events_*`; `webhook.create`, `webhook.update`, `webhook.pause`, `webhook.resume`, `webhook.rotate_secret`, `webhook.revoke` (on the channel, with `webhook_id`) |
@@ -84,7 +84,7 @@ Events about a person's own account have no workspace, so they are not in the lo
 ## Limits
 
 - There is no export. Read the log through the route above and copy what you need.
-- It records changes and the attempts to make them, not ordinary reading such as opening a page or searching.
+- It records changes and the attempts to make them, not ordinary reading such as opening a page or searching. Editors see [who opened a page](../use/pages.md#see-who-opened-a-page) on the page itself.
 - It does not record the edits made to the content of a page, which happen every few seconds while someone types.
 
 For who can reach what right now, use the access overview in [people](people.md). The log tells you how it came to be that way.

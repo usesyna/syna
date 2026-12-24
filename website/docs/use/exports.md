@@ -5,6 +5,8 @@ description: Take a copy of a workspace or a project in formats other tools unde
 
 An export is a zip file with a copy of what you can read in a workspace or a project: pages as Markdown, databases as Markdown and CSV, whiteboards as JSON, memory items and facts, and attachments. Use it to keep a copy, to move to another tool, or to hand a project over.
 
+For a single page on paper or as a PDF, use [Print or save as PDF](pages.md#print-or-save-as-pdf) instead.
+
 ## Who can export what
 
 | Export | Who | Where |

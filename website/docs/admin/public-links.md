@@ -59,8 +59,14 @@ Syna prepares the content before it leaves:
 | Mentions of people | The name as plain text only when that name is already written in the page, otherwise a placeholder. Never an id. |
 | Living blocks | Left out with everything they hold. |
 | Embedded whiteboards and databases | Left out with their block: no id, title, preview or rows. |
-| Comments | Removed. |
-| Attached files | Downloadable only if they were confirmed. A file the link does not serve keeps its block with an empty address. |
+| Comments | Removed, suggested edits included. |
+| Tabs, formulas, tables of contents | Shown. |
+| Embedded links | Shown in their frame. |
+| Link preview cards | Title, description and site, without the picture. |
+| Buttons | Shown only when they open an `https` link. |
+| Dates | The date, without who is reminded. |
+| Path of the page | Left out. |
+| Attached files, videos and audio | Downloadable, or playable in the page, only if they were confirmed. A file the link does not serve keeps its block with an empty address. |
 | Links and media | Only `http`, `https` and `mailto` addresses go through. |
 
 ## Publish a page

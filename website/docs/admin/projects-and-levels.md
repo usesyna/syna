@@ -3,7 +3,7 @@ title: Projects and levels
 description: Create projects, make one private, give a project its own members and roles, manage confidentiality levels, and choose how extracted facts are reviewed.
 ---
 
-A workspace holds projects, and every page, memory item and imported record belongs to exactly one project. A person reads something when they reach its project and its confidentiality level is within their clearance. This page covers the two things you set to shape that: the projects people reach, and the levels they are cleared for. The concepts are in [roles, levels and projects](../concepts/access.md); the people side is in [people](people.md).
+A workspace holds projects, and every page, memory item and imported record belongs to exactly one project. A person reads something when they reach its project and its confidentiality level is within their clearance. A few things are narrowed further, such as private pages and the rows of a database that [shows each person only their rows](../use/databases.md#show-each-person-only-their-rows). This page covers the two things you set to shape that: the projects people reach, and the levels they are cleared for. The concepts are in [roles, levels and projects](../concepts/access.md); the people side is in [people](people.md).
 
 ## Projects
 
@@ -27,7 +27,13 @@ The default level is what new content in the project gets when the author does n
 
 ### Project settings
 
-Each project's settings are the **Settings** tab of its page, for the people who manage it: the admins of the project and the workspace's owners and admins. There you change its name, **Who can see it**, its default level, the review of extracted facts and its **Members**, and export it (see [Exports](../use/exports.md)). The old address `/settings/projects/<project>` leads there.
+Each project's settings are the **Settings** tab of its page, for the people who manage it: the admins of the project and the workspace's owners and admins. There you change its name, **Who can see it**, its default level, the review of extracted facts, how its pages open (including where [the pages of database rows show their properties](../use/databases.md#where-the-properties-show)) and its **Members**, save it as a template, and export it (see [Exports](../use/exports.md)). The old address `/settings/projects/<project>` leads there.
+
+### Project templates
+
+To start new projects from one you have, open its **Settings** tab and choose **Save as template** under **Templates**. The template keeps the page tree, and the databases with their properties and views. Turn on **Include content** to keep also the text, the rows and their files; a private project is always saved as structure only. **Include automations** and **Include the skills** carry those too: new projects get the rules paused and the skills as drafts. Row templates of databases and buttons in pages come with what the template keeps.
+
+People pick a saved template when they create a project, and receive only what their clearance lets them read.
 
 ### Visibility
 

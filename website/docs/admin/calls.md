@@ -15,6 +15,7 @@ Open **Settings**, **Calls**, and choose how calls start:
 | **Rooms on a server** | A new room on a server you choose, through a **Link template**: an https address with `{room}` where the room name goes. **Use Jitsi's public server** fills in `https://meet.jit.si/{room}`; your own Jitsi server works the same way. Each room name is random and never comes from the conversation, its project or its people. |
 | **People's own meeting links** | The link each person saved once (a Zoom personal room, a Google Meet or Teams link). **Allowed services** limits which hosts are accepted, for example `zoom.us, meet.google.com`; empty accepts any https link. |
 | **Both** | A new room on your server, unless the person saved their own link. |
+| **Google Meet** | A new Google Meet meeting made with the Google account of the person who starts the call; someone who has not connected one uses their own link. Offered when the server has Google sign-in set up. |
 
 Press **Save**. Changing these settings takes a browser session: an access token cannot.
 
@@ -24,10 +25,21 @@ Each person saves their own link in **Account**, **Profile**, **Meeting link**, 
 
 Anyone who may post in a conversation can start a call there, guests included in their channels; an archived conversation refuses. A person starts at most 5 calls a minute, and a conversation gets at most 10. A call message can be replied to and deleted, which takes its link with it, but not edited.
 
+## Keep a register of calls
+
+Under **Register calls in**, choose a database of the workspace, or **Nowhere**. From then on, each call started in a channel adds a row to it:
+
+- the title names the channel, the date and the time;
+- the first date property gets the time of the call;
+- the page of the row says who started it and links to the call message, which in turn shows the row;
+- a call started in the [chat of a row](../use/conversations.md#the-chat-of-a-database-row) fills the relation properties that point at that row's database.
+
+The row takes the level of the channel, or the database's when that is higher. Direct and group conversations, private channels and the chats of rows limited to some people are never registered. The row is created as the person who started the call: if they cannot edit the database, the call goes through and has no row. Syna records nothing that is said. You can add notes or a transcript to the page of the row afterwards, or ask an agent to.
+
 ## What leaves Syna
 
 The room name and everyone's audio and video go to the service you chose, under its own rules. Anyone who has the link can try to join as that service allows, so a link is only as private as the service makes it, and confidentiality levels do not apply inside a call. For confidential work, run your own Jitsi server or use links with a waiting room.
 
-Inside Syna the link stays with the readers of the conversation. Memory, search, notification e-mails and push notifications only say that someone started a call. Bots added to a conversation read it like anyone else there, so they receive the link in their events too. The [audit log](audit.md) records who started a call, where, and the host, never the link. There is no recording or transcription, and no agent server tool for calls.
+Inside Syna the link stays with the readers of the conversation. Memory, search, notification e-mails and push notifications only say that someone started a call. Bots added to a conversation read it like anyone else there, so they receive the link in their events too. The [audit log](audit.md) records who started a call, where, and the host, never the link. Calls are not recorded or transcribed. An agent connected with the conversations option can list the calls it can read, and their rows, but it cannot start one.
 
 How people use calls is in [Conversations](../use/conversations.md#start-a-call).

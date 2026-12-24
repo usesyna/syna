@@ -1,6 +1,6 @@
 ---
 title: Pages
-description: Write pages together, cite what you know, choose who can read them, and get back earlier versions or deleted pages.
+description: Write pages together, cite what you know, choose who can read them, lock or print them, and get back earlier versions or deleted pages.
 ---
 
 A page is where people write what a team knows: a decision, a process, the state of a project. Pages live in a tree inside a project, several people can edit the same page at once, and every page is also part of the memory, so search and Ask Syna find it like anything else.
@@ -9,7 +9,7 @@ Under a project in the sidebar you find its tree: pages, databases and whiteboar
 
 | Kind | What it holds |
 | --- | --- |
-| Page | Text in blocks: headings, lists, tables, callouts, images, files, citations and mentions, laid out in columns if you like. It can show a whiteboard or a view of a database. |
+| Page | Text in blocks: headings, lists, tables, callouts, images, video, audio, files, citations and mentions, laid out in columns or tabs if you like. It can show a whiteboard, a view of a database or a page of the web. |
 | Database | Rows with typed properties and saved views. See [Databases](databases.md). |
 | Row | One row of a database. It has a body like a page. |
 | Whiteboard | A canvas, at the top of the project or under a page, as a leaf of the tree. See [Whiteboards](whiteboards.md). |
@@ -46,16 +46,45 @@ The text of a page reaches the memory a few seconds after an edit. A change of l
 
 ## Blocks, columns and the "/" menu
 
-Type `/` on an empty line for the blocks you can add: headings, lists, quotes, code, tables, images, files, callouts (a note, a decision or a warning), and the blocks that show something kept elsewhere:
+Type `/` on an empty line for the blocks you can add: headings, lists, quotes, code, tables, images, video, audio, files, callouts (a note, a decision or a warning), the [blocks described below](#more-blocks), and the blocks that show something kept elsewhere:
 
 - **Whiteboard** creates a new whiteboard nested under this page and shows it here; **Existing whiteboard…** shows one you can open.
 - **Database – inline** creates a new database inside this page, as a table; **Linked view of a database…** shows a view of a database kept elsewhere. See [Databases](databases.md#a-database-inside-a-page).
 
 Such a block holds only the id of what it shows: nothing of the target is copied into the page. Each reader sees it with their own access, and a reader who cannot open it sees "Restricted".
 
-**Columns**: drag a block by its handle and drop it at the left or right edge of another block to put them side by side, or choose **2 columns** or **3 columns** in the `/` menu. Drag the edge between columns to resize them. Columns are layout only: search, exports, agents and public links read their blocks in order, and on a phone they stack.
+**Columns**: drag a block by its handle and drop it at the left or right edge of another block to put them side by side, or choose **2 columns** up to **5 columns** in the `/` menu. Drag the edge between columns to resize them. Columns are layout only: search, exports, agents and public links read their blocks in order, and on a phone they stack.
 
-The handle of a block also opens **Turn into**, **Duplicate** and **Delete**. **Full width**, in the page's menu, widens a page beyond its reading width.
+The handle of a block also opens **Turn into**, **Duplicate** and **Delete**. In the page's **…** menu, **Width** under **How this page opens** makes a page **Wide** or **Narrow**.
+
+A checklist copied from Notion or another tool as text, with `[ ]` and `[x]` in front of each item, becomes checkboxes when you paste it.
+
+## More blocks
+
+| In the `/` menu | What it does |
+| --- | --- |
+| **Table of contents** | Lists the headings of the page. Click one to go to it, even inside a tab. |
+| **Path of the page** | Shows the pages above this one, each a link. |
+| **Formula** | A formula written in LaTeX. **Enter** finishes it, **Shift+Enter** starts a new line. |
+| **Tabs** | Blocks one tab at a time. **Add a tab** adds one; the menu of a tab has **Rename**, **Move left**, **Move right** and **Delete tab**. Each reader chooses their own tab, and search and agents read them all. |
+| **Video**, **Audio** | Upload a file and play it in the page, up to 25 MB by default (`SYNA_UPLOAD_MAX_MB`). |
+| **Embed a link** | Shows a page of YouTube, Vimeo, Loom, Figma, Google Drive, Google Docs or Google Maps inside the page. |
+| **Link preview** | A card with the title, description and a small picture of a web page. |
+| **Button** | Does one thing when pressed. |
+
+**Links to the web.** Paste a whole link, starting with `https://`. A link from a site that **Embed a link** does not know becomes a card. If the site cannot be read, or the workspace turned link previews off, the card shows the address without title or picture.
+
+**Buttons.** Set the **Text** and what happens **When pressed**: **Open a link**, **Add a row to a database** or **Run an automation**. A row button adds an empty row and opens it; if the database has row templates, you can pick one under **Template**. An automation button runs only for someone who can manage that automation. Change a button later with the pencil beside it.
+
+A project template keeps buttons. A button that adds a row then adds it to the copy of the database; it is left out if the database or its row template is not part of the template.
+
+Agents read and write these blocks too, through the [agent server](../develop/agent-server.md).
+
+## Dates and reminders
+
+Type `@` and then a date: `today`, `tomorrow`, `fri 14:30`, `tomorrow at 9`, `24/12` (day first) or `2026-12-24`. The words also work in Italian. Choose it under **Dates** to put it in the text.
+
+A date with a time in the future can also be picked as **Reminds you**: you get a notification when it comes, if you can still read the page. Click a date to change its day or time, or to switch **Remind me** on or off. Changing or deleting the date changes or cancels the reminder. An agent can set a reminder for another person, when asked to.
 
 ## Cite a source and link a page
 
@@ -81,6 +110,20 @@ When you edit a page, Syna also tells you how many of the page's readers can rea
 ### Backlinks
 
 Each page and each memory item shows the pages that link to it or cite it. You only see the backlinks you can open, and hidden pages are not counted.
+
+## Lock a page
+
+When a page is finished, an editor can choose **Lock page** in its **…** menu, so that nobody changes it by mistake. While it is locked nobody can change its title, look or content, agents included. Comments, sharing, moving and the trash work as usual.
+
+Any editor can choose **Unlock**, in the menu or in the line under the title that says the page is locked. A lock prevents accidents, it is not a permission. Pages and HTML pages can be locked, database rows cannot.
+
+## Print or save as PDF
+
+Choose **Print or save as PDF** in the page's **…** menu. Your browser's print window opens with the page alone on white paper; choose PDF there to get a file. Every tab is printed, and closed toggles stay closed. HTML pages do not have this option.
+
+## See who opened a page
+
+Editors can choose **Who has seen it** in the page's **…** menu: how many people opened the page, how many visits, and when each person was last there. Coming back within half an hour counts as the same visit. Agents and public links are not counted, and the list shows the 200 most recent people. Personal workspaces do not have it.
 
 ## Change the level of a page
 
@@ -124,6 +167,8 @@ All routes are under `/api/v1`. See [API](../develop/api.md) for authentication.
 | `PUT /pages/{page_id}/level` | Change the level. `dry_run` previews it, `confirm_lowering` is required to lower it. |
 | `GET /pages/{page_id}/references` | Citations and mentions, as the caller may see them. |
 | `GET /pages/{page_id}/backlinks` | Pages that link to this one. |
+| `PUT /pages/{page_id}/lock` | Lock or unlock a page (`locked`). |
+| `GET /pages/{page_id}/visits` | Who opened the page, for editors. |
 | `GET /pages/{page_id}/revisions` | Revisions, newest first. |
 | `POST /pages/{page_id}/revisions` | Save a version with an optional `label`. |
 

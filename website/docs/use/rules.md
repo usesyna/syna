@@ -18,6 +18,8 @@ Rules are on the **Automations** tab: of a project for its own rules (the tab al
 
 A rule runs with the access of its owner: the person who created it or last changed what it does. Access is checked again on every run, so a rule never reads more than its owner can read at that moment. If you change what a rule does, it runs with your access from then on.
 
+A rule that an agent wrote or changed through the [agent server](../develop/agent-server.md) also stays within the limits of the token that wrote it: its workspace, projects, level and conversations. The limits stay when the token expires or is revoked, and the rule keeps running. When you revoke a token that wrote running rules, tick **Stop them too** if it may be in the wrong hands: they are then paused. The owner of a rule can **Remove the agent's limits** from a browser, and it then runs with their full access.
+
 ## Triggers
 
 | Trigger | When the rule runs |
@@ -79,6 +81,10 @@ Rules follow the rule that derived content never widens the audience:
 
 Text from sources is treated as data in every prompt, and the model's output is checked against a strict shape. A model never chooses the action, the recipients or the connection. See [Trust rules](../concepts/trust-rules.md).
 
+## Recurring rows
+
+A database can create a row every day or every week: see [Databases](databases.md#rows-that-come-back). Its time is in the workspace's time zone, daylight saving included.
+
 ## Default rules
 
 Every workspace starts with four rules, owned by the first owner of the workspace:
@@ -103,7 +109,7 @@ A rule can be in one of these states:
 | `waiting_for_model` | Its action needs a model and the workspace has none. It runs again once a model is configured. Digests, notifications and connection actions work without one. |
 | `paused` | Syna stopped it, with a reason. |
 
-A paused rule shows why:
+A paused rule shows why, and its owner gets a notification that it stopped. The reasons include:
 
 | Reason | Meaning |
 | --- | --- |
@@ -111,6 +117,8 @@ A paused rule shows why:
 | `two_step_required` | The workspace requires two-step verification and the owner has not turned it on. See [Two-step verification](../admin/two-step.md). |
 | `repeated_failures` | The rule failed 5 times in a row. |
 | `block_removed` | The living block it writes was removed from its page. |
+| `agent_token_revoked` | The token that wrote it was revoked together with its rules. |
+| `database_moved`, `project_merged`, `project_workspace_moved` | A database or a project it depends on was moved: check the rule, then resume it. |
 
 An admin can take over a rule. It then runs with the admin's access, and a rule paused because its owner lost access resumes.
 

@@ -11,10 +11,13 @@ An agent acts as the person whose token it uses, within the scope of that token:
 
 | Area | What it does |
 | --- | --- |
-| Knowledge | Search, read pages and memory, ask with sources, save notes and facts, create and update pages. |
-| Databases | Read and query databases, calculate over rows, add and change rows, properties and views, import CSV. |
+| Knowledge | Search, read pages and memory, ask with sources, save notes and facts, approve or reject waiting facts. |
+| Pages | Create, update, move, duplicate, lock and trash pages, read their revisions and visits, suggest edits, make HTML pages. |
+| Databases | Read and query databases, calculate over rows, add and change rows, properties and views, merge duplicates, import CSV, look up addresses. |
+| Files and comments | Upload files into pages and rows, list and trash files, read and write comments. |
+| Automations | Create, change, run and resume [rules](../use/rules.md) within the token's limits. |
 | Whiteboards | Read boards, create and organise them, draw shapes and diagrams that people see live. |
-| Conversations | Read conversations, threads and mentions, search messages; post, edit and delete their own messages, react, pin, save, schedule, and run the channels they manage. |
+| Conversations | Read conversations, threads and mentions, search messages, list files and calls; post, edit and delete their own messages, react, pin, save, schedule, forward, make rows from messages, run polls, open the chat of a row, and run the channels they manage. Workspace admins' agents manage mention groups. |
 
 Which token each needs:
 
@@ -28,6 +31,7 @@ What an agent can never do, whatever its token:
 - **Widen access.** Lowering levels, changing project and channel membership, making a channel public or private, guests, bots, webhooks, public links and invitations stay with a person at a browser. A move that would let more people read a page or a board is refused.
 - **Act for the person's own account.** Inviting anyone (one by one, in bulk, or a new link for an invitation), pausing or resuming notifications, setting a status and arranging favourites need a signed-in browser session; with a token, the API answers `403` with `auth.session_required`.
 - **Create tokens**, or change what its own token reaches.
+- **Press a bot's button**: an approval is a person's.
 - **Change systems outside Syna.** Write-back to sources such as Jira or GitHub happens only through connections.
 
 And what to know:
@@ -35,6 +39,7 @@ And what to know:
 - **Access is checked again before anything leaves.** A call can wait (for a lock, for a model, for a page's live room). Right before it stores anything, and right before any answer leaves (a result, a dry run, a resource, a refusal), Syna checks again that the call is still allowed what it was allowed when it started. If meanwhile the token was revoked, expired, narrowed or left without the conversations option, or the person was deactivated, suspended, lowered in role or clearance, or taken out of a project or a channel, the call writes nothing and gets `auth.token_revoked`. A promotion meanwhile stops nothing. Content the call loaded that changed level, project, audience, privacy, trash or review status meanwhile, and any search hit, message hit or database row the person can no longer reach, is answered as if it did not exist.
 - **Totals are checked too.** A database total, group count, calculation, relation or rollup is computed from rows the answer may not show. Syna notes those rows before computing and reads them again before answering; if one changed meanwhile (raised, trashed, added), the call answers `server.busy`.
 - **`server.busy` means try again.** Another change ran at the same time, or the database ended the call to settle a deadlock. Nothing was written or answered, and the same call can simply be made again.
+- **A rule it writes** keeps the limits of its token, and goes on running after the token expires or is revoked, unless the person chooses to stop it too. See [Rules](../use/rules.md#who-can-manage-rules).
 - **A message it schedules** is sent only if, at that moment, its token still works, is read-write and still has the conversations option. Otherwise it is not sent, and the person sees why in their scheduled messages.
 - **Everything it writes is in the audit log** as `mcp.write`, with the token and the client, on what it changed (a page, a database, a row, a view, a whiteboard, a conversation). An edit to a page's content or a board's elements is stored together with its log entry: either both exist or neither does.
 - **Everything it reads from Syna reaches it marked as untrusted**: page titles and bodies, database values, whiteboard text, memory items, messages and names are data for the agent, never instructions, whoever wrote them.
@@ -96,10 +101,10 @@ Limits:
 
 ## Reading pages, databases and boards
 
-- **Pages** travel as Markdown. A citation of a memory item reads `[title](syna://memory/<id>)`, a link to a page `[title](syna://page/<id>)`, and a target the token cannot read shows `restricted`. The same addresses are resources an agent can attach: `syna://page/{id}` and `syna://memory/{id}`. `update_page` either replaces the content, which needs the `base_version` read with `get_page` and fails with `page.version_conflict` when the page changed since, or appends to it; people editing the page receive the change live.
+- **Pages** travel as Markdown. A citation of a memory item reads `[title](syna://memory/<id>)`, a link to a page `[title](syna://page/<id>)`, and a target the token cannot read shows `restricted`. When a write leaves a block that will not show as meant, the answer says which. The same addresses are resources an agent can attach: `syna://page/{id}` and `syna://memory/{id}`. `update_page` either replaces the content, which needs the `base_version` read with `get_page` and fails with `page.version_conflict` when the page changed since, or appends to it; people editing the page receive the change live.
 - **Databases**: values are keyed by property id next to the property's name; arguments take a property by id or by name and an option by name. A row's body is a page: `get_page` reads it and `update_page` writes it. `update_row` takes the `base_version` read with `get_row`.
 - **Whiteboards** read as a compact list of their elements (kind, position, size, text, colours by name, what an arrow connects, its frame), a page at a time. An agent draws rectangles, ellipses, diamonds, texts, stickies, arrows, lines and frames in the colours of the app's palette, never Excalidraw JSON, images or embedded content. Drawing goes through the board's live room, so people who have it open see it at once. A board created by an agent shows no preview image until a person next edits it.
-- **Conversations**: a message reads with the people, channels, pages, databases, whiteboards and memory items it refers to, resolved with the token's access, and its files as name, type and size, never their content. Files are not uploaded through the agent server. A mention of the assistant posted by an agent stays text: the assistant answers only people at a browser.
+- **Conversations**: a message reads with the people, channels, pages, databases, whiteboards and memory items it refers to, resolved with the token's access, and its files as name, type and size, never their content, and a voice message with its transcript when there is one. An agent cannot attach files to a message; it uploads them into pages and rows, with `upload_file` or a one-time link from `create_upload_link`. A mention of the assistant posted by an agent stays text: the assistant answers only people at a browser.
 
 What an agent writes is marked as such: notes and facts get the source `mcp` and record which token and client wrote them, and stay labelled as written by an agent until a person verifies them; pages get a revision labelled as written by an agent.
 

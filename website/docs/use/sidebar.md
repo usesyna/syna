@@ -19,7 +19,7 @@ From top to bottom:
 | **Captures** | Your private inbox of links and notes. See [Captures](captures.md). |
 | **Favourites** | Your shortcuts, once you have any. |
 | **Projects** | **All projects** first, then each project with its tree of pages, databases and whiteboards. A small red dot after a project's name means one of its sources needs attention: select it to open the project's **Sources** tab. |
-| **Conversations** | Threads, saved and scheduled messages, channels by project, direct messages. See [Conversations](conversations.md). |
+| **Conversations** | Threads, saved messages, drafts and scheduled messages, your own sections, channels by project, direct messages. See [Conversations](conversations.md). |
 | **More** | What you hid, with its counts. |
 | Your name | The account menu: status, away, pause notifications, profile, notification settings, settings (owners and admins) or people and connecting an agent (other members), administration, sign out. |
 
@@ -39,10 +39,14 @@ Each favourite looks like its original (icon, unread and mention marks of a conv
 
 ## Arrange the sidebar
 
-- **Drag** entries, projects, channels, the **Threads**, **Saved** and **Scheduled** rows and whole sections to reorder them.
+- **Drag** entries, projects, channels, the **Threads**, **Saved** and **Drafts & scheduled** rows and whole sections to reorder them.
 - The **"…"** of each row and section, also on right click or Shift+F10, has **Move up**, **Move down**, **Move to top** and **Hide**.
 - What you hide waits under **More**, at the bottom, with its counts and a mark when something hidden is waiting for you. **Show again** brings it back. Hiding something changes only your sidebar: everyone else still sees it.
 - **Reset sidebar**, under **More**, brings the usual order back and shows everything again, in this workspace only.
+
+## Your own sections for conversations
+
+Group conversations the way you work, such as "Clients" or "This week". Choose **New section…** from the menu next to the **Conversations** title, or **Move to section** in the "…" of a conversation. The same menu takes a conversation out of its section; a section can be renamed or removed, and its conversations go back to their usual place. A conversation is in one section at most. Only you see your sections, on every device. You can have up to 50, and **Reset sidebar** removes them.
 
 ## Fold a section
 

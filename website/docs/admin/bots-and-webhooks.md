@@ -25,6 +25,10 @@ A bot's page has four tabs:
 
 With a browser session and two-step verification on, setting the events address and rotating its secret need a second step confirmed in the last ten minutes.
 
+### Buttons under a message
+
+A bot can put up to five buttons under a message it posts, such as **Approve** and **Reject**: `buttons` of `POST /api/v1/conversations/{conversation_id}/messages`, each with an `id`, a `label` of up to 40 characters and a `style` (`default`, `primary` or `danger`). Anyone who can write in the conversation presses one, at a browser, guests excepted. The first press answers for everyone: the message shows who chose what, no other press is accepted, and the bot receives the event `button.pressed` with the button and the person. That person is only someone who reads the conversation: a bot that does something that matters checks who they are first.
+
 ### What a bot never reaches
 
 Pages, memory, search, Ask Syna, member lists and the read state of its conversations: every other route of the API refuses a bot token. It can read the display name of a member of one of its conversations, and of nobody else. It never receives what comes from the memory: answers of the assistant and posts of rules are left out of its history, its stream and its events. A bot may mention people, never `@everyone` or `@here`. A bot posts as many messages a minute as a person, and makes at most 600 requests a minute to its conversations.
@@ -48,6 +52,10 @@ The system then sends `POST` requests with a JSON body to the address:
 With **Signed requests**, each request carries `X-Syna-Timestamp` (Unix seconds, at most five minutes from the server's clock) and `X-Syna-Signature`: `sha256=` followed by the hex HMAC-SHA256, keyed with the secret, of the timestamp, a dot and the raw body. A signed request is accepted once.
 
 A webhook posts at most 30 times a minute, with a body of up to 256 KB. A wrong address and a wrong secret get the same `404`. **Recent requests** lists the latest requests with their outcome, never their content. **Pause**, **New secret** and **Revoke** do what they say; a revoked address cannot be brought back. A webhook may mention people, and also `@everyone`: whoever created it chose to let that system speak in the channel.
+
+### Post by e-mail
+
+When the instance receives mail (see [E-mail and push notifications](../operate/install.md#e-mail-and-push-notifications)), each webhook also has an e-mail address, shown under it as **Email address of** its name. Mail sent or forwarded there is posted in the channel with its subject, its sender, up to 8,000 characters of text and the names of its files, not the files. Anyone who knows the address can post, so keep it private. Mail whose sender the receiving server did not verify is refused, and a mention written in a mail stays plain text. Each message is posted once, within the webhook's limit of 30 posts a minute.
 
 Through an access token rather than a browser, adding a bot to a conversation, creating a webhook, giving a webhook a new secret and resuming a paused one are refused: they stay with a person at a browser.
 

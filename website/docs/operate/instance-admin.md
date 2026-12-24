@@ -4,7 +4,7 @@ nav: Instance admin
 description: What the instance admin manages: accounts, identity providers, instance settings, usage, background jobs and the status page. The role gives no access to workspace content.
 ---
 
-The instance admin is the operator of a Syna installation. The first account created on a fresh instance gets the role; others can be promoted from the web interface or with `syna admin promote <email>`. In the web app, instance administration opens from **Administration** in the account menu at the bottom of the sidebar (`/admin`), with the tabs Users, Single sign-on, Status, Usage and Activity. Every instance admin action needs a signed-in browser session: a token is never enough.
+The instance admin is the operator of a Syna installation. The first account created on a fresh instance gets the role; others can be promoted from the web interface or with `syna admin promote <email>`. In the web app, instance administration is in **Settings**, under **Server** (or type **Instance admin** in the palette): **Accounts**, **Single sign-on**, **Colours and fonts**, **Status**, **Usage per workspace**, **Activity** and more. Every instance admin action needs a signed-in browser session: a token is never enough.
 
 The role gives no access to any workspace's content. An instance admin reads a company's pages only as a member of that workspace, like anyone else.
 
@@ -25,6 +25,7 @@ There is no self sign-up: people join by invitation from a workspace admin or th
 | --- | --- | --- |
 | `workspace_creation` | `everyone` (default), `instance_admins` | Who may create company workspaces. |
 | `mcp_enabled` | `true` (default), `false` | Turns the [agent server](../develop/agent-server.md) on or off for the whole instance. |
+| `page_layout` | `stacked` (default), `panel`, `tabs` | Where the page of a database row shows its properties: **Above the text**, **In a side panel** or **In a tab**. In the app: **Colours and fonts**, **Pages of rows**. Workspaces, projects, databases and single pages can choose otherwise. |
 
 Everything else is configured in the environment; see the [configuration reference](../reference/configuration.md). The instance admin can test the instance's default model of each slot with `POST /api/v1/instance/models/{slot}/test`.
 

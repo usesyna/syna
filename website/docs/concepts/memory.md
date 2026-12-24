@@ -17,7 +17,7 @@ A note is a source item written by hand, in a project, with a level of your choi
 
 ## Pages are part of the memory
 
-Every page has a mirror item with its project, level, title and plain text. It is searchable and citable like any other item, hidden while the page is in the trash and removed when the page is purged. The level, project and trash state follow the page at once; the text follows a few seconds after an edit.
+Every page has a mirror item with its project, level, title and plain text. It is searchable and citable like any other item, hidden while the page is in the trash and removed when the page is purged. The level, project and trash state follow the page at once; the text follows a few seconds after an edit. The rows of a database are pages too. When a database shows each person only their rows, the memory of a row keeps the same readers (see [Databases](../use/databases.md#show-each-person-only-their-rows)).
 
 ## Facts and their review
 

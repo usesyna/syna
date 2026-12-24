@@ -5,7 +5,7 @@ description: Keep structured information in a table of rows with typed propertie
 
 A database is a page that holds rows: customers, incidents, a release plan, the people on a project. Each row has values for the database's properties, and each row is also a page with its own body, so a row about Harbourline can hold the meeting notes about Harbourline.
 
-A database sits in the page tree like any page, or inside a page (see [A database inside a page](#a-database-inside-a-page)). It has a confidentiality level, a place in the trash, and a mirror in the memory, so search and Ask Syna find its rows. Create one with **New database** on a project's **Overview** tab, or with **Database – inline** in the `/` menu of a page.
+A database sits in the page tree like any page, or inside a page (see [A database inside a page](#a-database-inside-a-page)). It can also be filled by a connected source (see [Databases that follow a source](#databases-that-follow-a-source)). It has a confidentiality level, a place in the trash, and a mirror in the memory, so search and Ask Syna find its rows. Create one with **New database** on a project's **Overview** tab, or with **Database – inline** in the `/` menu of a page.
 
 ## Who sees which rows
 
@@ -19,6 +19,18 @@ Every row is a page under its database, with its own level. A row can be more co
 
 Two people looking at the same view can therefore see different rows and different totals. Viewers read rows and export them; editors add, change and delete rows, properties, views, calculations and templates. See [Access](../concepts/access.md).
 
+### Show each person only their rows
+
+A project admin can limit every row to the people it names. Open **View settings** above the rows, choose **Who sees the rows**, then **Only the people named in the row**, and pick the person properties that decide (up to 10). Each person then sees the rows that name them in one of those properties and the rows they created. Admins of the project see all of them. **Everyone** opens the rows again.
+
+The limit also covers search, the chat of a row, files uploaded to the row and connected agents. It only narrows: a person still needs access to the project and to the level of the row, and guests are never included.
+
+Limits:
+
+- The database needs at least one `person` property. A property that decides who reads the rows cannot be deleted or changed to another type until you change the setting.
+- You cannot limit the rows while some of them hold whiteboards or databases. Move those out of the rows first.
+- The setting is changed in the app by a signed-in person, not with an access token. The change is recorded in the audit log.
+
 ## Properties
 
 A database has exactly one `title` property, which is the title of each row's page. You add the others:
@@ -31,11 +43,15 @@ A database has exactly one `title` property, which is the title of each row's pa
 | `multi_select` | Several options. |
 | `status` | One option, each option in a group: `to_do`, `in_progress` or `complete`. |
 | `date` | A day or a time, with an optional end. |
+| `place` | A name or an address, with its position on a map. See [Places and maps](#places-and-maps). |
 | `checkbox` | True or false. |
 | `url`, `email`, `phone` | A link, an address, a number. |
 | `person` | People of the workspace. |
 | `files` | Files attached to the row. |
-| `relation` | Rows of another database of the workspace. |
+| `relation` | Rows of a database of the workspace. |
+| `page` | Standalone pages of the project, picked in each row. |
+| `sub_pages` | The pages inside each row. A database has at most one. |
+| `button` | A button that runs a rule on the row. See [Rules](rules.md). |
 | `rollup` | A value computed over the related rows of a relation. |
 | `formula` | A value computed from the other properties of the row. |
 | `created_time`, `created_by`, `last_edited_time`, `last_edited_by` | Filled in by Syna. |
@@ -43,7 +59,17 @@ A database has exactly one `title` property, which is the title of each row's pa
 
 When an agent connected with an access token created a row for a person, `created_by` shows the person followed by the agent, for example "Maya Rossi via Claude Code". When an agent made the last change, `last_edited_by` shows it the same way; a later change by hand shows the person alone. The agent is named by its client, else by its token. Rows an agent created before this was recorded show it only when their creation through `create_rows` is still in the audit log.
 
+A number, and a formula or rollup that gives a number, can be drawn as a bar or a ring: edit the property, set **Show as** to **Progress bar** or **Progress ring**, and **Full at** to the number that fills it (100 if you leave it).
+
 Option properties hold up to 200 options, each with a color. Property names have up to 100 characters.
+
+### Fill a property with AI
+
+A model can write a value from what the row says, for example a one sentence summary or a category. Open the column menu, choose **Fill with AI** (later **AI instructions**) and write what it should put there. Two choices go with it: **Fill the rows that are empty now**, and **Fill new rows by itself, shortly after they are written**. On the page of a row, a button beside the property fills that one cell.
+
+It works for text, number, select, multi-select, status, date, checkbox, URL, email and phone properties. The model reads the values and the text of the row, not the related rows, people or files the cells name. If the row does not say enough, the cell stays empty. You can change any value by hand.
+
+It needs a model set up for the workspace, it makes paid model calls, and it obeys the workspace's external processing ceiling (see [What leaves your instance](../concepts/what-leaves.md)). One request fills up to 500 rows; ask again for the rest. Instructions have up to 2,000 characters. Agents can set the instructions and start a fill through MCP.
 
 ### Change a property's type
 
@@ -55,7 +81,9 @@ A deleted property can be restored with its values for 30 days. Views that used 
 
 ## Relations and rollups
 
-A relation links rows of one database to rows of another database in the same workspace, up to 500 related rows per cell. A two-way relation also adds the other side to the related database, so a project lists its tasks and each task shows its project. Deleting one side of a two-way relation leaves the other side as a one-way relation.
+A relation links rows of a database to rows of a database in the same workspace, the same one included, up to 500 related rows per cell. A two-way relation also adds the other side to the related database, so a project lists its tasks and each task shows its project. Deleting one side of a two-way relation leaves the other side as a one-way relation.
+
+Turn on **Only one linked row** when a row can have just one, such as the client of an invoice. Cells that already hold more keep them until you change them. On the page of a row, a long list of links is folded: choose **N more** to see all, **Show fewer** to fold it again.
 
 A rollup combines values from readable related rows. Choose **Aggregate…** on a relation column, choose a property and a function, and optionally filter the related rows using their own properties.
 
@@ -103,17 +131,57 @@ A database has saved views. Each view has a layout and its own settings:
 | Layout | Shows |
 | --- | --- |
 | `table` | Rows and columns, with column widths and wrapped cells. |
-| `board` | Cards in columns, grouped by a select, multi-select, status or person property. |
+| `board` | Cards in columns. |
 | `list` | One line per row. |
 | `calendar` | Rows on the date of a date property. |
 | `gallery` | Cards with a cover taken from the row's body or a files property, in small, medium or large. |
-| `timeline` | Rows along a date property. |
+| `timeline` | Rows as bars along a date property. |
 | `chart` | Totals of the rows drawn as a chart. See [Charts](#charts). |
 | `form` | A form that adds rows to the database. See [Forms](#forms). |
+| `feed` | Rows one under the other, each with the text of its page. |
+| `map` | Rows as pins on a map. See [Places and maps](#places-and-maps). |
 
-Views are the tabs above the rows; **Add a view** starts another view of the same rows. Every view can choose its visible properties (**Properties**), filter rows (**Filter**), sort them (**Sort**), and group them (**Group by** a select, status or person property, with the order of the groups, hidden groups and empty groups left out). A board shows a count in each column, and so does a grouped table in each group.
+Views are the tabs above the rows; **Add a view** starts another view of the same rows. **Filter**, **Sort**, **Group** and **Properties** are above the rows, and **View settings** holds the layout and the options of each layout. A change you make to filters, sorts or grouping is yours alone until you choose **Save for everyone**.
 
-A filter has up to 50 conditions in groups nested up to 3 levels, and a view has up to 10 sorts. Filtering or sorting on a formula or rollup works on databases with up to 2,000 rows you can read.
+### Filter, sort and group
+
+A filter has up to 50 conditions in groups nested up to 3 levels, and a view has up to 10 sorts. Date conditions can look at a period: this, last or next week, month or year, or the past or next number of days, today included. Filtering or sorting on a formula or rollup works on databases with up to 2,000 rows you can read.
+
+You can group by a select, multi-select, status, person, relation, checkbox, number, text, date, created time or last edited time property. Dates are grouped by day, week, month or year (**Dates by**). You can reorder and hide groups, and leave out empty ones. A board shows a count in each column, and so does a grouped table in each group.
+
+### Table
+
+- **Freeze columns.** In the column menu, **Freeze up to this column** keeps the columns up to that one in sight while you scroll sideways. **Unfreeze columns** goes back to the title alone.
+- **Sub-items.** Turn on **Sub-items** in **View settings** to show rows under their parent. It uses a two-way relation of the database with itself; if there is none, Syna creates **Parent item** and **Sub-items**. **Add a sub-item** adds one under a row.
+- **Rows shown.** Tables and lists show 10, 25, 50, 100 or all rows at a time.
+
+### Board
+
+A board has one column for each value of the property it is grouped by. Choose **Lanes by** in **View settings** to split the board into horizontal lanes by a second property. Drag a card to another column or lane to change that value of its row.
+
+### Timeline and dependencies
+
+A timeline can show which rows wait for which. Edit a relation of the database with itself, turn on **Rows wait for the ones linked here**, pick the **Date that moves**, and choose what happens when a date changes:
+
+- **Move the rows that would overlap**: a row that would start before the one it waits for ends is moved after it.
+- **Move the rows and keep the gap**: waiting rows move by as much as the end of the earlier one moved.
+- **Only show arrows**: nothing moves.
+
+The timeline draws the links as arrows. Drag from the handle of one bar to the row that waits for it to add a link. Rows without a date, rows you cannot read and rows that wait for each other in a circle stay where they are. A change that would move more than 200 rows is refused.
+
+### Colors
+
+**Conditional colors**, in **View settings** of a table, list, board or gallery, colors the rows that meet a condition. Color the whole row or the cell of one property. A view has up to 20 rules, and when several match, the first one wins. For people, related rows and pages, a rule can only ask whether the cell is empty.
+
+### Places and maps
+
+In a `place` property, type an address or a name and choose **Find on the map** to pick the right result, or keep the text as written. A `map` view then shows a pin for each row with a position, up to 2,000 rows. **Find them on the map** locates rows that have an address but no position. With more than one place property, pick one under **Place on the map**.
+
+Addresses are looked up only when someone asks. The searched text goes to OpenStreetMap's address service, or to the one the operator set (`SYNA_GEOCODER_URL`), and is not sent for a database above the workspace's external processing ceiling. Map images are loaded by your browser, from OpenStreetMap unless the operator set `SYNA_MAP_TILES_URL`. Leaving either one empty turns that part off. See [What leaves your instance](../concepts/what-leaves.md).
+
+### Lock a view
+
+**Lock view**, in the menu of a view tab, keeps its layout and settings from being changed by mistake. Rows can still be edited, and the view can still be renamed and moved. Anyone can still try a filter or sort for themselves. Choose **Unlock view** to change it. A copy of a locked view starts unlocked.
 
 ## Charts
 
@@ -133,7 +201,9 @@ A chart uses the filter of its view, and only counts the rows you can read, like
 
 A `form` view lets people add rows to the database through a form instead of the table. A form is write-only: a person who fills it in does not see the rows.
 
-In the form settings you choose which properties appear as fields, in what order, and for each its label, help text and whether it is required. You can hide a field and give it a fixed value, or a default value. A field for a select, multi-select or status property can offer only some of the options. You also write a description, a confirmation message or a redirect address (`http` or `https`), and choose people to notify. Only people who can read the new row receive a notification.
+In the form settings you choose which properties appear as fields, in what order, and for each its label, help text and whether it is required. You can hide a field and give it a fixed value, or a default value. A field for a select, multi-select or status property can offer only some of the options.
+
+A field can appear only after a certain answer. Set **Show this field** to **When the answer is** and pick the values. The answer it depends on must be a select, multi-select, status or checkbox field placed earlier in the form. A field that is not shown is left empty. You also write a description, a confirmation message or a redirect address (`http` or `https`), and choose people to notify. Only people who can read the new row receive a notification.
 
 A form can be filled in two ways:
 
@@ -158,9 +228,68 @@ Calculations only count the rows and values you can read, like everything else i
 
 ## Rows and templates
 
-Add rows one at a time, duplicate a row, or change or delete up to 500 rows at once. A deleted row goes to the trash like a page and can be restored for 30 days.
+Add rows one at a time, duplicate a row, or change or delete up to 500 rows at once. A deleted row goes to the trash like a page and can be restored for 30 days. If you try to close the tab while changes to rows are still being saved, the browser asks first.
+
+### Row templates
 
 A template is a starting point for new rows: a name, a title, an icon, property values and a body. **Manage templates**, in the menu beside **New**, creates and edits them; **New from a template** creates a row with all of them filled in. A template shows you only the linked rows and files you can read.
+
+To make a template from a page you already wrote, open the menu of the row and choose **Save as template**. New rows then start with a copy of its blocks and embedded views. The title and values of the row are not kept: set them in **Manage templates**. To change the text of such a template, save a row as a template again.
+
+A view can have a default template: choose it under **New rows start from** in **View settings**. A button in a page can also add a row from a template (see [Pages](pages.md)).
+
+### Rows that come back
+
+For a weekly review or a monthly check, open **Automations** on the database and choose **Recurring row**. Pick every day or a day of the week, a time (in the workspace's time zone), a template or a title, and, if you like, a date property that gets today's date. It is a rule like any other: see [Rules](rules.md).
+
+### Close a sprint
+
+When rows of another database link to a row, such as the tasks of a sprint, and those tasks have a status, the menu of the row offers **Close and move to the next**. It moves the open tasks to the row you choose, or to a new one, and marks the closed row complete if it has a status. A new one takes the next number in the title (`Sprint 12` becomes `Sprint 13`), its date ranges start right after those of the closed one, and it is set to in progress. Finished tasks stay where they are. At most 500 open tasks move at a time.
+
+### Merge duplicate rows
+
+In a table, select from 2 to 21 rows and choose **Merge**, then pick the row to keep. It keeps its own values and takes the ones it lacks from the others. Lists such as links, people, files and options are joined, the text of the other pages is added to its page, and relations from other databases that you can edit point to it. The other rows go to the trash for 30 days. The merge is refused if another row is more confidential than the one you keep, or is read by different people. Agents can merge rows through MCP, which leaves the text of the pages to them.
+
+## The page of a row
+
+### Where the properties show
+
+The properties of a row can sit **Above the text**, **In a side panel** or **In a tab**. You can choose this at five levels, and the nearest choice wins:
+
+| For | Where to choose |
+| --- | --- |
+| One page | The **…** menu of the page, **Properties**. |
+| One database | **View settings**, **Properties on the page of a row**. |
+| One project | The project's **Settings** tab, **Properties of rows**. |
+| One workspace | **Settings**, **Pages**, **Properties of rows**. |
+| The whole server | The server's **Appearance** page, **Pages of rows**. |
+
+Where there is no room for a side panel, the properties show above the text.
+
+To decide how one property shows, choose its name on the page of a row. **Highlighted under the title**, **Always shown**, **Hidden when empty**, **Always hidden** or **Automatic**, which folds empty properties away when there are many. Folded properties stay one click away. This applies to every row of the database.
+
+### Chat of a row
+
+**Chat**, at the top of a row, opens a conversation about it beside the page. It starts with the first message, and whoever can open the row can read and write in it. The same conversation is in Messages. See [Conversations](conversations.md).
+
+## Rows from conversations
+
+- **From a message.** Choose **Create a task or decision…** on a message, then the database and the title, and fill in the offered fields. The new page quotes the message and links back to it, and the message shows the row to those who can read it. See [Conversations](conversations.md).
+- **Calls.** To keep a register of calls, pick a database under **Register calls in** in the settings for [calls](../admin/calls.md). Each call started in a public channel adds a row with its date, and links it to the row the chat belongs to when there is a matching relation. Direct conversations and private channels are never registered, and the person who starts the call must be able to edit the database.
+
+## Databases that follow a source
+
+A database can take its rows from a [connected source](../connectors/index.md): the issues of GitHub, Jira, Linear or YouTrack, the files of Google Drive, the events of a calendar, or what another connection imports into the project.
+
+Start a new database and choose **From a source**, pick the **Source** and, under **What becomes a row**, the kinds of items, then **Create synced database**. The rows arrive shortly after and follow the source each time it syncs. The line above the rows says what it follows and when it was updated.
+
+- Columns filled by the source are read only, and you cannot add rows by hand. Add columns of your own next to them: a sync never changes them.
+- An item that goes away takes its row to the trash.
+- Only items open to the whole project and not above the database's level become rows. The database says how many stay out because of their level.
+- A database keeps the latest 5,000 items.
+- The sync works with the access of the person who set it up. It pauses if that person can no longer edit the database, if the database moves to another project or if the source is removed.
+
+**Stop syncing** leaves the rows as ordinary rows that you can change. You cannot start it again on the same database. Agents can create and stop these databases through MCP.
 
 ## Import and export CSV
 
@@ -177,7 +306,13 @@ A page can show a database in two ways, both from its `/` menu:
 - **Database – inline** creates a new database inside the page, shown as a table. It is a database like any other, nested under the page.
 - **Linked view of a database…** shows a view of a database kept elsewhere: pick the database, then the view, or start a new table view.
 
-Either way the rows stay in the database: the page only holds its id and the view's, so nothing of the rows is copied into the page, its search entry or a public link. Readers see the rows they can read, and a reader who cannot open the database sees "Restricted". A linked view shows the same view as the database's own page, so changing its filters or columns changes it everywhere it appears; **Open as full page** opens the database itself.
+Either way the rows stay in the database: the page only holds its id and the view's, so nothing of the rows is copied into the page, its search entry or a public link. Readers see the rows they can read, and a reader who cannot open the database sees "Restricted". A linked view of one of the database's views is the same view as on the database's own page, so changing its filters or columns changes it everywhere it appears. When you add it you can instead start a view that belongs to this page only: changes to it show nowhere else. A block that shows a chosen view of a database kept elsewhere has no view tabs. **Open as full page** opens the database itself.
+
+### Show what relates to the page
+
+A filter can follow the page the view is in. In a condition on a relation, choose **This page** as the value: put the view in the page of a client, for example, and it lists the rows of that client only. It also works on a rollup that shows the values of a relation of the related rows, such as the client of the job a decision belongs to. A new row added from the view is linked to the page. Where the page is not a matching row, the view stays empty and says why.
+
+With a row template that holds such a view, every new row shows what is related to it.
 
 ## For integrations
 

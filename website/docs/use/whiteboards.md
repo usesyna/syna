@@ -18,7 +18,7 @@ A board under a page follows that page. It is never less confidential than the p
 
 ## Show a board inside a page
 
-In a page, type `/` and choose **Whiteboard** (a new board, nested under this page) or **Existing whiteboard…** (any board you can open). The page shows the board as it is and keeps up with changes; click it to draw there, or **Open as page** to open it full size. Drag the bottom edge to change its height.
+In a page, type `/` and choose **Whiteboard** (a new board, nested under this page) or **Existing whiteboard…** (any board you can open). The page shows the board as it is and keeps up with changes; click it to draw there, or **Open as page** to open it full size. The board takes the width of the page and the height its drawing needs, within limits. Drag the bottom edge to set a height yourself.
 
 The page holds only the board's id: nothing of the board is copied into the page's text, its search entry or a public link. A reader who cannot open the board sees "Restricted" in its place. A board shown in a page is not nested under it unless it was created there.
 

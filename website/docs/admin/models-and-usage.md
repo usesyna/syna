@@ -3,7 +3,7 @@ title: Models and usage
 description: Choose the model providers of a workspace, set the external processing ceiling, test a model, and read usage and estimated cost.
 ---
 
-Syna uses language models to answer questions, to run rules such as summaries and fact extraction, and to build the vectors used by search. Every call goes through one gateway that applies the external processing ceiling of the workspace and records usage. This page is for owners and admins who decide which models the workspace uses, how much content may be sent to them, and what that costs. The instance's own defaults and how to run a local model are in [model providers](../operate/model-providers.md).
+Syna uses language models to answer questions, to run rules such as summaries and fact extraction, to fill database properties, and to build the vectors used by search. Every call goes through one gateway that applies the external processing ceiling of the workspace and records usage. This page is for owners and admins who decide which models the workspace uses, how much content may be sent to them, and what that costs. The instance's own defaults and how to run a local model are in [model providers](../operate/model-providers.md).
 
 Syna works without any model: pages, imports, connections and full-text search keep working, and what needs a model says so. See [what leaves the instance](../concepts/what-leaves.md).
 
@@ -16,10 +16,12 @@ A workspace has three model slots.
 | Slot | Used for |
 | --- | --- |
 | `chat` | Answers. |
-| `fast` | Rules such as summaries and fact extraction, and rewriting a follow-up question. |
+| `fast` | Rules such as summaries and fact extraction, filling database properties, and rewriting a follow-up question. |
 | `embedding` | The vectors used by semantic search. |
 
 Two providers are supported: `anthropic`, and `openai_compatible`, which covers OpenAI and any server that speaks the same interface. Embeddings come only from an `openai_compatible` provider: asking for another one answers 422 `models.embedding_provider`.
+
+The model that writes out voice messages is not a slot: the operator sets it for the whole instance, and a workspace cannot change it. See [Model providers](../operate/model-providers.md#written-transcripts-of-voice-messages).
 
 Each slot has an instance default, set by the operator in the environment. A workspace can keep the default or override it with its own provider, model and key. `GET /workspaces/{workspace_id}/models` shows, for each slot, whether it is configured, where it comes from (`workspace` or `instance`), the provider, the model, the endpoint, and whether the workspace has stored a key of its own. It never returns a key.
 
@@ -89,6 +91,8 @@ The features you will see are:
 | `search.query` | The vector of a search query. |
 | `search.index` | Embedding content for search. |
 | `automation.summary`, `automation.facts`, `automation.classify`, `automation.living_block`, `automation.digest` | Rules. |
+| `automation.fill_property`, `database.fill` | Filling a database property, by a rule or on request. |
+| `messaging.voice` | Writing out a voice message. |
 | `admin.model_test` | The test of a slot. |
 
 Instance admins see usage per workspace at `GET /instance/usage`. See [the instance admin](../operate/instance-admin.md).
