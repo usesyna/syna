@@ -32,7 +32,7 @@ It is built for:
 - **Team chat.** Channels, direct and group messages, threads, mentions, reactions, bots and incoming webhooks. Calls start from a conversation through Jitsi rooms, personal meeting links or Google Meet; Syna itself carries no audio or video.
 - **Ask Syna.** Answers with numbered sources you can open, built only from what the person asking may read. It does not fall back on general knowledge.
 - **An MCP server for agents.** Streamable HTTP at `/mcp`, with personal access tokens or OAuth 2.1, so Claude, ChatGPT, Cursor and any client that speaks MCP read and write the same memory as your team.
-- **Connectors.** GitHub, Git, Jira, Linear, Confluence, Slack, Gmail, Google Drive, Google Calendar, IMAP, meeting transcripts and webhooks, plus a capture-by-email address. Routing rules send incoming items to the right workspace, project and level.
+- **Connectors.** GitHub, Git, Jira, Linear, YouTrack, Confluence, Slack, Gmail, Google Drive, Google Calendar, IMAP, meeting transcripts and webhooks, plus a capture-by-email address. Routing rules send incoming items to the right workspace, project and level.
 - **Confidentiality levels.** Roles per workspace and project, a level on every item and a clearance for every person. Search, Ask Syna and the MCP server all go through the same check, and agent tokens can be limited to some projects and a maximum level.
 - **Public sites and forms.** Publish a project as a read-only site under `/s/` on your instance's address, and collect answers into a database with a public form.
 - **Whiteboards, automations and living blocks.** Excalidraw whiteboards, rules that run on changes or on a schedule, and page blocks that keep themselves up to date from their sources.

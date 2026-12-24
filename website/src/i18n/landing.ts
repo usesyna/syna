@@ -135,7 +135,7 @@ const en = {
     lines: ['Everything else.', 'Already inside.'],
     connectors:
       '<strong>Connectors.</strong> A memory that fills itself, with rules that file each item at the right project and level.',
-    names: 'GitHub, Git, Jira, Linear, Confluence, Slack, Gmail, IMAP, Google Drive, Google Calendar, meeting transcripts, webhooks.',
+    names: 'GitHub, Git, Jira, Linear, YouTrack, Confluence, Slack, Gmail, IMAP, Google Drive, Google Calendar, meeting transcripts, webhooks.',
     routingAlt:
       'Routing rules for a webhook source: items that mention crash or slow go to Engineering at Restricted, contracts go to Leadership.',
     sites: '<strong>Public sites.</strong> Publish a project as a site, under /s/ on your instance’s domain.',
@@ -429,7 +429,7 @@ const it: LandingCopy = {
     lines: ['Tutto il resto.', 'È già dentro.'],
     connectors:
       '<strong>Connettori.</strong> Una memoria che si riempie da sola, con regole che archiviano ogni elemento nel progetto e al livello giusti.',
-    names: 'GitHub, Git, Jira, Linear, Confluence, Slack, Gmail, IMAP, Google Drive, Google Calendar, trascrizioni di riunioni, webhook.',
+    names: 'GitHub, Git, Jira, Linear, YouTrack, Confluence, Slack, Gmail, IMAP, Google Drive, Google Calendar, trascrizioni di riunioni, webhook.',
     routingAlt:
       'Regole di instradamento per una fonte webhook: gli elementi che parlano di crash o lentezza vanno in Engineering a livello Riservato, i contratti vanno in Leadership.',
     sites: '<strong>Siti pubblici.</strong> Pubblica un progetto come sito, sotto /s/ sul dominio della tua istanza.',

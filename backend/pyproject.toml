@@ -41,6 +41,7 @@ dependencies = [
     "syna-connector-slack",
     "syna-connector-transcripts",
     "syna-connector-webhook",
+    "syna-connector-youtrack",
     "uvicorn[standard]",
     "webauthn>=3.0.1",
     "emoji>=2.15,<3",
@@ -74,6 +75,7 @@ syna-connector-sdk = { workspace = true }
 syna-connector-slack = { workspace = true }
 syna-connector-transcripts = { workspace = true }
 syna-connector-webhook = { workspace = true }
+syna-connector-youtrack = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

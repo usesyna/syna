@@ -145,6 +145,11 @@
       "description": "Issue e commenti dei team Linear.",
       "imports": "issue e commenti"
     },
+    "youtrack": {
+      "name": "YouTrack",
+      "description": "Issue e commenti dei progetti YouTrack.",
+      "imports": "issue e commenti"
+    },
     "slack": {
       "name": "Slack",
       "description": "Le conversazioni dei canali che scegli, come thread e giornate leggibili.",
@@ -433,6 +438,14 @@
         "URL: l'indirizzo qui sopra. Data change events: Issues e Comments.",
         "Teams: tutti i team pubblici, oppure un solo team. Un team privato ha bisogno di un webhook tutto suo.",
         "Salva il segreto di firma che Linear mostra come Segreto del webhook."
+      ]
+    },
+    "youtrack": {
+      "default": [
+        "Accedi a YouTrack con l'account che Syna deve usare. Un account dedicato rende chiaro cosa ha modificato Syna.",
+        "Apri il tuo profilo, Account Security, e scegli New token con lo scope YouTrack. Copialo.",
+        "Incollalo qui in Token permanente, e il tuo indirizzo in Indirizzo di YouTrack, ad esempio `https://example.youtrack.cloud`.",
+        "L'account deve poter leggere ogni progetto da importare. YouTrack viene controllato a intervalli regolari: non c'è un webhook."
       ]
     },
     "slack": {

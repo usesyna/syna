@@ -71,6 +71,7 @@ export const GUIDES: Record<string, ConnectorGuide> = {
   },
   email: { variants: ['default'], links: {} },
   linear: { variants: ['default'], links: {}, webhookSecret: 'webhook_secret' },
+  youtrack: { variants: ['default'], links: {} },
   slack: {
     variants: ['default'],
     links: { '*': 'https://api.slack.com/apps' },

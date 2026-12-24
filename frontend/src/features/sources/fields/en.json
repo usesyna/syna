@@ -692,5 +692,69 @@
       }
     },
     "actions": {}
+  },
+  "youtrack": {
+    "config": {
+      "site_url": {
+        "title": "YouTrack address",
+        "help": "Address of your YouTrack, for example https://example.youtrack.cloud. A server of your own may include a path, such as https://example.com/youtrack."
+      },
+      "projects": {
+        "title": "Projects",
+        "help": "Short names of the projects to import, for example ABC."
+      },
+      "comments": {
+        "title": "Comments",
+        "help": "Import the comments of the imported issues."
+      },
+      "start_date": {
+        "title": "Import from",
+        "help": "Import only issues updated on or after this date. Leave empty to import the whole history."
+      },
+      "restricted_content": {
+        "title": "Restricted content",
+        "help": "What to do with issues and comments whose visibility is limited to some groups or people. \"Leave them out\" skips them. \"Import them\" brings them in and Syna stores them at its highest confidentiality level, so only people allowed to see that level can read them."
+      }
+    },
+    "secrets": {
+      "token": {
+        "title": "Permanent token",
+        "help": "A permanent token with the YouTrack scope, created in your YouTrack profile under Account Security, New token. It reads what its owner can read."
+      }
+    },
+    "actions": {
+      "create_issue": {
+        "title": "Create an issue",
+        "help": "Create an issue in one of the projects of the connection.",
+        "fields": {
+          "project": {
+            "title": "Project",
+            "help": "Short name of a project of the connection, such as ABC."
+          },
+          "summary": {
+            "title": "Summary",
+            "help": "One line title."
+          },
+          "description": {
+            "title": "Description",
+            "help": "Markdown."
+          }
+        }
+      },
+      "add_comment": {
+        "title": "Add a comment",
+        "help": "Add a comment to an issue of the connection.",
+        "fields": {
+          "issue": {
+            "title": "Issue",
+            "help": "ID of the issue to comment on, such as ABC-12."
+          },
+          "text": {
+            "title": "Text",
+            "help": "Markdown."
+          }
+        }
+      }
+    }
   }
 }

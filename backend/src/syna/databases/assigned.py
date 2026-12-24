@@ -171,6 +171,8 @@ _COMPLETION_NAMES = (
     "closed",
     "risolto",
     "resolved",
+    "fixed",
+    "verified",
 )
 
 

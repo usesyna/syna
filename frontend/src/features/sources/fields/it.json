@@ -692,5 +692,69 @@
       }
     },
     "actions": {}
+  },
+  "youtrack": {
+    "config": {
+      "site_url": {
+        "title": "Indirizzo di YouTrack",
+        "help": "L'indirizzo del tuo YouTrack, ad esempio https://example.youtrack.cloud. Un server tuo può includere un percorso, come https://example.com/youtrack."
+      },
+      "projects": {
+        "title": "Progetti",
+        "help": "Nomi brevi dei progetti da importare, ad esempio ABC."
+      },
+      "comments": {
+        "title": "Commenti",
+        "help": "Importa i commenti delle issue importate."
+      },
+      "start_date": {
+        "title": "Importa da",
+        "help": "Importa solo le issue aggiornate da questa data in poi. Lascia vuoto per importare tutta la cronologia."
+      },
+      "restricted_content": {
+        "title": "Contenuti riservati",
+        "help": "Cosa fare con le issue e i commenti visibili solo ad alcuni gruppi o persone. \"Lasciali fuori\" li esclude. \"Importali\" li porta dentro e Syna li conserva al livello di riservatezza più alto, quindi li leggono solo le persone autorizzate a vedere quel livello."
+      }
+    },
+    "secrets": {
+      "token": {
+        "title": "Token permanente",
+        "help": "Un token permanente con lo scope YouTrack, creato nel tuo profilo YouTrack in Account Security, New token. Legge ciò che il suo proprietario può leggere."
+      }
+    },
+    "actions": {
+      "create_issue": {
+        "title": "Crea una issue",
+        "help": "Crea una issue in uno dei progetti della connessione.",
+        "fields": {
+          "project": {
+            "title": "Progetto",
+            "help": "Nome breve di un progetto della connessione, ad esempio ABC."
+          },
+          "summary": {
+            "title": "Titolo",
+            "help": "Un titolo di una riga."
+          },
+          "description": {
+            "title": "Descrizione",
+            "help": "Markdown."
+          }
+        }
+      },
+      "add_comment": {
+        "title": "Aggiungi un commento",
+        "help": "Aggiunge un commento a una issue della connessione.",
+        "fields": {
+          "issue": {
+            "title": "Issue",
+            "help": "ID della issue da commentare, ad esempio ABC-12."
+          },
+          "text": {
+            "title": "Testo",
+            "help": "Markdown."
+          }
+        }
+      }
+    }
   }
 }

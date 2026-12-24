@@ -20,6 +20,7 @@ members = [
     "syna-connector-slack",
     "syna-connector-transcripts",
     "syna-connector-webhook",
+    "syna-connector-youtrack",
 ]
 
 [[package]]
@@ -1213,6 +1214,7 @@ dependencies = [
     { name = "syna-connector-slack" },
     { name = "syna-connector-transcripts" },
     { name = "syna-connector-webhook" },
+    { name = "syna-connector-youtrack" },
     { name = "uvicorn", extra = ["standard"] },
     { name = "webauthn" },
 ]
@@ -1265,6 +1267,7 @@ requires-dist = [
     { name = "syna-connector-slack", editable = "connectors/slack" },
     { name = "syna-connector-transcripts", editable = "connectors/transcripts" },
     { name = "syna-connector-webhook", editable = "connectors/webhook" },
+    { name = "syna-connector-youtrack", editable = "connectors/youtrack" },
     { name = "uvicorn", extras = ["standard"] },
     { name = "webauthn", specifier = ">=3.0.1" },
 ]
@@ -1638,6 +1641,30 @@ dev = [
 [[package]]
 name = "syna-connector-webhook"
 source = { editable = "connectors/webhook" }
+dependencies = [
+    { name = "syna-connector-sdk" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "syna-connector-sdk", editable = "packages/connector-sdk" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[[package]]
+name = "syna-connector-youtrack"
+source = { editable = "connectors/youtrack" }
 dependencies = [
     { name = "syna-connector-sdk" },
 ]

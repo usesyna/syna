@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## Unreleased
 
+- YouTrack connector: imports issues and comments from the chosen projects, and creates issues and adds comments.
+
 ## 0.1.0 (2027-01-12)
 
 First public release, under the GNU AGPL-3.0.

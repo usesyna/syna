@@ -145,6 +145,11 @@
       "description": "Issues and their comments from Linear teams.",
       "imports": "issues and comments"
     },
+    "youtrack": {
+      "name": "YouTrack",
+      "description": "Issues and their comments from YouTrack projects.",
+      "imports": "issues and comments"
+    },
     "slack": {
       "name": "Slack",
       "description": "Conversations from the channels you choose, as readable threads and days.",
@@ -433,6 +438,14 @@
         "URL: the address above. Data change events: Issues and Comments.",
         "Teams: all public teams, or one team. A private team needs a webhook of its own.",
         "Save the signing secret Linear shows as Webhook secret."
+      ]
+    },
+    "youtrack": {
+      "default": [
+        "Sign in to YouTrack with the account Syna should use. A dedicated account makes it clear what Syna changed.",
+        "Open your profile, Account Security, and choose New token with the YouTrack scope. Copy it.",
+        "Paste it here in Permanent token, and your address in YouTrack address, such as `https://example.youtrack.cloud`.",
+        "The account must be able to read every project to import. YouTrack is checked on a schedule: there is no webhook."
       ]
     },
     "slack": {

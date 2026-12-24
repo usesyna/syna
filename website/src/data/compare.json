@@ -647,7 +647,7 @@
       },
       "connectors": {
         "value": "yes",
-        "note": "GitHub, Jira, Linear, Confluence, Slack, Gmail, Google Drive, Google Calendar, IMAP, webhook routing.",
+        "note": "GitHub, Jira, Linear, YouTrack, Confluence, Slack, Gmail, Google Drive, Google Calendar, IMAP, webhook routing.",
         "source": "https://usesyna.com/docs/connectors/"
       },
       "ai": {
