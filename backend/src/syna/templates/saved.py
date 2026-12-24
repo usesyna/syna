@@ -827,6 +827,19 @@ async def _snapshot(
                         wanted.add(uuid.UUID(str(item)))
                     except ValueError:
                         continue
+    for database_id, items in row_templates.items():
+        kept_files = {
+            prop["id"]
+            for prop in databases[database_id].properties
+            if prop.get("type") == PropertyType.FILES
+        }
+        for item in items if not private else []:
+            for key in kept_files:
+                for file_id in (item.values or {}).get(key) or []:
+                    try:
+                        wanted.add(uuid.UUID(str(file_id)))
+                    except ValueError:
+                        continue
     attachments = (
         list(
             await session.scalars(
@@ -1903,6 +1916,12 @@ async def _copy_skill(
     ):
         return
     published = await skills.published_version(session, found)
+    if published is None:
+        # A draft is for the editors of its project.
+        try:
+            found = await skills.get_skill(session, principal, skill_id, Role.EDITOR)
+        except HTTPException:
+            return
     snapshot = published[1] if published else await skills.draft_snapshot(session, found.skill)
     await skills.create_skill(
         session,
