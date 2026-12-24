@@ -91,7 +91,9 @@ async def test_save_and_use_shared_and_personal_templates(world: World) -> None:
     cross_project = await world.owner.client.post(
         f"/projects/{world.secret}/pages/from-template", json={"template_id": shared}
     )
-    assert cross_project.status_code == 404
+    # General is open to the whole workspace: its templates go anywhere.
+    assert cross_project.status_code == 201, cross_project.text
+    assert owner[shared]["project_id"] is None
 
     raised = await world.owner.client.put(f"/pages/{source['id']}/level", json={"level_rank": 20})
     assert raised.status_code == 200, raised.text
@@ -103,7 +105,51 @@ async def test_private_project_templates_are_invisible_to_other_members(world: W
     source = await create(world.owner, world.secret, "Secret", level_rank=0)
     saved = await save(world.owner, source, "Secret title", shared=True)
     assert saved not in await gallery(world.editor, world.acme)
-    assert saved in await gallery(world.owner, world.acme)
+    entry = (await gallery(world.owner, world.acme))[saved]
+    assert entry["project_id"] == world.secret
+    # Its text would reach people who cannot open the project it comes from.
+    outside = await world.owner.client.post(
+        f"/projects/{world.general}/pages/from-template", json={"template_id": saved}
+    )
+    assert outside.status_code == 404
+
+
+async def test_a_template_used_elsewhere_leaves_out_what_belongs_to_its_project(
+    world: World,
+) -> None:
+    source = await create(world.editor, world.general, "Source")
+    other = await create(world.editor, world.general, "Neighbour")
+    mention = {"type": "pageMention", "attrs": {"pageId": other["id"]}}
+    await store(source["id"], paragraph(t("See "), mention))
+    saved = await save(world.editor, source, "Linked", shared=True)
+    made = await world.owner.client.post(
+        f"/projects/{world.secret}/pages/from-template", json={"template_id": saved}
+    )
+    assert made.status_code == 201, made.text
+    body = (await world.owner.client.get(f"/pages/{made.json()['id']}/content")).json()
+    assert other["id"] not in str(body)
+
+
+async def test_templates_are_renamed_and_deleted_by_who_manages_them(world: World) -> None:
+    source = await create(world.editor, world.general, "Source", level_rank=0)
+    saved = await save(world.editor, source, "First name", shared=True)
+    url = f"/page-templates/{saved}"
+    assert (await gallery(world.editor, world.acme))[saved]["can_manage"]
+    assert (await gallery(world.admin, world.acme))[saved]["can_manage"]
+    assert not (await gallery(world.viewer, world.acme))[saved]["can_manage"]
+    assert (await world.viewer.client.patch(url, json={"name": "No"})).status_code == 404
+    assert (await world.viewer.client.delete(url)).status_code == 404
+
+    renamed = await world.admin.client.patch(url, json={"name": "Second name"})
+    assert renamed.status_code == 204, renamed.text
+    assert (await gallery(world.editor, world.acme))[saved]["name"] == "Second name"
+    made = await world.editor.client.post(
+        f"/projects/{world.general}/pages/from-template", json={"template_id": saved}
+    )
+    assert made.status_code == 201, made.text
+    assert (await world.editor.client.delete(url)).status_code == 204
+    assert saved not in await gallery(world.editor, world.acme)
+    assert (await world.editor.client.get(f"/pages/{made.json()['id']}")).status_code == 200
 
 
 async def test_private_page_templates_follow_the_source_audience(world: World, api: Api) -> None:

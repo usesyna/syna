@@ -4,7 +4,7 @@ import uuid
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import ColumnElement, Select, Text, cast, func, or_, select
+from sqlalchemy import CTE, ColumnElement, Select, Text, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -43,9 +43,48 @@ class PageTemplateOut(BaseModel):
     name: str
     description: str
     scope: Literal["built_in", "workspace", "personal"]
-    project_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = Field(
+        default=None,
+        description="The only project it can be used in; null for every project of the workspace.",
+    )
+    can_manage: bool = Field(
+        default=False, description="Whether the caller may rename or delete it."
+    )
     level_rank: int | None = None
     preview: str
+
+
+class UpdatePageTemplate(BaseModel):
+    """Only the fields present in the body change."""
+
+    name: Annotated[
+        str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    ] = None
+    description: str | None = Field(default=None, max_length=500)
+
+
+def _travels() -> ColumnElement[bool]:
+    """Whether a template can be used outside the project it comes from: only when everyone in
+    the workspace may open that project, and its page has no narrower readers or sources."""
+    return and_(
+        Page.audience_id.is_(None),
+        PageTemplate.has_inserted_answer.is_(False),
+        ~dependencies.has_inputs(Page.id),
+        select(Project.id)
+        .where(
+            Project.id == PageTemplate.project_id,
+            Project.visibility == ProjectVisibility.WORKSPACE,
+        )
+        .exists(),
+    )
+
+
+def _manages(principal: Principal, scope: CTE) -> ColumnElement[bool]:
+    """Who made a template, or an admin of its project, may rename or delete it."""
+    return or_(
+        PageTemplate.created_by_id == principal.user_id,
+        scope.c.role.in_([Role.OWNER, Role.ADMIN]),
+    )
 
 
 def _visible(principal: Principal, workspace_id: uuid.UUID) -> Select:
@@ -231,10 +270,17 @@ async def list_page_templates(
         for key, variants in BUILT_INS.items()
         for name, description, body in [variants[language]]
     ]
-    query = _visible(principal, workspace_id).order_by(PageTemplate.name, PageTemplate.id)
+    query = (
+        _visible(principal, workspace_id)
+        .add_columns(_travels())
+        .order_by(PageTemplate.name, PageTemplate.id)
+    )
+    managed = set(
+        await session.scalars(_managed(principal, workspace_id).with_only_columns(PageTemplate.id))
+    )
     if not with_preview:
         query = query.options(defer(PageTemplate.content))
-    for template, rank in await session.execute(query):
+    for template, rank, travels in await session.execute(query):
         snapshot = (
             await _filtered(
                 session, principal, workspace_id, template.project_id, template.content, rank
@@ -248,7 +294,8 @@ async def list_page_templates(
                 name=template.name,
                 description=template.description,
                 scope="workspace" if template.shared else "personal",
-                project_id=template.project_id,
+                project_id=None if travels else template.project_id,
+                can_manage=template.id in managed,
                 level_rank=rank,
                 preview=markdown.page_content_to_markdown(snapshot),
             )
@@ -306,6 +353,67 @@ async def save_page_template(
     return template.id
 
 
+def _managed(principal: Principal, workspace_id: uuid.UUID) -> Select:
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
+    visible = _visible(principal, workspace_id).with_only_columns(PageTemplate.id)
+    return (
+        select(PageTemplate)
+        .join(scope, scope.c.project_id == PageTemplate.project_id)
+        .where(PageTemplate.id.in_(visible), _manages(principal, scope))
+    )
+
+
+async def _lock_managed(
+    session: AsyncSession, principal: Principal, template_id: uuid.UUID
+) -> PageTemplate:
+    workspace_id = await session.scalar(
+        select(PageTemplate.workspace_id).where(PageTemplate.id == template_id)
+    )
+    template = (
+        await session.scalar(
+            _managed(principal, workspace_id)
+            .where(PageTemplate.id == template_id)
+            .with_for_update(of=PageTemplate)
+        )
+        if workspace_id is not None
+        else None
+    )
+    if template is None:
+        raise ApiError(404, "page_template.not_found", "Page template not found")
+    await permissions.require_project_access(session, principal, template.project_id, Role.EDITOR)
+    return template
+
+
+async def update_page_template(
+    session: AsyncSession, principal: Principal, template_id: uuid.UUID, args: UpdatePageTemplate
+) -> None:
+    template = await _lock_managed(session, principal, template_id)
+    if args.name is not None:
+        template.name = args.name
+    if args.description is not None:
+        template.description = args.description
+    await _record_change(session, "page_template.update", template)
+
+
+async def delete_page_template(
+    session: AsyncSession, principal: Principal, template_id: uuid.UUID
+) -> None:
+    """Pages made from it stay as they are."""
+    template = await _lock_managed(session, principal, template_id)
+    await _record_change(session, "page_template.delete", template)
+    await session.delete(template)
+
+
+async def _record_change(session: AsyncSession, action: str, template: PageTemplate) -> None:
+    await events.emit(
+        session,
+        action,
+        workspace_id=template.workspace_id,
+        target_type="page_template",
+        target_id=template.id,
+    )
+
+
 async def create_from_page_template(
     session: AsyncSession, principal: Principal, access: ProjectAccess, args: CreateFromPageTemplate
 ) -> Page:
@@ -323,8 +431,8 @@ async def create_from_page_template(
             template_id = uuid.UUID(args.template_id)
         except ValueError:
             template_id = None
-        # Lock before checking source and parent levels again. Saved templates stay in their
-        # original project so audiences cannot diverge between the source and the copy.
+        # Lock before checking source and parent levels again. A template leaves its project
+        # only when the copy cannot have readers its source would not have had.
         await pages.lock_tree(session, access.project_id)
         result = (
             await session.execute(
@@ -332,13 +440,13 @@ async def create_from_page_template(
                 .add_columns(Page)
                 .where(
                     PageTemplate.id == template_id,
-                    PageTemplate.project_id == access.project_id,
+                    or_(PageTemplate.project_id == access.project_id, _travels()),
                 )
             )
         ).one_or_none()
         if result is None:
             raise ApiError(
-                404, "page_template.not_found", "Page template not found in this project"
+                404, "page_template.not_found", "Page template not found for this project"
             )
         template, rank, source = result
         title, icon = template.name, template.icon

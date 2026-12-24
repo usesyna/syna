@@ -18,7 +18,12 @@ from syna.permissions import (
     require_workspace_role,
 )
 from syna.templates import project_catalog, saved, service
-from syna.templates.service import CreateFromPageTemplate, PageTemplateOut, SavePageTemplate
+from syna.templates.service import (
+    CreateFromPageTemplate,
+    PageTemplateOut,
+    SavePageTemplate,
+    UpdatePageTemplate,
+)
 from syna.workspaces.models import Role
 
 router = APIRouter(tags=["page templates"])
@@ -140,3 +145,32 @@ async def create_page_from_template(
     page = await service.create_from_page_template(session, principal, access, payload)
     await session.commit()
     return await pages.page_out(session, principal, page.id)
+
+
+@router.patch(
+    "/page-templates/{template_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404),
+)
+async def update_page_template(
+    template_id: uuid.UUID,
+    payload: UpdatePageTemplate,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> None:
+    """Rename or describe a saved template (who made it, or an admin of its project)."""
+    await service.update_page_template(session, principal, template_id, payload)
+    await session.commit()
+
+
+@router.delete(
+    "/page-templates/{template_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404),
+)
+async def delete_page_template(
+    template_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> None:
+    """Delete a saved template for good. The pages made from it stay."""
+    await service.delete_page_template(session, principal, template_id)
+    await session.commit()
