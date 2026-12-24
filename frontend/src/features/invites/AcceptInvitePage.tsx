@@ -103,6 +103,18 @@ function InviteForm({ token, invite, me }: { token: string; invite: InviteInfo; 
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'long' }).format(
     new Date(invite.expires_at),
   )
+  // An admin has the same role in every project; anyone else may have another one in some.
+  const manages = invite.role === 'owner' || invite.role === 'admin'
+  const inRole = (role: string) =>
+    invite.projects.filter(
+      (project) => (manages ? invite.role : (project.role ?? invite.role)) === role,
+    )
+  const same = inRole(invite.role)
+  const others = (['admin', 'editor', 'viewer'] as const)
+    .map((role) => ({ role, projects: role === invite.role ? [] : inRole(role) }))
+    .filter(({ projects }) => projects.length > 0)
+  const names = (projects: { name: string }[]) =>
+    new Intl.ListFormat(i18n.language).format(projects.map((project) => project.name))
   const lead = (
     <>
       <p>
@@ -112,14 +124,17 @@ function InviteForm({ token, invite, me }: { token: string; invite: InviteInfo; 
       </p>
       {invite.role !== 'guest' ? (
         <p className="mt-1 text-sm">
-          {t(`gets.${invite.role}`, { count: invite.open_projects + invite.projects.length })}
-          {invite.projects.length > 0
-            ? ` ${t('getsNamed', {
-                projects: new Intl.ListFormat(i18n.language).format(
-                  invite.projects.map((project) => project.name),
-                ),
-              })}`
-            : null}
+          {[
+            same.length > 0 || invite.open_projects > 0 || others.length === 0
+              ? t(`gets.${invite.role}`, { count: invite.open_projects + same.length })
+              : null,
+            same.length > 0 ? t('getsNamed', { projects: names(same) }) : null,
+            ...others.map(({ role, projects }) =>
+              t(`getsApart.${role}`, { projects: names(projects) }),
+            ),
+          ]
+            .filter(Boolean)
+            .join(' ')}
         </p>
       ) : null}
       <p className="mt-1 text-sm text-fg-subtle">{t('expires', { date })}</p>

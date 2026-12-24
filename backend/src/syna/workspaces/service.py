@@ -691,7 +691,12 @@ async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> Acc
     grants: dict[uuid.UUID, list[AccessGrant]] = {}
     for row in await session.execute(permissions.workspace_access_overview(workspace_id)):
         grants.setdefault(row.user_id, []).append(
-            AccessGrant(project_id=row.project_id, role=row.role)
+            AccessGrant(
+                project_id=row.project_id,
+                role=row.role,
+                added=row.added,
+                own_role=row.own_role,
+            )
         )
     members = members.all()
     guests = sum(1 for member, _ in members if member.role is Role.GUEST)
@@ -800,6 +805,13 @@ async def set_default_project(session: AsyncSession, project: Project) -> None:
     """Set the default while holding the workspace write lock."""
     if project.is_default:
         return
+    # Its row too: it is archived holding only that one.
+    await session.refresh(project, with_for_update={"key_share": True})
+    if project.archived_at is not None:
+        raise _conflict(
+            "project.archived_not_default",
+            "An archived project cannot receive new captures: take it out of the archive first",
+        )
     await session.execute(
         update(Project)
         .where(Project.workspace_id == project.workspace_id, Project.is_default)

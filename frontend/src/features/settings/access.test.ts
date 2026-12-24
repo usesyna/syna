@@ -38,17 +38,25 @@ const overview: AccessOverview = {
   ],
   members: [
     member('ada', 'owner', UNLIMITED, [
-      { project_id: 'general', role: 'owner' },
-      { project_id: 'atlas', role: 'owner' },
+      { project_id: 'general', role: 'owner', added: false, own_role: null },
+      { project_id: 'atlas', role: 'owner', added: false, own_role: null },
     ]),
-    member('bob', 'editor', 10, [{ project_id: 'general', role: 'editor' }]),
+    member('bob', 'editor', 10, [
+      { project_id: 'general', role: 'editor', added: false, own_role: null },
+    ]),
     member('cy', 'viewer', 20, [
-      { project_id: 'general', role: 'viewer' },
-      { project_id: 'atlas', role: 'editor' },
+      { project_id: 'general', role: 'viewer', added: false, own_role: null },
+      { project_id: 'atlas', role: 'editor', added: false, own_role: null },
     ]),
-    member('dee', 'editor', 30, [{ project_id: 'general', role: 'editor' }], {
-      status: 'suspended',
-    }),
+    member(
+      'dee',
+      'editor',
+      30,
+      [{ project_id: 'general', role: 'editor', added: false, own_role: null }],
+      {
+        status: 'suspended',
+      },
+    ),
   ],
 }
 

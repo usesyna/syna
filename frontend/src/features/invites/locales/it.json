@@ -41,5 +41,10 @@
     "owner_one": "Avrai lo spazio e il suo progetto.",
     "owner_other": "Avrai lo spazio e i suoi {{count}} progetti."
   },
-  "getsNamed": "Tra questi: {{projects}}."
+  "getsNamed": "Tra questi: {{projects}}.",
+  "getsApart": {
+    "admin": "Potrai gestire {{projects}}.",
+    "editor": "Potrai leggere e scrivere in {{projects}}.",
+    "viewer": "Potrai solo leggere {{projects}}."
+  }
 }

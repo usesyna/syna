@@ -772,7 +772,6 @@ async def inspect_invite(token: str, session: SessionDep) -> InviteInfo:
     )
     others = select(func.count()).where(
         Project.workspace_id == invite.workspace_id,
-        Project.archived_at.is_(None),
         Project.id.not_in(names),
         permissions.active_project(Project.id),
     )

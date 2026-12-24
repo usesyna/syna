@@ -41,5 +41,10 @@
     "owner_one": "You will own the workspace and its {{count}} project.",
     "owner_other": "You will own the workspace and its {{count}} projects."
   },
-  "getsNamed": "They include {{projects}}."
+  "getsNamed": "They include {{projects}}.",
+  "getsApart": {
+    "admin": "You will manage {{projects}}.",
+    "editor": "You will read and write in {{projects}}.",
+    "viewer": "You will only read {{projects}}."
+  }
 }

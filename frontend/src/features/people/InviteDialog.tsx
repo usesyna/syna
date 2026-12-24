@@ -198,8 +198,11 @@ function InviteForm({
             role={role}
             clearanceRank={chosenClearance}
             levels={levels.data ?? []}
-            seen={live.filter(sees).map((project) => project.name)}
-            hidden={live.filter((project) => !sees(project)).map((project) => project.name)}
+            projects={projects.data.map((project) => ({
+              // Out of the lists, yet still read and found in search.
+              name: project.archived ? t('summary.archived', { name: project.name }) : project.name,
+              role: sees(project) ? role : null,
+            }))}
           />
         ) : null}
         <details>

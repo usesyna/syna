@@ -629,6 +629,14 @@ async def test_access_overview_shows_who_reaches_which_project(world: World) -> 
         (world.general, "workspace"),
         (world.secret, "private"),
     ]
+    # What someone was given in a project, apart from what their role in the workspace opens.
+    given = {
+        (m["email"], grant["project_id"]): (grant["added"], grant["own_role"])
+        for m in overview["members"]
+        for grant in m["projects"]
+    }
+    assert given["editor@example.com", world.general] == (True, "viewer")
+    assert given["owner@example.com", world.general] == (False, None)
     by_email = {
         m["email"]: (
             m["role"],

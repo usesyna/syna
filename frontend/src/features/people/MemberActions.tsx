@@ -179,13 +179,14 @@ function EditMemberForm({
   const access = useAccess(workspace.id)
   const all = access.data?.projects ?? []
   const reached = access.data?.members.find((item) => item.user_id === member.user_id)?.projects
-  // An owner or an admin opens every project. Who stops being one keeps the open ones here:
-  // the private ones they were added to are not known apart until it is saved.
-  const manages = (value: Role) => value === 'owner' || value === 'admin'
-  const sees = (project: (typeof all)[number]) =>
-    manages(role) ||
-    project.visibility === 'workspace' ||
-    (!manages(member.role) && Boolean(reached?.some((item) => item.project_id === project.id)))
+  // An owner or an admin opens every project. Anyone else opens those of the whole workspace
+  // and the ones they were added to, with the role they were given there.
+  const roleIn = (project: (typeof all)[number]): Role | null => {
+    if (role === 'owner' || role === 'admin') return role
+    const grant = reached?.find((item) => item.project_id === project.id)
+    if (project.visibility !== 'workspace' && !grant?.added) return null
+    return grant?.own_role ?? role
+  }
   const roleChanged = role !== member.role
   const clearanceChanged = role !== 'owner' && clearance !== member.clearance_rank
 
@@ -253,8 +254,7 @@ function EditMemberForm({
             role={role}
             clearanceRank={clearance}
             levels={levels.data ?? []}
-            seen={all.filter(sees).map((project) => project.name)}
-            hidden={all.filter((project) => !sees(project)).map((project) => project.name)}
+            projects={all.map((project) => ({ name: project.name, role: roleIn(project) }))}
           />
         ) : null}
       </DialogBody>

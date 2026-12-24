@@ -3,6 +3,23 @@
     "schemas": {
       "AccessGrant": {
         "properties": {
+          "added": {
+            "default": false,
+            "description": "They were added to the project, beside belonging to the workspace.",
+            "title": "Added",
+            "type": "boolean"
+          },
+          "own_role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The role given to them in this project. Null: the workspace role applies."
+          },
           "project_id": {
             "format": "uuid",
             "title": "Project Id",
@@ -15,7 +32,9 @@
         },
         "required": [
           "project_id",
-          "role"
+          "role",
+          "added",
+          "own_role"
         ],
         "title": "AccessGrant",
         "type": "object"

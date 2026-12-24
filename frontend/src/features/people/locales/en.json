@@ -159,6 +159,9 @@
     },
     "notProjects": "They will not see: {{projects}}.",
     "notLevels_one": "Content marked {{levels}} stays hidden.",
-    "notLevels_other": "Content marked {{levels}} stays hidden."
+    "notLevels_other": "Content marked {{levels}} stays hidden.",
+    "manages_one": "They can manage {{count}} project: {{projects}}.",
+    "manages_other": "They can manage {{count}} projects: {{projects}}.",
+    "archived": "{{name}} (archived)"
   }
 }

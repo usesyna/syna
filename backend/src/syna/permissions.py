@@ -579,13 +579,16 @@ def content_visible(
 
 
 def workspace_access_overview(workspace_id: uuid.UUID) -> Select:
-    """``SELECT user_id, project_id, role, clearance_rank`` for every member with access."""
+    """``SELECT user_id, project_id, role, clearance_rank`` for every member with access,
+    and what they were given in the project itself: ``added`` and ``own_role``."""
     return _reachable_projects(
         select(
             WorkspaceMember.user_id,
             Project.id.label("project_id"),
             _PROJECT_ROLE.label("role"),
             _CLEARANCE.label("clearance_rank"),
+            ProjectMember.id.is_not(None).label("added"),
+            ProjectMember.role.label("own_role"),
         )
     ).where(WorkspaceMember.workspace_id == workspace_id)
 

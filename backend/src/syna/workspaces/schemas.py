@@ -417,6 +417,14 @@ class AccessProject(BaseModel):
 class AccessGrant(BaseModel):
     project_id: uuid.UUID
     role: Role = Field(description="Effective role of the member inside the project.")
+    added: bool = Field(
+        default=False,
+        description="They were added to the project, beside belonging to the workspace.",
+    )
+    own_role: Role | None = Field(
+        default=None,
+        description="The role given to them in this project. Null: the workspace role applies.",
+    )
 
 
 class AccessMember(BaseModel):

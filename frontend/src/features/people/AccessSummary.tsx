@@ -10,13 +10,17 @@ interface AccessSummaryProps {
   /** The highest level they read; unlimited for an owner. */
   clearanceRank: number
   levels: Level[]
-  /** The projects they can open, and those they cannot. */
-  seen: string[]
-  hidden: string[]
+  projects: ProjectAccess[]
+}
+
+export interface ProjectAccess {
+  name: string
+  /** What they can do there; null when they cannot open it. */
+  role: Role | null
 }
 
 /** In plain words, what someone with this role, this clearance and these projects gets. */
-export function AccessSummary({ role, clearanceRank, levels, seen, hidden }: AccessSummaryProps) {
+export function AccessSummary({ role, clearanceRank, levels, projects }: AccessSummaryProps) {
   const { t, i18n } = useTranslation('people')
   const { t: tCommon } = useTranslation()
   if (role === 'guest') return null
@@ -26,6 +30,13 @@ export function AccessSummary({ role, clearanceRank, levels, seen, hidden }: Acc
         ? [...names.slice(0, NAMED), t('summary.others', { count: names.length - NAMED })]
         : names,
     )
+  const named = (value: Role | null) =>
+    projects.filter((project) => project.role === value).map((project) => project.name)
+  const hidden = named(null)
+  // First where the role of the workspace applies, then the projects with a role of their own.
+  const seen = [role, ...(['admin', 'editor', 'viewer'] as const).filter((item) => item !== role)]
+    .map((value) => ({ value, names: named(value) }))
+    .filter(({ names }) => names.length > 0)
   const above = role === 'owner' ? [] : levels.filter((level) => level.rank > clearanceRank)
 
   return (
@@ -38,7 +49,16 @@ export function AccessSummary({ role, clearanceRank, levels, seen, hidden }: Acc
         <Eye aria-hidden className="mt-0.5 size-4 shrink-0 text-fg-subtle" />
         <span>
           {seen.length > 0
-            ? t(`summary.can.${role}`, { count: seen.length, projects: list(seen) })
+            ? seen
+                .map(({ value, names }) =>
+                  t(
+                    value === 'admin' && role !== 'admin'
+                      ? 'summary.manages'
+                      : `summary.can.${value}`,
+                    { count: names.length, projects: list(names) },
+                  ),
+                )
+                .join(' ')
             : t('summary.noProjects')}
         </span>
       </p>

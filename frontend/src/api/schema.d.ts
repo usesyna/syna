@@ -12300,6 +12300,14 @@ export interface components {
     /** AccessGrant */
     AccessGrant: {
       /**
+       * Added
+       * @description They were added to the project, beside belonging to the workspace.
+       * @default false
+       */
+      added: boolean
+      /** @description The role given to them in this project. Null: the workspace role applies. */
+      own_role: components['schemas']['Role'] | null
+      /**
        * Project Id
        * Format: uuid
        */
