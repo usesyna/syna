@@ -219,7 +219,7 @@ function InviteForm({
       </DialogBody>
       {chosenClearance !== null && projects.isSuccess ? (
         // Always in sight, also while the choices above scroll.
-        <div className="px-5 pb-3">
+        <div className="border-t border-border px-5 py-3">
           <AccessSummary
             role={role}
             clearanceRank={chosenClearance}
