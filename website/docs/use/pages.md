@@ -14,7 +14,7 @@ Under a project in the sidebar you find its tree: pages, databases and whiteboar
 | Row | One row of a database. It has a body like a page. |
 | Whiteboard | A canvas, at the top of the project or under a page, as a leaf of the tree. See [Whiteboards](whiteboards.md). |
 
-The project's **Overview** tab shows what changed in the last seven days, with who changed it, and then everything at the top of the project in one list. **New**, beside the project's name, starts anything: a page, a database, a whiteboard, a page from a template, a private page, an HTML page or an import.
+The project's **Overview** tab shows what changed in the last seven days, with who changed it, and then everything at the top of the project in one list. A whiteboard shows what it looks like, and a page says its level only when it differs from the project's. **New**, beside the project's name, starts anything: a page, a database, a whiteboard, a page from a template, a private page, an HTML page or an import.
 
 ### A page as the home of a project
 

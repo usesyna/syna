@@ -27,7 +27,7 @@ A personal workspace has one member and takes no invitations.
 1. Open **Settings**, **People**, and choose **Invite people**.
 2. Enter one or more e-mail addresses, and choose **What they can do**: **Read**, **Write** or **Manage**.
 3. Under **What they can see**, tick the private projects they join. Projects open to everyone are already ticked: every member sees them, and who manages opens them all.
-4. Read the summary under the list: it says which projects they will open, and what stays hidden. Their **Clearance**, the highest confidentiality level they read, is under **Advanced**.
+4. Read the summary at the bottom: it says which projects they will open, and what stays hidden. Their **Clearance**, the highest confidentiality level they read, is under **Advanced**.
 5. Choose **Create invitation**. Each person gets a link that works once, shown to you once.
 6. Send each link to its person. When the server sends e-mail, Syna e-mails it too; otherwise the dialog says "Syna doesn't send email on this server yet": share the link yourself.
 
