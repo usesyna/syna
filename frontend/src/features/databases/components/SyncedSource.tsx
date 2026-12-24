@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw, TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -8,7 +8,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Button } from '@/components/ui/Button'
 import { timeAgo } from '@/features/pages/time'
 import { useToast } from '@/lib/toast'
-import { databaseKeys } from '../api'
+import { databaseKeys, invalidateRows } from '../api'
 import type { Database } from '../model/types'
 import { sourceName, useItemTypeName } from '../synced'
 
@@ -27,12 +27,20 @@ export function SyncedSource({ database, canEdit }: { database: Database; canEdi
         }),
       ),
     onSuccess: (now) => {
-      client.setQueryData(databaseKeys.detail(database.id), now)
+      client.setQueryData(databaseKeys.detail(now.id), now)
     },
     onError: (error) =>
       notify({ title: t('synced.stopFailed'), description: errorMessage(error), tone: 'error' }),
   })
   const source = database.source
+  // The rows of the first import may land while no live event is heard.
+  const syncedAt = source?.synced_at
+  const shownAt = useRef(syncedAt)
+  useEffect(() => {
+    if (shownAt.current === syncedAt) return
+    shownAt.current = syncedAt
+    void invalidateRows(client, database.id)
+  }, [client, database.id, syncedAt])
   if (!source) return null
   const Icon = source.problem ? TriangleAlert : RefreshCw
   return (

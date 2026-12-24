@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
@@ -27,6 +27,8 @@ export function SyncedSourceChoice({
   const { t } = useTranslation('pages')
   const typeName = useItemTypeName()
   const [chosen, setChosen] = useState<SyncedChoice | null>(null)
+  // Another project or template starts from no choice.
+  useEffect(() => () => onChange(null), [onChange])
   const sources = useQuery({
     queryKey: ['syncable-sources', projectId],
     queryFn: () =>
