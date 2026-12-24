@@ -165,7 +165,7 @@ function DefaultProjectSection({ project }: { project: Project }) {
         <p className="text-sm text-fg-muted">
           {t(project.is_default ? 'project.currentDefault' : 'project.defaultHelp')}
         </p>
-        {!project.is_default && (
+        {!project.is_default && !project.archived && (
           <Button loading={makeDefault.isPending} onClick={() => makeDefault.mutate()}>
             {t('project.makeDefault')}
           </Button>

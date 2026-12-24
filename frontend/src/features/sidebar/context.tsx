@@ -195,7 +195,12 @@ export function SidebarArrangementProvider({
         toolsSettled,
         projects:
           availableProjects &&
-          sortedProjectIds(projectLabels ?? availableProjects, layout.project_sort),
+          sortedProjectIds(
+            projectLabels?.filter((label) =>
+              availableProjects.some((project) => project.id === label.id),
+            ) ?? availableProjects,
+            layout.project_sort,
+          ),
         conversationGroups:
           !hasConversations || conversations
             ? groups.map((group) => ({

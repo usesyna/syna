@@ -1,5 +1,7 @@
 """The page a project opens on, and projects put away."""
 
+from httpx import AsyncClient
+
 from .conftest import World
 from .test_pages import create
 
@@ -20,7 +22,19 @@ async def test_a_project_opens_on_the_page_its_admins_choose(world: World) -> No
     assert (await world.admin.client.get(home)).json() == {"page_id": None}
     await world.admin.client.post(f"/pages/{page['id']}/restore")
     assert (await world.admin.client.get(home)).json() == {"page_id": page["id"]}
-    cleared = await world.admin.client.put(home, json={"page_id": None})
+
+    # The log names the page: an admin who cannot read it sees nothing about it there either.
+    async def logged(client: AsyncClient) -> list[str]:
+        events = (await client.get(f"/workspaces/{world.acme}/audit")).json()["items"]
+        return [e["action"] for e in events if e["action"] == "project.change_home"]
+
+    assert await logged(world.owner.client) == ["project.change_home"]
+    below = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"clearance_rank": 0}
+    )
+    assert below.status_code == 200, below.text
+    assert await logged(world.admin.client) == []
+    cleared = await world.owner.client.put(home, json={"page_id": None})
     assert cleared.json() == {"page_id": None}
 
 
@@ -51,3 +65,15 @@ async def test_a_project_is_put_away_and_taken_back(world: World) -> None:
     default = await world.owner.client.patch(f"/projects/{world.general}", json={"archived": True})
     assert default.status_code == 409
     assert default.json()["code"] == "project.default_not_archived"
+
+
+async def test_an_archived_project_never_receives_new_captures(world: World) -> None:
+    archived = await world.owner.client.patch(f"/projects/{world.secret}", json={"archived": True})
+    assert archived.status_code == 200, archived.text
+    refused = await world.owner.client.post(f"/projects/{world.secret}/make-default")
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "project.archived_not_default"
+    # Nor when the default goes to the trash and another one has to take its place.
+    offered = await world.owner.client.get(f"/trash/project/{world.general}/summary")
+    assert offered.status_code == 200, offered.text
+    assert world.secret not in offered.text

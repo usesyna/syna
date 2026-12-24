@@ -106,7 +106,22 @@ export function ProjectContents({
           private: false,
         })),
       ]
-  if (entries.length === 0) return empty
+  const trash = canEditIn(project) ? (
+    <Button asChild variant="ghost" size="sm">
+      <Link to={pagePaths.trash(workspace.slug, project.slug)}>
+        <Trash2 aria-hidden className={iconSm} />
+        {t('project.trash')}
+      </Link>
+    </Button>
+  ) : null
+  // Its last page may be in the trash: the way there stays.
+  if (entries.length === 0)
+    return (
+      <>
+        {empty}
+        {trash ? <div className="mt-4">{trash}</div> : null}
+      </>
+    )
 
   return (
     <>
@@ -129,14 +144,7 @@ export function ProjectContents({
               {t('privacy.mine')}
             </Button>
           ) : null}
-          {canEditIn(project) ? (
-            <Button asChild variant="ghost" size="sm">
-              <Link to={pagePaths.trash(workspace.slug, project.slug)}>
-                <Trash2 aria-hidden className={iconSm} />
-                {t('project.trash')}
-              </Link>
-            </Button>
-          ) : null}
+          {trash}
         </div>
         <ul className="border-y border-border">
           {entries.map((entry) => {

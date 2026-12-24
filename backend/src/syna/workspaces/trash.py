@@ -167,7 +167,11 @@ def _default_project_options(principal: permissions.Principal, project: Project)
     return (
         select(Project)
         .join(scope, scope.c.project_id == Project.id)
-        .where(Project.id != project.id, scope.c.role.in_([Role.OWNER, Role.ADMIN]))
+        .where(
+            Project.id != project.id,
+            Project.archived_at.is_(None),
+            scope.c.role.in_([Role.OWNER, Role.ADMIN]),
+        )
         .order_by(Project.updated_at.desc(), Project.id)
     )
 

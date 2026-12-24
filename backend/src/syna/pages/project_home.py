@@ -57,6 +57,8 @@ async def choose(
         select(Project).where(Project.id == access.project_id).with_for_update()
     )
     if project.home_page_id != page_id:
+        # Named by their ids, so that the log shows it only to who can read those pages.
+        involved = [str(value) for value in (project.home_page_id, page_id) if value is not None]
         project.home_page_id = page_id
         await events.emit(
             session,
@@ -64,6 +66,10 @@ async def choose(
             workspace_id=access.workspace_id,
             target_type="project",
             target_id=access.project_id,
-            metadata={"name": project.name, "chosen": page_id is not None},
+            metadata={
+                "name": project.name,
+                "chosen": page_id is not None,
+                "page_ids": involved,
+            },
         )
     return ProjectHome(page_id=page_id)
