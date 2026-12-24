@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { api, unwrap } from '@/api/client'
+import { api, ApiError, unwrap } from '@/api/client'
 import { databaseKeys } from '@/features/databases/api'
 import type { Assigned } from '@/features/home/feed'
 import type { Task } from './group'
@@ -41,7 +41,17 @@ async function writeTaskValue(
     )
     return result.version
   }
-  const next = await write(row.version, value)
+  const next = await write(row.version, value).catch(async (error: unknown) => {
+    // Something else of the row changed since the list was read, such as its title: what the
+    // person decided still stands, unless the status itself is no longer what they saw.
+    if (!(error instanceof ApiError) || error.code !== 'database.conflict') throw error
+    const now = await unwrap(
+      api.GET('/api/v1/database-rows/{row_id}', { params: { path: { row_id: row.id } } }),
+    )
+    const same = (now.values[property] || null) === (previous || null)
+    if (!same || now.version === row.version) throw error
+    return write(now.version, value)
+  })
   return async () => {
     await write(next, previous)
   }

@@ -46,7 +46,12 @@ test('configures a tracker, opens its assigned row from My tasks, edits it and c
   await tasks.click()
   await main.getByRole('checkbox', { name: 'Mark Ship printed invitations done' }).click()
   await expect(main.getByText('No assigned rows')).toBeVisible()
-  const detail = await (await request.get(`/api/v1/database-rows/${row.id}`)).json()
   const shipped = db.properties.find((p: { name: string }) => p.name === 'Shipped')
-  expect(detail.values[shipped.id]).toBe(true)
+  // The list answers before the server has saved.
+  await expect
+    .poll(async () => {
+      const detail = await (await request.get(`/api/v1/database-rows/${row.id}`)).json()
+      return detail.values[shipped.id]
+    })
+    .toBe(true)
 })
