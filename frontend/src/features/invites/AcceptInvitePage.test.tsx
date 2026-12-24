@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
+import { ThemeProvider } from '@/lib/theme'
 import { AcceptInvitePage } from './AcceptInvitePage'
 
 const invite = {
@@ -29,11 +30,13 @@ function show(changes: object) {
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <MemoryRouter initialEntries={['/invite/token']}>
-        <Routes>
-          <Route path="/invite/:token" element={<AcceptInvitePage />} />
-        </Routes>
-      </MemoryRouter>
+      <ThemeProvider>
+        <MemoryRouter initialEntries={['/invite/token']}>
+          <Routes>
+            <Route path="/invite/:token" element={<AcceptInvitePage />} />
+          </Routes>
+        </MemoryRouter>
+      </ThemeProvider>
     </QueryClientProvider>,
   )
 }
