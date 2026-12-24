@@ -17,6 +17,8 @@ export interface Draft {
   attachmentOwners?: Record<string, string>
   attachmentCopies?: Record<string, AttachmentCopy[]>
   owner?: string
+  /** Where it was being written, to go back to it from the list of drafts. */
+  place?: { conversationId: string; rootId: string | null }
   savedAt: number
 }
 
@@ -168,7 +170,10 @@ function sameContent(before: Draft, draft: Omit<Draft, 'savedAt'>): boolean {
         ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)))
         : item,
     )
-  return flat(before) === flat({ ...draft, savedAt: before.savedAt })
+  return (
+    flat({ ...before, place: undefined }) ===
+    flat({ ...draft, place: undefined, savedAt: before.savedAt })
+  )
 }
 
 function store(key: string, draft: Draft | null): boolean {
@@ -219,12 +224,38 @@ export function draftKeys(): string[] {
   }
 }
 
+export interface KeptDraft {
+  key: string
+  draft: Draft
+  conversationId: string
+  rootId: string | null
+}
+
+/** The drafts of the person kept in this browser, the last written first. */
+function listDrafts(me: string): KeptDraft[] {
+  const account = `account:${me}:`
+  return draftKeys()
+    .flatMap((key) => {
+      const own = key.startsWith(account)
+      if (!own && !key.startsWith(`thread:${me}:`)) return []
+      const draft = readDraft(key)!
+      const [conversationId, rootId = null] = own
+        ? key.slice(account.length).split(':')
+        : [draft.place?.conversationId, draft.place?.rootId]
+      return conversationId ? [{ key, draft, conversationId, rootId }] : []
+    })
+    .sort((a, b) => b.draft.savedAt - a.draft.savedAt)
+}
+
 export function hasDraft(key: string): boolean {
   return readDraft(key) !== null
 }
 
-/** Re-renders when a draft appears or goes; `has(key)` tells whether one is kept. */
-export function useDrafts(): { has: (key: string) => boolean } {
+/** Re-renders when a draft appears or goes, and tells which ones are kept. */
+export function useDrafts(): {
+  has: (key: string) => boolean
+  list: (me: string) => KeptDraft[]
+} {
   useSyncExternalStore(
     (listener) => {
       listeners.add(listener)
@@ -239,5 +270,5 @@ export function useDrafts(): { has: (key: string) => boolean } {
     },
     () => version,
   )
-  return { has: hasDraft }
+  return { has: hasDraft, list: listDrafts }
 }

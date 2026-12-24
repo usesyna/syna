@@ -119,17 +119,17 @@ test('the keyboard moves a view with the row menu', async () => {
 test('Scheduled shows while something is scheduled, with its count, and hides like the rest', async () => {
   const scheduledId = await schedule()
   await page.goto(`/w/${workspace.slug}`)
-  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved', 'Scheduled'])
-  const row = viewRows(page).filter({ hasText: 'Scheduled' })
+  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved', 'Drafts & scheduled'])
+  const row = viewRows(page).filter({ hasText: 'Drafts & scheduled' })
   await expect(row).toContainText('1')
   await shot(page, 'views-scheduled')
 
   const save = saved(page)
   await row.hover()
-  await page.getByRole('button', { name: 'Options for Scheduled' }).click()
+  await page.getByRole('button', { name: 'Options for Drafts & scheduled' }).click()
   await page.getByRole('menuitem', { name: 'Hide', exact: true }).click()
   await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved'])
-  await expect(page.getByText('“Scheduled” hidden', { exact: true })).toBeVisible()
+  await expect(page.getByText('“Drafts & scheduled” hidden', { exact: true })).toBeVisible()
   await save
 
   // Under More, with its count, and still a link to the scheduled messages.
@@ -137,7 +137,7 @@ test('Scheduled shows while something is scheduled, with its count, and hides li
   await expect(more).toContainText('1 hidden')
   await more.click()
   const conversations = page.getByRole('group', { name: 'Conversations' })
-  const hidden = conversations.getByRole('link', { name: /Scheduled/ })
+  const hidden = conversations.getByRole('link', { name: /Drafts & scheduled/ })
   await expect(hidden).toContainText('1')
   await shot(page, 'views-more')
   await hidden.click()
@@ -152,7 +152,7 @@ test('Scheduled shows while something is scheduled, with its count, and hides li
   const palette = page.getByRole('dialog')
   await palette.getByRole('combobox').fill('Scheduled')
   await palette
-    .getByRole('option', { name: /Scheduled/ })
+    .getByRole('option', { name: /Drafts & scheduled/ })
     .first()
     .click()
   await expect(page).toHaveURL(new RegExp(`/c/scheduled$`))
@@ -161,8 +161,8 @@ test('Scheduled shows while something is scheduled, with its count, and hides li
   await page.goto(`/w/${workspace.slug}`)
   await page.getByRole('button', { name: /^More/ }).click()
   const back = saved(page)
-  await page.getByRole('button', { name: 'Show Scheduled again' }).click()
-  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved', 'Scheduled'])
+  await page.getByRole('button', { name: 'Show Drafts & scheduled again' }).click()
+  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved', 'Drafts & scheduled'])
   await back
   const removed = await adaContext.request.delete(`/api/v1/scheduled-messages/${scheduledId}`)
   expect(removed.ok()).toBe(true)

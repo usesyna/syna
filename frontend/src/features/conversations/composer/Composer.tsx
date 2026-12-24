@@ -330,6 +330,7 @@ function ComposerEditor({
       hasText || attachments.ready.length
         ? {
             blocks: hasText ? blocks : [],
+            place: { conversationId: conversation.id, rootId: rootId ?? null },
             attachments: attachments.ready,
             attachmentOwners: Object.fromEntries(
               attachments.files.flatMap((file) =>
@@ -344,7 +345,7 @@ function ComposerEditor({
           }
         : null,
     )
-  }, [draft, editor, attachments.ready, attachments.files, persistDraft])
+  }, [draft, editor, attachments.ready, attachments.files, persistDraft, conversation.id, rootId])
 
   // A draft continued on another device takes the place of the one here, unless something was
   // typed or attached since.

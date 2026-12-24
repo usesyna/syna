@@ -162,7 +162,7 @@ test('a scheduled message is listed, can be cancelled, restored and sent now', a
 
   const sidebarLink = idaPage
     .getByRole('complementary', { name: 'Workspace' })
-    .getByRole('link', { name: /Scheduled/ })
+    .getByRole('link', { name: /Drafts & scheduled/ })
   await sidebarLink.click()
   await expect(idaPage).toHaveURL(new RegExp(`/w/${slug}/c/scheduled$`))
   const row = idaPage.getByRole('listitem').filter({ hasText: 'Weekly numbers are in the sheet' })
