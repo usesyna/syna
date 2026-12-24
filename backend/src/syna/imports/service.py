@@ -12,6 +12,7 @@ import tempfile
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import IO, Any
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import func, or_, select, update
@@ -20,12 +21,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, jobs, permissions
 from syna.auth.principal import Principal, principal_of_user
 from syna.config import get_settings
+from syna.databases import rows
+from syna.databases import service as databases
+from syna.databases.access import DatabaseAccess
+from syna.databases.models import DatabaseRow
+from syna.databases.properties import TITLE_ID, is_empty
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.files.extract import detect
+from syna.imports import tables
 from syna.imports.archive import ArchiveRejected, Limits, read_archive
 from syna.imports.models import Import, ImportAsset, ImportState
-from syna.imports.plan import ROOT_KEY, ImportFormat, Plan, build_plan
+from syna.imports.plan import ROOT_KEY, ImportFormat, Plan, PlannedPage, build_plan
 from syna.memory.access import audience_size
 from syna.pages import document
 from syna.pages import service as pages
@@ -35,8 +42,9 @@ from syna.permissions import ProjectAccess, Role
 from syna.storage import service as storage
 from syna.storage.backend import BlobNotFound, get_storage
 from syna.storage.models import Attachment, AttachmentPurpose
-from syna.workspaces.models import Project
+from syna.workspaces.models import Project, Workspace
 from syna.workspaces.service import ensure_level_exists
+from syna.workspaces.settings import get_settings as workspace_settings
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +55,7 @@ ANALYZED_RETENTION = timedelta(days=7)
 # A queued or running import that made no progress for this long is queued again.
 STALE_RUN = timedelta(minutes=15)
 _PROGRESS_EVERY = 25
+_ROWS_AT_ONCE = 500
 _REPORT_MAX_PAGES = 5000
 ATTACHMENT_URL = "/api/v1/attachments/{id}/content"
 
@@ -555,6 +564,83 @@ async def _store_content(
     )
 
 
+async def _create_table(
+    session: AsyncSession,
+    principal: Principal,
+    access: ProjectAccess,
+    row: Import,
+    plan: Plan,
+    planned: PlannedPage,
+    parent_id: uuid.UUID,
+    ids: dict[str, uuid.UUID],
+) -> DatabaseAccess:
+    """The database of an exported table with its rows, titles only: a relation waits for
+    the rows of the other tables, and the values come with it (:func:`_fill_table`)."""
+    found = await databases.create_database(
+        session,
+        principal,
+        access,
+        title=planned.title,
+        parent_id=parent_id,
+        level_rank=row.level_rank,
+    )
+    ids[planned.key] = found.id
+    entries = plan.table_of[planned.key].rows
+    for start in range(0, len(entries), _ROWS_AT_ONCE):
+        batch = entries[start : start + _ROWS_AT_ONCE]
+        created = await rows.create_rows(
+            session,
+            principal,
+            found,
+            [(entry.title, {}) for entry in batch],
+            defer_mirror=True,
+            keep_null_status=True,
+        )
+        ids.update(zip((entry.key for entry in batch), created, strict=True))
+    return found
+
+
+async def _fill_table(
+    session: AsyncSession,
+    principal: Principal,
+    plan: Plan,
+    table: tables.Table,
+    found: DatabaseAccess,
+    ids: dict[str, uuid.UUID],
+) -> None:
+    """The properties of an imported database and the values of its rows."""
+    await databases.update_property(session, principal, found, TITLE_ID, name=table.title)
+    props = []
+    for column in table.columns:
+        config: dict[str, Any] = {}
+        if column.options:
+            config["options"] = [{"name": name} for name in column.options]
+        if column.target is not None:
+            config["database_id"] = str(ids[column.target])
+        props.append(
+            await databases.add_property(
+                session, principal, found, name=column.name, type=column.type, config=config
+            )
+        )
+    workspace = await session.get_one(Workspace, found.page.workspace_id)
+    zone = ZoneInfo(workspace_settings(workspace).time_zone)
+
+    def row_id(notion_id: str) -> uuid.UUID | None:
+        key = plan.row_key(notion_id)
+        return ids.get(key) if key is not None else None
+
+    for entry in table.rows:
+        values = {}
+        for prop, cell in zip(props, entry.cells, strict=True):
+            value = tables.cell_value(prop, cell, row_id, zone)
+            if not is_empty(value):
+                values[prop.id] = value
+        if values:
+            await session.execute(
+                update(DatabaseRow).where(DatabaseRow.id == ids[entry.key]).values(values=values)
+            )
+
+
 async def _execute(session: AsyncSession, row: Import, written: list[str]) -> None:
     if row.created_by_id is None:
         raise _ImportFailed("The person who started the import no longer has an account")
@@ -586,20 +672,31 @@ async def _execute(session: AsyncSession, row: Import, written: list[str]) -> No
             level_rank=row.level_rank,
         )
         ids: dict[str, uuid.UUID] = {}
+        made: dict[str, DatabaseAccess] = {}
         for number, planned in enumerate(plan.pages, start=1):
-            page = await pages.create_page(
-                session,
-                principal,
-                access,
-                title=planned.title,
-                kind=PageKind.DOC,
-                icon=None,
-                parent_id=ids[planned.parent] if planned.parent else root.id,
-                level_rank=row.level_rank,
-            )
-            ids[planned.key] = page.id
+            parent_id = ids[planned.parent] if planned.parent else root.id
+            if planned.kind == "database":
+                # Its rows come with it, in the order of the table.
+                made[planned.key] = await _create_table(
+                    session, principal, access, row, plan, planned, parent_id, ids
+                )
+            elif planned.kind != "row":
+                page = await pages.create_page(
+                    session,
+                    principal,
+                    access,
+                    title=planned.title,
+                    kind=PageKind.DOC,
+                    icon=None,
+                    parent_id=parent_id,
+                    level_rank=row.level_rank,
+                )
+                ids[planned.key] = page.id
             if number % _PROGRESS_EVERY == 0:
                 await _progress(row.id, "pages", number + 1, total)
+
+        for key, found in made.items():
+            await _fill_table(session, principal, plan, plan.table_of[key], found, ids)
 
         await _progress(row.id, "attachments", 0, len(plan.attachments))
         urls: dict[tuple[str, str], str] = {}
@@ -638,7 +735,12 @@ async def _execute(session: AsyncSession, row: Import, written: list[str]) -> No
             file_url=lambda path, page_key: urls[path, page_key],
         )
         await _store_content(session, root.id, root_content, principal.user_id)
-        for number, planned in enumerate(plan.pages, start=1):
+        written_pages = [
+            page
+            for page in plan.pages
+            if page.kind != "database" and (page.kind != "row" or page.source or page.files)
+        ]
+        for number, planned in enumerate(written_pages, start=1):
             await _store_content(
                 session,
                 ids[planned.key],

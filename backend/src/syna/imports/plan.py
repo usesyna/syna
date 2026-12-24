@@ -12,9 +12,10 @@ File and folder names end with a 32-hex id, which is dropped from titles. A
 page ``Name <id>.md`` keeps its children in the folder ``Name <id>/``; a
 database is ``Name <id>.csv`` (or ``Name <id>_all.csv``, preferred) with its
 row pages in ``Name <id>/``. The first ``# Title`` line of a page is its title.
-A database becomes a page holding its rows as a table, with the row pages as
-children. Relative links and ``notion.so`` links to exported pages become
-links between the new pages.
+A database becomes a database: the type of each column is read from its cells
+(:mod:`syna.imports.tables`), each row keeps its page, and columns that link rows
+of one exported database become relations. Relative links and ``notion.so`` links
+to exported pages become links between the new pages.
 
 Obsidian (a vault folder, zipped)
 ---------------------------------
@@ -36,7 +37,6 @@ their text and are reported.
 import csv
 import datetime as dt
 import enum
-import io
 import posixpath
 import re
 from collections import defaultdict
@@ -48,6 +48,7 @@ from urllib.parse import unquote, urlsplit
 import yaml
 
 from syna.files.extract import decode
+from syna.imports import tables
 from syna.imports.archive import Archive, Entry, Issue
 from syna.pages.markdown import (
     PAGE_LINK_PREFIX,
@@ -61,7 +62,6 @@ from syna.pages.markdown import (
     take_inserted_answer,
 )
 
-DATABASE_MAX_ROWS = 1000
 MAX_TITLE_LENGTH = 255
 _FRONT_MATTER_MAX = 64 * 1024
 _PROPERTY_MAX = 500
@@ -90,7 +90,8 @@ class PlannedPage:
     title: str
     # Key of the parent page; None for pages directly under the import's root page.
     parent: str | None
-    kind: Literal["markdown", "database", "folder"]
+    # A row without a page in the archive has no source.
+    kind: Literal["markdown", "database", "folder", "row"]
     source: str | None = None
     # Stored files nobody links to, listed at the end of this page.
     files: list[str] = field(default_factory=list)
@@ -112,6 +113,14 @@ class Plan:
     file_pages: dict[str, list[str]] = field(default_factory=dict)
     index: "_Index | None" = None
     oversized: dict[str, str] = field(default_factory=dict)
+    # What each page of kind "database" holds, by its key.
+    table_of: dict[str, tables.Table] = field(default_factory=dict)
+    table_issues: list[Issue] = field(default_factory=list)
+
+    def row_key(self, notion_id: str) -> str | None:
+        """The key of the row whose page has this id in the export."""
+        assert self.index is not None
+        return self.index.row_key(notion_id)
 
     def render(
         self, *, page_url: Callable[[str], str], file_url: Callable[[str, str], str]
@@ -122,11 +131,18 @@ class Plan:
         """
         assert self.index is not None
         renderer = _Renderer(self.format, self.index, self.oversized, page_url, file_url)
-        contents = {page.key: renderer.render(page) for page in self.pages}
+        contents = {
+            page.key: renderer.render(page) for page in self.pages if page.kind != "database"
+        }
         root = renderer.render(
             PlannedPage(ROOT_KEY, self.root_title, None, "folder", files=self.root_files)
         )
-        return contents, root, _unique(renderer.degraded), renderer.marked_pages
+        return (
+            contents,
+            root,
+            _unique([*self.table_issues, *renderer.degraded]),
+            renderer.marked_pages,
+        )
 
     def read(self, path: str) -> bytes:
         assert self.index is not None
@@ -279,6 +295,8 @@ class _Index:
         self.by_name: dict[str, list[Target]] = defaultdict(list)
         self.aliases: dict[str, Target] = {}
         self.notion_ids: dict[str, Target] = {}
+        # The names of the columns of each table, folded.
+        self.columns: dict[str, set[str]] = {}
 
     def add(self, path: str, target: Target) -> None:
         self.by_path[path] = target
@@ -289,6 +307,12 @@ class _Index:
         notion_id = _NOTION_ID.search(_stem(path).removesuffix("_all"))
         if notion_id:
             self.notion_ids.setdefault(notion_id.group(1), target)
+
+    def row_key(self, notion_id: str) -> str | None:
+        target = self.notion_ids.get(notion_id)
+        if target is None or target.kind != "page":
+            return None
+        return target.key if self.pages[target.key].kind == "row" else None
 
     def by_basename(self, name: str, base_dir: str) -> Target | None:
         candidates = self.by_name.get(name.lower(), [])
@@ -412,10 +436,8 @@ class _Renderer:
     def render(self, page: PlannedPage) -> Json:
         self.current = page.key
         blocks: list[Json] = []
-        if page.kind == "markdown" and page.source:
+        if page.kind in ("markdown", "row") and page.source:
             blocks = self._markdown(page)
-        elif page.kind == "database" and page.source:
-            blocks = self._database(page.source)
         if page.files:
             listing = "\n".join(
                 f"- [{_link_text(posixpath.basename(path))}](<{self._href(Target('file', path))}>)"
@@ -442,6 +464,8 @@ class _Renderer:
                 text[header.end() :]
             )[1]:
                 text = text[header.end() :]
+            if page.kind == "row":
+                _, text = tables.split_values(text, self.index.columns[page.parent or ""])
         text, marked = take_inserted_answer(text)
         if marked:
             self.marked_pages.add(page.key)
@@ -452,26 +476,6 @@ class _Renderer:
             wikilinks=self.format is ImportFormat.OBSIDIAN,
         )
         return blocks
-
-    def _database(self, source: str) -> list[Json]:
-        text = decode(self.index.files[source].read())
-        try:
-            rows = list(csv.reader(io.StringIO(text)))
-        except csv.Error:
-            self.degraded.append(Issue(source, "The table could not be read"))
-            return []
-        rows = [row for row in rows if any(cell.strip() for cell in row)]
-        if not rows:
-            return []
-        shown = rows[: DATABASE_MAX_ROWS + 1]
-        if len(rows) > len(shown):
-            self.degraded.append(
-                Issue(
-                    source,
-                    f"Only the first {DATABASE_MAX_ROWS} of {len(rows) - 1} rows are shown",
-                )
-            )
-        return [table_block(shown)]
 
 
 def _link_text(name: str) -> str:
@@ -581,6 +585,8 @@ def build_plan(
     for page in list(pages.values()):
         if page.kind != "folder":
             page.parent = parent_of(page.source or page.key)
+    unreadable: list[Issue] = []
+    planned = _plan_tables(files, pages, notion, unreadable)
     stored_files = [path for path in others if path not in oversized]
 
     index = _Index(files, pages)
@@ -590,6 +596,10 @@ def build_plan(
     for path in csv_paths:
         if path not in pages:
             index.by_path[path] = Target("page", f"{posixpath.splitext(path)[0]}_all.csv")
+    index.columns = {
+        key: {name.casefold() for name in header} for key, (header, _) in planned.items()
+    }
+    found_tables = _type_tables(planned, pages, index)
     for path in stored_files:
         index.add(path, Target("file", path))
     if not notion:
@@ -609,7 +619,8 @@ def build_plan(
         file_url=lambda path, _: f"/files/{path}",
     )
     for page in _ordered(pages):
-        renderer.render(page)
+        if page.kind != "database":
+            renderer.render(page)
     # Files nobody links to are listed on the page of their folder.
     root_files: list[str] = []
     file_pages: dict[str, list[str]] = {}
@@ -617,7 +628,7 @@ def build_plan(
         if path in renderer.referenced:
             file_pages[path] = renderer.referenced[path]
         else:
-            owner = parent_of(path)
+            owner = _holder(pages, parent_of(path))
             (pages[owner].files if owner else root_files).append(path)
             file_pages[path] = [owner or ROOT_KEY]
     plan = Plan(
@@ -627,13 +638,97 @@ def build_plan(
         attachments=stored_files,
         attachment_bytes=sum(files[path].size for path in stored_files),
         skipped=skipped,
-        degraded=_unique(renderer.degraded),
+        degraded=_unique([*unreadable, *renderer.degraded]),
         root_files=root_files,
         file_pages=file_pages,
         index=index,
         oversized=oversized,
+        table_of=found_tables,
+        table_issues=unreadable,
     )
     return plan
+
+
+def _holder(pages: dict[str, PlannedPage], key: str | None) -> str | None:
+    """The page itself or the nearest one above it that can hold text and other pages."""
+    while key is not None and pages[key].kind == "database":
+        key = pages[key].parent
+    return key
+
+
+def _plan_tables(
+    files: dict[str, Entry], pages: dict[str, PlannedPage], notion: bool, issues: list[Issue]
+) -> dict[str, tuple[list[str], list[tables.Row]]]:
+    """Read every table and give each of its rows a page: the one exported for it, or a new one.
+
+    A table that cannot be read becomes an empty page, reported in ``issues``."""
+    planned: dict[str, tuple[list[str], list[tables.Row]]] = {}
+    children: dict[str, list[PlannedPage]] = defaultdict(list)
+    for page in pages.values():
+        if page.parent is not None:
+            children[page.parent].append(page)
+    for key, page in [item for item in pages.items() if item[1].kind == "database"]:
+        try:
+            header, body, problems = tables.read_table(decode(files[key].read()))
+        except csv.Error:
+            header, body, problems = [], [], ["The table could not be read"]
+        issues += [Issue(key, problem) for problem in problems]
+        if not header:
+            page.kind = "folder"
+            continue
+        names = {name.casefold() for name in header}
+        row_pages = []
+        for child in children[key] if notion else []:
+            if child.kind == "markdown" and child.source:
+                text = decode(files[child.source].read())
+                match = _TITLE_LINE.match(text)
+                values, _ = tables.split_values(text[match.end() :] if match else text, names)
+                row_pages.append((child.key, child.title, values))
+        found, left = tables.match_pages(header, body, row_pages)
+        rows = []
+        for number, (record, child_key) in enumerate(zip(body, found, strict=True), start=1):
+            title = " ".join(record[0].split())[:MAX_TITLE_LENGTH]
+            row_key = child_key or f"{key}#{number}"
+            if child_key is None:
+                pages[row_key] = PlannedPage(row_key, title, key, "row")
+            else:
+                pages[row_key].kind = "row"
+            rows.append(tables.Row(row_key, title, record[1:]))
+        # A page the table does not list is still a row of it.
+        for index in left[: tables.MAX_ROWS - len(rows)]:
+            child_key, title, values = row_pages[index]
+            pages[child_key].kind = "row"
+            cells = [values.get(name.casefold(), "") for name in header[1:]]
+            rows.append(tables.Row(child_key, title, cells))
+        planned[key] = (header, rows)
+    # A database holds rows only: anything else exported inside it goes beside it.
+    for page in pages.values():
+        if page.kind != "row":
+            page.parent = _holder(pages, page.parent)
+    return planned
+
+
+def _type_tables(
+    planned: dict[str, tuple[list[str], list[tables.Row]]],
+    pages: dict[str, PlannedPage],
+    index: _Index,
+) -> dict[str, tables.Table]:
+    """The type of each column, once the row behind every link is known."""
+
+    def table_of(notion_id: str) -> str | None:
+        row = index.row_key(notion_id)
+        return pages[row].parent if row is not None else None
+
+    typed: dict[str, tables.Table] = {}
+    for key, (header, rows) in planned.items():
+        columns = []
+        for position, name in enumerate(header[1:]):
+            column, cells = tables.column_of(name, [row.cells[position] for row in rows], table_of)
+            columns.append(column)
+            for row, cell in zip(rows, cells, strict=True):
+                row.cells[position] = cell
+        typed[key] = tables.Table(header[0], columns, rows)
+    return typed
 
 
 def _ordered(pages: dict[str, PlannedPage]) -> list[PlannedPage]:

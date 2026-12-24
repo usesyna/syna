@@ -170,7 +170,7 @@ async def test_a_notion_export_becomes_a_page_tree_with_links_images_and_tables(
     assert analysis["format"] == "notion"
     assert analysis["state"] == "analyzed"
     assert analysis["target"] == {"parent_page_id": None, "level_rank": 10, "audience": 3}
-    assert analysis["analysis"]["pages"] == 5
+    assert analysis["analysis"]["pages"] == 6
     assert analysis["analysis"]["databases"] == 1
     assert analysis["analysis"]["attachments"] == 2
     assert analysis["duplicates"] == []
@@ -192,7 +192,7 @@ async def test_a_notion_export_becomes_a_page_tree_with_links_images_and_tables(
     wiki_id = (await children(world.editor, root_id))["Team Wiki"]
     wiki_children = await children(world.editor, wiki_id)
     assert set(wiki_children) == {"Onboarding", "Tasks"}
-    assert set(await children(world.editor, wiki_children["Tasks"])) == {"Ship"}
+    assert set(await children(world.editor, wiki_children["Tasks"])) == {"Ship", "Plan"}
 
     wiki = await content(world.editor, wiki_id)
     kinds = [block["type"] for block in blocks(wiki)]
@@ -215,12 +215,110 @@ async def test_a_notion_export_becomes_a_page_tree_with_links_images_and_tables(
     assert [block["attrs"]["checked"] for block in checks] == [False, True]
     assert links(onboarding) == {"wiki": f"/pages/{wiki_id}", "Team Wiki": f"/pages/{wiki_id}"}
 
-    tasks_page = await content(world.editor, wiki_children["Tasks"])
-    [table] = [block for block in blocks(tasks_page) if block["type"] == "table"]
-    assert len(table["content"]) == 3  # the _all export, header included
+    tasks = await rows_by_title(world.editor, wiki_children["Tasks"])
+    assert {title: values["Status"] for title, values in tasks.items()} == {
+        "Ship": "Done",
+        "Plan": "Todo",  # only in the _all export
+    }
 
     created = {page["title"] for page in result["report"]["created"]}
-    assert created == {"Notion import", "Team Wiki", "Onboarding", "Tasks", "Ship"}
+    assert created == {"Notion import", "Team Wiki", "Onboarding", "Tasks", "Ship", "Plan"}
+
+
+CLIENTS = "55555555555555555555555555555555"
+ACME, ZETA = "66666666666666666666666666666666", "77777777777777777777777777777777"
+JOBS = "88888888888888888888888888888888"
+SITE, SITE_TWO, NOTES = "9" * 32, "a" * 32, "b" * 32
+
+
+def notion_tables() -> bytes:
+    """Two databases that link each other's rows, two rows of one title, and a sub-page."""
+    clients, jobs = f"Clients {CLIENTS}", f"Jobs {JOBS}"
+    acme = f"Acme ({clients.replace(' ', '%20')}/Acme%20{ACME}.md)"
+    zeta = f"Zeta (https://www.notion.so/Zeta-{ZETA}?pvs=21)"
+    site = f"Site ({jobs.replace(' ', '%20')}/Site%20{SITE}.md)"
+    head = "Site name,Client,Due,Hours,Done,Status,Tags,Link,Notes"
+    return make_zip(
+        {
+            f"{clients}.csv": f"Name,Jobs\nAcme,{site}\nZeta,\n",
+            f"{clients}/Acme {ACME}.md": "# Acme\n\nJobs: Site\n\nOur first client.\n",
+            f"{clients}/Zeta {ZETA}.md": "# Zeta\n",
+            f"{jobs}.csv": f"{head}\n"
+            f'Site,{acme},"March 5, 2026 10:00 AM",12.5,Yes,Open,"web, design",https://acme.test,'
+            '"First: a line, and another"\n'
+            f'Site,"{acme}, {zeta}","March 9, 2026",3,No,Open,web,,\n'
+            "Print,,,,No,Closed,design,,\n",
+            f"{jobs}/Site {SITE}.md": "# Site\n\nHours: 12.5\nStatus: Open\n\nThe first one.\n",
+            f"{jobs}/Site {SITE_TWO}.md": "# Site\n\nHours: 3\nStatus: Open\n\nThe second one.\n",
+            f"{jobs}/Site {SITE}/Notes {NOTES}.md": "# Notes\n\nBeside the row.\n",
+        }
+    )
+
+
+async def rows_by_title(actor: Actor, database_id: str) -> dict[str, dict[str, Any]]:
+    """The values of each row by the name of their property, options by name."""
+    database = (await actor.client.get(f"/databases/{database_id}")).json()
+    found = (await actor.client.post(f"/databases/{database_id}/query", json={})).json()["rows"]
+    result: dict[str, dict[str, Any]] = {}
+    for row in found:
+        values = {"id": row["id"]}
+        for prop in database["properties"]:
+            names = {item["id"]: item["name"] for item in prop["config"].get("options", [])}
+            value = row["values"].get(prop["id"])
+            if names and isinstance(value, list):
+                value = [names[item] for item in value]
+            elif names and value is not None:
+                value = names[value]
+            values[prop["name"]] = value
+        key = row["title"]
+        while key in result:
+            key += "+"
+        result[key] = values
+    return result
+
+
+async def test_exported_databases_become_databases_with_types_and_relations(world: World) -> None:
+    result = await run_import(world.editor, world.general, notion_tables())
+    assert result["dry_run"]["analysis"]["databases"] == 2
+    assert result["report"]["degraded"] == []
+    top = await children(world.editor, result["root_page_id"])
+    assert set(top) == {"Clients", "Jobs"}
+
+    jobs = (await world.editor.client.get(f"/databases/{top['Jobs']}")).json()
+    assert {prop["name"]: prop["type"] for prop in jobs["properties"]} == {
+        "Site name": "title",
+        "Client": "relation",
+        "Due": "date",
+        "Hours": "number",
+        "Done": "checkbox",
+        "Status": "select",
+        "Tags": "multi_select",
+        "Link": "url",
+        "Notes": "text",
+    }
+    clients = await rows_by_title(world.editor, top["Clients"])
+    rows = await rows_by_title(world.editor, top["Jobs"])
+    first, second = rows["Site"], rows["Site+"]
+    ids = [clients["Acme"]["id"], clients["Zeta"]["id"]]
+    assert [item["id"] if isinstance(item, dict) else item for item in second["Client"]] == ids
+    assert (first["Hours"], first["Done"], first["Tags"]) == (12.5, True, ["web", "design"])
+    assert first["Due"]["start"] == "2026-03-05T10:00:00Z"  # the workspace is on UTC
+    assert second["Due"]["start"] == "2026-03-09"
+    assert first["Notes"] == "First: a line, and another"
+    assert rows["Print"]["Status"] == "Closed"
+
+    # Each row of the same title keeps its own page, without the values Notion repeats in it.
+    texts = []
+    for row in (first, second):
+        page = await content(world.editor, row["id"])
+        texts.append([block["content"][0]["text"] for block in blocks(page) if "content" in block])
+    assert texts == [["The first one."], ["The second one."]]
+    assert set(await children(world.editor, first["id"])) == {"Notes"}
+
+    # Undoing the import takes the databases and their rows with it.
+    undone = await world.editor.client.post(f"/imports/{result['id']}/undo")
+    assert undone.status_code == 200, undone.text
+    assert (await world.editor.client.get(f"/projects/{world.general}/pages")).json() == []
 
 
 async def test_imported_images_follow_the_level_of_their_page(world: World) -> None:
