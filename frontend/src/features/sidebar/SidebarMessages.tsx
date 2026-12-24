@@ -1,7 +1,7 @@
 import { ChevronRight, Hash, Lock, MessagesSquare, Plus, Users } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useLocation } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import type { Workspace } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
 import { Count } from '@/components/ui/Badge'
@@ -41,6 +41,39 @@ export function AllMessagesLink({ unread }: { unread: number }) {
   )
 }
 
+/**
+ * ⌥↑ and ⌥↓ open the conversation above or below in the sidebar, with ⇧ the next one to read.
+ * Only among conversations: elsewhere the same keys belong to the editor or the view.
+ */
+function useNeighbours(list: React.RefObject<HTMLElement | null>, active: boolean) {
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (!active) return
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.altKey || event.metaKey || event.ctrlKey || event.defaultPrevented) return
+      const step = { ArrowUp: -1, ArrowDown: 1 }[event.key]
+      const target = event.target instanceof HTMLElement ? event.target : null
+      if (!step || target?.closest('[role="dialog"],[role="menu"]')) return
+      if (target?.closest('input,textarea,select,[contenteditable]')) {
+        if (!target.closest('.syna-composer')) return
+      }
+      const links = [...(list.current?.querySelectorAll<HTMLElement>('[data-conversation]') ?? [])]
+      const at = links.findIndex((link) => link.getAttribute('aria-current') === 'page')
+      const from = at < 0 && step < 0 ? links.length : at
+      const ahead = step > 0 ? links.slice(from + 1) : links.slice(0, Math.max(from, 0)).reverse()
+      const next = event.shiftKey ? ahead.find((link) => link.dataset.unread) : ahead[0]
+      if (!links.length) return
+      event.preventDefault()
+      const href = next?.getAttribute('href')
+      if (!href) return
+      next!.scrollIntoView({ block: 'nearest' })
+      void navigate(href)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active, list, navigate])
+}
+
 export function SidebarMessages({
   workspace,
   workspaces = [],
@@ -59,6 +92,8 @@ export function SidebarMessages({
   const split = pathname === allMessages || new URLSearchParams(search).get('list') === '1'
   const selected = pathname.startsWith('/messages/') ? pathname.split('/')[2] : undefined
   const slot = useArrangeSlot()
+  const nav = useRef<HTMLElement>(null)
+  useNeighbours(nav, pathname.startsWith(allMessages))
   const [collapsed, toggle] = useSectionCollapsed(scope, 'conversations')
   const [composing, setComposing] = useState(false)
   const list = useGlobalConversations({
@@ -105,6 +140,8 @@ export function SidebarMessages({
       <Link
         key={c.id}
         to={paths.messageThread(c.id)}
+        data-conversation={c.id}
+        data-unread={unread_count > 0 || undefined}
         title={c.kind === 'channel' ? workspace_name : undefined}
         aria-label={[
           name,
@@ -158,7 +195,7 @@ export function SidebarMessages({
           />
         )}
       </div>
-      <nav hidden={collapsed} id="sidebar-messages" aria-label={t('messages')}>
+      <nav ref={nav} hidden={collapsed} id="sidebar-messages" aria-label={t('messages')}>
         <AllMessagesLink unread={unread} />
         {list.isError && (
           <div className="px-2">
