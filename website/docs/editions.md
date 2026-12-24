@@ -8,6 +8,7 @@ description: Syna is licensed under the GNU AGPL-3.0. What that means for you, a
 
 - **Syna is self-hosted.** It runs on your own server with Docker: the database, the file store, the API, the worker and the web app. Your content and your accounts stay there.
 - **It sends nothing to its makers.** Syna contacts other services only for what you and your people set up or ask for: model providers, connected sources, your mail server, push services, the pages behind links people post or capture. See [What leaves the instance](concepts/what-leaves.md).
+- **It has no paid features.** There is no limit on users, pages or projects.
 - **It never checks a licence key.** Everything this documentation describes works without one.
 - **It is in early development.** Screens and APIs still change between versions.
 
@@ -17,7 +18,7 @@ Syna is licensed under the GNU Affero General Public License, version 3 (AGPL-3.
 
 The column layout of pages uses `@blocknote/xl-multi-column`, which is licensed GPL-3.0. GPL-3.0 and AGPL-3.0 are compatible, so this dependency can stay.
 
-Whether there will be editions beyond this one is not decided, and this site makes no claim about it.
+There is one edition, with every feature in it. The project is funded by the people who choose to [support it](https://usesyna.com/support/), and nothing is unlocked by doing so.
 
 ## Extension points
 

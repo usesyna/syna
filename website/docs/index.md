@@ -31,7 +31,7 @@ Syna is in early development. This documentation describes what the current code
 ## The parts of Syna
 
 - **Workspaces and projects.** An instance holds workspaces, either a company's or one person's. Each workspace has projects, and every piece of content belongs to exactly one project. See [Workspaces and projects](concepts/workspaces.md).
-- **Pages, databases and whiteboards.** Collaborative pages with columns, revisions and a trash; databases with table, board, list, calendar, gallery and timeline views and calculations; whiteboards nested under pages or shown inside them, with pages as cards. See [Pages](use/pages.md), [Databases](use/databases.md) and [Whiteboards](use/whiteboards.md).
+- **Pages, databases and whiteboards.** Collaborative pages with columns, revisions and a trash; databases with ten kinds of view, from table and board to timeline, chart and map, and calculations; whiteboards nested under pages or shown inside them, with pages as cards. See [Pages](use/pages.md), [Databases](use/databases.md) and [Whiteboards](use/whiteboards.md).
 - **Conversations.** Channels for a project, direct and group conversations, threads, mentions, scheduled messages, guests, bots and webhooks, with the assistant answering in a thread when mentioned. See [Conversations](use/conversations.md).
 - **Memory.** Everything that can be searched and cited: items imported by connectors, files, notes, facts, and a mirror of every page. See [Memory](concepts/memory.md).
 - **Search and Ask Syna.** Full-text search in English and Italian from the moment something is saved, meaning-based search when a model is configured, and answers built only from what the person asking can read. See [Search](use/search.md) and [Ask Syna](use/ask.md).

@@ -42,6 +42,8 @@ If something does not start, see [Troubleshooting](operate/troubleshooting.md).
 
 ## 3. Load the sample company
 
+This step creates several accounts, to compare what each person sees. To start with an account of your own instead, [create it](operate/install.md#4-create-the-first-account) and choose **Load the sample company** on your Home.
+
 ```bash
 docker compose exec api syna demo seed --force
 ```

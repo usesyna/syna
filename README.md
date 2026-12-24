@@ -75,7 +75,7 @@ Syna is now at `http://localhost`. Print the token that creates the first accoun
 docker compose exec api syna admin setup-token
 ```
 
-Just looking? Load the sample company instead, with several accounts that each see different things: `docker compose exec api syna demo seed --force` prints their passwords once. Do not run it on a server you mean to keep.
+Your Home offers a sample company to explore, which you can remove in one click.
 
 - [Quick start](https://usesyna.com/docs/quick-start/): the sample company, an agent and a model, in about ten minutes.
 - [Installation](https://usesyna.com/docs/operate/install/): a real server, with a domain, HTTPS, backups and upgrades.
@@ -99,21 +99,14 @@ The documentation lives at [usesyna.com/docs](https://usesyna.com/docs/). Its so
 The backend is Python 3.12 with FastAPI and PostgreSQL 17 with pgvector; the web app is React with Vite and TypeScript. You need Docker, [uv](https://docs.astral.sh/uv/), `make`, Node.js and pnpm.
 
 ```bash
-uv sync         # create .venv with the backend and its development tools
-make db-up      # start PostgreSQL with pgvector on port 5440
-make migrate    # apply the database migrations
-make demo       # optional: demo accounts and a sample company
+git clone https://github.com/usesyna/syna && cd syna
+make dev    # database, API, worker and web app, with reload
+make demo   # in another terminal, optional: demo accounts and a sample company
 ```
 
-Then run each of these in a terminal of its own:
+Open `http://localhost:5180`. The first run installs the dependencies, so it takes a few minutes.
 
-```bash
-make api                                  # API with reload on http://localhost:8010
-make worker                               # background jobs
-cd frontend && pnpm install && pnpm dev   # web app on http://localhost:5180
-```
-
-The full setup, tests, continuous integration and code conventions are in the [architecture and design reference](website/docs/reference/architecture.md#development).
+Each part on its own, tests, continuous integration and code conventions are in the [architecture and design reference](website/docs/reference/architecture.md#development).
 
 ## Contributing
 
@@ -125,9 +118,9 @@ Do not report security problems in a public issue. Use a [private security advis
 
 ## Support the project
 
-Syna is free and stays free to self-host. If it is useful to you, you can support its development through [GitHub Sponsors](https://github.com/sponsors/gabry-ts).
+Syna is free, with every feature, for one person and for a company. No limits, no licence key. If it is useful to you, [help it last](https://usesyna.com/support/): sponsor it through [GitHub Sponsors](https://github.com/sponsors/gabry-ts), report what breaks, or send a fix.
 
-A managed cloud version is being considered. A waitlist will open soon; there is no date or promise yet.
+There is no hosted version today. You can [join the waitlist](https://usesyna.com/cloud/) to hear if that changes.
 
 ## License
 
