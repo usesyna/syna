@@ -41,6 +41,17 @@ export function sortedProjectIds(
   return sorted.map((p) => p.id)
 }
 
+/** A section the person made inside Conversations, with the conversations they put in it. */
+export interface ConversationSection {
+  /** Also the key of its group in `conversation_groups`. */
+  id: string
+  name: string
+  ids: string[]
+}
+
+/** As many as the server keeps. */
+export const MAX_CONVERSATION_SECTIONS = 50
+
 /** What the server stores for a person in a workspace. Empty lists keep the default. */
 export interface SidebarLayout {
   sections: SectionKey[]
@@ -54,6 +65,7 @@ export interface SidebarLayout {
   conversations: string[]
   hidden_conversations: string[]
   conversation_groups: string[]
+  conversation_sections: ConversationSection[]
   conversation_views: ConversationViewKey[]
   hidden_conversation_views: ConversationViewKey[]
 }
@@ -70,6 +82,7 @@ export const EMPTY_LAYOUT: SidebarLayout = {
   conversations: [],
   hidden_conversations: [],
   conversation_groups: [],
+  conversation_sections: [],
   conversation_views: [],
   hidden_conversation_views: [],
 }
@@ -239,6 +252,10 @@ export function arrange(defaults: SidebarDefaults, layout: SidebarLayout): Arran
       conversations: prune(layout.conversations, conversationIds),
       hidden_conversations: prune(layout.hidden_conversations, conversationIds),
       conversation_groups: prune(layout.conversation_groups, groupKeys),
+      conversation_sections: (layout.conversation_sections ?? []).map((section) => ({
+        ...section,
+        ids: prune(section.ids, conversationIds),
+      })),
       conversation_views: prune(
         layout.conversation_views,
         defaults.conversationViews,
@@ -286,6 +303,18 @@ export function stepPlacement(
 /** Whether a step can move the entry: for disabling menu items. */
 export function canStep(visible: readonly string[], key: string, step: Step): boolean {
   return stepPlacement(visible, key, step) !== null
+}
+
+/** The sections with a conversation in one of them, or in none: it is in one at most. */
+export function putInSection(
+  sections: readonly ConversationSection[],
+  conversation: string,
+  section: string | null,
+): ConversationSection[] {
+  return sections.map((item) => {
+    const ids = item.ids.filter((id) => id !== conversation)
+    return { ...item, ids: item.id === section ? [...ids, conversation] : ids }
+  })
 }
 
 /** The layout with a list saved in its new full order. */

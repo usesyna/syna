@@ -9,6 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  useOpenAfterMenu,
 } from '@/components/ui/DropdownMenu'
 import { iconSm } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
@@ -94,12 +95,16 @@ export function ArrangeMenu({
   placement?: 'overlay' | 'inline' | 'header'
   /** Shown on touch screens too; off for fixed entries and headers, rarely arranged on a phone. */
   touch?: boolean
-  /** More items, after the moves and before hiding. */
-  children?: ReactNode
+  /**
+   * More items, after the moves and before hiding. As a function, it gets `later`, for an item
+   * that opens a dialog once the menu has closed.
+   */
+  children?: ReactNode | ((later: (open: () => void) => void) => ReactNode)
   className?: string
 }) {
   const { t } = useTranslation('sidebar')
   const arrangement = useSidebarArrangement()
+  const { later, onCloseAutoFocus } = useOpenAfterMenu()
   if (!arrangement?.customisable) return null
   const visible = list.visible ?? list.order
   const move = (step: 'up' | 'down' | 'top') => arrangement.step(kind, list, id, step, name)
@@ -114,7 +119,7 @@ export function ArrangeMenu({
             className="hover:not-disabled:bg-glass-hover active:not-disabled:bg-glass-active [@media(hover:none)]:text-fg-subtle/70"
           />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="min-w-48">
+        <DropdownMenuContent align="start" className="min-w-48" onCloseAutoFocus={onCloseAutoFocus}>
           {arrangement.status === 'error' ? (
             <>
               <p className="max-w-60 px-2 py-1.5 text-xs text-fg-muted">{t('menu.loadFailed')}</p>
@@ -153,7 +158,7 @@ export function ArrangeMenu({
               >
                 {t('menu.moveTop')}
               </DropdownMenuItem>
-              {children}
+              {typeof children === 'function' ? children(later) : children}
               {hideAs ? (
                 <>
                   <DropdownMenuSeparator />

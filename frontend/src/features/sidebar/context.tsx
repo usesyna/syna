@@ -22,6 +22,7 @@ import {
 } from './layout'
 import type {
   Arrangement,
+  ConversationSection,
   HideableKind,
   OrderKind,
   Placement,
@@ -89,6 +90,11 @@ export interface SidebarArrangementValue {
   hide: (kind: HideableKind, key: string, name: string) => void
   show: (kind: HideableKind, key: string, name: string) => void
   orderProjects: (by: ProjectSort) => void
+  /** Changes the sections the person made inside Conversations. */
+  saveSections: (
+    change: (sections: ConversationSection[]) => ConversationSection[],
+    message: string,
+  ) => void
   reset: () => void
 }
 
@@ -165,8 +171,15 @@ export function SidebarArrangementProvider({
   }, [])
 
   const groups = useMemo(
-    () => (hasConversations ? conversationGroups(conversations, projectsQuery.data) : []),
-    [hasConversations, conversations, projectsQuery.data],
+    () =>
+      hasConversations
+        ? conversationGroups(
+            conversations,
+            projectsQuery.data,
+            customisable ? saved?.layout.conversation_sections : undefined,
+          )
+        : [],
+    [hasConversations, conversations, projectsQuery.data, customisable, saved],
   )
   const toolKeys = tools.map((tool) => tool.id).join(' ')
   const arrangement = useMemo(() => {
@@ -283,6 +296,8 @@ export function SidebarArrangementProvider({
           { ...base, projects: [], project_sort: by, project_moves: [] },
           { title: t('toast.moved') },
         ),
+      saveSections: (change, title) =>
+        commit({ ...base, conversation_sections: change(base.conversation_sections) }, { title }),
       reset: () =>
         resetLayout((error) =>
           notify({

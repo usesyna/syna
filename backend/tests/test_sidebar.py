@@ -29,6 +29,7 @@ EMPTY = {
     "conversations": [],
     "hidden_conversations": [],
     "conversation_groups": [],
+    "conversation_sections": [],
     "conversation_views": [],
     "hidden_conversation_views": [],
 }
@@ -81,6 +82,16 @@ async def test_a_layout_is_replaced_and_read_back(world: World) -> None:
     # A replacement, not a merge: what is left out is gone.
     replaced = await put(world.editor, world.acme, {"tools": ["home"]})
     assert replaced["layout"] == {**EMPTY, "tools": ["home"]}
+
+
+async def test_a_person_keeps_sections_of_their_own(world: World) -> None:
+    section = {"id": "section.a1", "name": " Clients ", "ids": [str(uuid.uuid4())]}
+    saved = await put(world.editor, world.acme, {"conversation_sections": [section]})
+    assert saved["layout"]["conversation_sections"] == [{**section, "name": "Clients"}]
+    assert (await get(world.owner, world.acme))["layout"] == EMPTY
+    for wrong in ({**section, "name": "  "}, {**section, "id": "No spaces"}, {"id": "a"}):
+        await put(world.editor, world.acme, {"conversation_sections": [wrong]}, expected=422)
+    await put(world.editor, world.acme, {"conversation_sections": [section] * 51}, expected=422)
 
 
 async def test_the_favourites_section_takes_part_like_the_others(world: World) -> None:

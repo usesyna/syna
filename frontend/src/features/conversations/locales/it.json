@@ -871,5 +871,24 @@
     "emptyBody": "Crea il primo e menzionalo nei messaggi con la chiocciola.",
     "emptyMember": "Li creano i proprietari e gli amministratori.",
     "gone": "gruppo"
+  },
+  "sections": {
+    "new": "Nuova sezione…",
+    "newTitle": "Nuova sezione",
+    "move": "Sposta in una sezione",
+    "takeOut": "Togli da «{{section}}»",
+    "rename": "Rinomina sezione",
+    "remove": "Elimina sezione",
+    "name": "Nome della sezione",
+    "onlyYours": "Le tue sezioni le vedi solo tu.",
+    "create": "Crea",
+    "save": "Salva",
+    "cancel": "Annulla",
+    "empty": "Vuota. Sposta qui una conversazione dal suo menu.",
+    "created": "Sezione «{{section}}» creata",
+    "renamed": "Sezione rinominata",
+    "removed": "Sezione «{{section}}» eliminata. Le sue conversazioni sono tornate al loro posto.",
+    "moved": "{{name}} spostata in «{{section}}»",
+    "takenOut": "{{name}} è di nuovo al suo posto"
   }
 }

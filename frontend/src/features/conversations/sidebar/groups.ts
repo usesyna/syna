@@ -1,13 +1,17 @@
 import type { Project, Workspace } from '@/api/hooks'
+import type { ConversationSection } from '@/features/sidebar/layout'
 import type { Conversation } from '../api'
 
 export interface ConversationGroup {
   /**
    * `project.<id>` for the channels of a project, `loose` for channels of projects the
-   * person cannot list, `direct` for direct conversations.
+   * person cannot list, `direct` for direct conversations, `section.<id>` for a section the
+   * person made.
    */
   key: string
   project: Project | null
+  /** Set for a section the person made, which mixes channels and direct conversations. */
+  section?: ConversationSection
   conversations: Conversation[]
 }
 
@@ -50,13 +54,27 @@ export function projectGroupKey(projectId: string): string {
 /**
  * The conversations of the sidebar in their default order: the channels of each
  * project by name, in the order of the projects, then channels of projects the person
- * cannot list, then direct ones, latest first.
+ * cannot list, then direct ones, latest first. What the person put in a section of their own
+ * is there instead, and those come first.
  */
 export function conversationGroups(
   conversations: Conversation[] | undefined,
   projects: Project[] | undefined,
+  sections: readonly ConversationSection[] = [],
 ): ConversationGroup[] {
-  const live = (conversations ?? []).filter((item) => !item.archived_at)
+  const active = (conversations ?? []).filter((item) => !item.archived_at)
+  const taken = new Set<string>()
+  const own: ConversationGroup[] = sections.map((section) => {
+    const inside = active.filter((item) => section.ids.includes(item.id) && !taken.has(item.id))
+    for (const item of inside) taken.add(item.id)
+    return {
+      key: section.id,
+      project: null,
+      section,
+      conversations: inside.sort((a, b) => section.ids.indexOf(a.id) - section.ids.indexOf(b.id)),
+    }
+  })
+  const live = active.filter((item) => !taken.has(item.id))
   const byProject = new Map<string, Conversation[]>()
   for (const channel of live.filter((item) => item.kind === 'channel')) {
     const list = byProject.get(channel.project_id!) ?? []
@@ -83,5 +101,5 @@ export function conversationGroups(
       (b.last_message_at ?? b.created_at).localeCompare(a.last_message_at ?? a.created_at),
     )
   if (direct.length) groups.push({ key: DIRECT_GROUP, project: null, conversations: direct })
-  return groups
+  return [...own, ...groups]
 }

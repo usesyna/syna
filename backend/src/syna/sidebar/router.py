@@ -49,6 +49,16 @@ class ProjectPlacement(BaseModel):
     side: Literal["before", "after"]
 
 
+class ConversationSection(BaseModel):
+    """A section the person made inside their conversations; nobody else sees it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: EntryKey = Field(description="Also the key of its group in ``conversation_groups``.")
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    ids: list[uuid.UUID] = _list("The conversations put in it.")
+
+
 class SidebarLayoutData(BaseModel):
     """The order and the hidden entries of a sidebar. An empty list keeps the default."""
 
@@ -66,6 +76,9 @@ class SidebarLayoutData(BaseModel):
     hidden_conversations: list[uuid.UUID] = _list("Hidden conversations.")
     conversation_groups: list[EntryKey] = _list(
         "The groups inside the conversations section in their order."
+    )
+    conversation_sections: list[ConversationSection] = Field(
+        default_factory=list, max_length=50, description="The sections the person made."
     )
     conversation_views: list[ConversationView] = _list(
         "The views at the top of the conversations section in their order."

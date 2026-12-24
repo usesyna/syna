@@ -871,5 +871,24 @@
     "emptyBody": "Create the first one and mention it in messages with the at sign.",
     "emptyMember": "Owners and admins create them.",
     "gone": "group"
+  },
+  "sections": {
+    "new": "New section…",
+    "newTitle": "New section",
+    "move": "Move to section",
+    "takeOut": "Take out of “{{section}}”",
+    "rename": "Rename section",
+    "remove": "Remove section",
+    "name": "Name of the section",
+    "onlyYours": "Only you see your sections.",
+    "create": "Create",
+    "save": "Save",
+    "cancel": "Cancel",
+    "empty": "Empty. Move a conversation here from its menu.",
+    "created": "“{{section}}” section created",
+    "renamed": "Section renamed",
+    "removed": "“{{section}}” removed. Its conversations are back in their place.",
+    "moved": "{{name}} moved to “{{section}}”",
+    "takenOut": "{{name}} back in its place"
   }
 }

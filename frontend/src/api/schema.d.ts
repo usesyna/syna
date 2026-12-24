@@ -16526,6 +16526,42 @@ export interface components {
        */
       user_id: string
     }
+    /**
+     * ConversationSection
+     * @description A section the person made inside their conversations; nobody else sees it.
+     */
+    ConversationSection: {
+      /**
+       * Id
+       * @description Also the key of its group in ``conversation_groups``.
+       */
+      id: string
+      /**
+       * Ids
+       * @description The conversations put in it.
+       */
+      ids: string[]
+      /** Name */
+      name: string
+    }
+    /**
+     * ConversationSection
+     * @description A section the person made inside their conversations; nobody else sees it.
+     */
+    ConversationSectionInput: {
+      /**
+       * Id
+       * @description Also the key of its group in ``conversation_groups``.
+       */
+      id: string
+      /**
+       * Ids
+       * @description The conversations put in it.
+       */
+      ids?: string[]
+      /** Name */
+      name: string
+    }
     /** ConversationUpdate */
     ConversationUpdate: {
       /**
@@ -28355,6 +28391,11 @@ export interface components {
        */
       conversation_groups: string[]
       /**
+       * Conversation Sections
+       * @description The sections the person made.
+       */
+      conversation_sections: components['schemas']['ConversationSection'][]
+      /**
        * Conversation Views
        * @description The views at the top of the conversations section in their order.
        */
@@ -28419,6 +28460,11 @@ export interface components {
        * @description The groups inside the conversations section in their order.
        */
       conversation_groups?: string[]
+      /**
+       * Conversation Sections
+       * @description The sections the person made.
+       */
+      conversation_sections?: components['schemas']['ConversationSectionInput'][]
       /**
        * Conversation Views
        * @description The views at the top of the conversations section in their order.

@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronRight,
   Compass,
+  FolderPlus,
   Hash,
   Lock,
   MessageSquarePlus,
@@ -25,6 +26,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  useOpenAfterMenu,
 } from '@/components/ui/DropdownMenu'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
@@ -61,6 +63,8 @@ import { prefetchTimeline } from '../view/useTimeline'
 import { ConversationViews } from './ConversationViews'
 import { LOOSE_GROUP, conversationGroups, unreadOf } from './groups'
 import type { ConversationGroup } from './groups'
+import { MoveToSection, SectionDialog, SectionItems } from './sections'
+import type { SectionDraft } from './sections'
 import type { useSidebarConversations } from './useSidebarConversations'
 
 const ghostOnCanvas = 'hover:not-disabled:bg-glass-hover active:not-disabled:bg-glass-active'
@@ -99,9 +103,8 @@ export function ConversationsSection({
   const arranging = useSidebarArrangement()
   const slot = useArrangeSlot()
   const groups = useMemo(() => {
-    const all = conversationGroups(conversations.data, projects)
-    if (!arranging) return all
-    const { arrangement } = arranging
+    if (!arranging) return conversationGroups(conversations.data, projects)
+    const { arrangement, groups: all } = arranging
     const byKey = new Map(all.map((group) => [group.key, group]))
     return arrangement.conversationGroups.order.flatMap((key) => {
       const group = byKey.get(key)
@@ -109,12 +112,16 @@ export function ConversationsSection({
       if (!group || !shown) return []
       const byId = new Map(group.conversations.map((item) => [item.id, item]))
       const visible = shown.flatMap((id) => byId.get(id) ?? [])
-      // A group whose conversations are all hidden is left out with them.
-      return visible.length ? [{ ...group, conversations: visible }] : []
+      // A group whose conversations are all hidden is left out with them; a section the person
+      // made stays, to be filled or removed.
+      return visible.length || group.section ? [{ ...group, conversations: visible }] : []
     })
   }, [conversations.data, projects, arranging])
   const total = (conversations.data ?? []).filter((item) => !item.archived_at).length
-  const allHidden = Boolean(arranging) && total > 0 && groups.length === 0
+  const allHidden =
+    Boolean(arranging) && total > 0 && groups.every((group) => !group.conversations.length)
+  const [draft, setDraft] = useState<SectionDraft | null>(null)
+  const newMenu = useOpenAfterMenu()
   const [collapsed, toggleCollapsed] = useSectionCollapsed(workspace.id, 'conversations')
   // Folded, the header still counts what waits, as the rows would have.
   const heard = (conversations.data ?? []).filter(
@@ -147,7 +154,13 @@ export function ConversationsSection({
     const home = homeOf(conversation)
     const mark = home ? <HomeWorkspaceTag workspace={home} /> : null
     return (
-      <ArrangedRow key={conversation.id} group={group} id={conversation.id} name={label}>
+      <ArrangedRow
+        key={conversation.id}
+        group={group}
+        id={conversation.id}
+        name={label}
+        onNewSection={() => setDraft({ conversation: conversation.id })}
+      >
         {(handle, yields) => (
           <Link
             {...handle}
@@ -197,8 +210,10 @@ export function ConversationsSection({
     )
   }
 
-  const projectTag = (channel: Conversation, project: Project) => {
-    if (channel.level_rank === project.default_level_rank) return null
+  const projectTag = (channel: Conversation, group: ConversationGroup) => {
+    const project: Project | undefined =
+      group.project ?? projects?.find((item) => item.id === channel.project_id)
+    if (!project || channel.level_rank === project.default_level_rank) return null
     const level = levels?.find((item: Level) => item.rank === channel.level_rank)
     return level ? <LevelDot level={level} /> : null
   }
@@ -239,6 +254,7 @@ export function ConversationsSection({
 
   return (
     <>
+      {draft ? <SectionDialog draft={draft} onClose={() => setDraft(null)} /> : null}
       <div
         {...slot?.rowProps}
         {...slot?.handle}
@@ -277,7 +293,11 @@ export function ConversationsSection({
                 className={ghostOnCanvas}
               />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuContent
+              align="start"
+              className="w-56"
+              onCloseAutoFocus={newMenu.onCloseAutoFocus}
+            >
               {canCreate ? (
                 <DropdownMenuItem
                   icon={<Hash aria-hidden />}
@@ -300,6 +320,15 @@ export function ConversationsSection({
                   {t('sidebar.browse')}
                 </DropdownMenuItem>
               )}
+              {arranging?.customisable && total > 0 ? (
+                <DropdownMenuItem
+                  icon={<FolderPlus aria-hidden />}
+                  disabled={arranging.status !== 'ready'}
+                  onSelect={() => newMenu.later(() => setDraft({}))}
+                >
+                  {t('sections.new')}
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -329,8 +358,12 @@ export function ConversationsSection({
                 key={group.key}
                 groupKey={group.key}
                 id={group.project ? `project-${group.project.id}` : group.key}
+                section={group.section}
+                onRename={() => group.section && setDraft({ section: group.section })}
                 label={
-                  group.project?.name ?? (loose ? tGuests('channelsGroup') : t('sidebar.direct'))
+                  group.section?.name ??
+                  group.project?.name ??
+                  (loose ? tGuests('channelsGroup') : t('sidebar.direct'))
                 }
                 collapsed={sections.isCollapsed(collapseKey)}
                 onToggle={() => sections.toggle(collapseKey)}
@@ -339,7 +372,7 @@ export function ConversationsSection({
                 )}
               >
                 {distinctThreads(group.conversations).map((conversation) =>
-                  group.project || loose
+                  conversation.kind === 'channel'
                     ? row(
                         conversation,
                         conversation.is_private ? (
@@ -350,7 +383,7 @@ export function ConversationsSection({
                         conversation.name ?? '',
                         group,
                         undefined,
-                        group.project ? projectTag(conversation, group.project) : undefined,
+                        projectTag(conversation, group),
                       )
                     : directRow(conversation, group),
                 )}
@@ -399,6 +432,8 @@ function Group({
   collapsed,
   onToggle,
   unread,
+  section,
+  onRename,
   children,
 }: {
   groupKey: string
@@ -407,8 +442,12 @@ function Group({
   collapsed: boolean
   onToggle: () => void
   unread: boolean
+  /** Set for a section the person made: it can be renamed and removed. */
+  section?: ConversationGroup['section']
+  onRename: () => void
   children: ReactNode
 }) {
+  const { t } = useTranslation('conversations')
   const Chevron = collapsed ? ChevronRight : ChevronDown
   const [branch] = useState(() => `conversations-${id}`)
   const arranging = useSidebarArrangement()
@@ -449,13 +488,20 @@ function Group({
             list={list}
             id={groupKey}
             name={label}
-            touch={false}
+            touch={Boolean(section)}
             className="top-[calc(50%+2px)]"
-          />
+          >
+            {section
+              ? (later) => <SectionItems section={section} onRename={() => later(onRename)} />
+              : null}
+          </ArrangeMenu>
         ) : null}
       </div>
       {collapsed ? null : (
         <div id={branch} className="grid gap-px">
+          {section && !section.ids.length ? (
+            <p className="py-1 pr-2 pl-6.5 text-xs text-fg-subtle">{t('sections.empty')}</p>
+          ) : null}
           {children}
         </div>
       )}
@@ -468,11 +514,13 @@ function ArrangedRow({
   group,
   id,
   name,
+  onNewSection,
   children,
 }: {
   group: ConversationGroup
   id: string
   name: string
+  onNewSection: () => void
   children: (
     handle: ReturnType<typeof useSortable>['handle'] | Record<string, never>,
     yields: string,
@@ -507,7 +555,12 @@ function ArrangedRow({
         name={name}
         hideAs="conversation"
       >
-        <FavouriteMenuItem target={{ kind: 'conversation', target_id: id }} name={name} />
+        {(later) => (
+          <>
+            <MoveToSection id={id} name={name} onNew={() => later(onNewSection)} />
+            <FavouriteMenuItem target={{ kind: 'conversation', target_id: id }} name={name} />
+          </>
+        )}
       </ArrangeMenu>
     </div>
   )
