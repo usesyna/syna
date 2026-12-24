@@ -127,7 +127,7 @@ test('the project overview opens just the updates and verified facts each reader
     await expect(readerPage.getByRole('button', { name: '1 fact verified' })).toBeVisible()
 
     await readerPage.goto(`/w/${workspace.slug}/p/${quiet.slug}`)
-    await expect(readerPage.getByText('No recent changes')).toBeVisible()
+    await expect(readerPage.getByText('Nothing here yet')).toBeVisible()
   } finally {
     await readerContext.close()
   }

@@ -163,7 +163,8 @@ test('publish a project, browse and search anonymously, then withdraw the comple
     .toContain(view!.id)
 
   await page.goto(projectPath)
-  await page.getByRole('link', { name: 'Site', exact: true }).click()
+  await page.getByRole('main').getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Site', exact: true }).click()
   await page.getByRole('button', { name: 'Preview audience' }).click()
   const preview = page.getByRole('dialog', { name: 'Who can read this site?' })
   await expect(preview.getByText('First steps')).toBeVisible()
