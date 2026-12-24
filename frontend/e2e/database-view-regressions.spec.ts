@@ -207,6 +207,7 @@ test('browser back closes the drill-down when it returns to another chart', asyn
   }
   await page.goto(`${db.url}?v=${charts[0]!.id}`)
   await page.getByRole('tab', { name: 'Chart B' }).click()
+  await expect(page.getByRole('tab', { name: 'Chart B' })).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('button', { name: 'Open · 1' }).click()
   const drillDown = page.getByRole('dialog', { name: 'Open rows' })
   await expect(drillDown.getByRole('button', { name: 'Work' })).toBeVisible()
