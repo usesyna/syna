@@ -171,7 +171,12 @@ function Available({
   const title = board.title || tBoards('untitled')
   const [drag, setDrag] = useState<number | null>(null)
   const start = useRef<{ y: number; height: number } | null>(null)
+  const [ratio, setRatio] = useState<number | null>(null)
+  const frame = useRef<HTMLButtonElement>(null)
+  // Until someone sets a height, the board takes the page's width and the height it needs.
+  const natural = drag === null && height === BOARD_HEIGHT.initial && board.has_preview && ratio
   const shown = drag ?? height
+  const heightNow = () => (natural ? (frame.current?.offsetHeight ?? height) : height)
   const href =
     host.workspace && projectSlug
       ? whiteboardPaths.board(host.workspace.slug, projectSlug, board.id)
@@ -195,8 +200,9 @@ function Available({
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
-    start.current = { y: event.clientY, height }
-    setDrag(height)
+    const from = heightNow()
+    start.current = { y: event.clientY, height: from }
+    setDrag(from)
   }
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     if (!start.current) return
@@ -204,7 +210,7 @@ function Available({
     setDrag(clampHeight(next, BOARD_HEIGHT.min, BOARD_HEIGHT.max))
   }
   function onPointerUp() {
-    if (start.current && drag !== null && drag !== height) onChange({ height: drag })
+    if (start.current && drag !== null && drag !== start.current.height) onChange({ height: drag })
     start.current = null
     setDrag(null)
   }
@@ -242,6 +248,7 @@ function Available({
       </div>
       <div className="relative">
         <button
+          ref={frame}
           type="button"
           data-embed-open=""
           onClick={open}
@@ -250,10 +257,14 @@ function Available({
             'relative block w-full cursor-zoom-in overflow-hidden rounded-lg border border-border transition-[border-color,box-shadow] duration-(--duration-fast) ease-out hover:border-border-strong focus-visible:shadow-focus focus-visible:outline-none',
             board.has_preview ? 'bg-raised' : 'bg-subtle',
           )}
-          style={{ height: shown }}
+          style={
+            natural
+              ? { aspectRatio: ratio, minHeight: BOARD_HEIGHT.min, maxHeight: BOARD_HEIGHT.max }
+              : { height: shown }
+          }
         >
           {board.has_preview ? (
-            <Preview board={board} title={title} fallback={placeholder} />
+            <Preview board={board} title={title} fallback={placeholder} onRatio={setRatio} />
           ) : (
             placeholder
           )}
@@ -275,7 +286,9 @@ function Available({
               const step = event.key === 'ArrowDown' ? 40 : event.key === 'ArrowUp' ? -40 : 0
               if (!step) return
               event.preventDefault()
-              onChange({ height: clampHeight(height + step, BOARD_HEIGHT.min, BOARD_HEIGHT.max) })
+              onChange({
+                height: clampHeight(heightNow() + step, BOARD_HEIGHT.min, BOARD_HEIGHT.max),
+              })
             }}
             className="absolute inset-x-0 -bottom-1.5 flex h-3 cursor-ns-resize touch-none justify-center opacity-0 transition-opacity duration-(--duration-fast) group-hover/embed:opacity-100 focus-visible:opacity-100 focus-visible:outline-none data-[active=true]:opacity-100"
             data-active={drag !== null}
@@ -353,10 +366,13 @@ function Preview({
   board,
   title,
   fallback,
+  onRatio,
 }: {
   board: Whiteboard
   title: string
   fallback: ReactNode
+  /** Width over height of the picture, once it is known. */
+  onRatio: (ratio: number) => void
 }) {
   const { t } = useTranslation('embeds')
   const src = usePreviewUrl(board)
@@ -371,10 +387,14 @@ function Preview({
         alt={t('whiteboard.previewAlt', { title })}
         draggable={false}
         loading="lazy"
-        onLoad={() => setShown({ src, failed: false })}
+        onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => {
+          setShown({ src, failed: false })
+          // An empty board is a picture four pixels wide: it keeps the usual height.
+          if (naturalWidth > 4) onRatio(naturalWidth / naturalHeight)
+        }}
         onError={() => setShown({ src, failed: true })}
         className={cn(
-          'h-full w-full object-contain p-4 transition-opacity duration-(--duration-base) ease-out motion-reduce:transition-none',
+          'absolute inset-0 h-full w-full object-contain p-2 transition-opacity duration-(--duration-base) ease-out motion-reduce:transition-none',
           'mix-blend-darken [[data-theme=dark]_&]:mix-blend-lighten [[data-theme=dark]_&]:hue-rotate-180 [[data-theme=dark]_&]:invert-[93%]',
           loaded ? 'opacity-100' : 'opacity-0',
         )}

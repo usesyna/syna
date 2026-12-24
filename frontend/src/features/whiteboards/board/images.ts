@@ -10,11 +10,11 @@ export type KindName = (kind: CardKind) => string
 
 // The server keeps previews up to 512 KiB.
 const PREVIEW_MAX_BYTES = 500 * 1024
-const PREVIEW_SIZES = [640, 400]
+const PREVIEW_SIZES = [1600, 1000, 640]
 const EMPTY_PREVIEW =
   '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3" viewBox="0 0 4 3"/>'
 
-/** A small picture of the board for lists, always light, under the size the server accepts. */
+/** A picture of the board for lists and pages, always light, under the size the server accepts. */
 export async function previewOf(
   sceneElements: readonly NonDeletedExcalidrawElement[],
   files: BinaryFiles,

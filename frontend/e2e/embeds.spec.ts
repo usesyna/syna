@@ -193,6 +193,21 @@ test('what is drawn in the block shows in the page at once, and after a reload',
   await expect.poll(width, { timeout: 15_000 }).toBeGreaterThan(4)
   await page.reload()
   await expect.poll(width, { timeout: 15_000 }).toBeGreaterThan(4)
+
+  // The picture takes the width of the page and the height it needs, not a fixed one.
+  await expect
+    .poll(() =>
+      picture.evaluate((image: HTMLImageElement) => {
+        const [wide, high] = [image.offsetWidth, image.offsetHeight]
+        const shape = image.naturalWidth / image.naturalHeight
+        return Math.abs(high - Math.min(718, wide / shape)) < 12
+      }),
+    )
+    .toBe(true)
+  if (process.env.SHOT) {
+    await block.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: `${process.env.SHOT}-board.png` })
+  }
 })
 
 test('an inline database adds a row from the page and switches to a board view', async () => {
