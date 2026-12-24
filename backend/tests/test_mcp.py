@@ -42,6 +42,7 @@ from .test_skill_import import make_zip, skill_zip
 from .test_whiteboards_nesting import board
 
 WRITE_TOOLS = {
+    "save_project_template",
     "fill_property",
     "suggest_edit",
     "decide_suggestion",
@@ -122,6 +123,7 @@ WRITE_TOOLS = {
     "run_automation",
 }
 READ_TOOLS = {
+    "get_skill_draft",
     "find_place",
     "list_comment_threads",
     "get_comment_thread",
@@ -695,6 +697,8 @@ async def test_no_tool_reaches_a_privilege_path(
             "get_source": {"id": str(uuid.uuid4())},
             "get_agent_guide": {"project_id": world.general},
             "get_skill": {"name": "release-notes"},
+            "get_skill_draft": {"skill_id": str(uuid.uuid4())},
+            "save_project_template": {"project_id": world.general, "name": "Pumps"},
             "import_skill_zip": {
                 "project_id": world.general,
                 "content_base64": base64.b64encode(make_zip(skill_zip())).decode(),
