@@ -4,16 +4,13 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Project, Workspace } from '@/api/hooks'
 import i18n from '@/i18n'
-import { ProjectBoards } from './ProjectBoards'
+import { ProjectContents } from './ProjectContents'
 
 vi.mock('@/api/hooks', () => ({
   useLevels: () => ({ data: [{ rank: 10, name: 'Internal', color: '#2563eb' }] }),
 }))
-vi.mock('./useWhiteboardActions', () => ({
-  useWhiteboardActions: () => ({ creating: false, createWhiteboard: vi.fn() }),
-}))
 
-function showBoards(hasPreview = false) {
+function showBoards({ hasPreview = false, boards = true, role = 'viewer' } = {}) {
   const flow = {
     id: 'flow',
     version: 1,
@@ -33,15 +30,21 @@ function showBoards(hasPreview = false) {
     icon: null,
     updated_at: new Date().toISOString(),
   }
-  const fetchBoards = vi.fn(async () => Response.json([flow, empty]))
-  vi.stubGlobal('fetch', fetchBoards)
+  const fetchBoards = vi.fn(async () => Response.json(boards ? [flow, empty] : []))
+  vi.stubGlobal('fetch', (request: Request) =>
+    new URL(request.url).pathname.endsWith('/whiteboards')
+      ? fetchBoards()
+      : Promise.resolve(Response.json([])),
+  )
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <ProjectBoards
+        <ProjectContents
           workspace={{ id: 'work', slug: 'work', kind: 'company' } as Workspace}
-          project={{ id: 'project', slug: 'project', role: 'viewer' } as Project}
+          project={{ id: 'project', slug: 'project', role } as Project}
+          before={<p>Latest changes</p>}
+          empty={<p>How do you want to start?</p>}
         />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -56,24 +59,30 @@ afterEach(async () => {
   await i18n.changeLanguage('en')
 })
 
-it.each([
-  ['en', 'Whiteboards', 'Outline of Flow', '3 days ago', 'Internal', 'Nothing drawn yet'],
-  ['it', 'Lavagne', 'Schema di Flow', '3 giorni fa', 'Interno', 'Ancora niente di disegnato'],
-])(
-  'shows a localized board outline and blank card in %s',
-  async (language, heading, outline, relativeTime, level, blank) => {
-    await i18n.changeLanguage(language)
-    showBoards()
-    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
-    const image = await screen.findByRole('img', { name: outline })
-    expect(image).toHaveAttribute('src', '/api/v1/whiteboards/flow/preview?v=1&outline=true')
-    fireEvent.load(image)
-    expect(image).toHaveClass('opacity-40')
-    expect(screen.getByText(relativeTime)).toBeInTheDocument()
-    expect(screen.getAllByText(level)).toHaveLength(2)
-    expect(screen.getByText(blank)).toBeInTheDocument()
-  },
-)
+it('lists the whiteboards with what they look like, and only the name of an empty one', async () => {
+  showBoards()
+  const image = await screen.findByRole('img', { name: 'Outline of Flow' })
+  expect(image).toHaveAttribute('src', '/api/v1/whiteboards/flow/preview?v=1&outline=true')
+  fireEvent.load(image)
+  expect(image).toHaveClass('opacity-40')
+  expect(screen.getByRole('link', { name: /Flow.*3 days ago/ })).toHaveTextContent('🧭')
+  expect(screen.getByText('Latest changes')).toBeInTheDocument()
+  expect(screen.getAllByRole('img')).toHaveLength(1)
+  expect(screen.getAllByText('Internal')).toHaveLength(2)
+})
+
+it('keeps the way to the trash once a project has nothing left', async () => {
+  showBoards({ boards: false, role: 'editor' })
+  expect(await screen.findByText('How do you want to start?')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Trash' })).toHaveAttribute(
+    'href',
+    '/w/work/p/project/trash',
+  )
+  cleanup()
+  showBoards({ boards: false })
+  expect(await screen.findByText('How do you want to start?')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Trash' })).not.toBeInTheDocument()
+})
 
 it('polls for an old pending board and stops when only an empty board lacks a preview', async () => {
   vi.useFakeTimers()
@@ -91,12 +100,4 @@ it('polls for an old pending board and stops when only an empty board lacks a pr
   expect(fetchBoards).toHaveBeenCalledTimes(2)
   await act(async () => vi.advanceTimersByTimeAsync(3100))
   expect(fetchBoards).toHaveBeenCalledTimes(2)
-})
-
-it('shows the board emoji on its card even when it has a preview', async () => {
-  showBoards(true)
-  const card = await screen.findByRole('link', { name: /Flow/ })
-  expect(card).toHaveTextContent('🧭')
-  expect(screen.getByText('🧭')).toHaveAttribute('aria-hidden', 'true')
-  expect(screen.getByRole('img', { name: 'Preview of Flow' })).toBeInTheDocument()
 })

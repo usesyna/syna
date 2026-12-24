@@ -5,14 +5,8 @@
     "failed": "Non è stato possibile creare la lavagna"
   },
   "project": {
-    "title": "Lavagne",
-    "new": "Nuova lavagna",
-    "emptyTitle": "Ancora nessuna lavagna.",
     "previewAlt": "Anteprima di {{title}}",
-    "blank": "Ancora niente di disegnato",
-    "outlineAlt": "Schema di {{title}}",
-    "loading": "Caricamento delle lavagne",
-    "loadFailed": "Non è stato possibile caricare le lavagne."
+    "outlineAlt": "Schema di {{title}}"
   },
   "tree": {
     "label": "Lavagne di {{project}}",

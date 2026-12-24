@@ -5,14 +5,8 @@
     "failed": "The whiteboard couldn't be created"
   },
   "project": {
-    "title": "Whiteboards",
-    "new": "New whiteboard",
-    "emptyTitle": "No whiteboards yet.",
     "previewAlt": "Preview of {{title}}",
-    "blank": "Nothing drawn yet",
-    "outlineAlt": "Outline of {{title}}",
-    "loading": "Loading whiteboards",
-    "loadFailed": "The whiteboards couldn't be loaded."
+    "outlineAlt": "Outline of {{title}}"
   },
   "tree": {
     "label": "Whiteboards of {{project}}",

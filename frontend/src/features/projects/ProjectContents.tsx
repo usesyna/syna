@@ -19,7 +19,9 @@ import { pagePaths } from '@/features/pages/paths'
 import { canEditIn } from '@/features/pages/roles'
 import { timeAgo } from '@/features/pages/time'
 import { useWhiteboards } from '@/features/whiteboards/api'
+import type { Whiteboard } from '@/features/whiteboards/api'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
+import { BoardThumbnail } from '@/features/whiteboards/BoardThumbnail'
 import { whiteboardPaths } from '@/features/whiteboards/paths'
 
 interface Entry {
@@ -34,6 +36,7 @@ interface Entry {
   private: boolean
   /** Where a private page nested in others is. */
   place?: string
+  board?: Whiteboard
 }
 
 /** Everything at the top of a project in one list: pages, databases, then whiteboards. */
@@ -54,7 +57,7 @@ export function ProjectContents({
   const { t: tProjects } = useTranslation('projects')
   const { t: tBoards } = useTranslation('whiteboards')
   const pages = usePageChildren(project.id, null)
-  const boards = useWhiteboards(project.id)
+  const boards = useWhiteboards(project.id, true, true)
   const levels = useLevels(workspace.id)
   const [mine, setMine] = useState(false)
   const privatePages = useQuery({
@@ -104,6 +107,7 @@ export function ProjectContents({
           level_rank: board.level_rank,
           updated_at: board.updated_at,
           private: false,
+          board,
         })),
       ]
   const trash = canEditIn(project) ? (
@@ -177,6 +181,7 @@ export function ProjectContents({
                   {entry.place ? (
                     <span className="truncate text-xs text-fg-subtle">{entry.place}</span>
                   ) : null}
+                  {entry.board ? <BoardThumbnail board={entry.board} /> : null}
                   {level ? <LevelTag level={level} /> : null}
                   <span className="hidden text-xs whitespace-nowrap text-fg-subtle sm:inline">
                     {timeAgo(entry.updated_at, i18n.language)}
