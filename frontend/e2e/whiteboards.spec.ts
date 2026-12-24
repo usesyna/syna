@@ -171,7 +171,8 @@ test.afterAll(async () => {
 
 test('create a whiteboard from the project, name it, and find it in the tree', async () => {
   await page.goto(projectPath)
-  await page.getByRole('button', { name: 'New whiteboard', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Whiteboard', exact: true }).click()
   await expect(page).toHaveURL(/\/whiteboards\/[0-9a-f-]+$/)
   boardUrl = page.url()
   boardId = boardUrl.split('/').pop()!
@@ -449,7 +450,8 @@ test('move a board to the trash, undo, then restore it from the trash', async ()
 
 test('an admin deletes a trashed board for good', async () => {
   await page.goto(projectPath)
-  await page.getByRole('button', { name: 'New whiteboard', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Whiteboard', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused()
   await page.keyboard.type('Scratch board')
   await page.keyboard.press('Enter')

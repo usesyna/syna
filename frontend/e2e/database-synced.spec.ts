@@ -33,7 +33,8 @@ test.afterAll(async () => {
 
 test('the issues of GitHub fill a new database', async () => {
   await page.goto(`/w/${WORKSPACE}/p/${project.slug}`)
-  await page.getByRole('button', { name: 'New database' }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Database', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'New database' })
   await dialog.getByRole('button', { name: 'From a source' }).click()
   const create = dialog.getByRole('button', { name: 'Create synced database' })

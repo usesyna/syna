@@ -140,7 +140,7 @@ async function createInvite(email: string): Promise<string> {
   await page.getByRole('button', { name: 'Invite people' }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('textbox', { name: 'Email' }).fill(email)
-  await dialog.getByRole('radio', { name: /^Editor/ }).check()
+  await dialog.getByRole('radio', { name: /^Write/ }).check()
   await dialog.getByRole('button', { name: 'Create invitation' }).click()
   const link = await dialog.getByRole('textbox', { name: 'Invitation link' }).inputValue()
   await dialog.getByRole('button', { name: 'Done' }).click()
@@ -196,7 +196,11 @@ test('create an access token, use it, and revoke it', async ({ request }) => {
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Laptop script')
   await dialog.getByLabel('Workspace', { exact: true }).selectOption({ label: 'Acme Corp' })
   await dialog.getByRole('radio', { name: 'Only some projects' }).click()
+  await expect(dialog.getByRole('status', { name: 'What they get' })).toContainText('Atlas')
   await dialog.getByRole('checkbox', { name: 'Atlas' }).click()
+  await expect(dialog.getByRole('status', { name: 'What they get' })).toContainText(
+    /They can read .*Atlas/,
+  )
   await dialog.getByRole('radio', { name: 'Internal' }).click()
   await dialog.getByRole('radio', { name: '30 days' }).click()
   await dialog.getByRole('button', { name: 'Review' }).click()
@@ -273,7 +277,8 @@ test('change the role and clearance of a member', async () => {
   const dialog = page.getByRole('dialog', { name: 'Role and clearance of Bob Marley' })
   // Each role is explained in plain words before it is given.
   await expect(dialog.getByText(/Reads, searches and asks questions/)).toBeVisible()
-  await dialog.getByRole('radio', { name: /^Viewer/ }).check()
+  await dialog.getByRole('radio', { name: /^Read/ }).check()
+  await dialog.getByText('Advanced', { exact: true }).click()
   await dialog.getByLabel('Clearance', { exact: true }).selectOption({ label: 'Restricted' })
   await dialog.getByRole('button', { name: 'Save' }).click()
 
@@ -300,9 +305,14 @@ test('invite several people at once, then withdraw an invitation', async () => {
   await dialog
     .getByRole('textbox', { name: 'Emails' })
     .fill('dan@example.com, eve@example.com\nbob@example.com')
-  await dialog.getByRole('radio', { name: /^Viewer/ }).check()
+  await dialog.getByRole('radio', { name: /^Read/ }).check()
+  await dialog.getByText('Advanced', { exact: true }).click()
   await dialog.getByLabel('Clearance', { exact: true }).selectOption({ label: 'Public' })
+  await expect(dialog.getByRole('status', { name: 'What they get' })).toContainText('Atlas')
   await dialog.getByRole('checkbox', { name: 'Atlas' }).click()
+  await expect(dialog.getByRole('status', { name: 'What they get' })).toContainText(
+    /They can read .*Atlas/,
+  )
   await dialog.getByRole('button', { name: 'Create 3 invitations' }).click()
 
   await expect(dialog.getByRole('heading', { name: '2 invitations ready' })).toBeVisible()
@@ -351,8 +361,9 @@ test('change the settings and the members of a project', async () => {
     .click()
   await page
     .getByRole('navigation', { name: 'Sections of Atlas' })
-    .getByRole('link', { name: 'Settings' })
+    .getByRole('button', { name: 'More' })
     .click()
+  await page.getByRole('menuitem', { name: 'Settings' }).click()
   await expect(page).toHaveURL(/\/settings\/w\/acme-corp\/p\/atlas$/)
 
   // Opening a private project shows who gains access before it happens.

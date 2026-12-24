@@ -92,7 +92,8 @@ async function waitSaved(target: Page) {
 
 /** Starts a page from the project home and waits for its title to take the typing. */
 async function newPage() {
-  await page.getByRole('button', { name: 'New page', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Page', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused()
 }
 
@@ -148,8 +149,9 @@ test.afterAll(async () => {
 test('create a page, write in it, and find the text after a reload', async () => {
   await page.goto(projectPath)
   await page.getByRole('button', { name: 'Only Pages Lab', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'No pages yet' })).toBeVisible()
-  await page.getByRole('button', { name: 'New page', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'How do you want to start?' })).toBeVisible()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Page', exact: true }).click()
   await expect(page).toHaveURL(/\/pages\/[0-9a-f-]+$/)
   pageUrl = page.url()
 
@@ -200,7 +202,8 @@ test('Enter moves from the title into a cold editor after its chunk loads', asyn
   })
   try {
     await tab.goto(projectPath)
-    await tab.getByRole('button', { name: 'New page', exact: true }).click()
+    await tab.getByRole('button', { name: 'New', exact: true }).click()
+    await tab.getByRole('menuitem', { name: 'Page', exact: true }).click()
     const title = tab.getByRole('textbox', { name: 'Title' })
     await expect(title).toBeFocused()
     await requested.promise
@@ -247,7 +250,8 @@ test('the title, Enter and the text typed in one go all arrive', async () => {
   })
   try {
     await page.goto(projectPath)
-    await page.getByRole('button', { name: 'New page', exact: true }).click()
+    await page.getByRole('button', { name: 'New', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Page', exact: true }).click()
     await requested.promise
     await page.keyboard.type('Quick notes\nWritten straight')
     await expect(page.locator('textarea:focus')).toHaveValue('Quick notes\nWritten straight')

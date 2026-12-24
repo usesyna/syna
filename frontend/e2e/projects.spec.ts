@@ -72,15 +72,11 @@ test('an admin walks the tabs of a project while its header stays', async () => 
   const bar = tabs(page, 'Sections of Launch')
   await expect(bar.getByRole('link')).toHaveText([
     'Overview',
+    // Four facts wait in it: otherwise it stays under "More".
     /^Review inbox/,
-    'Memories',
     'Files',
-    'Skills',
     'Automations',
     'Sources',
-    'Health',
-    'Graph',
-    'Settings',
   ])
   await expect(bar.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
 
@@ -92,7 +88,12 @@ test('an admin walks the tabs of a project while its header stays', async () => 
     ['Health', 'health'],
     ['Graph', 'graph'],
   ] as const) {
-    await bar.getByRole('link', { name: new RegExp(`^${name}`) }).click()
+    if (['Memories', 'Health', 'Graph'].includes(name)) {
+      await bar.getByRole('button', { name: 'More' }).click()
+      await page.getByRole('menuitem', { name }).click()
+    } else {
+      await bar.getByRole('link', { name: new RegExp(`^${name}`) }).click()
+    }
     await expect(page).toHaveURL(new RegExp(`${base}/${path}$`))
     await expect(bar.getByRole('link', { name: new RegExp(`^${name}`) })).toHaveAttribute(
       'aria-current',
@@ -105,8 +106,9 @@ test('an admin walks the tabs of a project while its header stays', async () => 
   await expect(page).toHaveURL(new RegExp(`${base}/health$`))
   await page.goForward()
   await expect(page).toHaveURL(new RegExp(`${base}/graph$`))
-  // The Settings tab leads to the project in Settings, with the same form as before.
-  await bar.getByRole('link', { name: 'Settings' }).click()
+  // Settings leads to the project in Settings, with the same form as before.
+  await bar.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Settings' }).click()
   await expect(page).toHaveURL(new RegExp(`/settings/w/${WORKSPACE}/p/${launch.slug}$`))
   await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Launch')
 })
@@ -164,6 +166,37 @@ test("a rule created from a project's automations tab belongs to that project", 
   await expect(page.getByText(rule.name, { exact: true })).toHaveCount(0)
 })
 
+test('a project opens on the page its admins choose, and goes in the archive and back', async () => {
+  const base = `/w/${WORKSPACE}/p/${quiet.slug}`
+  const made = await context.request.post(`/api/v1/projects/${quiet.id}/pages`, {
+    data: { title: 'Start here' },
+  })
+  const { id } = (await made.json()) as { id: string }
+  await page.goto(`${base}/pages/${id}`)
+  await page.getByRole('button', { name: 'Page actions' }).click()
+  await page.getByRole('menuitem', { name: 'Use as the project’s home' }).click()
+  await page.goto(base)
+  const bar = tabs(page, 'Sections of Quiet')
+  await expect(bar.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveText('Start here')
+  await bar.getByRole('link', { name: 'Overview' }).click()
+  await expect(page).toHaveURL(new RegExp(`${base}/overview$`))
+  await expect(page.getByRole('heading', { name: 'Everything here' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Project actions' }).click()
+  await page.getByRole('menuitem', { name: 'Archive project' }).click()
+  await expect(page.getByText('“Quiet” is archived')).toBeVisible()
+  await page.goto(`/w/${WORKSPACE}/projects`)
+  const list = page.getByRole('table', { name: 'All projects' })
+  await expect(list.getByRole('link', { name: 'Launch' })).toBeVisible()
+  await expect(list.getByRole('link', { name: 'Quiet' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Archived' }).click()
+  await list.getByRole('link', { name: 'Quiet' }).click()
+  await page.getByRole('button', { name: 'Project actions' }).click()
+  await page.getByRole('menuitem', { name: 'Take out of the archive' }).click()
+  await expect(page.getByText('“Quiet” is back among the projects')).toBeVisible()
+})
+
 test('the old settings addresses lead to the new places', async () => {
   await page.goto(`/w/${WORKSPACE}/settings/projects`)
   await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/projects$`))
@@ -190,11 +223,11 @@ test('a reader sees only the tabs they can use, and the others answer as before'
   await readerPage.goto(`/w/${WORKSPACE}/p/${launch.slug}`)
   await expect(tabs(readerPage, 'Sections of Launch').getByRole('link')).toHaveText([
     'Overview',
-    'Memories',
     'Files',
-    'Skills',
-    'Graph',
   ])
+  await tabs(readerPage, 'Sections of Launch').getByRole('button', { name: 'More' }).click()
+  await expect(readerPage.getByRole('menuitem')).toHaveText(['Memories', 'Skills', 'Graph'])
+  await readerPage.keyboard.press('Escape')
   await expect(tabs(readerPage, 'Sections of all projects')).toHaveCount(0)
   await readerPage.goto(`/w/${WORKSPACE}/p/${launch.slug}/review`)
   await expect(readerPage.getByRole('heading', { name: 'Reviewing is for editors' })).toBeVisible()

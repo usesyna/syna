@@ -327,7 +327,8 @@ test('Sub-pages shows readable chips and creates a child at the row level', asyn
 test('create a database and give it properties of several types', async () => {
   await page.goto(projectPath)
   await page.getByRole('button', { name: `Only ${WORKSPACE_NAME}`, exact: true }).click()
-  await page.getByRole('button', { name: 'New database' }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Database', exact: true }).click()
   const gallery = page.getByRole('dialog', { name: 'New database' })
   await gallery.getByRole('button', { name: 'Empty database', exact: true }).click()
   await gallery.getByRole('button', { name: 'Create empty database' }).click()
@@ -1465,7 +1466,8 @@ test('wrap columns independently and keep variable-height rows aligned while scr
 
 test('create a database from a preset with example rows', async () => {
   await page.goto(projectPath)
-  await page.getByRole('button', { name: 'New database', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Database', exact: true }).click()
   const gallery = page.getByRole('dialog', { name: 'New database' })
   await expect(gallery.getByRole('heading', { name: 'Issue tracker' })).toBeVisible()
   await gallery.getByRole('checkbox', { name: 'Add example rows' }).check()
