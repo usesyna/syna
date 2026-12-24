@@ -74,8 +74,11 @@ export function SyncedSourceChoice({
             value={source?.connection_id ?? ''}
             onChange={(event) => {
               const next = sources.data.find((item) => item.connection_id === event.target.value)
-              const types = Object.keys(next?.item_types ?? {})
-              choose(next, types.length === 1 ? types : [])
+              const types = Object.entries(next?.item_types ?? {})
+              // Types that brought nothing so far do not count, unless there are no others.
+              const filled = types.filter(([, count]) => count > 0)
+              const likely = filled.length ? filled : types
+              choose(next, likely.length === 1 ? likely.map(([type]) => type) : [])
             }}
           >
             <option value="" disabled>

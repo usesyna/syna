@@ -34,7 +34,7 @@ it('takes a source and the items that become rows', async () => {
       connection_id: 'c2',
       connector_key: 'google_drive',
       name: null,
-      item_types: { document: 7 },
+      item_types: { document: 7, comment: 0 },
       level_rank: null,
     },
   ])
@@ -52,7 +52,7 @@ it('takes a source and the items that become rows', async () => {
   })
   await user.click(screen.getByRole('checkbox', { name: /Pull requests/ }))
   expect(onChange).toHaveBeenLastCalledWith(null)
-  // The only kind of a source is chosen with it.
+  // The only kind with items is chosen with its source.
   await user.selectOptions(source, 'Google Drive')
   expect(onChange).toHaveBeenLastCalledWith({
     connection_id: 'c2',
