@@ -923,6 +923,7 @@ function ProjectFiles({ project }: { project: Project }) {
           selected={selected}
           onCheck={check}
           onCheckBatch={checkBatch}
+          stale={stale}
           onTrashBatch={
             canEdit && !filters.trash ? (batch) => whileSame(allOf(batch), requestTrash) : undefined
           }

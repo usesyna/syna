@@ -52,6 +52,8 @@ export interface LedgerProps {
   onCheckBatch: (batch: FileBatch, files: ProjectFile[]) => void
   /** Moves a duplicate upload to the trash, for the people who may. */
   onTrashBatch?: (batch: FileBatch) => void
+  /** The batches of the last filters, still shown while the new ones load. */
+  stale?: boolean
 }
 
 /**
@@ -225,7 +227,9 @@ function Batch({ batch, order, ...props }: LedgerProps & { batch: FileBatch; ord
           )}
         />
       </div>
-      {batch.duplicate_of ? <DuplicateFlag batch={batch} onTrash={props.onTrashBatch} /> : null}
+      {batch.duplicate_of ? (
+        <DuplicateFlag batch={batch} onTrash={props.onTrashBatch} stale={props.stale} />
+      ) : null}
       {open ? (
         <div
           role="group"
@@ -248,9 +252,11 @@ function Batch({ batch, order, ...props }: LedgerProps & { batch: FileBatch; ord
 function DuplicateFlag({
   batch,
   onTrash,
+  stale,
 }: {
   batch: FileBatch
   onTrash?: (batch: FileBatch) => void
+  stale?: boolean
 }) {
   const { t, i18n } = useTranslation('files')
   const earlier = batch.duplicate_of
@@ -285,6 +291,7 @@ function DuplicateFlag({
       {onTrash && movable ? (
         <Button
           size="sm"
+          disabled={stale}
           onClick={() => onTrash(batch)}
           className="text-danger-text hover:not-disabled:text-danger-text max-[820px]:ml-4"
         >
