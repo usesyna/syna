@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
+import { TooltipProvider } from '@/components/ui/Tooltip'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '@/api/hooks'
@@ -41,6 +42,7 @@ const templates: components['schemas']['PageTemplateOut'][] = [
     description: 'Agenda and actions',
     scope: 'built_in',
     level_rank: null,
+    can_manage: false,
     project_id: null,
     preview: '## Agenda',
   },
@@ -49,6 +51,7 @@ const templates: components['schemas']['PageTemplateOut'][] = [
     name: 'Weekly plan',
     description: 'Operations template',
     scope: 'workspace',
+    can_manage: true,
     project_id: 'p2',
     level_rank: 20,
     preview: '## Weekly updates',
@@ -87,7 +90,9 @@ function setup(children: ReactNode) {
   client.setQueryData(['database-presets', workspace.id, 'en'], [preset])
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>{children}</MemoryRouter>
+      <TooltipProvider>
+        <MemoryRouter>{children}</MemoryRouter>
+      </TooltipProvider>
     </QueryClientProvider>,
   )
 }

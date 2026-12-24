@@ -44,6 +44,7 @@ import { canEditIn } from '@/features/pages/roles'
 import { sourcePaths } from '@/features/sources/paths'
 import { cn } from '@/lib/cn'
 import { DatabasePresetPreview } from './DatabasePresetPreview'
+import { ManageTemplate } from './ManageTemplate'
 import { SyncedSourceChoice } from './SyncedSourceChoice'
 import type { SyncedChoice } from './SyncedSourceChoice'
 import type { GalleryKind, GalleryParent } from './galleryContext'
@@ -428,9 +429,18 @@ export function TemplateGallery({
                       </h3>
                       {template.scope === 'built_in' ? (
                         <LanguageSelect language={language} onChange={setLanguage} />
-                      ) : templateLevel ? (
-                        <LevelTag level={templateLevel} />
-                      ) : null}
+                      ) : (
+                        <span className="flex items-center gap-1">
+                          {templateLevel ? <LevelTag level={templateLevel} /> : null}
+                          {template.can_manage ? (
+                            <ManageTemplate
+                              key={template.id}
+                              template={template}
+                              workspaceId={workspace.id}
+                            />
+                          ) : null}
+                        </span>
+                      )}
                     </div>
                     <div className="rounded-md border border-border bg-surface p-4">
                       {template.preview ? (
@@ -444,7 +454,9 @@ export function TemplateGallery({
                       {t(
                         template.scope === 'built_in'
                           ? 'templates.starterHelp'
-                          : 'templates.savedHelp',
+                          : template.project_id
+                            ? 'templates.savedHelp'
+                            : 'templates.savedAnywhere',
                       )}
                     </p>
                   </section>

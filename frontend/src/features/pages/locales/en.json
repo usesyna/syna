@@ -71,7 +71,7 @@
       "it": "Italiano"
     },
     "starterHelp": "A starter with headings and prompts for your own content.",
-    "savedHelp": "Use this template in its original project, at its level or higher.",
+    "savedHelp": "Its page is private, restricted or in a private project, so it can be used only in the project it comes from.",
     "createIn": "Create in",
     "noDestination": "No editable destination",
     "blankPage": "Blank page",
@@ -114,7 +114,16 @@
       "source": "Source",
       "choose": "Choose a source",
       "types": "What becomes a row"
-    }
+    },
+    "savedAnywhere": "Use it in any project where you can write, at its level or above.",
+    "actions": "Actions for {{name}}",
+    "rename": "Rename…",
+    "delete": "Delete…",
+    "renameTitle": "Rename the template",
+    "renameAction": "Save",
+    "deleteTitle": "Delete the template “{{name}}”?",
+    "deleteBody": "It goes for everyone and cannot be restored. The pages made from it stay.",
+    "deleteAction": "Delete template"
   },
   "untitled": "Untitled",
   "create": {

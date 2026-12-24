@@ -71,7 +71,7 @@
       "it": "Italiano"
     },
     "starterHelp": "Titoli e segnaposto da completare con i tuoi contenuti.",
-    "savedHelp": "Usa questo modello nel progetto di origine, al suo livello o a un livello superiore.",
+    "savedHelp": "La sua pagina è privata, riservata o in un progetto privato: si può usare solo nel progetto da cui viene.",
     "createIn": "Crea in",
     "noDestination": "Nessuna destinazione modificabile",
     "blankPage": "Pagina vuota",
@@ -114,7 +114,16 @@
       "source": "Fonte",
       "choose": "Scegli una fonte",
       "types": "Cosa diventa una riga"
-    }
+    },
+    "savedAnywhere": "Usalo in ogni progetto in cui puoi scrivere, al suo livello o a uno superiore.",
+    "actions": "Azioni per {{name}}",
+    "rename": "Rinomina…",
+    "delete": "Elimina…",
+    "renameTitle": "Rinomina il modello",
+    "renameAction": "Salva",
+    "deleteTitle": "Eliminare il modello «{{name}}»?",
+    "deleteBody": "Sparisce per tutti e non si può recuperare. Le pagine create da questo modello restano.",
+    "deleteAction": "Elimina modello"
   },
   "untitled": "Senza titolo",
   "create": {
