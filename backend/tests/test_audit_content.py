@@ -371,6 +371,7 @@ NAMES_NO_CONTENT = {
     "error_code", "exclude_from_memory", "expires_at", "failures", "fields", "file_as",
     "files", "foreign", "format", "from", "from_project_id", "full", "gained", "gained_access",
     "gained_by_role_and_clearance", "host", "identity_provider_id", "images",
+    "item_types",
     "include_automations", "include_content",
     "include_conversations", "include_subpages", "instance_wide", "interval_days", "is_manager",
     "is_private",
