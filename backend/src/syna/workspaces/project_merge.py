@@ -19,7 +19,7 @@ from syna.automations.models import (
 from syna.claude_code.models import ClaudeCodeDatabase, ClaudeCodeInstall, ClaudeCodeReceipt
 from syna.connections.models import Connection, ConnectionScope
 from syna.connections.service import list_connections, move_project_connections
-from syna.databases.models import DatabaseForm, DatabaseView
+from syna.databases.models import DatabaseForm, DatabaseSource, DatabaseView
 from syna.errors import ApiError, raise_on_unique
 from syna.imports.models import Import
 from syna.memory import service as memory
@@ -775,6 +775,12 @@ async def merge_project(
         # Move the mirrors before the structure events refresh them, so none of the facts
         # along for the move lose their evidence.
         items = await memory.move_project_items(session, source.id, target.id)
+        # The connections and what they imported came along: databases go on following them.
+        await session.execute(
+            update(DatabaseSource)
+            .where(DatabaseSource.project_id == source.id)
+            .values(project_id=target.id)
+        )
         # Recheck dependencies after all their inputs and outputs have moved.
         session.info["project_merge"] = True
         try:

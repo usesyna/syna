@@ -82,8 +82,18 @@ def upgrade() -> None:
             "database_id", "item_id", name=op.f("uq_database_source_rows_database_id_item_id")
         ),
     )
+    op.create_index(op.f("ix_database_source_rows_item_id"), "database_source_rows", ["item_id"])
 
 
 def downgrade() -> None:
+    # Without its source a column could never be written again.
+    op.execute(
+        """
+        UPDATE databases SET schema_version = schema_version + 1, properties = (
+            SELECT jsonb_agg(item - 'synced' ORDER BY place)
+            FROM jsonb_array_elements(properties) WITH ORDINALITY AS listed(item, place))
+        WHERE id IN (SELECT id FROM database_sources)
+        """
+    )
     op.drop_table("database_source_rows")
     op.drop_table("database_sources")

@@ -6,16 +6,19 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import events
 from syna.connections import tasks as connection_tasks
 from syna.connections.models import Connection, ConnectionScope, ConnectionState
 from syna.databases import synced
+from syna.databases.models import DatabaseRow
 from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.content import Author, SourceItem
 from syna.memory.models import MemoryItem
+from syna.pages.models import Page
 
 from .conftest import Actor, Api, World
 from .database_support import (
@@ -393,3 +396,161 @@ async def test_a_plain_database_follows_nothing(world: World) -> None:
     database = await create_database(world.editor, world.general)
     assert database["source"] is None
     assert not any(prop["synced"] for prop in database["properties"])
+
+
+async def _raise_item(number: int, level: int) -> None:
+    async with SessionLocal() as session:
+        item = await session.scalar(
+            select(MemoryItem).where(MemoryItem.external_id == f"acme/app#{number}")
+        )
+        await events.emit(
+            session,
+            "memory_item.raise_level",
+            workspace_id=None,
+            target_type="memory_item",
+            target_id=item.id,
+        )
+        await session.execute(
+            update(MemoryItem).where(MemoryItem.id == item.id).values(level_rank=level)
+        )
+        await session.commit()
+
+
+async def _trashed_rows(db: AsyncSession, database: dict) -> list[Page]:
+    return list(
+        await db.scalars(
+            select(Page)
+            .where(Page.parent_id == uuid.UUID(database["id"]), Page.trashed_at.is_not(None))
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+async def test_an_item_raised_leaves_nothing_to_read(db: AsyncSession, world: World) -> None:
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    await _import(db, world, connection, 2, "Merger", labels=["bug", "project-x"])
+    database = await _follow(world.editor, world, connection)
+    notes = await add_property(world.editor, database, "Notes", "text")
+    rows = (await run_query(world.editor, database))["rows"]
+    [row] = [row for row in rows if row["title"] == "Merger"]
+    await update_row(world.editor, row, {notes["id"]: "Mine"})
+    # Who set it up is gone: what must go goes all the same.
+    gone = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.editor.id}")
+    assert gone.status_code in (200, 204), gone.text
+    await _raise_item(2, 20)
+    await run_jobs()
+    assert await titles(world.owner, database) == ["Fix the pump"]
+    [page] = await _trashed_rows(db, database)
+    assert page.title == ""
+    values = await db.scalar(select(DatabaseRow.values).where(DatabaseRow.id == page.id))
+    assert values == {notes["id"]: "Mine"}
+    labels = _prop(await _get(world.owner, database), "Labels")["config"]["options"]
+    assert [option["name"] for option in labels] == ["bug"]
+    # It cannot be brought back by hand, by any way.
+    for path in (f"/database-rows/{page.id}/restore", f"/pages/{page.id}/restore"):
+        back = await world.owner.client.post(path)
+        assert back.status_code == 409, back.text
+
+
+async def test_a_row_comes_back_whole_with_its_item(db: AsyncSession, world: World) -> None:
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    database = await _follow(world.editor, world, connection)
+    [row] = (await run_query(world.editor, database))["rows"]
+    await _raise_item(1, 20)
+    await run_jobs()
+    assert await titles(world.editor, database) == []
+    await _raise_item(1, 0)
+    await run_jobs()
+    await _sync(database)
+    [back] = (await run_query(world.editor, database))["rows"]
+    assert (back["id"], back["title"]) == (row["id"], "Fix the pump")
+    labels = _prop(await _get(world.editor, database), "Labels")
+    assert back["values"][labels["id"]] == [option_id(labels, "bug")]
+
+
+async def test_stopping_takes_away_first_what_its_readers_may_not_read(
+    db: AsyncSession, world: World
+) -> None:
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    await _import(db, world, connection, 2, "Merger")
+    database = await _follow(world.editor, world, connection)
+    await db.execute(
+        update(MemoryItem).where(MemoryItem.external_id == "acme/app#2").values(level_rank=20)
+    )
+    await db.commit()
+    stopped = await world.editor.client.delete(f"/databases/{database['id']}/source")
+    assert stopped.status_code == 200, stopped.text
+    assert await titles(world.editor, database) == ["Fix the pump"]
+    assert [page.title for page in await _trashed_rows(db, database)] == [""]
+
+
+async def test_a_synced_database_stays_in_its_project(db: AsyncSession, world: World) -> None:
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    parent = await world.owner.client.post(
+        f"/projects/{world.general}/pages", json={"title": "Parent"}
+    )
+    database = await _follow(world.owner, world, connection, parent_id=parent.json()["id"])
+    for moved in (database["id"], parent.json()["id"]):
+        response = await world.owner.client.post(
+            f"/pages/{moved}/move",
+            json={"project_id": world.secret, "parent_id": None, "confirm_widening": True},
+        )
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "database.synced_move"
+    assert (await _get(world.owner, database))["project_id"] == world.general
+
+
+async def test_the_rows_stay_when_the_source_is_removed(db: AsyncSession, world: World) -> None:
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    database = await _follow(world.editor, world, connection)
+    await db.execute(delete(Connection).where(Connection.id == uuid.UUID(connection)))
+    await db.commit()
+    await _sync(database)
+    assert await titles(world.editor, database) == ["Fix the pump"]
+    assert (await _get(world.editor, database))["source"]["problem"] == "removed"
+
+
+async def test_many_items_come_in_order_and_the_latest_stay(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(synced, "BATCH", 2)
+    monkeypatch.setattr(synced, "MAX_ROWS", 5)
+    monkeypatch.setattr(synced, "MAX_OPTIONS", 3)
+    connection = await _connection(db, world)
+    for number in range(1, 8):
+        await _import(
+            db,
+            world,
+            connection,
+            number,
+            f"Issue {number}",
+            labels=[f"label-{number}"],
+            updated_at=NOW + timedelta(hours=number),
+        )
+    database = await _follow(world.editor, world, connection)
+    assert await titles(world.editor, database) == [f"Issue {number}" for number in range(3, 8)]
+    assert database["source"]["full"] is True
+    await _import(db, world, connection, 8, "Issue 8", updated_at=NOW + timedelta(hours=8))
+    await _sync(database)
+    assert await titles(world.editor, database) == [f"Issue {number}" for number in range(4, 9)]
+
+
+async def test_a_merge_of_projects_takes_the_source_along(db: AsyncSession, world: World) -> None:
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    database = await _follow(world.owner, world, connection)
+    workspace = await world.owner.client.get(f"/projects/{world.general}")
+    merged = await world.owner.client.post(
+        f"/projects/{world.general}/merge-into",
+        json={"target_project_id": world.secret, "confirm_name": workspace.json()["name"]},
+    )
+    assert merged.status_code == 200, merged.text
+    await _sync(database)
+    now = await _get(world.owner, database)
+    assert (now["project_id"], now["source"]["problem"]) == (world.secret, None)
+    assert await titles(world.owner, database) == ["Fix the pump"]

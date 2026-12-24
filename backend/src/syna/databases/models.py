@@ -150,7 +150,7 @@ class DatabaseSourceRow(Base):
         ForeignKey("database_sources.id", ondelete="CASCADE")
     )
     # No foreign key: once the item is purged, its row still has to go.
-    item_id: Mapped[uuid.UUID] = mapped_column()
+    item_id: Mapped[uuid.UUID] = mapped_column(index=True)
     # The state of the item the row was last written from.
     item_seq: Mapped[int | None] = mapped_column(BigInteger)
     # In the trash because its item went away: back when the item is.
