@@ -58,7 +58,8 @@ it('waits for a stopped first reply before allowing a follow-up in its conversat
   await waitFor(() => expect(onResult).toHaveBeenCalledWith(saved, expect.anything(), request))
   expect(fetch).toHaveBeenCalledTimes(2)
   expect(fetch).toHaveBeenLastCalledWith('c1', expect.any(AbortSignal))
-  expect(result.current.live).toBeNull()
+  // The result is handed over in the same tick, but drawn after it.
+  await waitFor(() => expect(result.current.live).toBeNull())
   expect(result.current.busy).toBe(false)
   expect(onRestore).not.toHaveBeenCalled()
 })
