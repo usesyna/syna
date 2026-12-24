@@ -163,6 +163,7 @@ test('a tool dragged onto another takes its place', async () => {
   const save = saved(page)
   const inbox = tools(page).filter({ hasText: 'Inbox' })
   const home = tools(page).filter({ hasText: 'Home' })
+  await expect(inbox).toHaveAttribute('draggable', 'true')
   await inbox.dragTo(home, { targetPosition: { x: 20, y: 2 } })
   await expect.poll(async () => (await toolNames(page))[0]).toBe('Inbox')
   await save

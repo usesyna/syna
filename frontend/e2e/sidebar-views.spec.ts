@@ -87,6 +87,7 @@ test('Saved dragged above Threads stays there, after a reload and on another dev
   // Nothing is scheduled: no Scheduled row.
   await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved'])
   const save = saved(page)
+  await expect(viewRows(page).last()).toHaveAttribute('draggable', 'true')
   await viewRows(page)
     .filter({ hasText: 'Saved' })
     .dragTo(viewRows(page).filter({ hasText: 'Threads' }), { targetPosition: { x: 20, y: 2 } })
@@ -176,6 +177,7 @@ test('a view hidden from a right click comes back with the reset, in the usual o
   // Saved first again, then Threads hidden. Each change is saved before the next: the move
   // is sent a moment after it is made, and its answer must not pass for the hide's.
   const moved = saved(page)
+  await expect(viewRows(page).last()).toHaveAttribute('draggable', 'true')
   await viewRows(page)
     .filter({ hasText: 'Saved' })
     .dragTo(viewRows(page).filter({ hasText: 'Threads' }), { targetPosition: { x: 20, y: 2 } })
