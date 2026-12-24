@@ -178,14 +178,17 @@ test('a project opens on the page its admins choose, and goes in the archive and
   await page.goto(base)
   const bar = tabs(page, 'Sections of Quiet')
   await expect(bar.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveText('Start here')
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Start here')
   await bar.getByRole('link', { name: 'Overview' }).click()
   await expect(page).toHaveURL(new RegExp(`${base}/overview$`))
   await expect(page.getByRole('heading', { name: 'Everything here' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Project actions' }).click()
   await page.getByRole('menuitem', { name: 'Archive project' }).click()
-  await expect(page.getByText('“Quiet” is archived')).toBeVisible()
+  await expect(page.getByText('“Quiet” is archived', { exact: true })).toBeVisible()
+  const sidebar = page.getByRole('complementary', { name: 'Workspace' })
+  await expect(sidebar.getByRole('link', { name: 'Launch', exact: true })).toBeVisible()
+  await expect(sidebar.getByRole('link', { name: 'Quiet', exact: true })).toHaveCount(0)
   await page.goto(`/w/${WORKSPACE}/projects`)
   const list = page.getByRole('table', { name: 'All projects' })
   await expect(list.getByRole('link', { name: 'Launch' })).toBeVisible()
@@ -194,7 +197,7 @@ test('a project opens on the page its admins choose, and goes in the archive and
   await list.getByRole('link', { name: 'Quiet' }).click()
   await page.getByRole('button', { name: 'Project actions' }).click()
   await page.getByRole('menuitem', { name: 'Take out of the archive' }).click()
-  await expect(page.getByText('“Quiet” is back among the projects')).toBeVisible()
+  await expect(page.getByText('“Quiet” is back among the projects', { exact: true })).toBeVisible()
 })
 
 test('the old settings addresses lead to the new places', async () => {

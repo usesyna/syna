@@ -144,13 +144,7 @@ test('a reader sees neither the tab nor the mark', async ({ browser }) => {
   const own = await signedIn(browser, reader)
   const readerPage = await own.newPage()
   await readerPage.goto(`/w/${WORKSPACE}/p/${support.slug}`)
-  await expect(projectTabs(readerPage).getByRole('link')).toHaveText([
-    'Overview',
-    'Memories',
-    'Files',
-    'Skills',
-    'Graph',
-  ])
+  await expect(projectTabs(readerPage).getByRole('link')).toHaveText(['Overview', 'Files'])
   await expect(
     sidebarOf(readerPage).getByRole('link', { name: /a source needs attention/ }),
   ).toHaveCount(0)

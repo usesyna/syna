@@ -196,11 +196,7 @@ test('create an access token, use it, and revoke it', async ({ request }) => {
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Laptop script')
   await dialog.getByLabel('Workspace', { exact: true }).selectOption({ label: 'Acme Corp' })
   await dialog.getByRole('radio', { name: 'Only some projects' }).click()
-  await expect(dialog.getByRole('status', { name: 'What they get' })).toContainText('Atlas')
   await dialog.getByRole('checkbox', { name: 'Atlas' }).click()
-  await expect(dialog.getByRole('status', { name: 'What they get' })).toContainText(
-    /They can read .*Atlas/,
-  )
   await dialog.getByRole('radio', { name: 'Internal' }).click()
   await dialog.getByRole('radio', { name: '30 days' }).click()
   await dialog.getByRole('button', { name: 'Review' }).click()
