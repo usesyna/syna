@@ -450,7 +450,7 @@ function ReviewBody({ review }: { review: SkillReview }) {
   )
 }
 
-const BLOCKERS = ['not_open', 'not_admin', 'browser_session_required', 'unseen_files']
+const BLOCKERS = ['not_open', 'not_admin', 'browser_session_required']
 
 /** The blocker said to the reviewer: the first of them in this order. */
 function blockerOf(review: SkillReview): string | null {
@@ -465,9 +465,6 @@ function blockerText(review: SkillReview, t: ReturnType<typeof useTranslation<'s
       return t('review.blockers.not_admin')
     case 'browser_session_required':
       return t('review.blockers.browser_session_required')
-    case 'unseen_files':
-      // A count: the paths are in the list of files, and the bar stays short over the diff.
-      return t('review.blockers.unseen_count', { count: review.unseen.length })
     default:
       return null
   }
@@ -504,8 +501,8 @@ function ScriptCallout({ scripts }: { scripts: SkillReviewFile[] }) {
 }
 
 /**
- * The decision, pinned at the bottom of the review: how many files are read, why approving
- * is not possible yet, and the buttons with their keys.
+ * The decision, pinned at the bottom of the review: how many files are read once one is, why
+ * approving is not possible, and the buttons with their keys.
  */
 function DecisionBar({
   review,
@@ -545,7 +542,7 @@ function DecisionBar({
           {t('review.decision')}
         </h3>
         <div className="grid min-w-0 flex-1 basis-64 gap-1 text-sm max-md:basis-full">
-          <p className="flex items-center gap-2 text-fg-muted">
+          <p className={cn('flex items-center gap-2 text-fg-muted', !seenCount && 'hidden')}>
             <span aria-hidden className="h-1 w-16 shrink-0 overflow-hidden rounded-full bg-muted">
               <span
                 className="block h-full bg-secondary transition-[width]"

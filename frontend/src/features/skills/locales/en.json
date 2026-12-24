@@ -271,7 +271,7 @@
     "scriptsLabel": "Scripts in this version",
     "scriptsTitle_one": "This version changes a script",
     "scriptsTitle_other": "This version changes {{count}} scripts",
-    "scriptsBody": "Once approved, they reach the computers of the people who use this skill, through Claude Code and other clients with the skills extension or through the sync client, and agents run them there without another check. Clients that receive the skill as a prompt get only the instructions. Read them line by line and mark them as read.",
+    "scriptsBody": "Once approved, they reach the computers of the people who use this skill, through Claude Code and other clients with the skills extension or through the sync client, and agents run them there without another check. Clients that receive the skill as a prompt get only the instructions. Read them before approving, unless you know them already.",
     "scriptsNetwork": "Opens network connections, by its text: {{files}}.",
     "scriptsPrograms": "Runs other programs, by its text: {{files}}.",
     "files": "Changed files",
@@ -300,9 +300,7 @@
     "blockers": {
       "not_open": "This proposal is no longer open.",
       "not_admin": "Only an admin of the project approves.",
-      "browser_session_required": "Approving needs a signed-in browser, not an access token.",
-      "unseen_count_one": "Mark every changed file as read first: one is still to read, in the list of files.",
-      "unseen_count_other": "Mark every changed file as read first: {{count}} are still to read, in the list of files."
+      "browser_session_required": "Approving needs a signed-in browser, not an access token."
     },
     "approved": "v{{number}} approved and published",
     "approvedBody": "Clients with the skills extension and those that use it as a prompt get it at their next request, the sync client at its next sync. A zip on Claude.ai stays as it is until it is uploaded again.",
@@ -493,7 +491,6 @@
   "errors": {
     "skill_draft_conflict": "Someone else saved this draft in the meantime.",
     "skill_content_changed": "The proposal changed since you opened it. Read it again.",
-    "skill_unseen_files": "Mark every changed file as read before approving.",
     "skill_no_changes": "Nothing changed since the last proposal or the published version.",
     "skill_invalid": "The draft has problems to fix before it can be proposed.",
     "skill_limit_reached": "This project already has 100 skills, the most it can hold.",
@@ -513,5 +510,19 @@
     "skill_proposal_open": "Withdraw or decide the open proposal first.",
     "skill_line_out_of_range": "That line is not in the file any more.",
     "auth_session_required": "This needs a signed-in browser, not an access token."
+  },
+  "approveAll": {
+    "action_one": "Approve {{count}}",
+    "action_other": "Approve together ({{count}})",
+    "title": "Approve skills together",
+    "lead": "Whoever uses them receives them from the next sync. Untick the ones you want to leave for later.",
+    "read": "Read it",
+    "approved": "Approved",
+    "scripts": "Scripts run on the computers of whoever uses the skill: open the ones you do not know.",
+    "cancel": "Cancel",
+    "confirm_one": "Approve {{count}} skill",
+    "confirm_other": "Approve {{count}} skills",
+    "done_one": "{{count}} skill approved",
+    "done_other": "{{count}} skills approved"
   }
 }

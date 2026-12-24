@@ -271,7 +271,7 @@
     "scriptsLabel": "Script in questa versione",
     "scriptsTitle_one": "Questa versione cambia uno script",
     "scriptsTitle_other": "Questa versione cambia {{count}} script",
-    "scriptsBody": "Dopo l’approvazione arrivano sui computer di chi usa questa skill, tramite Claude Code e gli altri client con l’estensione per le skill o tramite il client di sincronizzazione, e lì gli agenti li eseguono senza altri controlli. I client che ricevono la skill come prompt hanno solo le istruzioni. Leggili riga per riga e segnali come letti.",
+    "scriptsBody": "Dopo l’approvazione arrivano sui computer di chi usa questa skill, tramite Claude Code e gli altri client con l’estensione per le skill o tramite il client di sincronizzazione, e lì gli agenti li eseguono senza altri controlli. I client che ricevono la skill come prompt hanno solo le istruzioni. Leggili prima di approvare, se non li conosci.",
     "scriptsNetwork": "Apre connessioni di rete, a leggerne il testo: {{files}}.",
     "scriptsPrograms": "Avvia altri programmi, a leggerne il testo: {{files}}.",
     "files": "File cambiati",
@@ -300,9 +300,7 @@
     "blockers": {
       "not_open": "Questa proposta non è più aperta.",
       "not_admin": "Approva solo un amministratore del progetto.",
-      "browser_session_required": "Per approvare serve un browser con l’accesso fatto, non un token.",
-      "unseen_count_one": "Prima segna come letto ogni file cambiato: ne manca uno, nell’elenco dei file.",
-      "unseen_count_other": "Prima segna come letto ogni file cambiato: ne mancano {{count}}, nell’elenco dei file."
+      "browser_session_required": "Per approvare serve un browser con l’accesso fatto, non un token."
     },
     "approved": "v{{number}} approvata e pubblicata",
     "approvedBody": "I client con l’estensione per le skill e quelli che la usano come prompt la ricevono alla prossima richiesta, il client di sincronizzazione alla prossima sincronizzazione. Uno ZIP su Claude.ai resta com’è finché non lo si carica di nuovo.",
@@ -493,7 +491,6 @@
   "errors": {
     "skill_draft_conflict": "Qualcun altro ha salvato questa bozza nel frattempo.",
     "skill_content_changed": "La proposta è cambiata da quando l’hai aperta. Rileggila.",
-    "skill_unseen_files": "Segna come letto ogni file cambiato prima di approvare.",
     "skill_no_changes": "Non è cambiato niente rispetto all’ultima proposta o alla versione pubblicata.",
     "skill_invalid": "La bozza ha dei problemi da sistemare prima dell’invio.",
     "skill_limit_reached": "Questo progetto ha già 100 skill, il massimo.",
@@ -513,5 +510,19 @@
     "skill_proposal_open": "Prima ritira o decidi la proposta aperta.",
     "skill_line_out_of_range": "Quella riga non c’è più nel file.",
     "auth_session_required": "Serve un browser con l’accesso fatto, non un token."
+  },
+  "approveAll": {
+    "action_one": "Approva {{count}}",
+    "action_other": "Approva insieme ({{count}})",
+    "title": "Approva più skill insieme",
+    "lead": "Chi le usa le riceve dalla prossima sincronizzazione. Togli la spunta a quelle che vuoi lasciare per dopo.",
+    "read": "Leggila",
+    "approved": "Approvata",
+    "scripts": "Gli script vengono eseguiti sui computer di chi usa la skill: apri quelle che non conosci.",
+    "cancel": "Annulla",
+    "confirm_one": "Approva {{count}} skill",
+    "confirm_other": "Approva {{count}} skill",
+    "done_one": "{{count}} skill approvata",
+    "done_other": "{{count}} skill approvate"
   }
 }

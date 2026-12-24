@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { ProjectRefusal } from '@/features/projects/scope'
-import { project, proposal, renderAt, stubApi, summary } from './fixtures'
+import { project, proposal, renderAt, review, stubApi, summary } from './fixtures'
 import { SkillsPage } from './SkillsPage'
 
 vi.mock('@/api/hooks', async (original) => ({
@@ -148,5 +148,36 @@ describe('the skills of a project', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create draft' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/w/lume/p/ops/skills/new'))
     expect(sent('POST', listPath)).toEqual([{ name: 'Release notes' }])
+  })
+})
+
+describe('approving skills together', () => {
+  it('approves the ones left ticked, without marking any file as read', async () => {
+    const waiting = (id: string, name: string, version: string) =>
+      summary({ id, name, open_proposal: proposal({ id: version, content_hash: version }) })
+    const read = (version: string) =>
+      review({
+        version: { ...review().version, id: version, content_hash: version },
+        can_approve: true,
+        blockers: [],
+      })
+    const api = stubApi({
+      [`GET ${listPath}`]: [waiting('s1', 'Links', 'v1'), waiting('s2', 'Invoices', 'v2')],
+      'GET /api/v1/skill-versions/v1/review': read('v1'),
+      'GET /api/v1/skill-versions/v2/review': read('v2'),
+      'POST /api/v1/skill-versions/v1/approve': read('v1').version,
+      'POST /api/v1/skill-versions/v2/approve': read('v2').version,
+    })
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve together (2)' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Approve skills together' }))
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Invoices' }))
+    fireEvent.click(await dialog.findByRole('button', { name: 'Approve 1 skill' }))
+    await waitFor(() =>
+      expect(api.sent('POST', '/api/v1/skill-versions/v1/approve')).toEqual([
+        { content_hash: 'v1', note: '' },
+      ]),
+    )
+    expect(api.sent('POST', '/api/v1/skill-versions/v2/approve')).toEqual([])
   })
 })

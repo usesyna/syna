@@ -1,8 +1,9 @@
 import { BookText, Copy, Ellipsis, FileArchive, Plug, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
-import { useLevels, useProjects } from '@/api/hooks'
+import { isAdminRole, useLevels, useProjects } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { MoveAudience } from '@/components/AudienceGain'
 import { FormAlert } from '@/components/FormAlert'
@@ -37,6 +38,7 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useToast } from '@/lib/toast'
 import type { SkillSummary } from './api'
 import { useCreateSkill, useDuplicateSkill, useSkills, useTrashSkill } from './api'
+import { ApproveSkills } from './ApproveSkills'
 import { ImportZipDialog } from './ImportZipDialog'
 import { ProjectSkillsRefused, refused, StateMark, useProgress, useSkillError } from './parts'
 import { skillPaths } from './paths'
@@ -95,6 +97,14 @@ export function SkillsPage() {
         <SkillsHeader
           workspace={workspace}
           project={project}
+          approve={
+            isAdminRole(project.role) ? (
+              <ApproveSkills
+                skills={all}
+                href={(id) => skillPaths.review(workspace.slug, project.slug, id)}
+              />
+            ) : null
+          }
           onCreate={editor ? () => setCreating(true) : undefined}
           onImport={editor && !empty ? () => setImporting(true) : undefined}
         />
@@ -185,11 +195,13 @@ export function SkillsPage() {
 function SkillsHeader({
   workspace,
   project,
+  approve,
   onCreate,
   onImport,
 }: {
   workspace: Workspace
   project: Project
+  approve: ReactNode
   onCreate?: () => void
   onImport?: () => void
 }) {
@@ -221,6 +233,7 @@ function SkillsHeader({
             {t('list.useInAgents')}
           </Link>
         </Button>
+        {approve}
         {onImport ? (
           <Button onClick={onImport}>
             <FileArchive aria-hidden />

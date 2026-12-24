@@ -17,18 +17,10 @@ as for a skill that does not exist.
 
 States of a version: in review, changes requested, approved or withdrawn; the
 draft is the working copy. A version is approved by an admin of the project, its
-authors included, at a browser, for the exact content hash shown, once every
-changed file is marked as seen; what clients receive is the last approved
-version, unless it is suspended, as long as its stored content still has the
-approved hash. A rollback is a new version that needs an approval; a suspension
-needs none, since removing runs nothing.
-
-Events (``syna.events``), all about the target ``skill``: ``skill.create``,
-``skill.duplicate``, ``skill.propose``, ``skill.revise``, ``skill.rollback``,
-``skill.approve``, ``skill.request_changes``, ``skill.withdraw``,
-``skill.suspend``, ``skill.comment``, ``skill.trash``, ``skill.restore``,
-``skill.purge`` and ``skill.change_draft`` (not audited). Names, notes and
-comments travel in the payload, never in the audit metadata.
+authors included, at a browser, for the exact content hash shown; what clients
+receive is the last approved version, unless it is suspended, as long as its stored
+content still has the approved hash. A rollback is a new version that needs an
+approval; a suspension needs none, since removing runs nothing.
 """
 
 CAPABILITIES = ("skills",)

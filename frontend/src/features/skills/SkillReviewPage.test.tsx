@@ -154,24 +154,9 @@ describe('the review of a skill version', () => {
     )
   })
 
-  it('keeps approval until every changed file is read, then approves the exact content', async () => {
+  it('approves the exact content at once, with files still unread', async () => {
     const { sent } = show()
-    const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
-    expect(approve).toHaveAttribute('aria-disabled', 'true')
-    fireEvent.click(approve)
-    expect(
-      screen.getByText(
-        'Mark every changed file as read first: one is still to read, in the list of files.',
-      ),
-    ).toHaveClass('text-danger-text')
-    expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
-
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Read' }))
-    await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
-    expect(sent('PUT', '/api/v1/skill-versions/v5/seen')).toEqual([
-      { path: 'scripts/check_links.py', sha256: 'e'.repeat(64), old_sha256: null, seen: true },
-    ])
-    fireEvent.click(approve)
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve and publish v5' }))
     const dialog = await screen.findByRole('dialog', { name: 'Approve and publish v5?' })
     expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
     fireEvent.change(within(dialog).getByLabelText(/Note for the authors/), {
@@ -181,6 +166,27 @@ describe('the review of a skill version', () => {
     await waitFor(() =>
       expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([
         { content_hash: 'a'.repeat(64), note: 'Thanks, the timeout helps.' },
+      ]),
+    )
+  })
+
+  it('says why whoever is not an admin cannot approve', async () => {
+    const { sent } = show(review({ can_approve: false, blockers: ['not_admin'] }))
+    const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
+    expect(approve).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(approve)
+    expect(screen.getByText('Only an admin of the project approves.')).toHaveClass(
+      'text-danger-text',
+    )
+    expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
+  })
+
+  it('marks a file as read, for who goes through them', async () => {
+    const { sent } = show()
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Read' }))
+    await waitFor(() =>
+      expect(sent('PUT', '/api/v1/skill-versions/v5/seen')).toEqual([
+        { path: 'scripts/check_links.py', sha256: 'e'.repeat(64), old_sha256: null, seen: true },
       ]),
     )
   })
@@ -242,19 +248,9 @@ describe('the review of a skill version', () => {
     expect(screen.queryByRole('textbox', { name: /Note for the authors/ })).not.toBeInTheDocument()
   })
 
-  it('opens the approval with Alt and A only once every changed file is read', async () => {
+  it('opens the approval with Alt and A', async () => {
     const { sent } = show()
-    const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
-    fireEvent.keyDown(document.body, { key: 'å', code: 'KeyA', altKey: true })
-    expect(
-      screen.getByText(
-        'Mark every changed file as read first: one is still to read, in the list of files.',
-      ),
-    ).toHaveClass('text-danger-text')
-    expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
-
-    fireEvent.keyDown(document.body, { key: 'v' })
-    await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+    await screen.findByRole('button', { name: 'Approve and publish v5' })
     fireEvent.keyDown(document.body, { key: 'å', code: 'KeyA', altKey: true })
     // A key alone never publishes: it opens the approval, in its note.
     const dialog = await screen.findByRole('dialog', { name: 'Approve and publish v5?' })
@@ -423,11 +419,6 @@ describe('the review of a skill version', () => {
       }),
     )
     const decision = await screen.findByRole('region', { name: 'Your decision' })
-    expect(
-      within(decision).getByText(
-        'Mark every changed file as read first: 12 are still to read, in the list of files.',
-      ),
-    ).toBeInTheDocument()
     expect(within(decision).queryByText(/references\/part-0\.md/)).not.toBeInTheDocument()
     const list = screen.getByRole('navigation', { name: 'Changed files' }).querySelector('ul')
     expect(list).toHaveClass('max-md:overflow-y-auto')

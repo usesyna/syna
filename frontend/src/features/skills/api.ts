@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
@@ -212,17 +212,19 @@ export function useSkillDiff(
   })
 }
 
-export function useSkillReview(versionId: string | undefined) {
-  return useQuery({
-    queryKey: skillKeys.review(versionId ?? ''),
+export const skillReviewQuery = (versionId: string) =>
+  queryOptions({
+    queryKey: skillKeys.review(versionId),
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/skill-versions/{version_id}/review', {
-          params: { path: { version_id: versionId! } },
+          params: { path: { version_id: versionId } },
         }),
       ),
-    enabled: Boolean(versionId),
   })
+
+export function useSkillReview(versionId: string | undefined) {
+  return useQuery({ ...skillReviewQuery(versionId ?? ''), enabled: Boolean(versionId) })
 }
 
 export function useMarkSeen(versionId: string) {

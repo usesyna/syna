@@ -392,8 +392,8 @@ async def mark_skill_file_seen(
 ) -> SkillReview:
     """Mark a changed file as seen, for the content it has now (``sha256``) and the content
     it is compared with (``old_sha256``), or unmark it. A later revision that changes the file
-    voids the mark. At a browser only (403 ``auth.session_required``): a mark counts toward
-    an approval."""
+    voids the mark. At a browser only (403 ``auth.session_required``). It keeps
+    track of what was read: an approval does not need it."""
     found, version = await service.mark_seen(
         session,
         principal,
@@ -447,8 +447,7 @@ async def approve_skill_version(
 
     Only an admin of the project, its authors included, at a browser (403
     ``auth.session_required``), for the exact
-    ``content_hash`` shown (409 ``skill.content_changed``) and once every changed file
-    is marked as seen (409 ``skill.unseen_files`` with ``params.paths``).
+    ``content_hash`` shown (409 ``skill.content_changed``).
     """
     await service.approve(session, principal, version_id, payload.content_hash, payload.note)
     await session.commit()

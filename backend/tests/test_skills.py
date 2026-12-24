@@ -430,17 +430,15 @@ async def test_four_eyes_approval_bound_to_the_seen_content(api: Api, world: Wor
     assert mine["is_author"] is True
     assert (await approve(world.editor, version)).status_code == 403
 
-    # The admin must see every changed file, scripts first.
+    # The admin sees the changed files, scripts first, and may approve them all at once.
     theirs = await review(world.admin, version)
     assert [file["path"] for file in theirs["files"]] == ["scripts/check.py", "SKILL.md"]
-    assert theirs["blockers"] == ["unseen_files"]
+    assert (theirs["blockers"], theirs["can_approve"]) == ([], True)
+    assert theirs["unseen"] == ["scripts/check.py", "SKILL.md"]
     assert {person["user_id"] for person in theirs["eligible_reviewers"]} == {
         str(world.owner.id),
         str(world.admin.id),
     }
-    unseen = await approve(world.admin, version)
-    assert (unseen.status_code, unseen.json()["code"]) == (409, "skill.unseen_files")
-    assert unseen.json()["params"]["paths"] == ["scripts/check.py", "SKILL.md"]
     stale_mark = await world.admin.client.put(
         f"/skill-versions/{version['id']}/seen",
         json={"path": "SKILL.md", "sha256": "0" * 64, "old_sha256": None},
@@ -512,9 +510,6 @@ async def test_a_revision_voids_the_marks_of_what_it_changes(world: World) -> No
     assert (stale.status_code, stale.json()["code"]) == (409, "skill.content_changed")
     after = await review(world.admin, revised)
     assert after["unseen"] == ["scripts/check.py"]
-    unseen = await approve(world.admin, revised)
-    assert unseen.json()["params"]["paths"] == ["scripts/check.py"]
-    await see_all(world.admin, revised)
     assert (await approve(world.admin, revised)).status_code == 200
 
 
@@ -531,14 +526,10 @@ async def test_an_admin_who_wrote_a_version_approves_it_and_an_editor_never_does
     assert refused.status_code in (403, 404)
     seen = await review(world.editor, version)
     assert "not_admin" in seen["blockers"]
-    # An admin among the authors is listed and decides once every file is seen.
+    # An admin among the authors is listed and decides.
     seen = await review(world.admin, version)
     assert str(world.admin.id) in {person["user_id"] for person in seen["eligible_reviewers"]}
     assert "needs_another_admin" not in seen
-    assert set(seen["blockers"]) == {"unseen_files"}
-    early = await approve(world.admin, version)
-    assert (early.status_code, early.json()["code"]) == (409, "skill.unseen_files")
-    seen = await see_all(world.admin, version)
     assert seen["blockers"] == []
     assert seen["can_approve"] is True
     assert (await approve(world.admin, version)).status_code == 200
@@ -650,12 +641,10 @@ async def test_a_proposal_open_when_its_base_is_suspended_is_reviewed_in_full(
             ("SKILL.md", "added", False),
         ]
 
-    # Suspended by an admin: the script it served comes back only once seen again.
+    # Suspended by an admin: the script it served is shown in full again.
     skill, version = await proposed_over_published(world.general, "Suspended")
     assert (await world.owner.client.post(f"/skills/{skill['id']}/suspend")).status_code == 200
     check(await review(world.admin, version))
-    refused = await approve(world.admin, version)
-    assert (refused.status_code, refused.json()["code"]) == (409, "skill.unseen_files")
 
     # Merged into another project: the same.
     source = await api.create_project(world.owner, world.acme, "Studio")
@@ -708,10 +697,6 @@ async def test_a_mark_given_on_the_diff_does_not_count_once_the_base_is_suspende
     )
     assert (late.status_code, late.json()["code"]) == (409, "skill.content_changed")
     assert late.json()["params"] == {"sha256": shown["sha256"], "old_sha256": None}
-    refused = await approve(world.admin, version)
-    assert (refused.status_code, refused.json()["code"]) == (409, "skill.unseen_files")
-    # Seen in full, it is approved.
-    assert (await see_all(world.admin, version))["can_approve"] is True
     assert (await approve(world.admin, version)).status_code == 200
 
 

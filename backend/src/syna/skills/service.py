@@ -7,8 +7,8 @@ answered exactly like one that does not exist.
 
 Review: a version is approved only by an admin of the project, its authors included
 (``SkillVersion.author_ids``: whoever changed the draft since the last proposal, and
-the proposer), at a browser, after marking every changed file as seen, and for the
-exact content hash shown. Removing is immediate (suspend,
+the proposer), at a browser, for the exact content hash shown. Marking the files as
+seen only helps who reads them one by one. Removing is immediate (suspend,
 trash); adding back always goes through an approval (a rollback is a new
 version).
 """
@@ -1909,9 +1909,7 @@ def _at_browser(principal: Principal) -> bool:
     return principal.token_id is None and principal.session_id is not None
 
 
-def _blockers(
-    found: SkillAccess, version: SkillVersion, unseen: list[str], *, decide_only: bool = False
-) -> list[str]:
+def _blockers(found: SkillAccess, version: SkillVersion) -> list[str]:
     blockers = []
     if version.state is not SkillVersionState.IN_REVIEW:
         blockers.append("not_open")
@@ -1919,8 +1917,6 @@ def _blockers(
         blockers.append("not_admin")
     if not _at_browser(found.principal):
         blockers.append("browser_session_required")
-    if unseen and not decide_only:
-        blockers.append("unseen_files")
     return blockers
 
 
@@ -1952,13 +1948,6 @@ async def approve(
             "skill.content_changed",
             "The proposal changed since you opened it",
             content_hash=version.content_hash,
-        )
-    unseen = _unseen(
-        await _changes(session, version), await _marks(session, version.id, principal.user_id)
-    )
-    if unseen:
-        raise _conflict(
-            "skill.unseen_files", "Mark every changed file as seen before approving", paths=unseen
         )
     skill = found.skill
     if version.slug != skill.slug:
@@ -2245,8 +2234,7 @@ async def mark_seen(
     with changes (a suspension compares it with nothing), a mark given on the earlier diff,
     arriving late, is refused. A full file was not seen from its diff.
 
-    Only a person at a browser: a mark counts toward an approval, which an agent acting
-    with their token never gives.
+    Only a person at a browser: a mark says that they read the file.
     """
     found, version = await _open_version(session, principal, version_id, lock=True)
     if not _at_browser(principal):
@@ -2406,7 +2394,7 @@ async def review(session: AsyncSession, found: SkillAccess, version: SkillVersio
     unseen = _unseen(changed, marks)
     eligible = await eligible_reviewers(session, found.skill)
     people = await _people(session, [*_version_people(version), *eligible])
-    blockers = _blockers(found, version, unseen)
+    blockers = _blockers(found, version)
     return SkillReview(
         version=_summary(version, numbers, people, published),
         skill_id=found.skill.id,

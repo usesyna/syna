@@ -767,9 +767,6 @@ async def test_a_version_whose_approver_is_not_recorded_is_reviewed_against_noth
         ("scripts/check.py", "added", False),
         ("SKILL.md", "added", False),
     ]
-    refused = await approve(world.admin, proposal)
-    assert (refused.status_code, refused.json()["code"]) == (409, "skill.unseen_files")
-    await see_all(world.admin, proposal)
     assert (await approve(world.admin, proposal)).status_code == 200
 
     # The same content is brought back, or proposed again, and reviewed in full.

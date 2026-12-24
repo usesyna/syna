@@ -315,7 +315,7 @@ class SkillReview(BaseModel):
     can_approve: bool
     blockers: list[str] = Field(
         description="Why the caller cannot approve now: `not_open`, `not_admin`, "
-        "`browser_session_required`, `unseen_files`."
+        "`browser_session_required`."
     )
     unseen: list[str] = Field(description="Changed files the caller has not marked as seen.")
     is_author: bool = Field(
