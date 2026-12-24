@@ -169,12 +169,17 @@ function EditMemberForm({
   const levels = useLevels(workspace.id)
   const update = useUpdateMember(workspace, member)
   const [role, setRole] = useState<Role>(member.role)
-  const [clearance, setClearance] = useState(member.clearance_rank)
+  const [picked, setClearance] = useState(member.clearance_rank)
 
   // Nobody grants a clearance above their own; a current one above it stays shown.
   const options = (levels.data ?? []).filter(
     (level) => level.rank <= workspace.clearance_rank || level.rank === member.clearance_rank,
   )
+  // An owner reads everything: who stops being one starts from the highest level there is.
+  const clearance =
+    member.role === 'owner' && !options.some((level) => level.rank === picked)
+      ? Math.max(0, ...options.map((level) => level.rank))
+      : picked
   const roles = grantableRoles(workspace.role)
   const access = useAccess(workspace.id)
   const all = access.data?.projects ?? []
