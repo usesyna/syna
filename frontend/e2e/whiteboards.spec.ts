@@ -65,16 +65,19 @@ async function invite(
 }
 
 /** The live elements of the board as this client shows them, back to front. */
-function sceneOf(target: Page): Promise<SceneElement[]> {
-  return target.evaluate(() =>
-    (window.synaWhiteboard?.getSceneElements() ?? []).map((element) => ({
-      id: element.id,
-      type: element.type,
-      x: element.x,
-      y: element.y,
-      isDeleted: element.isDeleted,
-      fileId: 'fileId' in element ? (element.fileId as string | null) : null,
-    })),
+function sceneOf(target: Page, versions = false): Promise<SceneElement[]> {
+  return target.evaluate(
+    (versions) =>
+      (window.synaWhiteboard?.getSceneElements() ?? []).map((element) => ({
+        ...(versions ? { version: element.version } : {}),
+        id: element.id,
+        type: element.type,
+        x: element.x,
+        y: element.y,
+        isDeleted: element.isDeleted,
+        fileId: 'fileId' in element ? (element.fileId as string | null) : null,
+      })),
+    versions,
   )
 }
 
@@ -214,6 +217,13 @@ test('two people draw on the same board and converge', async ({ browser }) => {
   await expect
     .poll(async () => live(await sceneOf(page)).map((element) => element.type))
     .toEqual(['rectangle', 'ellipse'])
+  // Ada also has the last touch of the drawing: it would win over a move made before it.
+  await expect
+    .poll(async () => {
+      const [mine, theirs] = await Promise.all([page, other.page].map((p) => sceneOf(p, true)))
+      return JSON.stringify(mine) === JSON.stringify(theirs)
+    })
+    .toBe(true)
 
   // Ada moves everything: Katherine sees the new positions.
   const before = await sceneOf(page)
