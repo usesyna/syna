@@ -4,6 +4,7 @@ import type { Property, Row, RowDetail } from '../model/types'
 import type { QueryClient } from '@tanstack/react-query'
 import type { Schemas } from '@/api/client'
 import { historyOwnerKey } from '@/lib/historyOwner'
+import { warnUntilSaved } from '@/lib/leaving'
 import type { CellChange, CellSource } from '../model/spreadsheet'
 import { cellValue, sameCellValue, writeValueOf } from '../model/values'
 import { clearRedoOffers } from '../undoOffer'
@@ -216,6 +217,7 @@ export function queueRowWrites(
     for (const id of ids) if (history.rowWrites.get(id) === done) history.rowWrites.delete(id)
   })
   for (const id of ids) history.rowWrites.set(id, done)
+  warnUntilSaved(saving)
   return saving
 }
 

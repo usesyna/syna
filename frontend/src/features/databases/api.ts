@@ -19,6 +19,7 @@ import type {
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { guardHistoryAccount } from '@/lib/historyOwner'
+import { warnUntilSaved } from '@/lib/leaving'
 import type {
   Database,
   DateValue,
@@ -1141,6 +1142,7 @@ export function writeRow(
   const next = previous.then(run, run)
   const tail = next.catch(() => undefined)
   chains.set(rowId, tail)
+  warnUntilSaved(tail)
   void tail.then(() => {
     if (chains.get(rowId) === tail) chains.delete(rowId)
   })
