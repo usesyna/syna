@@ -141,31 +141,29 @@ function Picker({
 
   const pick = (choice: Choice | undefined) => {
     if (!choice || insert.isPending) return
-    insert.mutate(
-      { fileId: file.id, pageId: choice.id },
-      {
-        onSuccess: () => {
-          onClose()
-          toast({
-            title: t('library.insert.done', { title: choice.title || t('library.untitled') }),
-            description: t('library.insert.where'),
-            action: {
-              label: t('library.insert.open'),
-              onClick: () => void navigate(pagePaths.page(workspace.slug, project.slug, choice.id)),
-            },
-          })
-        },
-        onError: (error) => {
-          const message =
-            isApiError(error, 409) && error.code === 'page.not_a_document'
-              ? t('library.insert.notDoc')
-              : isApiError(error, 413)
-                ? t('library.insert.tooLarge')
-                : isApiError(error, 404)
-                  ? t('library.insert.notFound')
-                  : errorMessage(error)
-          toast({ tone: 'error', title: t('library.insert.failed'), description: message })
-        },
+    // The list may close while the file is on its way: the outcome is told all the same.
+    insert.mutateAsync({ fileId: file.id, pageId: choice.id }).then(
+      () => {
+        onClose()
+        toast({
+          title: t('library.insert.done', { title: choice.title || t('library.untitled') }),
+          description: t('library.insert.where'),
+          action: {
+            label: t('library.insert.open'),
+            onClick: () => void navigate(pagePaths.page(workspace.slug, project.slug, choice.id)),
+          },
+        })
+      },
+      (error: unknown) => {
+        const message =
+          isApiError(error, 409) && error.code === 'page.not_a_document'
+            ? t('library.insert.notDoc')
+            : isApiError(error, 413)
+              ? t('library.insert.tooLarge')
+              : isApiError(error, 404)
+                ? t('library.insert.notFound')
+                : errorMessage(error)
+        toast({ tone: 'error', title: t('library.insert.failed'), description: message })
       },
     )
   }

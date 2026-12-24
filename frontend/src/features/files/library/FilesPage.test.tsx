@@ -787,6 +787,20 @@ describe('the files ledger', () => {
     expect(await screen.findByText('Inserted into «QA release 2.4»')).toBeVisible()
   })
 
+  it('says a file was inserted even when the list of pages closed meanwhile', async () => {
+    stubApi()
+    showFiles('/w/acme/p/orders/files/fix-05-again')
+
+    const look = await screen.findByRole('dialog', { name: 'Quick Look: fix-05.zip' })
+    fireEvent.click(within(look).getByRole('button', { name: /Insert into page/ }))
+    const picker = await screen.findByRole('dialog', { name: 'Insert «fix-05.zip» into a page' })
+    fireEvent.click(await within(picker).findByRole('option', { name: /QA release 2.4/ }))
+    fireEvent.keyDown(picker, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: /into a page$/ })).toBeNull()
+
+    expect(await screen.findByText('Inserted into «QA release 2.4»')).toBeVisible()
+  })
+
   it('looks for the page to insert into among the pages of the project only', async () => {
     const requests = stubApi()
     showFiles('/w/acme/p/orders/files/fix-05-again')
