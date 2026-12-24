@@ -131,7 +131,7 @@ async def test_an_agent_creates_reads_changes_and_runs_a_rule(
     [run] = read.data["runs"]
     assert run["status"] == "succeeded"
     assert run["written"] == 1
-    assert "Last runs:" in read.text
+    assert "Last runs (UTC):" in read.text
     stored = await load_rule(rule_id)
     assert stored.envelope is not None
     assert stored.envelope["token_id"] == created_token["id"]
@@ -396,7 +396,9 @@ async def test_no_agent_resumes_a_rule_paused_for_a_revoked_token_nor_anothers_r
             **digest(page),
         )
     rule_id = created.data["automation"]["id"]
-    revoked = await world.owner.client.delete(f"/auth/tokens/{own['id']}")
+    revoked = await world.owner.client.delete(
+        f"/auth/tokens/{own['id']}", params={"stop_automations": True}
+    )
     assert revoked.status_code == 204, revoked.text
     assert (await load_rule(rule_id)).pause_code == "agent_token_revoked"
     answers = []
@@ -410,7 +412,7 @@ async def test_no_agent_resumes_a_rule_paused_for_a_revoked_token_nor_anothers_r
     assert stored.paused_at is not None
     assert stored.owner_id == world.owner.id
     assert stored.envelope["token_id"] == own["id"]
-    assert "remove the limits in Syna" in stored.pause_reason
+    assert "resume it in Syna" in stored.pause_reason
 
     # Paused for another reason, a rule resumes from its owner's agent only.
     async with SessionLocal() as session:
@@ -592,39 +594,59 @@ async def deliveries_of(webhook_id: str) -> list[AutomationWebhookDelivery]:
 # --- Tokens, people and the limits ------------------------------------------------------
 
 
-async def test_revoking_the_token_pauses_its_rules_until_the_owner_removes_the_limits(
-    api: Api, world: World
-) -> None:
+async def test_revoking_a_token_stops_its_rules_only_when_asked(api: Api, world: World) -> None:
     page = await create(world.editor, world.general, "Weekly")
-    created_token = await token(api, world.editor, name="Planner")
-    async with connect(created_token["token"]) as client:
-        created = await ok(
-            client,
-            "create_automation",
-            workspace_id=world.acme,
-            project_id=world.general,
-            **digest(page),
-        )
-    rule_id = created.data["automation"]["id"]
-    revoked = await world.editor.client.delete(f"/auth/tokens/{created_token['id']}")
-    assert revoked.status_code == 204, revoked.text
+    rules, tokens = [], []
+    for name in ("Planner", "Leaked"):
+        created_token = await token(api, world.editor, name=name)
+        async with connect(created_token["token"]) as client:
+            created = await ok(
+                client,
+                "create_automation",
+                workspace_id=world.acme,
+                project_id=world.general,
+                **digest(page),
+            )
+        rules.append(created.data["automation"]["id"])
+        tokens.append(created_token["id"])
+    listed = {item["id"]: item for item in (await world.editor.client.get("/auth/tokens")).json()}
+    assert [listed[token_id]["automations"] for token_id in tokens] == [1, 1]
 
-    paused = await rule_out(world.editor, rule_id)
+    planner, leaked = rules
+    for token_id, stop in zip(tokens, (False, True), strict=True):
+        revoked = await world.editor.client.delete(
+            f"/auth/tokens/{token_id}", params={"stop_automations": stop}
+        )
+        assert revoked.status_code == 204, revoked.text
+    kept = await rule_out(world.editor, planner)
+    assert kept["state"] == "active"
+    assert kept["agent_limits"]["token_name"] == "Planner"
+
+    paused = await rule_out(world.editor, leaked)
     assert paused["state"] == "paused"
     assert paused["pause_code"] == "agent_token_revoked"
-    assert "“Planner”" in paused["pause_reason"]
-    resumed = await world.editor.client.post(f"/automation-rules/{rule_id}/resume")
-    assert resumed.status_code == 409
-    assert resumed.json()["code"] == "automation_rule.agent_token_revoked"
-
-    removed = await world.editor.client.post(f"/automation-rules/{rule_id}/remove-agent-limits")
+    assert "“Leaked”" in paused["pause_reason"]
+    # Whoever owns it hears that it stopped, with the way to it; nobody else does.
+    heard = (
+        await world.editor.client.get("/notifications", params={"workspace_id": world.acme})
+    ).json()
+    [notice] = [item for item in heard["items"] if item["kind"] == "automation_paused"]
+    assert notice["place"] == paused["name"]
+    assert notice["path"].endswith(f"/automations/{leaked}")
+    others = await world.owner.client.get("/notifications", params={"workspace_id": world.acme})
+    assert "automation_paused" not in others.text
+    resumed = await world.editor.client.post(f"/automation-rules/{leaked}/resume")
+    assert resumed.status_code == 200, resumed.text
+    assert (resumed.json()["state"], resumed.json()["agent_limits"]["token_name"]) == (
+        "active",
+        "Leaked",
+    )
+    removed = await world.editor.client.post(f"/automation-rules/{leaked}/remove-agent-limits")
     assert removed.status_code == 200, removed.text
-    assert removed.json()["agent_limits"] is None
-    assert removed.json()["state"] == "active"
-    assert (await load_rule(rule_id)).envelope is None
+    assert (await load_rule(leaked)).envelope is None
 
 
-async def test_a_token_gone_or_expired_pauses_the_rule_on_its_next_run(
+async def test_a_rule_runs_within_its_limits_once_its_token_is_gone_or_expired(
     api: Api, world: World
 ) -> None:
     await only_defaults(world.acme)
@@ -642,7 +664,6 @@ async def test_a_token_gone_or_expired_pauses_the_rule_on_its_next_run(
             )
         rules.append((created.data["automation"]["id"], created_token["id"]))
     (gone_rule, gone_token), (expired_rule, expired_token) = rules
-    # Deleted behind the revocation's back, and expired: nothing announces either.
     await revoke(gone_token)
     async with SessionLocal() as session:
         await session.execute(
@@ -652,15 +673,16 @@ async def test_a_token_gone_or_expired_pauses_the_rule_on_its_next_run(
         )
         await session.commit()
     for rule_id in (gone_rule, expired_rule):
-        assert (await rule_out(world.editor, rule_id))["state"] == "active"
         queued = await world.editor.client.post(f"/automation-rules/{rule_id}/run")
         assert queued.status_code == 202, queued.text
     await run_due()
 
     for rule_id in (gone_rule, expired_rule):
         stored = await load_rule(rule_id)
-        assert stored.pause_code == "agent_token_revoked"
-        assert await runs_of(rule_id) == []
+        assert stored.pause_code is None
+        assert stored.envelope is not None
+        [run] = await runs_of(rule_id)
+        assert run.error is None
 
 
 async def test_a_person_editing_the_rule_keeps_the_limits(api: Api, world: World) -> None:

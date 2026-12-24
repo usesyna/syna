@@ -193,6 +193,8 @@
     "assigned_row_due_place": "«{{place}}» è in scadenza",
     "meeting_prep": "La preparazione della riunione è pronta",
     "meeting_prep_place": "La preparazione di «{{place}}» è pronta: la riunione inizia a breve",
+    "automation_paused": "Un’automazione si è fermata. Aprila per vedere perché e riattivarla.",
+    "automation_paused_place": "L’automazione «{{place}}» si è fermata. Aprila per vedere perché e riattivarla.",
     "page_date": "Promemoria di una data in una pagina",
     "page_date_place": "Promemoria da «{{place}}»"
   },

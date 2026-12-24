@@ -193,6 +193,8 @@
     "assigned_row_due_place": "“{{place}}” is due",
     "meeting_prep": "Your meeting prep is ready",
     "meeting_prep_place": "Prep for “{{place}}” is ready: the meeting starts soon",
+    "automation_paused": "An automation stopped. Open it to see why and resume it.",
+    "automation_paused_place": "The automation “{{place}}” stopped. Open it to see why and resume it.",
     "page_date": "Reminder of a date in a page",
     "page_date_place": "Reminder from “{{place}}”"
   },

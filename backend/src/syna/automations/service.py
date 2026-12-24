@@ -1226,8 +1226,8 @@ def _refuse_revoked_to_agents(rule: AutomationRule) -> None:
     if rule.paused_at is not None and rule.pause_code == envelope.PAUSE_TOKEN:
         raise _conflict(
             envelope.PAUSE_TOKEN,
-            "This rule paused because the access token it worked within was revoked or "
-            "expired: a person resumes it in Syna, by removing the agent's limits",
+            "This rule paused because the access token it was written with was revoked "
+            "together with its rules: a person resumes it in Syna",
         )
 
 
@@ -1243,7 +1243,7 @@ async def resume(
 ) -> AutomationRule:
     """Resume a paused rule. An agent (``agent``) resumes only a rule of its token's person,
     within the limits of its token as when it changes the rule, and never one paused because
-    its agent's token was revoked: a person removes those limits in Syna."""
+    its agent's token was revoked with its rules: a person resumes it in Syna."""
     limits = await envelope.of(session, principal) if agent else None
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     if agent:
@@ -1306,8 +1306,10 @@ async def remove_agent_limits(
 
 
 async def _pause_for_revoked_token(session: AsyncSession, event: events.Event) -> None:
-    """A token is revoked: the rules limited to it would not run any more (``engine``), and
-    are paused now so that their people see why at once."""
+    """A token is revoked together with the rules written with it: they pause at once, and
+    their people see why."""
+    if not event.metadata.get("stop_automations"):
+        return
     if event.target_type != "token" or event.target_id is None:
         return
     rules = await session.scalars(

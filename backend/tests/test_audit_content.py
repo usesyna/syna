@@ -396,6 +396,7 @@ NAMES_NO_CONTENT = {
     "target", "target_project_id", "target_type", "target_workspace_id", "template_id",
     "thread_deleted", "to",
     "token",
+    "stop_automations",
     "token_id", "token_name", "tool", "trigger", "two_step", "type", "unsent_scheduled_messages",
     "updated", "user_id",
     "verification_days", "verification_reset_on_edit", "version", "via", "visibility",

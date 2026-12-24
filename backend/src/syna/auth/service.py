@@ -127,7 +127,7 @@ async def revoke_credentials(session: AsyncSession, user_id: uuid.UUID) -> dict[
             workspace_id=workspace_id,
             target_type="token",
             target_id=token_id,
-            metadata={"name": name, "user_id": user_id},
+            metadata={"name": name, "user_id": user_id, "stop_automations": True},
         )
     return {"sessions": sessions.rowcount, "tokens": len(revoked)}
 
@@ -293,9 +293,33 @@ async def create_access_token(
     return pat, token
 
 
+async def automations_by_token(session: AsyncSession, user_id: uuid.UUID) -> dict[uuid.UUID, int]:
+    """How many running rules of the user each of their tokens wrote."""
+    from syna.automations.models import AutomationRule
+
+    token_id = AutomationRule.envelope["token_id"].astext
+    counts = await session.execute(
+        select(token_id, func.count())
+        .where(
+            AutomationRule.owner_id == user_id,
+            AutomationRule.envelope.is_not(None),
+            AutomationRule.enabled,
+            AutomationRule.paused_at.is_(None),
+        )
+        .group_by(token_id)
+    )
+    return {uuid.UUID(token): count for token, count in counts}
+
+
 async def delete_access_token(
-    session: AsyncSession, user_id: uuid.UUID, token_id: uuid.UUID
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    token_id: uuid.UUID,
+    *,
+    stop_automations: bool = False,
 ) -> None:
+    """Revoke a token. The rules written with it go on within its limits, unless
+    ``stop_automations`` pauses them too (``syna.automations.envelope``)."""
     pat = (
         await lock_tokens_for_change(
             session,
@@ -323,5 +347,9 @@ async def delete_access_token(
         workspace_id=pat.workspace_id,
         target_type="token",
         target_id=token_id,
-        metadata={"name": pat.name, "unsent_scheduled_messages": unsent or 0},
+        metadata={
+            "name": pat.name,
+            "unsent_scheduled_messages": unsent or 0,
+            "stop_automations": stop_automations,
+        },
     )

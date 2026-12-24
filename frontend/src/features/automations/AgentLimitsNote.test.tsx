@@ -51,7 +51,9 @@ it('names the token whose limits the rule works within, and only the owner remov
   expect(screen.queryByRole('button')).toBeNull()
 
   rerender(<AgentLimitsNote rule={rule({ pause_code: 'agent_token_revoked' })} isOwner />)
-  expect(screen.getByRole('note')).toHaveTextContent('That token was revoked or expired')
+  expect(screen.getByRole('note')).toHaveTextContent(
+    'That token was revoked together with its rules',
+  )
   expect(screen.getByRole('button', { name: "Remove the agent's limits" })).toBeVisible()
 })
 

@@ -4,10 +4,11 @@ A rule created or last changed through MCP keeps the limits of the token that wr
 ``AutomationRule.envelope``: the token, its name, its workspace, its projects, its maximum
 level and whether it reaches conversations. Every run reads and writes with the access of
 the rule's owner narrowed to them (:func:`limited`, applied once in
-``engine.owner_access``, which every run, dry run, draft and delivery goes through), and
-only while that token still authenticates: revoked, expired or deleted, the rule pauses
-(:data:`PAUSE_TOKEN`). A person changing the rule keeps the limits; its owner removes them
-from a browser session (``service.remove_agent_limits``).
+``engine.owner_access``, which every run, dry run, draft and delivery goes through). The
+limits outlive the token: expired, revoked or deleted, it stops nobody's rules, unless who
+revokes it asks for that too (:data:`PAUSE_TOKEN`), as after a leak, or all the credentials
+of the person are revoked. A person changing the rule keeps the limits; its owner removes
+them from a browser session (``service.remove_agent_limits``).
 """
 
 import dataclasses
@@ -19,7 +20,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import PersonalAccessToken
-from syna.auth.principal import principal_of_token
 from syna.errors import ApiError
 from syna.permissions import Principal
 
@@ -110,16 +110,10 @@ def limited(principal: Principal, envelope: dict[str, Any] | None) -> Principal:
     return narrowed
 
 
-async def holds(session: AsyncSession, envelope: dict[str, Any]) -> bool:
-    """Whether the token of ``envelope`` still authenticates and may write."""
-    current = await principal_of_token(session, uuid.UUID(envelope["token_id"]))
-    return current is not None and not current.read_only and not envelope.get("read_only")
-
-
 def revoked_reason(envelope: dict[str, Any]) -> str:
     name = envelope.get("token_name")
     token = f"the access token “{name}”" if name else "the access token of an agent"
     return (
-        f"This rule works within the limits of {token}, which was revoked or expired: its "
-        "owner can remove the limits in Syna."
+        f"This rule was written with {token}, which was revoked together with its rules: "
+        "check what it does, then resume it in Syna."
     )

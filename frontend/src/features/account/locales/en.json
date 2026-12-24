@@ -285,6 +285,9 @@
     "revokeLabel": "Revoke {{name}}",
     "revokeTitle": "Revoke “{{name}}”?",
     "revokeBody": "This token stops working immediately. Pages, notes and rows it wrote stay where they are. To reconnect, create a new token.",
+    "revokeAutomations_one": "It wrote {{count}} running automation, which goes on within the same limits.",
+    "revokeAutomations_other": "It wrote {{count}} running automations, which go on within the same limits.",
+    "revokeAutomationsStop": "Stop them too: tick this if the token may be in the wrong hands",
     "revokeConfirm": "Revoke token",
     "cancel": "Cancel",
     "revoked": "Token “{{name}}” revoked"

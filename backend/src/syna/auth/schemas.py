@@ -219,6 +219,10 @@ class TokenOut(BaseModel):
             "moves forward each time the app renews its access."
         ),
     )
+    automations: int = Field(
+        default=0,
+        description="Automations of yours written with this token that are on and not paused.",
+    )
 
 
 class TokenCreate(BaseModel):

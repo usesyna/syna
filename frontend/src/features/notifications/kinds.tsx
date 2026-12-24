@@ -36,6 +36,7 @@ export const KNOWN = [
   'page_date',
   'database_form_submission',
   'meeting_prep',
+  'automation_paused',
 ] as const
 
 export type KnownKind = (typeof KNOWN)[number]
@@ -64,6 +65,7 @@ const ICONS: Record<KnownKind | 'other', LucideIcon> = {
   page_date: CalendarClock,
   database_form_submission: Check,
   meeting_prep: CalendarClock,
+  automation_paused: AlertTriangle,
   other: MessageSquare,
 }
 
@@ -72,5 +74,6 @@ export function KindIcon({ kind, className }: { kind: string; className?: string
   return <Icon aria-hidden className={className} />
 }
 
-/** Failed sends need the person; the rest only inform them. */
-export const isProblem = (kind: string): boolean => kind === 'scheduled_message_failed'
+/** What stopped or failed needs the person; the rest only inform them. */
+export const isProblem = (kind: string): boolean =>
+  kind === 'scheduled_message_failed' || kind === 'automation_paused'

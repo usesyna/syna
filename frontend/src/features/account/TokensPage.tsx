@@ -11,6 +11,7 @@ import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Checkbox } from '@/components/ui/Checkbox'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { RecentWrites } from '@/features/agents/AgentHistory'
 import { agentActivityKey, claudeBindingsKey, useClaudeBindings } from '@/features/agents/api'
@@ -267,10 +268,13 @@ function RevokeDialog({ token, onClose }: { token: Token; onClose: () => void })
   const { t } = useTranslation('account')
   const queryClient = useQueryClient()
   const notify = useToast()
+  const [stop, setStop] = useState(false)
   const revoke = useMutation({
     mutationFn: () =>
       unwrap(
-        api.DELETE('/api/v1/auth/tokens/{token_id}', { params: { path: { token_id: token.id } } }),
+        api.DELETE('/api/v1/auth/tokens/{token_id}', {
+          params: { path: { token_id: token.id }, query: { stop_automations: stop } },
+        }),
       ),
     onSuccess: async () => {
       await Promise.all([
@@ -296,6 +300,16 @@ function RevokeDialog({ token, onClose }: { token: Token; onClose: () => void })
       error={revoke.error}
     >
       <p>{t('tokens.revokeBody')}</p>
+      {token.automations ? (
+        <>
+          <p>{t('tokens.revokeAutomations', { count: token.automations })}</p>
+          <Checkbox
+            label={t('tokens.revokeAutomationsStop')}
+            checked={stop}
+            onCheckedChange={(checked) => setStop(checked === true)}
+          />
+        </>
+      ) : null}
     </ConfirmDialog>
   )
 }

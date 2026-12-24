@@ -142,6 +142,7 @@ export function StateNote({
       )
     } else if (
       (code === 'repeated_failures' ||
+        code === 'agent_token_revoked' ||
         code === 'database_moved' ||
         code === 'project_merged' ||
         code === 'project_workspace_moved') &&

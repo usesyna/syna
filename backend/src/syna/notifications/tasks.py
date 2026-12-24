@@ -5,6 +5,7 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs, mail
+from syna.automations import notices as _automation_notices  # noqa: F401
 from syna.claude_code import notifications as _claude_code_notifications  # noqa: F401
 from syna.notifications import email, push
 from syna.workspaces import invites

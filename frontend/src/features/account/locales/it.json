@@ -285,6 +285,10 @@
     "revokeLabel": "Revoca {{name}}",
     "revokeTitle": "Revocare «{{name}}»?",
     "revokeBody": "Il token smette di funzionare subito. Le pagine, le note e le righe che ha scritto restano dove sono. Per ricollegarti, crea un nuovo token.",
+    "revokeAutomations_one": "Ha scritto {{count}} automazione attiva, che continua entro gli stessi limiti.",
+    "revokeAutomations_many": "Ha scritto {{count}} automazioni attive, che continuano entro gli stessi limiti.",
+    "revokeAutomations_other": "Ha scritto {{count}} automazioni attive, che continuano entro gli stessi limiti.",
+    "revokeAutomationsStop": "Fermale insieme al token: spunta se può essere finito in mani sbagliate",
     "revokeConfirm": "Revoca token",
     "cancel": "Annulla",
     "revoked": "Token «{{name}}» revocato"

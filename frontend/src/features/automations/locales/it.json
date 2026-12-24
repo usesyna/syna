@@ -295,7 +295,7 @@
     "waiting_for_model": "Ha bisogno di un modello e nessuno è configurato per le automazioni.",
     "owner_lost_access": "Gira a nome di una persona che non raggiunge più ciò che le serve.",
     "repeated_failures": "Si è fermata dopo diversi errori di fila.",
-    "agent_token_revoked": "Il token di accesso del suo agente è stato revocato o è scaduto.",
+    "agent_token_revoked": "Il token del suo agente è stato revocato insieme alle sue automazioni. Controlla cosa fa la regola prima di riattivarla.",
     "block_removed": "Il blocco che teneva aggiornato è stato tolto dalla pagina.",
     "project_merged": "Un progetto su cui la regola filtrava è stato spostato dentro un altro progetto, quindi ora la regola copre tutto quel progetto. Controllala prima di riprenderla.",
     "project_workspace_moved": "Controlla questa regola dopo lo spostamento del progetto in un altro spazio.",
@@ -315,10 +315,10 @@
   "agentLimits": {
     "note": "Scritta o modificata da un agente: lavora solo entro i limiti del token «{{name}}».",
     "noteUnnamed": "Scritta o modificata da un agente: lavora solo entro i limiti del suo token di accesso.",
-    "revoked": "Quel token è stato revocato o è scaduto, quindi la regola è in pausa.",
+    "revoked": "Quel token è stato revocato insieme alle sue automazioni, quindi questa è in pausa. Se la riattivi, i limiti restano.",
     "remove": "Togli i limiti dell'agente",
     "confirmTitle": "Togliere i limiti dell'agente?",
-    "confirmBody": "La regola girerà con tutto il tuo accesso, come una regola scritta da te, e la revoca di un token non la metterà più in pausa. Se un agente la modifica di nuovo, tornano i limiti del suo token.",
+    "confirmBody": "La regola girerà con tutto il tuo accesso, come una regola scritta da te. Se un agente la modifica di nuovo, tornano i limiti del suo token.",
     "confirm": "Togli i limiti",
     "removed": "Ora la regola gira con il tuo accesso"
   },

@@ -214,7 +214,7 @@ async def remove_automation_rule_agent_limits(
 ) -> AutomationRuleOut:
     """The owner of a rule an agent wrote lets it run with their full access, beyond the
     limits of the agent's token (`agent_limits`); a rule paused because that token was
-    revoked resumes. From a browser session only: an access token is refused (403
+    revoked with its rules resumes. From a browser session only: an access token is refused (403
     `auth.session_required`), and so is anyone but the owner (403
     `automation_rule.owner_required`)."""
     await service.remove_agent_limits(session, principal, rule_id)

@@ -295,7 +295,7 @@
     "waiting_for_model": "It needs a model and none is set up for automations.",
     "owner_lost_access": "It runs as someone who can no longer reach what it needs.",
     "repeated_failures": "It stopped after failing several times in a row.",
-    "agent_token_revoked": "Its agent's access token was revoked or expired.",
+    "agent_token_revoked": "Its agent's access token was revoked together with its rules. Check what the rule does before resuming it.",
     "block_removed": "The block it kept up to date was removed from its page.",
     "project_merged": "A project this rule filtered on was moved into another project, so it now covers that whole project. Review the rule before resuming it.",
     "project_workspace_moved": "This rule needs review after a project moved to another workspace.",
@@ -315,10 +315,10 @@
   "agentLimits": {
     "note": "Written or changed by an agent: it works only within the limits of the token “{{name}}”.",
     "noteUnnamed": "Written or changed by an agent: it works only within the limits of its access token.",
-    "revoked": "That token was revoked or expired, so the rule is paused.",
+    "revoked": "That token was revoked together with its rules, so this one is paused. Resuming keeps the limits.",
     "remove": "Remove the agent's limits",
     "confirmTitle": "Remove the agent's limits?",
-    "confirmBody": "The rule will then run with your full access, like a rule you wrote yourself, and a revoked token no longer pauses it. If an agent changes it again, the limits of its token come back.",
+    "confirmBody": "The rule will then run with your full access, like a rule you wrote yourself. If an agent changes it again, the limits of its token come back.",
     "confirm": "Remove the limits",
     "removed": "The rule now runs with your access"
   },

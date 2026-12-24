@@ -847,8 +847,11 @@ async def list_tokens(principal: SessionPrincipalDep, session: SessionDep) -> li
             )
         )
     )
+    running = await service.automations_by_token(session, principal.user_id)
     return [
-        TokenOut.model_validate(token).model_copy(update={"oauth": token.id in oauth})
+        TokenOut.model_validate(token).model_copy(
+            update={"oauth": token.id in oauth, "automations": running.get(token.id, 0)}
+        )
         for token in tokens
     ]
 
@@ -888,9 +891,16 @@ async def create_token(
     "/tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT, responses=responses(404)
 )
 async def revoke_token(
-    token_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+    token_id: uuid.UUID,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+    stop_automations: bool = False,
 ) -> None:
-    await service.delete_access_token(session, principal.user_id, token_id)
+    """Revoke a token. The automations written with it go on, within the limits it had;
+    `stop_automations` pauses them too, as after a leak."""
+    await service.delete_access_token(
+        session, principal.user_id, token_id, stop_automations=stop_automations
+    )
     await session.commit()
 
 

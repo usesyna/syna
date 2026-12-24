@@ -63,6 +63,7 @@ PHRASES = {
         "assigned_row_due": "is due",
         "page_date": "has a date you asked to be reminded of",
         "meeting_prep": "starts soon: its prep is ready",
+        "automation_paused": "stopped and needs you",
     },
     "it": {
         "mention": "ti ha menzionato",
@@ -81,6 +82,7 @@ PHRASES = {
         "assigned_row_due": "è in scadenza",
         "page_date": "contiene una data di cui volevi un promemoria",
         "meeting_prep": "inizia a breve: la preparazione è pronta",
+        "automation_paused": "si è fermata e ha bisogno di te",
     },
 }
 
@@ -92,6 +94,8 @@ _TEXT = {
         "database_form_submission": "New form response",
         "the_page": "The page",
         "the_task": "Your task",
+        "the_automation": "Your automation",
+        "automation_paused": "An automation stopped",
         "the_meeting": "Your meeting",
         "assigned_row_due": "Task due",
         "task_due_named": "“{place}” is due",
@@ -123,6 +127,8 @@ _TEXT = {
         "database_form_submission": "Nuova risposta al modulo",
         "the_page": "La pagina",
         "the_task": "La tua attività",
+        "the_automation": "La tua automazione",
+        "automation_paused": "Automazione ferma",
         "the_meeting": "La tua riunione",
         "assigned_row_due": "Attività in scadenza",
         "task_due_named": "“{place}” è in scadenza",
@@ -360,6 +366,8 @@ def headline(language: str, who: str | None, kind: str, place: str | None) -> st
         return text["page_verification"] + where
     if kind == "assigned_row_due":
         return text["task_due_named"].format(place=place) if place else text[kind]
+    if kind == "automation_paused":
+        return text["automation_paused"] + where
     if kind == "meeting_prep":
         return text["meeting_prep_named"].format(place=place) if place else text[kind]
     if kind in ("database_form_submission", "page_date"):
@@ -512,6 +520,8 @@ async def _send(
             who = text["the_task"]
         elif row.kind in ("page_verification_expired", "page_date"):
             who = text["the_page"]
+        elif row.kind == "automation_paused":
+            who = text["the_automation"]
         elif row.kind == "meeting_prep":
             who = text["the_meeting"]
         else:

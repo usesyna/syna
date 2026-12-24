@@ -28,6 +28,7 @@ from syna.config import get_settings
 
 __all__ = [
     "absolute",
+    "automation",
     "conversation",
     "email_unsubscribe",
     "memory_item",
@@ -72,6 +73,10 @@ def message(
     if thread_root_id is not None:
         return thread(workspace_slug, conversation_id, thread_root_id, message_id=message_id)
     return conversation(workspace_slug, conversation_id, message_id=message_id)
+
+
+def automation(workspace_slug: str, rule_id: uuid.UUID) -> str:
+    return f"/w/{workspace_slug}/automations/{rule_id}"
 
 
 def scheduled_messages(workspace_slug: str) -> str:

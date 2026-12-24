@@ -135,8 +135,6 @@ async def owner_access(
         await principal_of_user(session, rule.owner_id), workspace_id=rule.workspace_id
     )
     if rule.envelope is not None:
-        if not await envelope.holds(session, rule.envelope):
-            return None, envelope.PAUSE_TOKEN, envelope.revoked_reason(rule.envelope)
         principal = envelope.limited(principal, rule.envelope)
     workspace = await permissions.get_workspace_access(session, principal, rule.workspace_id)
     if workspace is None:
