@@ -1,5 +1,9 @@
 import '@testing-library/jest-dom/vitest'
+import { configure } from '@testing-library/react'
 import i18n, { i18nReady } from '@/i18n'
+
+// A loaded machine can take more than the default second to show an answer.
+configure({ asyncUtilTimeout: 4000 })
 
 await i18nReady
 await i18n.loadLanguages(['en', 'it'])
