@@ -928,7 +928,7 @@ async def test_the_state_of_a_living_block_is_the_servers(
     def states(doc: Doc) -> list[str]:
         return [block.attributes["state"] for block in document.living_block_elements(doc)]
 
-    await eventually(lambda: states(bob.doc) == ["failed"])
+    await eventually(lambda: states(alice.doc) == states(bob.doc) == ["failed"])
 
     def forge(doc: Doc) -> None:
         with doc.transaction():
