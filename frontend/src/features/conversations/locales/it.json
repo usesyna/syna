@@ -299,7 +299,8 @@
     "insert": "per inserire",
     "pausedHint": "{{name}} ha sospeso le notifiche. Vedrà il tuo messaggio al rientro.",
     "synaHelp": "Risponde con ciò che tutti qui possono leggere",
-    "placeholderSyna": "{{placeholder}}, o chiedi a @Syna"
+    "placeholderSyna": "{{placeholder}}, o chiedi a @Syna",
+    "localTime": "Ora locale di {{name}}: {{time}}"
   },
   "references": {
     "privateChannel": "canale privato"
@@ -548,8 +549,8 @@
     "removeLabel": "Rimuovi l'anteprima di {{site}}"
   },
   "scheduled": {
-    "title": "Programmati",
-    "lead": "Messaggi in attesa di essere inviati per te. Gli orari seguono l'orologio di questo spazio di lavoro.",
+    "title": "Bozze e programmati",
+    "lead": "Quello che hai iniziato a scrivere e i messaggi in attesa di essere inviati per te. Gli orari seguono l'orologio di questo spazio di lavoro.",
     "menu": "Invia più tardi",
     "sendLater": "Invia più tardi",
     "custom": "Scegli data e ora…",
@@ -574,7 +575,7 @@
     "nonePending": "Niente è in attesa di invio.",
     "failedTitle": "Non inviati",
     "sentTitle": "Inviati di recente",
-    "emptyTitle": "Niente di programmato",
+    "emptyTitle": "Nessuna bozza e niente di programmato",
     "emptyBody": "Scrivi un messaggio e usa la freccia accanto a Invia per scegliere quando parte. Resta qui finché non viene inviato.",
     "emptyAction": "Torna alle conversazioni",
     "inThread": "Risposta in una discussione",
@@ -596,7 +597,10 @@
       "archived": "Il messaggio non è stato inviato: il canale è stato archiviato. Il testo resta tuo.",
       "other": "Non è stato possibile inviare questo messaggio ({{code}}). Puoi inviarlo di nuovo o scegliere un altro momento.",
       "managers_post": "Il messaggio non è stato inviato: in questo canale ora scrivono solo i gestori. Il testo resta tuo."
-    }
+    },
+    "draftsTitle": "Bozze",
+    "draftDeleted": "Bozza eliminata",
+    "keepWriting": "Continua a scrivere"
   },
   "commands": {
     "label": "Comandi",
@@ -890,5 +894,9 @@
     "removed": "Sezione «{{section}}» eliminata. Le sue conversazioni sono tornate al loro posto.",
     "moved": "{{name}} spostata in «{{section}}»",
     "takenOut": "{{name}} è di nuovo al suo posto"
+  },
+  "buttons": {
+    "label": "Rispondi",
+    "failed": "La risposta non è stata inviata"
   }
 }

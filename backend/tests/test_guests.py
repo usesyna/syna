@@ -111,6 +111,8 @@ NOT_FOR_GUESTS = {
     # They take a message out of the conversation.
     ("POST", "/messages/{message_id}/forward"),
     ("POST", "/messages/{message_id}/rows"),
+    # An approval is for the people of the workspace.
+    ("POST", "/messages/{message_id}/button"),
 }
 
 

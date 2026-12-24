@@ -299,7 +299,8 @@
     "insert": "to insert",
     "pausedHint": "{{name}} has paused notifications. They'll see your message when they're back.",
     "synaHelp": "Answers from what everyone here can read",
-    "placeholderSyna": "{{placeholder}}, or ask @Syna"
+    "placeholderSyna": "{{placeholder}}, or ask @Syna",
+    "localTime": "{{name}}'s local time: {{time}}"
   },
   "references": {
     "privateChannel": "private channel"
@@ -548,8 +549,8 @@
     "removeLabel": "Remove the preview of {{site}}"
   },
   "scheduled": {
-    "title": "Scheduled",
-    "lead": "Messages waiting to be sent for you. Times are on the clock of this workspace.",
+    "title": "Drafts & scheduled",
+    "lead": "What you started writing, and the messages waiting to be sent for you. Times are on the clock of this workspace.",
     "menu": "Send later",
     "sendLater": "Send later",
     "custom": "Pick a date and time…",
@@ -574,7 +575,7 @@
     "nonePending": "Nothing is waiting to be sent.",
     "failedTitle": "Not sent",
     "sentTitle": "Sent recently",
-    "emptyTitle": "Nothing scheduled",
+    "emptyTitle": "No drafts, nothing scheduled",
     "emptyBody": "Write a message, then use the arrow beside Send to choose when it goes out. It shows up here until it is sent.",
     "emptyAction": "Back to conversations",
     "inThread": "Reply in a thread",
@@ -596,7 +597,10 @@
       "archived": "This message was not sent: the channel was archived. The text is yours to keep.",
       "other": "This message could not be sent ({{code}}). You can send it again or choose another time.",
       "managers_post": "The message was not sent: only the managers post in this channel now. The text is still yours."
-    }
+    },
+    "draftsTitle": "Drafts",
+    "draftDeleted": "Draft deleted",
+    "keepWriting": "Keep writing"
   },
   "commands": {
     "label": "Commands",
@@ -890,5 +894,9 @@
     "removed": "“{{section}}” removed. Its conversations are back in their place.",
     "moved": "{{name}} moved to “{{section}}”",
     "takenOut": "{{name}} back in its place"
+  },
+  "buttons": {
+    "label": "Answer",
+    "failed": "Your answer was not sent"
   }
 }

@@ -266,6 +266,8 @@
     "pagePrivateFiles": "Files belong to the project. Use a document without project files for a private page.",
     "conversationManagersPost": "Only the managers post in this channel: reply in a thread.",
     "pollClosed": "This poll is closed.",
+    "buttonAnswered": "Someone already answered this message.",
+    "buttonBotGone": "The bot is no longer in this conversation: nobody would hear the answer.",
     "pollNotEditable": "A poll can't be edited: delete it and post another one.",
     "mergeConfidential": "One row is read by fewer people than the one you keep. Keep the more confidential one.",
     "mentionGroupNameTaken": "Another group has this name.",

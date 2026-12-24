@@ -85,6 +85,7 @@ FORWARDED = frozenset(
         "bot.added",
         "bot.removed",
         "command.invoked",
+        "button.pressed",
     }
 )
 # How far the timestamp of a request may be from the receiver's clock, in seconds.

@@ -266,6 +266,8 @@
     "pagePrivateFiles": "I file appartengono al progetto. Per una pagina privata usa un documento senza file del progetto.",
     "conversationManagersPost": "In questo canale scrivono solo i gestori: rispondi in un thread.",
     "pollClosed": "Il sondaggio è chiuso.",
+    "buttonAnswered": "Qualcuno ha già risposto a questo messaggio.",
+    "buttonBotGone": "Il bot non è più in questa conversazione: nessuno sentirebbe la risposta.",
     "pollNotEditable": "Un sondaggio non si può modificare: eliminalo e fanne un altro.",
     "mergeConfidential": "Una riga è letta da meno persone di quella che vuoi tenere. Tieni la più riservata.",
     "mentionGroupNameTaken": "Esiste già un gruppo con questo nome.",

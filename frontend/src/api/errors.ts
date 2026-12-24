@@ -36,6 +36,8 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'mention_group.name_taken': 'mentionGroupNameTaken',
   'poll.not_editable': 'pollNotEditable',
   'poll.closed': 'pollClosed',
+  'button.answered': 'buttonAnswered',
+  'button.bot_gone': 'buttonBotGone',
   'conversation.managers_post': 'conversationManagersPost',
   'page.private_owner': 'pagePrivateOwner',
   'page.private_author': 'pagePrivateAuthor',
@@ -181,6 +183,8 @@ type ErrorKey =
   | 'mentionGroupNameTaken'
   | 'pollNotEditable'
   | 'pollClosed'
+  | 'buttonAnswered'
+  | 'buttonBotGone'
   | 'conversationManagersPost'
   | 'pagePrivate'
   | 'network'

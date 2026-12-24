@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep, allow_guests
 from syna.db import SessionDep
 from syna.errors import ApiError, declares, responses
-from syna.messaging import messages, reminders, taking_out
+from syna.messaging import buttons, messages, reminders, taking_out
 from syna.messaging.access import (
     ConversationAccess,
     ConversationDep,
@@ -19,6 +19,7 @@ from syna.messaging.access import (
 )
 from syna.messaging.models import Message
 from syna.messaging.schemas import (
+    ButtonPress,
     ConversationFilePage,
     MessageAttachmentOut,
     MessageCreate,
@@ -104,6 +105,7 @@ async def post_message(
         broadcast=payload.broadcast,
         attachment_ids=payload.attachment_ids,
         wakes_assistant=may_wake_assistant(principal),
+        buttons=buttons.of_bot(access, payload.buttons),
     )
     await session.commit()
     return await messages.serialize_one(session, message, principal)
@@ -350,6 +352,19 @@ async def vote_in_poll(
     """Choose in a poll, in place of what the caller chose before."""
     message, access = found
     await messages.vote(session, access, message, payload.options)
+    await session.commit()
+    return await messages.serialize_one(session, message, principal)
+
+
+@router.post("/messages/{message_id}/button", responses=responses(403, 404, 409, 422, 429))
+async def press_message_button(
+    payload: ButtonPress, found: MessageDep, principal: SessionPrincipalDep, session: SessionDep
+) -> MessageOut:
+    """Press a button of a bot's message. The first press answers for everyone: the bot
+    receives `button.pressed` and the message shows who chose what. It takes a browser session
+    of someone who is not a guest: an approval is a person's."""
+    message, access = found
+    await buttons.press(session, access, message, payload.button_id)
     await session.commit()
     return await messages.serialize_one(session, message, principal)
 

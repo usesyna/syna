@@ -63,6 +63,7 @@ import { LinkPreviews } from './LinkPreviews'
 import { MakeRowDialog } from './MakeRowDialog'
 import { MessageBody } from './MessageBody'
 import { MessageRows } from './MessageRows'
+import { MessageButtons } from './MessageButtons'
 import { Poll } from './Poll'
 import { Reactions } from './Reactions'
 import { ReminderDialog } from './ReminderDialog'
@@ -515,6 +516,13 @@ function MessageRowContent({
                 people={people}
                 canVote={canAct && !archived}
                 canClose={canAct && !archived && (mine || Boolean(conversation.can_manage))}
+              />
+            ) : null}
+            {message.buttons ? (
+              <MessageButtons
+                message={message}
+                people={people}
+                canPress={canAct && !archived && !isGuest(workspace)}
               />
             ) : null}
             {message.forwarded ? <ForwardedQuote quote={message.forwarded} me={people.me} /> : null}

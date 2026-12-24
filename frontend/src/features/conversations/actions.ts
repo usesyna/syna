@@ -200,6 +200,7 @@ export function useMessageActions(
         integration: null,
         call: null,
         poll: null,
+        buttons: null,
         link_previews: [],
         body,
         mentions: mentionsOf(body),

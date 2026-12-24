@@ -549,6 +549,16 @@ export function closePoll(messageId: string) {
   )
 }
 
+/** Answers a bot's message with one of its buttons. */
+export function pressButton(messageId: string, buttonId: string) {
+  return unwrap(
+    api.POST('/api/v1/messages/{message_id}/button', {
+      params: { path: { message_id: messageId } },
+      body: { button_id: buttonId },
+    }),
+  )
+}
+
 /** Removes the preview of one link of a message (its author). */
 export function removeLinkPreview(messageId: string, url: string) {
   return unwrap(

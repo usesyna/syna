@@ -362,6 +362,33 @@ class PollOptionOut(BaseModel):
     user_ids: list[uuid.UUID] = Field(description="Who chose it.")
 
 
+class MessageButton(BaseModel):
+    """A button of a bot's message."""
+
+    id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9._:-]{1,64}$")] = Field(
+        description="What the bot receives when it is pressed."
+    )
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    style: Literal["default", "primary", "danger"] = "default"
+
+
+class ButtonChosen(BaseModel):
+    id: str
+    user_id: uuid.UUID
+    at: datetime
+
+
+class MessageButtonsOut(BaseModel):
+    items: list[MessageButton]
+    chosen: ButtonChosen | None = Field(
+        description="The first press, which settles the message: no other is accepted."
+    )
+
+
+class ButtonPress(BaseModel):
+    button_id: str = Field(max_length=64)
+
+
 class PollOut(BaseModel):
     options: list[PollOptionOut]
     multiple: bool
@@ -414,6 +441,9 @@ class MessageOut(BaseModel):
         default=None, description="Set on a forwarded message: what it quotes."
     )
     poll: PollOut | None = Field(default=None, description="Set on a poll: `body` is its question.")
+    buttons: MessageButtonsOut | None = Field(
+        default=None, description="Set on a message of a bot that asks for an answer."
+    )
     row_ids: list[uuid.UUID] = Field(
         default=[], description="The database rows made from this message."
     )
@@ -465,6 +495,12 @@ class MessageCreate(BaseModel):
         default_factory=list,
         max_length=10,
         description="Files the caller uploaded to this conversation and has not posted yet.",
+    )
+    buttons: list[MessageButton] = Field(
+        default_factory=list,
+        max_length=5,
+        description="Only for bots: buttons under the message. The first person to press one "
+        "answers for everyone and the bot receives `button.pressed`.",
     )
 
 

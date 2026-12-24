@@ -107,6 +107,7 @@ from syna.messaging.schemas import (
     LinkPreviewOut,
     MentionOut,
     MessageAttachmentOut,
+    MessageButtonsOut,
     MessageOut,
     MessagePage,
     PollOptionOut,
@@ -499,6 +500,9 @@ def message_out(
             closed_at=message.poll["closed_at"],
         )
         if message.poll and not deleted
+        else None,
+        buttons=MessageButtonsOut.model_validate(message.buttons)
+        if message.buttons and not deleted
         else None,
         row_ids=[] if deleted else list(row_ids),
         body=None if deleted else "" if hidden else message.body,
@@ -1210,6 +1214,7 @@ async def create_message(
     call: dict[str, str] | None = None,
     forwarded: Forwarded | None = None,
     poll: dict[str, Any] | None = None,
+    buttons: dict[str, Any] | None = None,
 ) -> Message:
     """Add a message to a conversation on behalf of ``author_id``.
 
@@ -1247,6 +1252,7 @@ async def create_message(
         forwarded_from_id=forwarded.message_id if forwarded else None,
         forwarded=forwarded.quote if forwarded else None,
         poll=poll,
+        buttons=buttons,
         body=body,
         mentions=await _mentions(session, conversation, body),
         thread_root_id=root.id if root is not None else None,
@@ -1318,6 +1324,7 @@ async def post_message(
     admitted: bool = False,
     forwarded: Forwarded | None = None,
     poll: dict[str, Any] | None = None,
+    buttons: dict[str, Any] | None = None,
 ) -> Message:
     """Post as the caller. Posting in a public channel joins it; a bot never joins.
 
@@ -1338,6 +1345,7 @@ async def post_message(
             broadcast=broadcast,
             attachment_ids=attachment_ids,
             author_kind=AuthorKind.BOT,
+            buttons=buttons,
         )
     joining = access.member is None
     # Announced after the message is written: nothing is published before the last write.
@@ -1481,6 +1489,7 @@ async def remove_content(
     message.forwarded = None
     message.forwarded_from_id = None
     message.poll = None
+    message.buttons = None
     if message.author_kind is not AuthorKind.SYSTEM:
         # The link of a call goes with the text.
         message.system_event = None
@@ -1634,14 +1643,22 @@ async def post_poll(
     )
 
 
-async def _open_poll(
+async def lock_for_answer(
     session: AsyncSession, access: ConversationAccess, message: Message
-) -> dict[str, Any]:
-    """The poll of a message, under its lock: votes and closing follow one another."""
+) -> None:
+    """Lock a message somebody answers in place, in a poll or with a button: still there, in
+    a conversation that can be written in."""
     await require_live_direct_participants(session, access.conversation)
     await _lock(session, message)
     _require_live(message)
     _require_writable(access.conversation)
+
+
+async def _open_poll(
+    session: AsyncSession, access: ConversationAccess, message: Message
+) -> dict[str, Any]:
+    """The poll of a message, under its lock: votes and closing follow one another."""
+    await lock_for_answer(session, access, message)
     if message.poll is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "poll.not_found", "This message is not a poll")
     if message.poll["closed_at"] is not None:
