@@ -145,7 +145,7 @@ export function ScopeFrame({
             </NavLink>
           ))}
           {more.length > 0 ? (
-            <DropdownMenu modal={false}>
+            <DropdownMenu>
               <DropdownMenuTrigger className={navTabClasses}>
                 {t('tabs.more')}
                 <ChevronDown aria-hidden className={iconSm} />
