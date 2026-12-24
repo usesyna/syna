@@ -197,4 +197,6 @@ class CITests(unittest.TestCase):
         assert "POSTGRES_PASSWORD=" not in settings
         stack = (self.directory / "release" / "docker-compose.yml").read_text()
         assert ".env.production" not in stack
+        assert not any("make setup-token" in line for line in settings)
         assert self.invoke(script, "latest", str(self.directory)).returncode == 2
+        assert self.invoke(script, "1.2.3-beta-test.1", str(self.directory)).returncode == 0

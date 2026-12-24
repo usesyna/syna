@@ -7,7 +7,7 @@
 #   release_files.sh VERSION FOLDER
 set -euo pipefail
 
-if [[ $# != 2 || ! $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+if [[ $# != 2 || ! $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
     echo "Usage: $0 VERSION FOLDER, for example $0 1.2.3 out" >&2
     exit 2
 fi
@@ -28,7 +28,9 @@ mkdir -p "$folder"
     echo "# Every setting: https://usesyna.com/docs/reference/configuration/"
     echo
     sed -n '/^# --- Required ---/,$p' "$root/.env.production.example" |
-        sed -e 's/^SYNA_SECRET_KEY=$/# SYNA_SECRET_KEY=/' \
+        sed -e 's/`make setup-token`/`docker compose exec api syna admin setup-token`/' \
+            -e 's/`make up BUILD=1` builds/`make up BUILD=1`, in a clone, builds/' \
+            -e 's/^SYNA_SECRET_KEY=$/# SYNA_SECRET_KEY=/' \
             -e 's/^POSTGRES_PASSWORD=$/# POSTGRES_PASSWORD=/' \
             -e "s/^SYNA_VERSION=.*/SYNA_VERSION=$version/"
 } > "$folder/example.env"
