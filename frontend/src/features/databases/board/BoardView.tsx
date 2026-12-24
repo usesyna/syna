@@ -109,21 +109,25 @@ function Lanes({ prop }: { prop: Property }) {
   const [closed, setClosed] = useState<Set<GroupKey>>(() => new Set())
   const [visitor, setVisitor] = useState<Dragging | null>(null)
   const groups = (lanes.data?.pages[0]?.groups ?? []).filter((group) => group.count > 0)
-  const scoped = useMemo(
+  // One spec a lane, the same object until the lanes or the view change: the columns fetch and
+  // report their rows by it.
+  const keys = JSON.stringify((lanes.data?.pages[0]?.groups ?? []).map((group) => group.key))
+  const specs = useMemo(
     () =>
       new Map(
-        (lanes.data?.pages[0]?.groups ?? []).map(({ key }) => [
+        (JSON.parse(keys) as GroupKey[]).map((key) => [
           key,
           {
-            ...controls,
-            spec: {
-              ...spec,
-              within: { property: prop.id, key, ...(datesBy ? { dates_by: datesBy } : {}) },
-            },
+            ...spec,
+            within: { property: prop.id, key, ...(datesBy ? { dates_by: datesBy } : {}) },
           },
         ]),
       ),
-    [lanes.data, controls, spec, prop.id, datesBy],
+    [keys, spec, prop.id, datesBy],
+  )
+  const scoped = useMemo(
+    () => new Map(Array.from(specs, ([key, within]) => [key, { ...controls, spec: within }])),
+    [specs, controls],
   )
   if (lanes.isPending) return <Skeleton className="m-4 h-24" />
   if (!groups.length) return lanes.isError ? <RetryRows query={lanes} /> : <Board />
