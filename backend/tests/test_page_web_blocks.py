@@ -1,6 +1,11 @@
 """Cards of links in pages, and videos and audio served in parts."""
 
+import base64
+import io
+
+import httpx
 import pytest
+from PIL import Image
 
 from syna.messaging import previews
 from syna.storage.download import byte_range
@@ -27,10 +32,38 @@ async def test_an_editor_gets_the_title_of_a_link(world: World, site: Site) -> N
     # Only pages of the web over https are read.
     for address in ("http://example.org/plan", "file:///etc/passwd", "nothing"):
         empty = await world.editor.client.post(url, json={"url": address})
-        assert empty.json() == {"title": None, "description": None, "site_name": None}
-    assert site.requests == ["https://example.org/plan"]
+        assert set(empty.json().values()) == {None}
+    # The page, then the picture it names, which is not one here.
+    assert site.requests == ["https://example.org/plan", "https://example.com/tracker.png"]
+    assert found.json()["image"] is None
     refused = await world.viewer.client.post(url, json={"url": "https://example.org/plan"})
     assert refused.status_code == 404
+
+
+async def test_a_card_holds_a_small_picture_of_the_page(world: World, site: Site) -> None:
+    page = await create_page(world.editor, world.general)
+    url = f"/pages/{page['id']}/link-preview"
+    picture = io.BytesIO()
+    Image.new("RGB", (1200, 630), "navy").save(picture, "PNG")
+    html = '<title>Shop</title><meta property="og:image" content="/cover.png">'
+    site.pages["https://shop.example/"] = httpx.Response(
+        200, text=html, headers={"Content-Type": "text/html"}
+    )
+    site.pages["https://shop.example/cover.png"] = httpx.Response(
+        200, content=picture.getvalue(), headers={"Content-Type": "image/png"}
+    )
+    card = (await world.editor.client.post(url, json={"url": "https://shop.example/"})).json()
+    assert card["title"] == "Shop"
+    kind, data = card["image"].split(",")
+    assert kind == "data:image/webp;base64"
+    with Image.open(io.BytesIO(base64.b64decode(data))) as small:
+        assert small.size == (480, 252)
+    # What is not a picture leaves the card without one.
+    site.pages["https://shop.example/cover.png"] = httpx.Response(
+        200, content=b"<svg onload=alert(1)>", headers={"Content-Type": "image/png"}
+    )
+    card = (await world.editor.client.post(url, json={"url": "https://shop.example/"})).json()
+    assert (card["title"], card["image"]) == ("Shop", None)
 
 
 async def test_a_video_is_served_in_parts(world: World) -> None:

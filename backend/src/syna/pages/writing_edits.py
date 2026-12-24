@@ -67,7 +67,7 @@ _NODE_DEFAULTS = {
     "tab": {"title": ""},
     "button": {"label": "", "url": ""},
     "embed": {"url": "", "height": 400},
-    "bookmark": {"url": "", "title": "", "description": "", "site": ""},
+    "bookmark": {"url": "", "title": "", "description": "", "site": "", "image": ""},
     "whiteboard": {"whiteboardId": "", "height": 320, "caption": ""},
     "livingBlock": {
         "ruleId": "",

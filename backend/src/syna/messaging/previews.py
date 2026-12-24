@@ -18,7 +18,8 @@ background job that runs after the message is posted or edited:
 * only the title, the description and the site name are read (``og:``,
   ``twitter:`` and plain ``<title>`` / ``description``), as plain text cut to
   :data:`TITLE_LENGTH`, :data:`DESCRIPTION_LENGTH` and :data:`SITE_LENGTH`.
-  No image is fetched, linked or proxied in this version.
+  A message shows no image; the card of a link in a page (:func:`card_of`) holds a small
+  picture of its own, read once here, so that readers never call the other site.
 
 Results are cached per address for :data:`CACHE_LIFETIME` across the instance,
 failures included, without anything about who posted the link. The message
@@ -33,9 +34,11 @@ fetch any address it likes. The assistant's answers never get one.
 """
 
 import asyncio
+import base64
 import codecs
 import contextlib
 import hashlib
+import io
 import re
 import unicodedata
 import uuid
@@ -46,6 +49,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 from fastapi import status
+from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,6 +72,12 @@ CACHE_LIFETIME = timedelta(days=1)
 TITLE_LENGTH = 200
 DESCRIPTION_LENGTH = 300
 SITE_LENGTH = 100
+# The picture of a card: what is read, and what is kept of it.
+PICTURE_MAX_BYTES = 4 * 1024 * 1024
+PICTURE_MAX_PIXELS = 25_000_000
+PICTURE_SIZE = (480, 320)
+PICTURE_KEPT_BYTES = 48 * 1024
+_PICTURES = {"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WEBP", "image/gif": "GIF"}
 MAX_URL_LENGTH = 2048
 
 _URL = re.compile(r"https?://[^\s<>()\[\]\"'`]+", re.IGNORECASE)
@@ -216,8 +226,11 @@ def client() -> httpx.AsyncClient:
     return net.guarded_client(net.Allowlist(), timeout=httpx.Timeout(FETCH_TIMEOUT))
 
 
-async def _fetch_html(url: str) -> str | None:
-    """The HTML at ``url``, following checked redirects; None when there is none to read."""
+async def _fetch(
+    url: str, kinds: tuple[str, ...], limit: int
+) -> tuple[str, bytes, httpx.Response] | None:
+    """The address reached, the first ``limit`` bytes and the answer for a file of one of these
+    types, following checked redirects; None when there is none to read."""
     async with client() as http:
         for _ in range(MAX_REDIRECTS + 1):
             net.check_url(url, allow=net.Allowlist())
@@ -226,7 +239,7 @@ async def _fetch_html(url: str) -> str | None:
                 url,
                 headers={
                     "User-Agent": "Syna-LinkPreview/1",
-                    "Accept": "text/html",
+                    "Accept": ", ".join(kinds),
                     # What is read is what is held: never a body that expands in memory.
                     "Accept-Encoding": "identity",
                 },
@@ -242,19 +255,28 @@ async def _fetch_html(url: str) -> str | None:
                 if response.status_code != 200:
                     return None
                 kind = response.headers.get("content-type", "").split(";")[0].strip().lower()
-                if kind not in ("text/html", "application/xhtml+xml"):
+                if kind not in kinds:
                     return None
                 encoding = response.headers.get("content-encoding", "identity").strip().lower()
-                charset = _text_charset(response.charset_encoding)
-                if encoding not in ("", "identity") or charset is None:
+                if encoding not in ("", "identity"):
                     return None
                 body = bytearray()
                 async for chunk in response.aiter_raw():
                     body.extend(chunk)
-                    if len(body) >= MAX_BYTES:
+                    if len(body) >= limit:
                         break
-                return bytes(body[:MAX_BYTES]).decode(charset, "replace")
+                return url, bytes(body[:limit]), response
     return None
+
+
+async def _fetch_html(url: str) -> tuple[str, str] | None:
+    """The HTML at ``url`` and the address it was found at."""
+    found = await _fetch(url, ("text/html", "application/xhtml+xml"), MAX_BYTES)
+    if found is None:
+        return None
+    address, body, response = found
+    charset = _text_charset(response.charset_encoding)
+    return (address, body.decode(charset, "replace")) if charset is not None else None
 
 
 def _text_charset(name: str | None) -> str | None:
@@ -269,23 +291,57 @@ def _text_charset(name: str | None) -> str | None:
     return info.name if info._is_text_encoding else None
 
 
+_UNREADABLE = (
+    TimeoutError,
+    net.BlockedDestination,
+    httpx.HTTPError,
+    OSError,
+    ValueError,
+    LookupError,
+)
+
+
 async def fetch(url: str) -> dict[str, str | None] | None:
     """The preview of a page, or None when nothing could be read."""
     try:
-        html = await asyncio.wait_for(_fetch_html(url), FETCH_TIMEOUT)
-    except (
-        TimeoutError,
-        net.BlockedDestination,
-        httpx.HTTPError,
-        OSError,
-        ValueError,
-        LookupError,
-    ):
+        page = await asyncio.wait_for(_fetch_html(url), FETCH_TIMEOUT)
+    except _UNREADABLE:
         return None
-    if html is None:
+    if page is None:
         return None
-    found = read_preview(html)
+    found = read_preview(page[1])
     return found if found["title"] or found["description"] else None
+
+
+def _small(data: bytes) -> str | None:
+    """A picture reduced to the size of a card, as a ``data:`` address."""
+    try:
+        with Image.open(io.BytesIO(data), formats=list(_PICTURES.values())) as image:
+            if image.width * image.height > PICTURE_MAX_PIXELS:
+                return None
+            image.thumbnail(PICTURE_SIZE)
+            kept = image.convert("RGBA" if image.has_transparency_data else "RGB")
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return None
+    output = io.BytesIO()
+    kept.save(output, "WEBP", quality=72)
+    if output.tell() > PICTURE_KEPT_BYTES:
+        return None
+    return "data:image/webp;base64," + base64.b64encode(output.getvalue()).decode()
+
+
+async def _picture(html: str, base: str) -> str | None:
+    head = _Head()
+    with contextlib.suppress(Exception):
+        head.feed(html)
+    named = head.meta.get("og:image") or head.meta.get("twitter:image")
+    if not named:
+        return None
+    url = urljoin(base, named.strip())
+    if len(url) > MAX_URL_LENGTH or urlsplit(url).scheme.lower() != "https" or _is_internal(url):
+        return None
+    found = await asyncio.wait_for(_fetch(url, tuple(_PICTURES), PICTURE_MAX_BYTES), FETCH_TIMEOUT)
+    return await asyncio.to_thread(_small, found[1]) if found is not None else None
 
 
 def _url_hash(url: str) -> str:
@@ -328,12 +384,26 @@ async def _cached_or_fetched(url: str) -> dict[str, str | None] | None:
     return found
 
 
-async def of_link(url: str) -> dict[str, str | None] | None:
-    """What the page at an address says of itself, for a card in a page; None when the address
-    is not one to read or gave nothing."""
+async def card_of(url: str) -> dict[str, str | None] | None:
+    """What the page at an address says of itself, with a small picture, for a card in a page;
+    None when the address is not one to read or gave nothing."""
     if len(url) > MAX_URL_LENGTH or urlsplit(url).scheme.lower() != "https" or _is_internal(url):
         return None
-    return await _cached_or_fetched(url)
+    try:
+        page = await asyncio.wait_for(_fetch_html(url), FETCH_TIMEOUT)
+    except _UNREADABLE:
+        return None
+    if page is None:
+        return None
+    address, html = page
+    found = read_preview(html)
+    if not found["title"] and not found["description"]:
+        return None
+    # A picture that cannot be read leaves the card without one.
+    picture = None
+    with contextlib.suppress(*_UNREADABLE):
+        picture = await _picture(html, address)
+    return {**found, "image": picture}
 
 
 # --- Messages ---------------------------------------------------------------

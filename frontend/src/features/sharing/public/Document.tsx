@@ -451,6 +451,7 @@ function Block({ container, context }: { container: DocNode; context: RenderCont
           title={str(attrs?.title)}
           description={str(attrs?.description)}
           site={str(attrs?.site)}
+          image={str(attrs?.image)}
         />
       )
       break

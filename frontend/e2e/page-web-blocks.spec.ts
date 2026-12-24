@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { createWorkspace, signInAdmin, watchConsole } from './support'
 
+const PICTURE =
+  'data:image/webp;base64,UklGRj4AAABXRUJQVlA4IDIAAADQAgCdASoYABAAPu1iqU2ppaOiMAgBMB2JQBOgBaSAAP7lCtWk0i8/4t+DfsjFoS1AAA=='
+
 // Blocks made from the page itself, from the web and from a formula.
 test('a page lists its headings, plays a link and draws a formula', async ({ page }) => {
   const problems = watchConsole(page)
@@ -10,7 +13,12 @@ test('a page lists its headings, plays a link and draws a formula', async ({ pag
   )
   await page.route('**/link-preview', (route) =>
     route.fulfill({
-      json: { title: 'The plan', description: 'What we ship', site_name: 'Example' },
+      json: {
+        title: 'The plan',
+        description: 'What we ship',
+        site_name: 'Example',
+        image: PICTURE,
+      },
     }),
   )
   const { request } = page
@@ -83,6 +91,47 @@ test('a page lists its headings, plays a link and draws a formula', async ({ pag
   await page.reload()
   await expect(editor.locator('math mfrac')).toBeVisible()
   await expect(editor.locator('iframe')).toBeVisible()
-  await expect(editor.getByRole('link', { name: /The plan/ })).toBeVisible()
+  const card = editor.getByRole('link', { name: /The plan/ })
+  await expect(card).toBeVisible()
+  await expect(card.locator('img')).toHaveAttribute('src', PICTURE)
   expect(problems).toEqual([])
+})
+
+// The link alone, as an agent writes it or when its site did not answer.
+test('a card without a title reads its page when it is opened again', async ({ page }) => {
+  let answers = false
+  await page.route('**/link-preview', (route) =>
+    route.fulfill({
+      json: answers
+        ? { title: 'The plan', description: null, site_name: 'Example', image: PICTURE }
+        : { title: null, description: null, site_name: null, image: null },
+    }),
+  )
+  const { request } = page
+  await signInAdmin(request)
+  const workspace = await createWorkspace(request, 'Cards', 'cards')
+  const projects = await (await request.get(`/api/v1/workspaces/${workspace.id}/projects`)).json()
+  const doc = await (
+    await request.post(`/api/v1/projects/${projects[0].id}/pages`, { data: { title: 'Links' } })
+  ).json()
+  await page.goto(`/w/cards/p/${projects[0].slug}/pages/${doc.id}`)
+  const editor = page.locator('.syna-editor [contenteditable="true"]').first()
+  await editor.click()
+  await page.keyboard.type('/bookmark')
+  await page.getByRole('option', { name: /Link preview/ }).click()
+  await expect(page.getByLabel('Link', { exact: true })).toBeFocused()
+  await page.keyboard.type('example.org/plan')
+  await page.keyboard.press('Enter')
+  await expect(editor.getByRole('link', { name: /example\.org\/plan/ })).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+
+  answers = true
+  await page.reload()
+  const card = editor.getByRole('link', { name: /The plan/ })
+  await expect(card.locator('img')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  // It is kept in the page: the site is not needed any more.
+  answers = false
+  await page.reload()
+  await expect(card.locator('img')).toBeVisible()
 })

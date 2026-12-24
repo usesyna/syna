@@ -7562,8 +7562,8 @@ export interface paths {
     put?: never
     /**
      * Preview Link
-     * @description The title and description of a page of the web, for its card in this page. Nothing is
-     *     read when the workspace turned link previews off.
+     * @description The title, description and a small picture of a page of the web, for its card in this
+     *     page. Nothing is read when the workspace turned link previews off.
      */
     post: operations['preview_link']
     delete?: never
@@ -23426,6 +23426,11 @@ export interface components {
     PageLinkPreviewOut: {
       /** Description */
       description: string | null
+      /**
+       * Image
+       * @description A small picture, as a data address.
+       */
+      image: string | null
       /** Site Name */
       site_name: string | null
       /** Title */

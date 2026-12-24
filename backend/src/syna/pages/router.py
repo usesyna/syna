@@ -334,8 +334,8 @@ async def preview_link(
     found: Editable,
     session: SessionDep,
 ) -> PageLinkPreviewOut:
-    """The title and description of a page of the web, for its card in this page. Nothing is
-    read when the workspace turned link previews off."""
+    """The title, description and a small picture of a page of the web, for its card in this
+    page. Nothing is read when the workspace turned link previews off."""
     wait = link_previews.hit(str(principal.user_id))
     if wait is not None:
         raise ApiError(
@@ -348,7 +348,7 @@ async def preview_link(
     workspace = await session.get_one(Workspace, found.page.workspace_id)
     if not workspace_settings(workspace).link_previews:
         return PageLinkPreviewOut()
-    return PageLinkPreviewOut(**(await previews.of_link(payload.url.strip()) or {}))
+    return PageLinkPreviewOut(**(await previews.card_of(payload.url.strip()) or {}))
 
 
 @router.get("/pages/{page_id}/children")

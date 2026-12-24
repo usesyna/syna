@@ -27614,6 +27614,18 @@
             ],
             "title": "Description"
           },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A small picture, as a data address.",
+            "title": "Image"
+          },
           "site_name": {
             "anyOf": [
               {
@@ -27640,7 +27652,8 @@
         "required": [
           "title",
           "description",
-          "site_name"
+          "site_name",
+          "image"
         ],
         "title": "PageLinkPreviewOut",
         "type": "object"
@@ -85955,7 +85968,7 @@
     },
     "/api/v1/pages/{page_id}/link-preview": {
       "post": {
-        "description": "The title and description of a page of the web, for its card in this page. Nothing is\nread when the workspace turned link previews off.",
+        "description": "The title, description and a small picture of a page of the web, for its card in this\npage. Nothing is read when the workspace turned link previews off.",
         "operationId": "preview_link",
         "parameters": [
           {

@@ -570,3 +570,4 @@ class PageLinkPreviewOut(BaseModel):
     title: str | None = None
     description: str | None = None
     site_name: str | None = None
+    image: str | None = Field(default=None, description="A small picture, as a data address.")

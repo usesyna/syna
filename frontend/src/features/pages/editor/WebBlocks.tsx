@@ -54,6 +54,7 @@ export const bookmarkBlockSpec = createReactBlockSpec(
       title: { default: '' },
       description: { default: '' },
       site: { default: '' },
+      image: { default: '' },
     },
     content: 'none',
   },
@@ -70,7 +71,19 @@ export const bookmarkBlockSpec = createReactBlockSpec(
             }
           />
         )
-      return <BookmarkCard {...block.props} />
+      return (
+        <ReadCard
+          blockId={block.id}
+          card={block.props}
+          editable={editor.isEditable}
+          onRead={(card) => {
+            // It may have been removed or rewritten while its page was read.
+            const now = editor.getBlock(block.id)
+            if (now?.type === 'bookmark' && now.props.url === block.props.url && !now.props.title)
+              editor.updateBlock(block.id, { type: 'bookmark', props: card })
+          }}
+        />
+      )
     },
     toExternalHTML: ({ block }) => <LinkOut url={block.props.url} title={block.props.title} />,
   },
@@ -90,6 +103,58 @@ interface Card {
   title: string
   description: string
   site: string
+  /** A small picture, as a data address. */
+  image?: string
+}
+
+/** What the page at an address says of itself; empty when it could not be read. */
+async function readCard(pageId: string | undefined, url: string): Promise<Card> {
+  const found = pageId
+    ? await unwrap(
+        api.POST('/api/v1/pages/{page_id}/link-preview', {
+          params: { path: { page_id: pageId } },
+          body: { url },
+        }),
+      ).catch(() => null)
+    : null
+  return {
+    title: found?.title ?? '',
+    description: found?.description ?? '',
+    site: found?.site_name ?? '',
+    image: found?.image ?? '',
+  }
+}
+
+// Cards whose page was asked for since the app opened: one that says nothing is asked once.
+const asked = new Set<string>()
+
+/** A card, which reads its page when it was written without a title, as agents do. */
+function ReadCard({
+  blockId,
+  card,
+  editable,
+  onRead,
+}: {
+  blockId: string
+  card: { url: string } & Card
+  editable: boolean
+  onRead: (card: Card) => void
+}) {
+  const pageId = useReferences()?.pageId
+  const bare = editable && !card.title && webAddress(card.url) !== null
+  const read = useRef(onRead)
+  useEffect(() => {
+    read.current = onRead
+  })
+  useEffect(() => {
+    const key = `${blockId} ${card.url}`
+    if (!bare || !pageId || asked.has(key)) return
+    asked.add(key)
+    void readCard(pageId, card.url).then((found) => {
+      if (found.title) read.current(found)
+    })
+  }, [bare, pageId, blockId, card.url])
+  return <BookmarkCard {...card} />
 }
 
 /** Where the link of a new block is typed or pasted. */
@@ -134,19 +199,7 @@ function LinkForm({
     }
     setReading(true)
     // A page that cannot be read still gets its card, with its address.
-    const found = pageId
-      ? await unwrap(
-          api.POST('/api/v1/pages/{page_id}/link-preview', {
-            params: { path: { page_id: pageId } },
-            body: { url },
-          }),
-        ).catch(() => null)
-      : null
-    onLink(url, {
-      title: found?.title ?? '',
-      description: found?.description ?? '',
-      site: found?.site_name ?? '',
-    })
+    onLink(url, await readCard(pageId, url))
   }
 
   return (
@@ -217,7 +270,7 @@ export function EmbedFrame({ url, height }: { url: string; height: number }) {
   )
 }
 
-export function BookmarkCard({ url, title, description, site }: { url: string } & Card) {
+export function BookmarkCard({ url, title, description, site, image }: { url: string } & Card) {
   const name = site || siteOf(url)
   if (!webAddress(url)) return null
   return (
@@ -226,16 +279,27 @@ export function BookmarkCard({ url, title, description, site }: { url: string } 
       target="_blank"
       rel="noopener noreferrer"
       contentEditable={false}
-      className="syna-card flex w-full flex-col gap-1 rounded-md border border-border bg-surface px-4 py-3 text-fg no-underline shadow-control hover:border-border-strong"
+      className="syna-card flex w-full overflow-hidden rounded-md border border-border bg-surface text-fg no-underline shadow-control hover:border-border-strong"
     >
-      <span className="line-clamp-2 text-sm font-semibold break-words">{title || url}</span>
-      {description ? (
-        <span className="line-clamp-2 text-sm text-fg-muted">{description}</span>
-      ) : null}
-      <span className="flex items-center gap-1.5 text-xs text-fg-subtle">
-        <Globe aria-hidden className="size-3.5" />
-        <span className="truncate">{name}</span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1 px-4 py-3">
+        <span className="line-clamp-2 text-sm font-semibold break-words">{title || url}</span>
+        {description ? (
+          <span className="line-clamp-2 text-sm text-fg-muted">{description}</span>
+        ) : null}
+        <span className="flex items-center gap-1.5 text-xs text-fg-subtle">
+          <Globe aria-hidden className="size-3.5" />
+          <span className="truncate">{name}</span>
+        </span>
       </span>
+      {/* Only the small picture kept in the page: never an address of another site. */}
+      {image?.startsWith('data:image/webp;base64,') ? (
+        <img
+          src={image}
+          alt=""
+          draggable={false}
+          className="m-0 w-28 shrink-0 self-stretch border-l border-border object-cover sm:w-44"
+        />
+      ) : null}
     </a>
   )
 }
