@@ -173,10 +173,15 @@ async def set_project_home(call: Call, args: SetProjectHome) -> Outcome:
     access = await permissions.require_project_access(
         call.session, call.principal, args.project_id, Role.ADMIN
     )
-    home = await project_home.choose(call.session, call.principal, access, args.page_id)
     project = await call.session.get_one(Project, access.project_id)
+    before = project.home_page_id
+    home = await project_home.choose(call.session, call.principal, access, args.page_id)
     await _audit_write(
-        call, workspace_id=project.workspace_id, target_type="project", target_id=project.id
+        call,
+        workspace_id=project.workspace_id,
+        target_type="project",
+        target_id=project.id,
+        page_ids=[str(value) for value in (before, home.page_id) if value is not None],
     )
     return await _project_outcome(
         call,

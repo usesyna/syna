@@ -155,6 +155,7 @@ export function useSidebarContents(
       ['memory'],
       ['project-directory'],
       ['project-activity'],
+      ['project-home'],
       ['sidebar', 'contents'],
       ['favourites'],
       notificationKeys.counts,
@@ -165,7 +166,7 @@ export function useSidebarContents(
     if (revoked) forgetBriefingSummaries(client)
     // Recheck open documents in place so the route can report a revocation.
     // Inactive documents must be loaded again before they are shown.
-    for (const queryKey of [['pages'], ['databases'], ['whiteboards'], ['project-home']]) {
+    for (const queryKey of [['pages'], ['databases'], ['whiteboards']]) {
       if (revoked) client.removeQueries({ queryKey, type: 'inactive' })
       void client.invalidateQueries({ queryKey })
     }
