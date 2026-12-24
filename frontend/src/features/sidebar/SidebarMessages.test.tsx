@@ -54,12 +54,26 @@ it('retries the global sidebar list and gives favourite and unread items full-wi
     const alert = await messages.findByRole('link', { name: /Alerts/ })
     expect(within(alert).getByText('2')).toBeVisible()
     expect(alert).toHaveAttribute('href', '/messages/alerts')
-    const [all, favourite, unread] = messages.getAllByRole('link')
+    // Channels keep their place, by name, whatever waits in them.
+    const [all, unread, favourite] = messages.getAllByRole('link')
     expect(all).toHaveAttribute('href', '/messages')
     expect(within(all!).getByText('4')).toBeVisible()
     expect(favourite).toHaveAttribute('aria-current', 'page')
     expect(unread).toBe(alert)
     expect(attempts).toBe(2)
+
+    // ⌥↑ opens the channel above; there is none further up.
+    fireEvent.keyDown(window, { key: 'ArrowUp', altKey: true })
+    expect(alert).toHaveAttribute('aria-current', 'page')
+    fireEvent.keyDown(window, { key: 'ArrowDown', altKey: true, shiftKey: true })
+    expect(alert).toHaveAttribute('aria-current', 'page')
+    fireEvent.keyDown(window, { key: 'ArrowDown', altKey: true })
+    expect(favourite).toHaveAttribute('aria-current', 'page')
+
+    fireEvent.click(messages.getByRole('button', { name: 'Channels' }))
+    expect(messages.getAllByRole('link')).toHaveLength(1)
+    // What waits in a folded group still shows.
+    expect(within(messages.getByRole('button', { name: /Channels/ })).getByText('2')).toBeVisible()
   } finally {
     unmount()
     client.clear()

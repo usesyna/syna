@@ -254,6 +254,7 @@ describe('rows', () => {
       unreadAfter: 1,
     })
     expect(shape(rows)).toEqual(['start', 'day', 'm1', 'm2', 'new', 'm3'])
+    expect(rows.find((row) => row.kind === 'new')).toMatchObject({ since: 'm3', count: 1 })
   })
 
   it('draws a join once when a system line already records it', () => {

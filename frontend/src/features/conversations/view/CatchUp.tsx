@@ -121,7 +121,9 @@ export function CatchUp({
                 />
                 <span>
                   {point.for_you ? (
-                    <b className="mr-1 font-semibold text-accent-text">{t('catchUp.forYou')}</b>
+                    <>
+                      <b className="font-semibold text-accent-text">{t('catchUp.forYou')}</b>{' '}
+                    </>
                   ) : null}
                   {point.text}
                 </span>
