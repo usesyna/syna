@@ -321,6 +321,9 @@ class Message(Base):
     # A poll: the body is its question, {"options": [text], "multiple", "closed_at"}. An
     # option is known by its position (``MessageVote``).
     poll: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Buttons a bot put under its message (``syna.messaging.buttons``): {"items": [{"id",
+    # "label", "style"}], "chosen": {"id", "user_id", "at"} or null}.
+    buttons: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # No stemming: conversations mix languages.
     search: Mapped[Any] = mapped_column(
         TSVECTOR, Computed("to_tsvector('simple', body)", persisted=True)

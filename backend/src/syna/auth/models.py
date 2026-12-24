@@ -56,6 +56,8 @@ class User(UpdatedAtMixin, Base):
     language: Mapped[str | None] = mapped_column(String(8))
     # Size of the interface text, in percent of the default; the same on every device.
     text_size: Mapped[int] = mapped_column(Integer, server_default=text("100"))
+    # Where the person's device says they are, an IANA name; NULL until one said it.
+    time_zone: Mapped[str | None] = mapped_column(String(64))
     # Set as away by hand: shown as away while connected, until set active again.
     away: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # The person's own meeting link (a Zoom personal room), posted when they start a call

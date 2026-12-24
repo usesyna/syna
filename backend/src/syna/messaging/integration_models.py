@@ -232,6 +232,9 @@ class IncomingWebhook(UpdatedAtMixin, Base):
     hook_id: Mapped[str] = mapped_column(String(64), unique=True)
     # Encrypted with syna.crypto.
     secret: Mapped[str] = mapped_column(Text)
+    # The secret part of its e-mail address (``syna.capture.mail``): mail sent there is
+    # posted in the channel.
+    mail_token: Mapped[str] = mapped_column(String(64), unique=True)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
