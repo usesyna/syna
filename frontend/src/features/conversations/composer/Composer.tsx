@@ -9,7 +9,15 @@ import {
   FormattingToolbarController,
   useCreateBlockNote,
 } from '@blocknote/react'
-import { ArrowUp, ChartBar, AtSign, Paperclip, Smile, TriangleAlert } from 'lucide-react'
+import {
+  ArrowUp,
+  AtSign,
+  CaseSensitive,
+  ChartBar,
+  Paperclip,
+  Smile,
+  TriangleAlert,
+} from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -25,10 +33,12 @@ import { editorTheme } from '@/features/pages/editor/theme'
 import { EditorColorScheme } from '@/features/pages/editor/EditorColorScheme'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/cn'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import type { Attachment, Conversation } from '../api'
 import type { Readable } from '../audience'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import type { PeopleDirectory } from '../people'
+import { FormatBar, useFormatBar } from './FormatBar'
 import { PollDialog } from './PollDialog'
 import { PendingFiles } from './PendingFiles'
 import {
@@ -193,6 +203,8 @@ function ComposerEditor({
   const [mentioned, setMentioned] = useState(() => mentionedUsers(startBlocks(editing, saved)))
   const [broadcast, setBroadcast] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const phone = useMediaQuery(PHONE)
+  const [formatting, toggleFormatting] = useFormatBar(!phone)
   const [asking, setAsking] = useState(false)
   const [pendingSend, setPendingSend] = useState<'send' | 'schedule' | null>(null)
   const pendingSendRef = useRef<typeof pendingSend>(null)
@@ -603,6 +615,7 @@ function ComposerEditor({
           disabled={locked}
         />
       ) : null}
+      {formatting ? <FormatBar editor={editor} disabled={locked} /> : null}
       <div className="max-h-[40dvh] overflow-y-auto px-3 pt-3">
         <EditorColorScheme>
           <BlockNoteView
@@ -618,17 +631,19 @@ function ComposerEditor({
             emojiPicker={false}
             onChange={onChange}
           >
-            <FormattingToolbarController
-              formattingToolbar={() => (
-                <FormattingToolbar>
-                  <BasicTextStyleButton basicTextStyle="bold" key="bold" />
-                  <BasicTextStyleButton basicTextStyle="italic" key="italic" />
-                  <BasicTextStyleButton basicTextStyle="strike" key="strike" />
-                  <BasicTextStyleButton basicTextStyle="code" key="code" />
-                  <CreateLinkButton key="link" />
-                </FormattingToolbar>
-              )}
-            />
+            {formatting ? null : (
+              <FormattingToolbarController
+                formattingToolbar={() => (
+                  <FormattingToolbar>
+                    <BasicTextStyleButton basicTextStyle="bold" key="bold" />
+                    <BasicTextStyleButton basicTextStyle="italic" key="italic" />
+                    <BasicTextStyleButton basicTextStyle="strike" key="strike" />
+                    <BasicTextStyleButton basicTextStyle="code" key="code" />
+                    <CreateLinkButton key="link" />
+                  </FormattingToolbar>
+                )}
+              />
+            )}
             <ComposerMenus
               editor={editor}
               people={people}
@@ -678,6 +693,12 @@ function ComposerEditor({
             <VoiceButton onRecorded={(file) => addFiles([file])} />
           </>
         )}
+        <IconButton
+          label={formatting ? t('format.hide') : t('format.show')}
+          icon={<CaseSensitive aria-hidden className="size-4.5" />}
+          aria-pressed={formatting}
+          onClick={toggleFormatting}
+        />
         <IconButton
           label={t('composer.mentionSomeone')}
           icon={<AtSign aria-hidden />}
