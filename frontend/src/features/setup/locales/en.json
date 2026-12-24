@@ -7,7 +7,7 @@
   "where": {
     "title": "Where do I find the setup token?",
     "log": "Whoever installed Syna finds it in the server log, written when the server starts.",
-    "command": "They can also print it again by running",
+    "command": "With Docker Compose, they can also print it again from Syna's folder with",
     "env": "If the server was started with SYNA_SETUP_TOKEN set, the token is that value."
   },
   "tokenRequired": "Paste the setup token.",

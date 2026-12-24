@@ -108,7 +108,7 @@ export function SetupPage() {
           <p className="mt-1">
             {t('where.command')}{' '}
             <code className="rounded-xs bg-muted px-1 py-0.5 font-mono text-xs text-fg">
-              syna admin setup-token
+              docker compose exec api syna admin setup-token
             </code>
           </p>
           <p className="mt-1">{t('where.env')}</p>

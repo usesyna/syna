@@ -7,7 +7,7 @@
   "where": {
     "title": "Dove trovo il codice di configurazione?",
     "log": "Chi ha installato Syna lo trova nel log del server, scritto all'avvio.",
-    "command": "Può anche stamparlo di nuovo con il comando",
+    "command": "Con Docker Compose, può anche stamparlo di nuovo dalla cartella di Syna con",
     "env": "Se il server è stato avviato con SYNA_SETUP_TOKEN impostato, il codice è quel valore."
   },
   "tokenRequired": "Incolla il codice di configurazione.",
