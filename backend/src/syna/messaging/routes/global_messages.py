@@ -4,6 +4,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
+from pydantic import AwareDatetime
 from sqlalchemy import select
 
 from syna.auth.principal import PrincipalDep, allow_guests, endpoints_of
@@ -21,6 +22,7 @@ from syna.messaging.schemas import (
     GlobalMessagePage,
     GlobalReadPosition,
     GlobalThread,
+    MessageAt,
     MessageOut,
     MessageSearchPage,
     PreferencesUpdate,
@@ -42,7 +44,9 @@ async def list_global_conversations(
     kind: global_messages.Filter = "all",
     workspace_id: uuid.UUID | None = None,
     unread_only: bool = False,
-    sidebar: bool = False,
+    sidebar: Annotated[
+        bool, Query(description="Only favourites, unread ones and those written in lately.")
+    ] = False,
     q: Annotated[str | None, Query(max_length=80)] = None,
     cursor: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 40,
@@ -209,6 +213,22 @@ async def search_global_thread(
         conversation_ids=[source.conversation.id for source in allowed],
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get("/conversations/{conversation_id}/message-at")
+async def find_message_at(
+    access: ConversationDep,
+    principal: PrincipalDep,
+    session: SessionDep,
+    moment: Annotated[
+        AwareDatetime, Query(description="A date and time with its offset from UTC.")
+    ],
+) -> MessageAt:
+    """Where to open the history to read it from a day on."""
+    allowed = await global_messages.sources(session, principal, access)
+    return MessageAt(
+        message_id=await global_messages.message_at(session, principal, allowed, moment)
     )
 
 

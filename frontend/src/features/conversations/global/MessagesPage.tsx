@@ -26,6 +26,7 @@ import { conversationTitle, peerOf } from '../names'
 import { rememberConversation } from '../recent'
 import { ConversationView } from '../view/ConversationView'
 import { MessageListSkeleton } from '../view/MessageList'
+import { formatMoment } from '../time'
 import { useGlobalConversations, useGlobalThread, useMarkAllGlobalRead } from './api'
 import type { GlobalRow, MessageKind } from './api'
 import { moveMessageSelection } from './listNavigation'
@@ -190,7 +191,6 @@ function MessagesList({
   )
   const ids = groups.flatMap((group) => group.rows.map((row) => row.conversation.id))
   const active = ids.find((id) => id === conversationId || selectedSources?.includes(id))
-  const dates = new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric' })
 
   useLayoutEffect(() => {
     const keyDown = (event: KeyboardEvent) => {
@@ -261,7 +261,7 @@ function MessagesList({
           )}
         >
           {peer ? (
-            <Avatar name={title} userId={peer} decorative />
+            <Avatar name={title} userId={peer} size="lg" decorative />
           ) : (
             <span className="grid size-8 place-items-center rounded-md bg-subtle text-fg-subtle">
               <Icon className="size-4" aria-hidden />
@@ -271,12 +271,27 @@ function MessagesList({
             <span className={cn('block truncate text-sm', row.unread_count > 0 && 'font-semibold')}>
               {title}
             </span>
-            {row.preview && (
-              <span className="block truncate text-xs text-fg-muted">{row.preview}</span>
+            {row.preview_kind && (
+              <span
+                className={cn(
+                  'block truncate text-xs',
+                  row.unread_count > 0 ? 'text-fg' : 'text-fg-muted',
+                )}
+              >
+                {(c.kind === 'channel' || row.preview_author_id === me) && (
+                  <span className="text-fg-subtle">
+                    {row.preview_author_id === me
+                      ? t('global.you')
+                      : (row.preview_author?.split(' ')[0] ?? t('people.someone'))}
+                    {': '}
+                  </span>
+                )}
+                {row.preview ?? t(`global.preview.${row.preview_kind}`)}
+              </span>
             )}
             {c.kind === 'channel' && (
               <span className="block truncate text-xs text-fg-subtle">
-                {[row.workspace_name, row.project_name].filter(Boolean).join(' · ')}
+                {[row.workspace_name, row.project_name].filter(Boolean).join(' / ')}
               </span>
             )}
             {row.common_workspace_count > 0 && (
@@ -286,7 +301,9 @@ function MessagesList({
             )}
           </span>
           <span className="flex flex-col items-end gap-1 text-xs text-fg-subtle">
-            <time dateTime={row.activity_at}>{dates.format(new Date(row.activity_at))}</time>
+            <time dateTime={row.activity_at}>
+              {formatMoment(row.activity_at, i18n.language, t)}
+            </time>
             {row.unread_count > 0 && <Count value={row.unread_count} tone="accent" />}
           </span>
         </Link>

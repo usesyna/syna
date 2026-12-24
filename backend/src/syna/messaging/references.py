@@ -243,3 +243,46 @@ def with_names(body: str, names: Mapping[uuid.UUID, str]) -> str:
         return match.group(0)
 
     return _REFERENCE.sub(name, body)
+
+
+_text = MarkdownIt("commonmark").enable("strikethrough")
+
+
+def one_line(body: str, names: Mapping[uuid.UUID, str], titles: Mapping[uuid.UUID, str]) -> str:
+    """A message as one line of plain text for a list, without its Markdown marks.
+
+    `names`: the people and groups it mentions. `titles`: the pages, whiteboards and channels
+    its reader can open; a reference to anything else is left out.
+    """
+
+    def title(match: re.Match[str]) -> str:
+        kind, target, _ = match.groups()
+        found = titles.get(uuid.UUID(target)) if target else None
+        return f"#{found}" if found and kind == "channel" else found or ""
+
+    # References first become markers no Markdown rule reads: a title is never parsed as Markdown.
+    written: list[str] = []
+
+    def keep(match: re.Match[str]) -> str:
+        written.append(
+            with_names(match[0], names)
+            if match[1] in ("user", "group") or match[3]
+            else title(match)
+        )
+        return f"\ue000{len(written) - 1}\ue001"
+
+    parts: list[str] = []
+    for token in _text.parse(
+        _REFERENCE.sub(keep, body.replace("\ue000", "").replace("\ue001", ""))
+    ):
+        if token.type in ("fence", "code_block"):
+            parts.append(token.content)
+        for child in token.children or ():
+            if child.type in ("text", "code_inline"):
+                parts.append(child.content)
+            elif child.type in ("softbreak", "hardbreak"):
+                parts.append(" ")
+        if token.nesting == -1:
+            parts.append(" ")
+    line = re.sub("\ue000(\\d+)\ue001", lambda match: written[int(match[1])], "".join(parts))
+    return " ".join(line.split())

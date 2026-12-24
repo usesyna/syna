@@ -2,6 +2,7 @@
 
 import asyncio
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -931,3 +932,60 @@ async def test_group_draft_identity_survives_merging_with_a_two_person_source(ap
     assert (await data(await reader.get(thread(direct))))["draft_identity"] == before[
         "draft_identity"
     ]
+
+
+async def test_the_list_shows_the_last_message_as_plain_text_with_its_author(world):
+    channel = await create_channel(world.owner, world.general, "plans")
+    await add_member(world.owner, channel, world.editor)
+    page = await create_page(world.owner, world.general, "Opening *plan*")
+    private = await create_page(world.owner, world.general, "Salaries", private=True)
+    people = await data(await world.owner.client.get(f"/workspaces/{world.acme}/members"))
+    editor = next(person for person in people if person["user_id"] == str(world.editor.id))
+    await post(
+        world.owner,
+        channel,
+        f"**Hi** [[user:{world.editor.id}]], see [[page:{page['id']}]] in "
+        f"[[channel:{channel['id']}]] and [the notes](https://example.com)[[page:{private['id']}]]"
+        "\n\n- one\n- `two`",
+    )
+    [row] = (await data(await world.editor.client.get(LIST, params={"kind": "channel"})))["items"]
+    assert row["preview"] == (
+        f"Hi @{editor['name']}, see Opening *plan* in #plans and the notes one two"
+    )
+    assert "Salaries" not in str(row)
+    assert (row["preview_kind"], row["preview_author_id"]) == ("text", str(world.owner.id))
+    assert row["preview_author"]
+
+
+async def test_the_list_says_when_the_last_message_is_only_files(world, storage_dir):  # noqa: F811
+    channel = await create_channel(world.owner, world.general, "pictures")
+    file = (await upload(world.owner, channel)).json()
+    await post(world.owner, channel, "", attachment_ids=[file["id"]])
+    [row] = (await data(await world.owner.client.get(LIST, params={"kind": "channel"})))["items"]
+    assert (row["preview"], row["preview_kind"]) == (None, "files")
+
+
+async def test_a_conversation_opens_at_a_date(world, db):
+    channel = await create_channel(world.owner, world.general, "diary")
+    written = [await post(world.owner, channel, f"day {day}") for day in range(3)]
+    for day, message in enumerate(written):
+        row = await db.get(Message, uuid.UUID(message["id"]))
+        row.created_at = datetime(2026, 5, 1 + day * 2, 9, tzinfo=UTC)
+    await db.commit()
+
+    async def at(moment: str, actor=world.owner, status_code: int = 200):
+        response = await actor.client.get(
+            f"{thread(channel)}/message-at", params={"moment": moment}
+        )
+        return (await data(response, status_code)).get("message_id")
+
+    assert await at("2026-01-01T00:00:00Z") == written[0]["id"]
+    assert await at("2026-05-02T00:00:00+02:00") == written[1]["id"]
+    # After the last one: the end of the history.
+    assert await at("2026-08-01T00:00:00Z") == written[2]["id"]
+    await at("2026-08-01T00:00:00", status_code=422)
+    assert (
+        await world.outsider.client.get(
+            f"{thread(channel)}/message-at", params={"moment": "2026-01-01T00:00:00Z"}
+        )
+    ).status_code == 404

@@ -18110,7 +18110,49 @@
                 "type": "null"
               }
             ],
+            "description": "The last message as one line of plain text.",
             "title": "Preview"
+          },
+          "preview_author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of who wrote the last message.",
+            "title": "Preview Author"
+          },
+          "preview_author_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Author Id"
+          },
+          "preview_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "text",
+                  "files",
+                  "call"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the last message is when it has no text of its own.",
+            "title": "Preview Kind"
           },
           "project_name": {
             "anyOf": [
@@ -18149,7 +18191,10 @@
           "activity_at",
           "unread_count",
           "favourite",
-          "preview"
+          "preview",
+          "preview_kind",
+          "preview_author_id",
+          "preview_author"
         ],
         "title": "GlobalConversationRow",
         "type": "object"
@@ -25015,6 +25060,27 @@
           "id"
         ],
         "title": "MentionOut",
+        "type": "object"
+      },
+      "MessageAt": {
+        "properties": {
+          "message_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          }
+        },
+        "required": [
+          "message_id"
+        ],
+        "title": "MessageAt",
         "type": "object"
       },
       "MessageAttachmentOut": {
@@ -72004,11 +72070,13 @@
             }
           },
           {
+            "description": "Only favourites, unread ones and those written in lately.",
             "in": "query",
             "name": "sidebar",
             "required": false,
             "schema": {
               "default": false,
+              "description": "Only favourites, unread ones and those written in lately.",
               "title": "Sidebar",
               "type": "boolean"
             }
@@ -72188,6 +72256,90 @@
           }
         ],
         "summary": "Get Global Thread",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/global-messages/conversations/{conversation_id}/message-at": {
+      "get": {
+        "description": "Where to open the history to read it from a day on.",
+        "operationId": "find_message_at",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A date and time with its offset from UTC.",
+            "in": "query",
+            "name": "moment",
+            "required": true,
+            "schema": {
+              "description": "A date and time with its offset from UTC.",
+              "format": "date-time",
+              "title": "Moment",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageAt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Find Message At",
         "tags": [
           "messaging"
         ]

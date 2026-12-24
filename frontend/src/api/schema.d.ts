@@ -4505,6 +4505,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/global-messages/conversations/{conversation_id}/message-at': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Find Message At
+     * @description Where to open the history to read it from a day on.
+     */
+    get: operations['find_message_at']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/global-messages/conversations/{conversation_id}/messages': {
     parameters: {
       query?: never
@@ -19592,8 +19612,23 @@ export interface components {
       conversation: components['schemas']['ConversationOut']
       /** Favourite */
       favourite: boolean
-      /** Preview */
+      /**
+       * Preview
+       * @description The last message as one line of plain text.
+       */
       preview: string | null
+      /**
+       * Preview Author
+       * @description The name of who wrote the last message.
+       */
+      preview_author: string | null
+      /** Preview Author Id */
+      preview_author_id: string | null
+      /**
+       * Preview Kind
+       * @description What the last message is when it has no text of its own.
+       */
+      preview_kind: ('text' | 'files' | 'call') | null
       /** Project Name */
       project_name: string | null
       /** Source Ids */
@@ -22498,6 +22533,11 @@ export interface components {
         | 'page'
         | 'whiteboard'
         | 'memory'
+    }
+    /** MessageAt */
+    MessageAt: {
+      /** Message Id */
+      message_id: string | null
     }
     /** MessageAttachmentOut */
     MessageAttachmentOut: {
@@ -47802,6 +47842,7 @@ export interface operations {
         kind?: 'all' | 'direct' | 'channel'
         workspace_id?: string | null
         unread_only?: boolean
+        /** @description Only favourites, unread ones and those written in lately. */
         sidebar?: boolean
         q?: string | null
         cursor?: string | null
@@ -47864,6 +47905,58 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['GlobalThread']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  find_message_at: {
+    parameters: {
+      query: {
+        /** @description A date and time with its offset from UTC. */
+        moment: string
+      }
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MessageAt']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

@@ -1,8 +1,8 @@
 """Account-wide views over conversations with their original access and storage."""
 
 import uuid
-from datetime import UTC, datetime
-from typing import Literal
+from datetime import datetime, timedelta
+from typing import Literal, NamedTuple
 
 from sqlalchemy import String, and_, any_, cast, func, literal, or_, select, true, tuple_
 from sqlalchemy.dialects.postgresql import aggregate_order_by
@@ -14,7 +14,7 @@ from syna.auth.models import User
 from syna.auth.principal import user_two_step_verified
 from syna.errors import ApiError
 from syna.favourites.models import Favourite
-from syna.messaging import conversations, messages, notifications, reads
+from syna.messaging import conversations, groups, messages, notifications, reads
 from syna.messaging.access import (
     ConversationAccess,
     access_from_row,
@@ -35,7 +35,12 @@ from syna.messaging.models import (
     ScheduledMessage,
     ScheduledState,
 )
-from syna.messaging.references import unreadable_pages, without_pages
+from syna.messaging.references import (
+    mentioned_users,
+    one_line,
+    unreadable_pages,
+    without_pages,
+)
 from syna.messaging.schemas import (
     CommonWorkspace,
     ConversationParticipantOut,
@@ -50,6 +55,21 @@ from syna.permissions import Principal
 from syna.workspaces.models import Project, Workspace, WorkspaceMember
 
 Filter = Literal["all", "direct", "channel"]
+
+#: How long after its last message a conversation stays in the sidebar on its own.
+SIDEBAR_ACTIVITY = timedelta(days=30)
+#: Characters of the last message shown in a list.
+PREVIEW_LENGTH = 160
+
+
+class Preview(NamedTuple):
+    """The last message of a conversation, as a list shows it."""
+
+    at: datetime
+    text: str | None
+    kind: Literal["text", "files", "call"]
+    author_id: uuid.UUID | None
+    author: str | None
 
 
 def _verified_participants(principal: Principal):
@@ -662,7 +682,9 @@ async def list_conversations(
     if unread_only:
         stmt = stmt.where(grouped.c.has_unread)
     if sidebar:
-        stmt = stmt.where(or_(grouped.c.favourite, grouped.c.has_unread))
+        # What the person is part of now: a channel nobody writes in stays in the full list.
+        recent = grouped.c.activity > func.now() - SIDEBAR_ACTIVITY
+        stmt = stmt.where(or_(grouped.c.favourite, grouped.c.has_unread, recent))
     if workspace_id is not None:
         peers = permissions.workspace_members_with_access(workspace_id, guests=True).where(
             WorkspaceMember.user_id == any_(Conversation.participant_ids)
@@ -806,10 +828,13 @@ async def list_conversations(
                 activity_at=row.activity,
                 unread_count=sum(unread.get(id, 0) for id in row.source_ids),
                 favourite=row.favourite,
-                preview=max(
-                    (previews[id] for id in row.source_ids if id in previews),
-                    default=(datetime.min.replace(tzinfo=UTC), None),
-                )[1],
+                **_preview_fields(
+                    max(
+                        (previews[id] for id in row.source_ids if id in previews),
+                        key=lambda preview: preview.at,
+                        default=None,
+                    )
+                ),
             )
             for row in page[:limit]
         ],
@@ -824,11 +849,20 @@ async def list_conversations(
     )
 
 
+def _preview_fields(preview: Preview | None) -> dict:
+    return {
+        "preview": preview and preview.text,
+        "preview_kind": preview and preview.kind,
+        "preview_author_id": preview and preview.author_id,
+        "preview_author": preview and preview.author,
+    }
+
+
 async def _previews(
     session: AsyncSession,
     principal: Principal,
     source_ids: list[uuid.UUID],
-) -> dict[uuid.UUID, tuple[datetime, str]]:
+) -> dict[uuid.UUID, Preview]:
     latest = (
         select(Message)
         .where(
@@ -843,21 +877,81 @@ async def _previews(
         .lateral()
     )
     message = aliased(Message, latest)
-    found = list(
-        await session.scalars(
-            select(message)
+    rows = (
+        await session.execute(
+            select(message, Conversation.workspace_id)
             .select_from(Conversation)
             .join(message, true())
             .where(Conversation.id.in_(source_ids), Conversation.id.in_(readable_ids(principal)))
         )
-    )
+    ).all()
+    found = [item for item, _ in rows]
+    spaces = {item.conversation_id: workspace_id for item, workspace_id in rows}
     hidden = await messages.withheld(session, found, principal)
-    readable = [item for item in found if item.body and item.id not in hidden]
-    hidden_pages = await unreadable_pages(session, principal, [item.body for item in readable])
-    return {
-        item.conversation_id: (item.created_at, without_pages(item.body, hidden_pages)[:160])
-        for item in readable
-    }
+    shown = [item for item in found if item.id not in hidden]
+    hidden_pages = await unreadable_pages(session, principal, [item.body for item in shown])
+    people = {item.author_id for item in shown if item.author_id}
+    people.update(*(mentioned_users(item.mentions) for item in shown))
+    names = dict(
+        (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
+    )
+    titles = await _titles(session, principal, shown, hidden_pages)
+    previews = {}
+    for item in shown:
+        groups_named = await groups.names(session, spaces[item.conversation_id], item.mentions)
+        text = one_line(without_pages(item.body, hidden_pages), names | groups_named, titles)
+        kind = "text" if text else "call" if (item.system_event or {}).get("url") else "files"
+        author = (
+            "Syna"
+            if item.author_kind is AuthorKind.ASSISTANT
+            else (item.integration or {}).get("name")
+            if item.author_kind is AuthorKind.INTEGRATION
+            else names.get(item.author_id)
+        )
+        previews[item.conversation_id] = Preview(
+            item.created_at, text[:PREVIEW_LENGTH] or None, kind, item.author_id, author
+        )
+    return previews
+
+
+async def _titles(
+    session: AsyncSession,
+    principal: Principal,
+    shown: list[Message],
+    hidden_pages: set[uuid.UUID],
+) -> dict[uuid.UUID, str]:
+    """The names of what the messages refer to, of what the reader can open."""
+    from syna.pages.models import Page
+    from syna.whiteboards.models import Whiteboard
+    from syna.whiteboards.service import visible_whiteboards
+
+    ids: dict[str, set[uuid.UUID]] = {"page": set(), "whiteboard": set(), "channel": set()}
+    for item in shown:
+        for mention in item.mentions:
+            if mention["type"] in ids:
+                ids[mention["type"]].add(uuid.UUID(mention["id"]))
+    titles: dict[uuid.UUID, str] = {}
+    if pages := ids["page"] - hidden_pages:
+        titles |= dict(
+            (await session.execute(select(Page.id, Page.title).where(Page.id.in_(pages)))).all()
+        )
+    if ids["whiteboard"]:
+        boards = visible_whiteboards(principal).where(
+            Whiteboard.id.in_(ids["whiteboard"]), Whiteboard.trashed_at.is_(None)
+        )
+        titles |= {board.id: board.title for board in await session.scalars(boards)}
+    if ids["channel"]:
+        titles |= dict(
+            (
+                await session.execute(
+                    select(Conversation.id, Conversation.name).where(
+                        Conversation.id.in_(ids["channel"]),
+                        Conversation.id.in_(readable_ids(principal)),
+                    )
+                )
+            ).all()
+        )
+    return titles
 
 
 async def history(
@@ -939,6 +1033,30 @@ async def history(
         newer = before is not None and (await window(0, newer=True, include=True))[1]
     return MessagePage(
         items=await messages.serialize(session, rows, principal), has_older=older, has_newer=newer
+    )
+
+
+async def message_at(
+    session: AsyncSession,
+    principal: Principal,
+    allowed: list[ConversationAccess],
+    moment: datetime,
+) -> uuid.UUID | None:
+    """The first message written from a moment on, or the last one before it."""
+    listed = select(Message.id).where(
+        Message.conversation_id.in_([access.conversation.id for access in allowed]),
+        Message.conversation_id.in_(readable_ids(principal)),
+        conversations.IN_TIMELINE,
+        messages.VISIBLE_IN_HISTORY,
+        messages.content_visible(principal),
+        Message.deleted_at.is_(None),
+    )
+    return await session.scalar(
+        listed.where(Message.created_at >= moment).order_by(Message.created_at, Message.id).limit(1)
+    ) or await session.scalar(
+        listed.where(Message.created_at < moment)
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(1)
     )
 
 

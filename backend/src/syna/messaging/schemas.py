@@ -729,7 +729,12 @@ class GlobalConversationRow(BaseModel):
     activity_at: datetime
     unread_count: int
     favourite: bool
-    preview: str | None
+    preview: str | None = Field(description="The last message as one line of plain text.")
+    preview_kind: Literal["text", "files", "call"] | None = Field(
+        description="What the last message is when it has no text of its own."
+    )
+    preview_author_id: uuid.UUID | None
+    preview_author: str | None = Field(description="The name of who wrote the last message.")
 
 
 class GlobalConversationPage(BaseModel):
@@ -748,6 +753,10 @@ class GlobalConversation(BaseModel):
     last_read_seq: int | None
     last_seq: int
     message_count: int = 0
+
+
+class MessageAt(BaseModel):
+    message_id: uuid.UUID | None
 
 
 class GlobalThread(BaseModel):
