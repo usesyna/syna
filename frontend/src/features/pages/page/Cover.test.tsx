@@ -12,8 +12,8 @@ const upload = vi.fn()
 
 vi.mock('../api', async (original) => ({
   ...(await original<typeof import('../api')>()),
-  useUpdatePage: () => ({ mutate: update, isPending: false }),
-  useUploadCover: () => ({ mutate: upload, isPending: false }),
+  useUpdatePage: () => ({ mutateAsync: update, isPending: false }),
+  useUploadCover: () => ({ mutateAsync: upload, isPending: false }),
 }))
 
 beforeAll(async () => {
@@ -21,8 +21,8 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
-  update.mockReset()
-  upload.mockReset()
+  update.mockReset().mockResolvedValue({})
+  upload.mockReset().mockResolvedValue({})
 })
 
 const IMAGE = {
@@ -73,10 +73,7 @@ describe('PageCover', () => {
     await user.keyboard('{ArrowDown}{ArrowDown}')
     expect(slider).toHaveAttribute('aria-valuenow', '40')
     await user.click(screen.getByRole('button', { name: 'Save position' }))
-    expect(update).toHaveBeenCalledWith(
-      { pageId: 'p1', cover: { offset: 40 } },
-      expect.objectContaining({ onError: expect.any(Function) }),
-    )
+    expect(update).toHaveBeenCalledWith({ pageId: 'p1', cover: { offset: 40 } })
   })
 
   it('puts the image back where it was when the move is cancelled, and stays between the edges', async () => {
@@ -94,16 +91,10 @@ describe('PageCover', () => {
     const user = userEvent.setup()
     show(IMAGE, true, true)
     await user.click(screen.getByRole('button', { name: 'Slate' }))
-    expect(update).toHaveBeenLastCalledWith(
-      { pageId: 'p1', cover: { token: 'slate' } },
-      expect.objectContaining({ onError: expect.any(Function) }),
-    )
+    expect(update).toHaveBeenLastCalledWith({ pageId: 'p1', cover: { token: 'slate' } })
     expect(screen.getByRole('button', { name: 'Upload an image' })).toBeInTheDocument()
     await user.click(screen.getAllByRole('button', { name: 'Remove cover' })[0]!)
-    expect(update).toHaveBeenLastCalledWith(
-      { pageId: 'p1', cover: null },
-      expect.objectContaining({ onError: expect.any(Function) }),
-    )
+    expect(update).toHaveBeenLastCalledWith({ pageId: 'p1', cover: null })
   })
 
   it('refuses a file that is not a PNG, JPEG, GIF or WebP image', async () => {

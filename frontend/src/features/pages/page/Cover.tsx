@@ -27,30 +27,22 @@ function useCoverActions(page: PageOut) {
   const upload = useUploadCover(page.id)
   const failed = (error: unknown) =>
     notify({ tone: 'error', title: t('cover.failed'), description: errorMessage(error) })
+  // Said even when the refusal takes away the control that asked, as a lost permission does.
+  const said = (work: Promise<unknown>, done?: () => void) => void work.then(() => done?.(), failed)
   return {
     busy: update.isPending,
     uploading: upload.isPending,
     setToken: (token: CoverToken, done?: () => void) =>
-      update.mutate(
-        { pageId: page.id, cover: { token } },
-        { onError: failed, onSuccess: () => done?.() },
-      ),
-    remove: (done?: () => void) =>
-      update.mutate(
-        { pageId: page.id, cover: null },
-        { onError: failed, onSuccess: () => done?.() },
-      ),
+      said(update.mutateAsync({ pageId: page.id, cover: { token } }), done),
+    remove: (done?: () => void) => said(update.mutateAsync({ pageId: page.id, cover: null }), done),
     move: (offset: number, done?: () => void) =>
-      update.mutate(
-        { pageId: page.id, cover: { offset } },
-        { onError: failed, onSuccess: () => done?.() },
-      ),
+      said(update.mutateAsync({ pageId: page.id, cover: { offset } }), done),
     upload: (file: File, done?: () => void) => {
       if (!IMAGE_TYPES.includes(file.type)) {
         notify({ tone: 'error', title: t('cover.notImage') })
         return
       }
-      upload.mutate(file, { onError: failed, onSuccess: () => done?.() })
+      said(upload.mutateAsync(file), done)
     },
   }
 }
