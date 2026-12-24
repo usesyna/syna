@@ -1201,7 +1201,8 @@
     "title": "Properties on the page of a row",
     "stacked": "Above the text",
     "panel": "In a side panel",
-    "tabs": "In a tab"
+    "tabs": "In a tab",
+    "default": "Default ({{value}})"
   },
   "merge": {
     "action": "Merge",

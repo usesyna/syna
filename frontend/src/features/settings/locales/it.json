@@ -467,7 +467,12 @@
     "projectValue": "{{field}} · {{value}}",
     "pageCount_one": "{{count}} pagina con una scelta tutta sua",
     "pageCount_other": "{{count}} pagine con una scelta tutta loro",
-    "more": "Mostra altre pagine"
+    "more": "Mostra altre pagine",
+    "page_layout": {
+      "label": "Proprietà delle righe",
+      "help": "Dove la pagina di una riga di database mostra le sue proprietà."
+    },
+    "inheritInstance": "Come il server"
   },
   "shell": {
     "title": "Impostazioni",

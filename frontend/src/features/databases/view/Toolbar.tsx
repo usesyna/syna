@@ -45,6 +45,7 @@ import {
   ROW_LIMITS,
   ROW_OPEN_MODES,
 } from '../model/types'
+import { rowPageLayouts } from '@/features/pages/page/display'
 import type { Database, Property, RowOpenMode, Sort } from '../model/types'
 import { needsFilterReview } from '../model/viewState'
 import { useNewRow } from '../useNewRow'
@@ -688,15 +689,23 @@ function SettingsMenu() {
             <label className="grid gap-1 text-sm">
               <span className="text-xs font-semibold text-fg-subtle">{t('pageLayout.title')}</span>
               <Select
-                value={database.page_layout}
+                value={database.page_layout_set ? database.page_layout : 'default'}
                 onChange={(event) =>
                   void actions.update({
-                    page_layout: event.target.value as Database['page_layout'],
+                    page_layout:
+                      event.target.value === 'default'
+                        ? null
+                        : (event.target.value as Database['page_layout']),
                   })
                 }
                 className="[&_select]:h-(--control-sm) [&_select]:text-sm"
               >
-                {(['stacked', 'panel', 'tabs'] as const).map((layout) => (
+                <option value="default">
+                  {t('pageLayout.default', {
+                    value: t(`pageLayout.${database.page_layout_default?.value ?? 'stacked'}`),
+                  })}
+                </option>
+                {rowPageLayouts.map((layout) => (
                   <option key={layout} value={layout}>
                     {t(`pageLayout.${layout}`)}
                   </option>

@@ -456,7 +456,9 @@
     "title": "How this page opens",
     "from": {
       "project": "from the project",
-      "workspace": "from the workspace"
+      "workspace": "from the workspace",
+      "database": "from the database",
+      "instance": "from the server"
     },
     "fromNamedProject": "from the {{name}} project",
     "inheritedDetail": "{{value}}, {{origin}}",
@@ -480,6 +482,14 @@
       "label": "Backlinks",
       "true": "Show",
       "false": "Hide",
+      "default": "Default",
+      "inherited": "Default · {{value}}"
+    },
+    "page_layout": {
+      "label": "Properties",
+      "stacked": "Above the text",
+      "panel": "Side panel",
+      "tabs": "In a tab",
       "default": "Default",
       "inherited": "Default · {{value}}"
     }

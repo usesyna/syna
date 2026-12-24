@@ -353,7 +353,8 @@ export default function RowPeek({
                   editable={editable}
                   showAddProperty
                   onBodyHidden={setBodyHidden}
-                  stacked={database.page_layout === 'panel'}
+                  ownLayout={page.data.display_overrides?.page_layout}
+                  stacked
                 />
               </div>
               <PageBody

@@ -742,6 +742,7 @@ function PageView({
                 showDatabaseLink={false}
                 editable={canEdit && !closed}
                 onBodyHidden={setBodyHidden}
+                ownLayout={page.display_overrides?.page_layout}
               />
             </Suspense>
           ) : null}

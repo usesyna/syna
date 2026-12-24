@@ -104,6 +104,8 @@ function setup(
     deleted_properties: [],
     task_settings: { assigned_property: null, done_property: null, done_option: null },
     page_layout: 'stacked',
+    page_layout_set: false,
+    page_layout_default: { value: 'stacked', source: 'instance' },
     properties: [
       { id: 'title', name: 'Name', type: 'title', config: {}, deleted_at: null },
       {

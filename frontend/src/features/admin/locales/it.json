@@ -117,6 +117,11 @@
         "name": "Sistema",
         "families": "Il carattere del dispositivo"
       }
+    },
+    "rows": {
+      "title": "Pagine delle righe",
+      "lead": "Dove la pagina di una riga di database mostra le sue proprietà. Ogni spazio, progetto, database e pagina può scegliere diversamente.",
+      "saved": "Impostazione salvata"
     }
   },
   "status": {

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import { isAdminRole, queryKeys, useProjects } from '@/api/hooks'
+import { isAdminRole, queryKeys, useInstance, useProjects } from '@/api/hooks'
 import type { Me, Project, Workspace } from '@/api/hooks'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
@@ -18,11 +18,12 @@ import { pageKeys } from '@/features/pages/api'
 import { PageIcon } from '@/features/pages/PageIcon'
 import {
   displayChoice,
+  displayFromChoice,
   displayOptions,
-  displayValue,
   pageDisplayFields,
+  useDisplayName,
 } from '@/features/pages/page/display'
-import type { PageDisplayField } from '@/features/pages/page/display'
+import type { DisplayValue, PageDisplayField } from '@/features/pages/page/display'
 import { pagePaths } from '@/features/pages/paths'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
@@ -131,10 +132,18 @@ function PageDisplayRows({
   const { t } = useTranslation('settings')
   const { t: tPages } = useTranslation('pages')
   const name = useWorkspaceLabel()(workspace)
+  const instanceLayout = useInstance().data?.page_layout ?? 'stacked'
+  const nameOf = useDisplayName()
   const queryClient = useQueryClient()
   const notify = useToast()
   const save = useMutation({
-    mutationFn: async ({ field, value }: { field: PageDisplayField; value: boolean | null }) => {
+    mutationFn: async ({
+      field,
+      value,
+    }: {
+      field: PageDisplayField
+      value: DisplayValue | null
+    }) => {
       if (project) {
         const updated = await unwrap(
           api.PATCH('/api/v1/projects/{project_id}', {
@@ -147,7 +156,7 @@ function PageDisplayRows({
             item.id === project.id ? { ...item, page_display: updated.page_display } : item,
           ),
         )
-      } else if (value !== null) {
+      } else {
         const updated = await unwrap(
           api.PATCH('/api/v1/workspaces/{workspace_id}', {
             params: { path: { workspace_id: workspace.id } },
@@ -193,18 +202,26 @@ function PageDisplayRows({
   return (
     <div className="border-t border-border">
       {pageDisplayFields.map((field) => {
-        const workspaceValue = workspace.page_display?.[field] ?? true
-        const value = project ? (project.page_display?.[field] ?? null) : workspaceValue
+        const isLayout = field === 'page_layout'
+        const chosen = workspace.page_display?.[field] ?? null
+        const workspaceValue = chosen ?? (isLayout ? instanceLayout : true)
+        // A workspace answers for everything but the layout, which can follow the instance.
+        const inherits = Boolean(project) || isLayout
+        const value = project
+          ? (project.page_display?.[field] ?? null)
+          : isLayout
+            ? chosen
+            : workspaceValue
         const label = t(`pageDisplay.${field}.label`)
-        const options: SegmentedOption<ReturnType<typeof displayChoice>>[] = displayOptions(
-          field,
-        ).map((option) => ({
+        const options: SegmentedOption<string>[] = displayOptions(field).map((option) => ({
           value: displayChoice(option),
-          label: tPages(`display.${field}.${displayValue(option)}`),
+          label: nameOf(field, option),
         }))
-        const inherited = tPages(`display.${field}.${displayValue(workspaceValue)}`)
-        const inherit = t('pageDisplay.inherit', { name })
-        if (project) {
+        const inherited = nameOf(field, project ? workspaceValue : instanceLayout)
+        const inherit = project
+          ? t('pageDisplay.inherit', { name })
+          : t('pageDisplay.inheritInstance')
+        if (inherits) {
           options.unshift({
             value: 'inherit',
             label: (
@@ -232,7 +249,7 @@ function PageDisplayRows({
                 value={displayChoice(value)}
                 disabled={save.isPending}
                 onValueChange={(choice) =>
-                  save.mutate({ field, value: choice === 'inherit' ? null : choice === 'true' })
+                  save.mutate({ field, value: displayFromChoice(field, choice) })
                 }
               />
             ) : (
@@ -242,7 +259,7 @@ function PageDisplayRows({
                       inherit,
                       value: inherited.toLocaleLowerCase(),
                     })
-                  : tPages(`display.${field}.${displayValue(value)}`)}
+                  : nameOf(field, value)}
               </span>
             )}
           </div>
@@ -255,6 +272,7 @@ function PageDisplayRows({
 function ProjectOverride({ workspace, project }: { workspace: Workspace; project: Project }) {
   const { t } = useTranslation('settings')
   const { t: tPages } = useTranslation('pages')
+  const nameOf = useDisplayName()
   return (
     <li className="border-b border-border">
       <Link
@@ -272,7 +290,7 @@ function ProjectOverride({ workspace, project }: { workspace: Workspace; project
                 : [
                     t('pageDisplay.projectValue', {
                       field: tPages(`display.${field}.label`),
-                      value: tPages(`display.${field}.${displayValue(value)}`),
+                      value: nameOf(field, value),
                     }),
                   ]
             })

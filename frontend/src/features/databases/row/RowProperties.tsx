@@ -37,6 +37,7 @@ export function RowProperties({
   editable,
   showAddProperty = false,
   onBodyHidden,
+  ownLayout,
   stacked = false,
 }: {
   row: Row
@@ -44,7 +45,9 @@ export function RowProperties({
   showAddProperty?: boolean
   /** With tabs, whether the text of the page gives way to the properties. */
   onBodyHidden?: (hidden: boolean) => void
-  /** Always above the text, whatever the database says: where a panel has no room. */
+  /** What the page of the row chose for itself; without it, as its database says. */
+  ownLayout?: Database['page_layout'] | null
+  /** Never beside the text, whatever the database says: where a panel has no room. */
   stacked?: boolean
 }) {
   const { t } = useTranslation('databases')
@@ -73,7 +76,8 @@ export function RowProperties({
   const hidden = showEmpty ? [] : properties.filter(folds)
   const shown = properties.filter((prop) => !hidden.includes(prop))
 
-  const layout = stacked || !onBodyHidden ? 'stacked' : database.page_layout
+  const chosen = ownLayout ?? database.page_layout
+  const layout = !onBodyHidden || (stacked && chosen === 'panel') ? 'stacked' : chosen
   const [tab, setTab] = useState<'text' | 'properties'>('text')
   const bodyHidden = layout === 'tabs' && tab === 'properties'
   useEffect(() => onBodyHidden?.(bodyHidden), [onBodyHidden, bodyHidden])
@@ -241,6 +245,7 @@ export function RowPageProperties({
   editable,
   showDatabaseLink = true,
   onBodyHidden,
+  ownLayout,
 }: {
   workspace: Workspace
   project: Project
@@ -248,6 +253,7 @@ export function RowPageProperties({
   editable: boolean
   showDatabaseLink?: boolean
   onBodyHidden?: (hidden: boolean) => void
+  ownLayout?: Database['page_layout'] | null
 }) {
   const row = useRow(rowId)
   const database = useDatabase(row.data?.database_id)
@@ -286,6 +292,7 @@ export function RowPageProperties({
           editable={editable && roleCanEdit(database.data.role)}
           showAddProperty={!showDatabaseLink}
           onBodyHidden={onBodyHidden}
+          ownLayout={ownLayout}
         />
       </div>
     </RowDatabaseProvider>

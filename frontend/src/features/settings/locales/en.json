@@ -467,7 +467,12 @@
     "projectValue": "{{field}} · {{value}}",
     "pageCount_one": "{{count}} page with its own display settings",
     "pageCount_other": "{{count}} pages with their own display settings",
-    "more": "Show more pages"
+    "more": "Show more pages",
+    "page_layout": {
+      "label": "Properties of rows",
+      "help": "Where the page of a database row shows its properties."
+    },
+    "inheritInstance": "Same as the server"
   },
   "shell": {
     "title": "Settings",

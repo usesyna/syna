@@ -1201,7 +1201,8 @@
     "title": "Proprietà nella pagina della riga",
     "stacked": "Sopra il testo",
     "panel": "In un pannello laterale",
-    "tabs": "In una scheda"
+    "tabs": "In una scheda",
+    "default": "Predefinita ({{value}})"
   },
   "merge": {
     "action": "Unisci",

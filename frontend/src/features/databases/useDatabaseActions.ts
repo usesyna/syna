@@ -170,7 +170,14 @@ export function useDatabaseActions(database: Database) {
     // --- The database page -------------------------------------------------
 
     async function update(body: Schemas['DatabaseUpdate']) {
-      setDetail((db) => ({ ...db, ...body }) as Database)
+      setDetail((db) => {
+        const next = { ...db, ...body } as Database
+        if (body.page_layout !== undefined) {
+          next.page_layout_set = body.page_layout !== null
+          next.page_layout = body.page_layout ?? db.page_layout_default.value
+        }
+        return next
+      })
       try {
         const db = await unwrap(
           api.PATCH('/api/v1/databases/{database_id}', {
@@ -184,6 +191,10 @@ export function useDatabaseActions(database: Database) {
             void queryClient.invalidateQueries({ queryKey: [key] })
         }
         void invalidatePages(queryClient)
+        // The pages of the rows say what they follow.
+        if (body.page_layout !== undefined) {
+          void queryClient.invalidateQueries({ queryKey: [...pageKeys.all, 'page'] })
+        }
         if (db.parent_id && (body.title != null || body.icon !== undefined)) {
           void invalidateSubpageValues(queryClient)
         }

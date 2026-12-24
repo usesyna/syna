@@ -9,6 +9,11 @@ import { queryKeys, useInstance } from '@/api/hooks'
 import type { InstanceInfo } from '@/api/hooks'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
+import { rowPageLayouts, useDisplayName } from '@/features/pages/page/display'
+import type { RowPageLayout } from '@/features/pages/page/display'
+import { databaseKeys } from '@/features/databases/api'
+import { pageKeys } from '@/features/pages/api'
 import { cn } from '@/lib/cn'
 import { applyFontPair, FONT_PAIRS, loadFontPair } from '@/lib/fontPair'
 import type { FontPair } from '@/lib/fontPair'
@@ -28,6 +33,9 @@ export function AppearancePage() {
         </Section>
         <Section title={t('appearance.font.title')} lead={t('appearance.font.lead')}>
           <FontPicker />
+        </Section>
+        <Section title={t('appearance.rows.title')} lead={t('appearance.rows.lead')}>
+          <RowLayoutPicker />
         </Section>
       </div>
     </AdminPage>
@@ -208,5 +216,44 @@ function FontPicker() {
         </label>
       ))}
     </div>
+  )
+}
+
+function RowLayoutPicker() {
+  const { t } = useTranslation('admin')
+  const nameOf = useDisplayName()
+  const instance = useInstance()
+  const queryClient = useQueryClient()
+  const notify = useToast()
+  const save = useMutation({
+    mutationFn: (layout: RowPageLayout) =>
+      unwrap(api.PATCH('/api/v1/instance/settings', { body: { page_layout: layout } })),
+    onSuccess: ({ page_layout }) => {
+      queryClient.setQueryData<InstanceInfo>(queryKeys.instance, (current) =>
+        current ? { ...current, page_layout } : current,
+      )
+      // The pages and databases read so far say what they follow.
+      void queryClient.invalidateQueries({ queryKey: pageKeys.all })
+      void queryClient.invalidateQueries({ queryKey: databaseKeys.all })
+      notify({ title: t('appearance.rows.saved') })
+    },
+    onError: (error) => notify({ tone: 'error', title: errorMessage(error) }),
+  })
+
+  if (instance.isPending) return <ListLoading rows={1} />
+  if (instance.isError) return <LoadError error={instance.error} onRetry={instance.refetch} />
+
+  return (
+    <SegmentedControl
+      className="w-fit max-w-full"
+      label={t('appearance.rows.title')}
+      options={rowPageLayouts.map((layout) => ({
+        value: layout,
+        label: nameOf('page_layout', layout),
+      }))}
+      value={save.isPending ? save.variables : instance.data.page_layout}
+      disabled={save.isPending}
+      onValueChange={(layout) => save.mutate(layout)}
+    />
   )
 }

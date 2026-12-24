@@ -1,4 +1,4 @@
-import { Link2, ListTree, MoveHorizontal, RotateCcw } from 'lucide-react'
+import { Link2, ListTree, MoveHorizontal, PanelRight, RotateCcw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
 import {
@@ -14,10 +14,15 @@ import {
 import { useToast } from '@/lib/toast'
 import { useUpdatePage } from '../api'
 import type { PageOut } from '../api'
-import { displayChoice, displayOptions, displayValue, pageDisplayFields } from './display'
-import type { PageDisplayField } from './display'
+import { displayChoice, displayOptions, pageDisplayFields, useDisplayName } from './display'
+import type { DisplayValue, PageDisplayField } from './display'
 
-const icons = { full_width: MoveHorizontal, show_subpages: ListTree, show_backlinks: Link2 }
+const icons = {
+  full_width: MoveHorizontal,
+  show_subpages: ListTree,
+  show_backlinks: Link2,
+  page_layout: PanelRight,
+}
 
 export function PageDisplayMenu({
   page,
@@ -29,9 +34,10 @@ export function PageDisplayMenu({
   showWidth: boolean
 }) {
   const { t } = useTranslation('pages')
+  const nameOf = useDisplayName()
   const update = useUpdatePage()
   const notify = useToast()
-  const change = (field: PageDisplayField, value: boolean | null) => {
+  const change = (field: PageDisplayField, value: DisplayValue | null) => {
     if ((page.display_overrides?.[field] ?? null) === value) return
     update.mutate(
       { pageId: page.id, [field]: value },
@@ -47,11 +53,13 @@ export function PageDisplayMenu({
       <DropdownMenuLabel>{t('display.title')}</DropdownMenuLabel>
       {pageDisplayFields
         .filter((field) => showWidth || field !== 'full_width')
+        // Only the page of a row has properties to place.
+        .filter((field) => field !== 'page_layout' || page.display_defaults?.page_layout)
         .map((field) => {
           const Icon = icons[field]
           const override = page.display_overrides?.[field] ?? null
           const { value = true, source = 'workspace' } = page.display_defaults?.[field] ?? {}
-          const inherited = t(`display.${field}.${displayValue(value)}`)
+          const inherited = nameOf(field, value)
           const origin =
             source === 'project' && projectName
               ? t('display.fromNamedProject', { name: projectName })
@@ -62,7 +70,7 @@ export function PageDisplayMenu({
           const current =
             override === null
               ? t(`display.${field}.inherited`, { value: inherited.toLocaleLowerCase() })
-              : t(`display.${field}.${displayValue(override)}`)
+              : nameOf(field, override)
           return (
             <DropdownMenuSub key={field}>
               <DropdownMenuSubTrigger
@@ -103,7 +111,7 @@ export function PageDisplayMenu({
                       disabled={update.isPending}
                       onSelect={() => change(field, option)}
                     >
-                      {t(`display.${field}.${displayValue(option)}`)}
+                      {nameOf(field, option)}
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>

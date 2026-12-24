@@ -456,7 +456,9 @@
     "title": "Come si apre questa pagina",
     "from": {
       "project": "dal progetto",
-      "workspace": "dallo spazio"
+      "workspace": "dallo spazio",
+      "database": "dal database",
+      "instance": "dal server"
     },
     "fromNamedProject": "dal progetto {{name}}",
     "inheritedDetail": "{{value}}, {{origin}}",
@@ -482,6 +484,14 @@
       "false": "Nascondi",
       "default": "Predefinito",
       "inherited": "Predefinito · {{value}}"
+    },
+    "page_layout": {
+      "label": "Proprietà",
+      "stacked": "Sopra il testo",
+      "panel": "Pannello laterale",
+      "tabs": "In una scheda",
+      "default": "Predefinita",
+      "inherited": "Predefinita · {{value}}"
     }
   },
   "subpages": {
