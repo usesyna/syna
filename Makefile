@@ -13,9 +13,9 @@ dev: db-up
 	uv sync
 	$(MAKE) migrate
 	pnpm --dir frontend install --frozen-lockfile
-	@trap 'trap - INT TERM EXIT; kill 0' INT TERM EXIT; \
-	$(MAKE) api & $(MAKE) worker & \
-	SYNA_API_URL=http://localhost:$(API_PORT) pnpm --dir frontend dev & wait
+	@trap 'exit 130' INT TERM; trap 'kill $$api $$worker $$web 2>/dev/null' EXIT; \
+	$(MAKE) api & api=$$!; $(MAKE) worker & worker=$$!; \
+	SYNA_API_URL=http://localhost:$(API_PORT) pnpm --dir frontend dev & web=$$!; wait
 
 db-up:
 	docker compose up -d --wait db
