@@ -6433,6 +6433,45 @@
         "title": "BriefingSummaryOut",
         "type": "object"
       },
+      "ButtonChosen": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "at"
+        ],
+        "title": "ButtonChosen",
+        "type": "object"
+      },
+      "ButtonPress": {
+        "properties": {
+          "button_id": {
+            "maxLength": 64,
+            "title": "Button Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "button_id"
+        ],
+        "title": "ButtonPress",
+        "type": "object"
+      },
       "CallCreate": {
         "properties": {
           "thread_root_id": {
@@ -18009,6 +18048,15 @@
             "title": "Broadcast",
             "type": "boolean"
           },
+          "buttons": {
+            "description": "Only for bots: buttons under the message. The first person to press one answers for everyone and the bot receives `button.pressed`.",
+            "items": {
+              "$ref": "#/components/schemas/MessageButtonInput"
+            },
+            "maxItems": 5,
+            "title": "Buttons",
+            "type": "array"
+          },
           "thread_root_id": {
             "anyOf": [
               {
@@ -20802,6 +20850,18 @@
             ],
             "title": "Display Name"
           },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mail sent here is posted in the channel: keep it private. Null while the instance receives no mail.",
+            "title": "Email"
+          },
           "icon": {
             "title": "Icon",
             "type": "string"
@@ -20850,6 +20910,7 @@
           "icon",
           "auth",
           "url",
+          "email",
           "paused",
           "created_by_id",
           "created_at",
@@ -20929,6 +20990,18 @@
             ],
             "title": "Display Name"
           },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mail sent here is posted in the channel: keep it private. Null while the instance receives no mail.",
+            "title": "Email"
+          },
           "icon": {
             "title": "Icon",
             "type": "string"
@@ -20972,6 +21045,7 @@
           "icon",
           "auth",
           "url",
+          "email",
           "paused",
           "created_by_id",
           "created_at",
@@ -24783,6 +24857,100 @@
         "title": "MessageAttachmentOut",
         "type": "object"
       },
+      "MessageButton": {
+        "description": "A button of a bot's message.",
+        "properties": {
+          "id": {
+            "description": "What the bot receives when it is pressed.",
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "style": {
+            "default": "default",
+            "enum": [
+              "default",
+              "primary",
+              "danger"
+            ],
+            "title": "Style",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "style"
+        ],
+        "title": "MessageButton",
+        "type": "object"
+      },
+      "MessageButtonInput": {
+        "description": "A button of a bot's message.",
+        "properties": {
+          "id": {
+            "description": "What the bot receives when it is pressed.",
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "style": {
+            "enum": [
+              "default",
+              "primary",
+              "danger"
+            ],
+            "title": "Style",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "MessageButton",
+        "type": "object"
+      },
+      "MessageButtonsOut": {
+        "properties": {
+          "chosen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ButtonChosen"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first press, which settles the message: no other is accepted."
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MessageButton"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "chosen"
+        ],
+        "title": "MessageButtonsOut",
+        "type": "object"
+      },
       "MessageCitation": {
         "description": "A memory item a message cites, as the caller may see it: ``item`` has no title or\nexcerpt unless its state is ``available``.",
         "properties": {
@@ -24852,6 +25020,15 @@
             "description": "Also send the reply to the conversation.",
             "title": "Broadcast",
             "type": "boolean"
+          },
+          "buttons": {
+            "description": "Only for bots: buttons under the message. The first person to press one answers for everyone and the bot receives `button.pressed`.",
+            "items": {
+              "$ref": "#/components/schemas/MessageButtonInput"
+            },
+            "maxItems": 5,
+            "title": "Buttons",
+            "type": "array"
           },
           "thread_root_id": {
             "anyOf": [
@@ -24932,6 +25109,17 @@
             "description": "A reply also sent to the conversation.",
             "title": "Broadcast",
             "type": "boolean"
+          },
+          "buttons": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageButtonsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on a message of a bot that asks for an answer."
           },
           "call": {
             "anyOf": [
@@ -25163,6 +25351,7 @@
           "call",
           "forwarded",
           "poll",
+          "buttons",
           "row_ids",
           "body",
           "mentions",
@@ -30466,6 +30655,18 @@
               }
             ]
           },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the person's device says they are (IANA name).",
+            "title": "Time Zone"
+          },
           "user_id": {
             "format": "uuid",
             "title": "User Id",
@@ -30476,7 +30677,8 @@
           "user_id",
           "presence",
           "status",
-          "notifications_paused_until"
+          "notifications_paused_until",
+          "time_zone"
         ],
         "title": "PresenceOut",
         "type": "object"
@@ -30686,6 +30888,19 @@
             ],
             "description": "Size of the interface text, in percent of the default.",
             "title": "Text Size"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the person's device says they are (IANA name): the people of their workspaces see what time it is for them.",
+            "title": "Time Zone"
           }
         },
         "title": "ProfileUpdate",
@@ -46604,6 +46819,18 @@
             "title": "Text Size",
             "type": "integer"
           },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the person's device says they are; null until it did.",
+            "title": "Time Zone"
+          },
           "two_step_enabled": {
             "title": "Two Step Enabled",
             "type": "boolean"
@@ -46617,6 +46844,7 @@
           "is_instance_admin",
           "language",
           "text_size",
+          "time_zone",
           "two_step_enabled",
           "has_password"
         ],
@@ -50975,7 +51203,7 @@
         ]
       },
       "patch": {
-        "description": "Change the name, the preferred language or the text size of the caller.",
+        "description": "Change the name, the preferred language, the text size or the time zone of the caller.",
         "operationId": "update_profile",
         "requestBody": {
           "content": {
@@ -82439,6 +82667,118 @@
           }
         ],
         "summary": "Edit Message",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messages/{message_id}/button": {
+      "post": {
+        "description": "Press a button of a bot's message. The first press answers for everyone: the bot\nreceives `button.pressed` and the message shows who chose what. It takes a browser session\nof someone who is not a guest: an approval is a person's.",
+        "operationId": "press_message_button",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ButtonPress"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Press Message Button",
         "tags": [
           "messaging"
         ]

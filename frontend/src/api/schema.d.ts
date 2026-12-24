@@ -499,7 +499,7 @@ export interface paths {
     head?: never
     /**
      * Update Profile
-     * @description Change the name, the preferred language or the text size of the caller.
+     * @description Change the name, the preferred language, the text size or the time zone of the caller.
      */
     patch: operations['update_profile']
     trace?: never
@@ -6780,6 +6780,28 @@ export interface paths {
      * @description Edit the caller's own message; the previous text stays in its history.
      */
     patch: operations['edit_message']
+    trace?: never
+  }
+  '/api/v1/messages/{message_id}/button': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Press Message Button
+     * @description Press a button of a bot's message. The first press answers for everyone: the bot
+     *     receives `button.pressed` and the message shows who chose what. It takes a browser session
+     *     of someone who is not a guest: an approval is a person's.
+     */
+    post: operations['press_message_button']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
     trace?: never
   }
   '/api/v1/messages/{message_id}/close-poll': {
@@ -14724,6 +14746,26 @@ export interface components {
        */
       state: 'ready' | 'available' | 'empty' | 'no_model' | 'limited' | 'failed' | 'off'
     }
+    /** ButtonChosen */
+    ButtonChosen: {
+      /**
+       * At
+       * Format: date-time
+       */
+      at: string
+      /** Id */
+      id: string
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
+    /** ButtonPress */
+    ButtonPress: {
+      /** Button Id */
+      button_id: string
+    }
     /** CallCreate */
     CallCreate: {
       /**
@@ -19392,6 +19434,11 @@ export interface components {
        */
       broadcast?: boolean
       /**
+       * Buttons
+       * @description Only for bots: buttons under the message. The first person to press one answers for everyone and the bot receives `button.pressed`.
+       */
+      buttons?: components['schemas']['MessageButtonInput'][]
+      /**
        * Thread Root Id
        * @description Reply in the thread of this message.
        */
@@ -20608,6 +20655,11 @@ export interface components {
       created_by_id: string | null
       /** Display Name */
       display_name: string | null
+      /**
+       * Email
+       * @description Mail sent here is posted in the channel: keep it private. Null while the instance receives no mail.
+       */
+      email: string | null
       /** Icon */
       icon: string
       /**
@@ -20672,6 +20724,11 @@ export interface components {
       created_by_id: string | null
       /** Display Name */
       display_name: string | null
+      /**
+       * Email
+       * @description Mail sent here is posted in the channel: keep it private. Null while the instance receives no mail.
+       */
+      email: string | null
       /** Icon */
       icon: string
       /**
@@ -22240,6 +22297,50 @@ export interface components {
       transcript_state: components['schemas']['TranscriptState'] | null
     }
     /**
+     * MessageButton
+     * @description A button of a bot's message.
+     */
+    MessageButton: {
+      /**
+       * Id
+       * @description What the bot receives when it is pressed.
+       */
+      id: string
+      /** Label */
+      label: string
+      /**
+       * Style
+       * @default default
+       * @enum {string}
+       */
+      style: 'default' | 'primary' | 'danger'
+    }
+    /**
+     * MessageButton
+     * @description A button of a bot's message.
+     */
+    MessageButtonInput: {
+      /**
+       * Id
+       * @description What the bot receives when it is pressed.
+       */
+      id: string
+      /** Label */
+      label: string
+      /**
+       * Style
+       * @enum {string}
+       */
+      style?: 'default' | 'primary' | 'danger'
+    }
+    /** MessageButtonsOut */
+    MessageButtonsOut: {
+      /** @description The first press, which settles the message: no other is accepted. */
+      chosen: components['schemas']['ButtonChosen'] | null
+      /** Items */
+      items: components['schemas']['MessageButton'][]
+    }
+    /**
      * MessageCitation
      * @description A memory item a message cites, as the caller may see it: ``item`` has no title or
      *     excerpt unless its state is ``available``.
@@ -22278,6 +22379,11 @@ export interface components {
        */
       broadcast?: boolean
       /**
+       * Buttons
+       * @description Only for bots: buttons under the message. The first person to press one answers for everyone and the bot receives `button.pressed`.
+       */
+      buttons?: components['schemas']['MessageButtonInput'][]
+      /**
        * Thread Root Id
        * @description Reply in the thread of this message.
        */
@@ -22315,6 +22421,8 @@ export interface components {
        * @description A reply also sent to the conversation.
        */
       broadcast: boolean
+      /** @description Set on a message of a bot that asks for an answer. */
+      buttons: components['schemas']['MessageButtonsOut'] | null
       /** @description Set on a call message (`body` is then the fixed text `started a call`): the link to open in a new tab and its host. Null once the message is deleted. */
       call: components['schemas']['CallOut'] | null
       /**
@@ -24604,6 +24712,11 @@ export interface components {
       presence: 'online' | 'away' | 'offline'
       status: components['schemas']['StatusOut'] | null
       /**
+       * Time Zone
+       * @description Where the person's device says they are (IANA name).
+       */
+      time_zone: string | null
+      /**
        * User Id
        * Format: uuid
        */
@@ -24687,6 +24800,11 @@ export interface components {
        * @description Size of the interface text, in percent of the default.
        */
       text_size?: (90 | 100 | 110 | 125) | null
+      /**
+       * Time Zone
+       * @description Where the person's device says they are (IANA name): the people of their workspaces see what time it is for them.
+       */
+      time_zone?: string | null
     }
     /** ProjectActivity */
     ProjectActivity: {
@@ -31466,6 +31584,11 @@ export interface components {
        * @enum {integer}
        */
       text_size: 90 | 100 | 110 | 125
+      /**
+       * Time Zone
+       * @description Where the person's device says they are; null until it did.
+       */
+      time_zone: string | null
       /** Two Step Enabled */
       two_step_enabled: boolean
     }
@@ -54323,6 +54446,86 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  press_message_button: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        message_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ButtonPress']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MessageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }
