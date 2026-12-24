@@ -124,6 +124,12 @@ async def test_many_pages_are_read_from_the_newest_update(zone):
         assert [p["$skip"] for p in searches(source)] == ["0", "0", "0"]
 
 
+async def test_nothing_older_than_the_start_date_comes_without_a_zone():
+    source = youtrack([issue(1, "2025-12-31T10:00:00"), issue(2)], zone=None)
+    result = await connect(source, start_date=date(2026, 1, 1)).pull()
+    assert ids(result) == ["2-abc2"]
+
+
 async def test_pages_updated_at_the_same_moment_do_not_loop():
     issues = [issue(n) for n in range(250)]
     source = youtrack(issues)

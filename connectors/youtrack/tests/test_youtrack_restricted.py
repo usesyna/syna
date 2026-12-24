@@ -34,3 +34,9 @@ async def test_limited_content_can_be_imported_with_the_mark():
 async def test_either_sign_of_a_limit_is_enough(visibility):
     result = await connect(youtrack([issue(1, visibility=visibility)])).pull()
     assert result.deletes == ["2-abc1"]
+
+
+async def test_a_comment_of_an_issue_limited_while_it_is_read_is_removed():
+    since = comment(1, issue={"id": "2-abc1", "visibility": limited()})
+    result = await connect(youtrack([issue(1)], {"2-abc1": [since]})).pull()
+    assert result.deletes == ["2-abc1#comment-4-1"]

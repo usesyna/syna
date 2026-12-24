@@ -15,7 +15,9 @@ ISSUE_FIELDS = (
     f"reporter({_USER}),project(id,shortName),tags(name),"
     f"customFields(name,value(name,fullName,login)),{_VISIBILITY}"
 )
-COMMENT_FIELDS = f"id,text,created,updated,deleted,author({_USER}),{_VISIBILITY}"
+COMMENT_FIELDS = (
+    f"id,text,created,updated,deleted,author({_USER}),{_VISIBILITY},issue(id,{_VISIBILITY})"
+)
 
 
 def issue_external_id(issue_id: str) -> str:

@@ -157,8 +157,11 @@ class YouTrackConnector(Connector[YouTrackConfig, YouTrackSecrets]):
         bound: datetime | None = None
         if "updated" in state:
             bound = moment(state["updated"]) - OVERLAP
-        elif ctx.config.start_date:
-            bound = datetime.combine(ctx.config.start_date, time(), UTC)
+        first = None
+        if ctx.config.start_date:
+            # The day starts where the account is, as in the search of the estimate.
+            first = datetime.combine(ctx.config.start_date, time(), zone or UTC)
+            bound = max(bound or first, first)
         lookback = timedelta(0) if zone else UNKNOWN_ZONE_LOOKBACK
         # The update time of every issue emitted in this run.
         seen: dict[str, int] = {}
@@ -172,9 +175,15 @@ class YouTrackConnector(Connector[YouTrackConfig, YouTrackSecrets]):
             issues = await self._search(
                 ctx, key, f"{query} sort by: updated asc", fields=ISSUE_FIELDS, skip=skip
             )
+            if skip and issues and issues[0]["id"] not in seen:
+                # So many left the results that some were passed over: read them again.
+                skip = 0
+                continue
             for issue in issues:
                 if seen.get(issue["id"]) != issue["updated"]:
                     seen[issue["id"]] = issue["updated"]
+                    if first is not None and moment(issue["updated"]) < first:
+                        continue
                     async for event in self._issue_events(ctx, issue):
                         yield event
             if issues:
@@ -202,8 +211,10 @@ class YouTrackConnector(Connector[YouTrackConfig, YouTrackSecrets]):
         if not ctx.config.comments:
             return
         for comment in await self._comments(ctx, issue["id"]):
-            # A comment of a restricted issue is restricted too.
-            restricted = hidden or is_restricted(comment)
+            # A comment of a restricted issue is restricted too, also of one restricted since.
+            restricted = (
+                hidden or is_restricted(comment) or is_restricted(comment.get("issue") or {})
+            )
             if comment.get("deleted") or (restricted and not ctx.config.import_restricted):
                 yield ItemDelete(comment_external_id(issue["id"], comment["id"]))
             else:
