@@ -221,7 +221,9 @@ test('Inbox and a page render cached content while their refresh is pending', as
     await page.goto(`${home}/inbox`)
     await expect(clipping).toBeVisible()
     await homeLink.click()
-    await expect(main.getByRole('heading', { name: /^Welcome,/ })).toBeVisible()
+    await expect(
+      main.getByRole('heading', { name: /^Good (morning|afternoon|evening),/ }),
+    ).toBeVisible()
 
     async function returnWhileRefreshing(
       url: RegExp,

@@ -240,7 +240,9 @@ test('a failed route chunk leaves navigation available after the automatic reloa
       .getByRole('complementary', { name: 'Workspace' })
       .getByRole('link', { name: 'Home', exact: true })
       .click()
-    await expect(main.getByRole('heading', { name: /^Welcome,/ })).toBeVisible()
+    await expect(
+      main.getByRole('heading', { name: /^Good (morning|afternoon|evening),/ }),
+    ).toBeVisible()
   } finally {
     await context.close()
   }
