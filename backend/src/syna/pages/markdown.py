@@ -169,7 +169,8 @@ _DIRECTIVE_OPEN = re.compile(
     rf"^(:{{3,}})[ \t]*({'|'.join(sorted(_DIRECTIVES, key=len, reverse=True))})"
     # The braces and quotes of other dialects are read too; the writer never produces them.
     r"(?P<options>(?:[ \t]+[a-z]+(?:=(?:[\w.+-]+|\"[\w.+-]*\"|'[\w.+-]*'))?)*[ \t]*"
-    r"|[ \t]*\{[ \t]*(?:[a-z]+(?:=(?:[\w.+-]+|\"[\w.+-]*\"|'[\w.+-]*'))?[ \t]*)*\}[ \t]*)$"
+    r"|[ \t]*\{(?:[ \t]*[a-z]+(?:=(?:[\w.+-]+|\"[\w.+-]*\"|'[\w.+-]*'))?"
+    r"(?:[ \t]+[a-z]+(?:=(?:[\w.+-]+|\"[\w.+-]*\"|'[\w.+-]*'))?)*)?[ \t]*\}[ \t]*)$"
 )
 _DIRECTIVE_CLOSE = re.compile(r"^(:{3,})[ \t]*$")
 _TASK = re.compile(r"^\[([ xX])\](?:\s+|$)")

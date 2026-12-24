@@ -3,6 +3,7 @@ reported, and the id of what a tool works on goes by any of its usual names."""
 
 import json
 import re
+import time
 
 from syna.pages.markdown import directive_problems, markdown_to_page_content
 
@@ -107,3 +108,10 @@ async def test_the_id_of_a_page_goes_by_any_of_its_names(api: Api, world: World)
         both = await call(client, "get_page", id=page["id"], page_id=row["id"])
         other = await call(client, "get_page", whiteboard_id=page["id"])
         assert both.error["code"] == other.error["code"] == "request.invalid"
+
+
+def test_a_long_unclosed_brace_is_read_at_once() -> None:
+    start = time.perf_counter()
+    markdown_to_page_content(f":::callout {{{'a' * 5000}\nText\n:::")
+    markdown_to_page_content(f":::callout {{{'a ' * 5000}\nText\n:::")
+    assert time.perf_counter() - start < 2
