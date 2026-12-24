@@ -55,4 +55,4 @@ One line, all lowercase, at most 15 words, starting with one of `feat:`, `bugfix
 
 ## Licence
 
-Syna is licensed under the [GNU AGPL-3.0](../LICENSE). By contributing, you agree that your contribution is released under the same licence.
+Syna is licensed under the [GNU AGPL-3.0](../LICENSE). Your contribution is released under the same licence and stays yours. Before the first one is merged you accept the [contributor licence agreement](CLA.md), by ticking its box in the pull request: it lets the maintainer also offer Syna under other terms.

@@ -16,3 +16,4 @@
 - [ ] Docs updated (README or `website/docs`) if behaviour changed
 - [ ] `backend/openapi.json` and `frontend/src/api/schema.d.ts` regenerated if an endpoint or schema changed
 - [ ] Commit messages follow the convention in CONTRIBUTING.md
+- [ ] I have read and accept the [contributor licence agreement](https://github.com/usesyna/syna/blob/main/.github/CLA.md)
