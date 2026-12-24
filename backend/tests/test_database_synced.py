@@ -554,3 +554,60 @@ async def test_a_merge_of_projects_takes_the_source_along(db: AsyncSession, worl
     now = await _get(world.owner, database)
     assert (now["project_id"], now["source"]["problem"]) == (world.secret, None)
     assert await titles(world.owner, database) == ["Fix the pump"]
+
+
+async def test_what_a_deleted_column_held_goes_too(db: AsyncSession, world: World) -> None:
+    editor = world.editor
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    await _import(db, world, connection, 2, "Merger", labels=["project-x"])
+    database = await _follow(editor, world, connection)
+    for name in ("Labels", "Assignee"):
+        deleted = await editor.client.delete(
+            f"/databases/{database['id']}/properties/{_prop(database, name)['id']}"
+        )
+        assert deleted.is_success, deleted.text
+    # Trashed before any sync knew it had been raised.
+    await db.execute(
+        update(MemoryItem).where(MemoryItem.external_id == "acme/app#2").values(level_rank=20)
+    )
+    await memory.delete_source_item(
+        db, connection_id=uuid.UUID(connection), external_id="acme/app#2"
+    )
+    await db.commit()
+    await _sync(database)
+    [page] = await _trashed_rows(db, database)
+    values = await db.scalar(select(DatabaseRow.values).where(DatabaseRow.id == page.id))
+    assert (page.title, values) == ("", {})
+    kept = (await _get(editor, database))["deleted_properties"]
+    [labels] = [prop for prop in kept if prop["name"] == "Labels"]
+    assert [option["name"] for option in labels["config"]["options"]] == ["bug"]
+
+
+async def test_opening_a_database_to_more_people_closes_it_first(
+    db: AsyncSession, world: World
+) -> None:
+    owner = world.owner
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    await _import(db, world, connection, 2, "Merger", level_rank=10)
+    database = await _follow(owner, world, connection)
+    assert await titles(owner, database) == ["Fix the pump", "Merger"]
+    lowered = await owner.client.put(
+        f"/pages/{database['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    # No job ran yet. As in any database, the rows there keep the level they had.
+    assert await titles(owner, database) == ["Fix the pump"]
+    assert await titles(world.viewer, database) == []
+
+    trashed = await owner.client.delete(f"/pages/{database['id']}")
+    assert trashed.is_success, trashed.text
+    await db.execute(
+        update(MemoryItem).where(MemoryItem.external_id == "acme/app#1").values(level_rank=20)
+    )
+    await db.commit()
+    await run_jobs()
+    restored = await owner.client.post(f"/pages/{database['id']}/restore")
+    assert restored.is_success, restored.text
+    assert await titles(owner, database) == []

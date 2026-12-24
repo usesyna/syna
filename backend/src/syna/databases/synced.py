@@ -548,8 +548,8 @@ def _latest(held: _Held, principal: Principal) -> Select[tuple[uuid.UUID]]:
 async def _withdraw(session: AsyncSession, held: _Held) -> int:
     """Move to the trash the rows whose item is gone, or is no longer for these readers.
 
-    Of an item kept from them the row keeps only what people wrote in their own columns,
-    since the trash and a restored row are still theirs to read."""
+    The row keeps only what people wrote in their own columns: they read the trash too, and
+    the item can be closed to them later. What it says is written again if it comes back."""
     link, found = DatabaseSourceRow, held.found
     allowed = select(MemoryItem.id).where(_open(held.source.project_id, found.page.level_rank))
     outside = link.item_id.not_in(allowed)
@@ -566,44 +566,33 @@ async def _withdraw(session: AsyncSession, held: _Held) -> int:
     )
     if not gone:
         return 0
-    ids = [entry.item_id for entry in gone]
-    kept = set(
-        await session.scalars(
-            select(MemoryItem.id).where(
-                MemoryItem.id.in_(ids),
-                MemoryItem.trashed_at.is_(None),
-                MemoryItem.id.not_in(allowed),
-            )
-        )
-    )
-    schema = Schema(found.database.properties)
-    mine = [prop for prop in schema.all if prop.synced and prop.type is not T.TITLE]
+    mine = [prop for prop in Schema(found.database.properties).all if prop.synced]
     dropped: dict[str, set[str]] = {}
     for entry in gone:
         entry.withdrawn, entry.item_seq = True, None
         row = await _row(session, held, entry.id)
-        live = row.page.trashed_at is None
-        if entry.item_id in kept:
-            if not live:
-                await rows.restore_row(session, row)
-                row = await _row(session, held, entry.id)
-            values = row.row.values if row.row is not None else {}
-            for prop in mine:
-                if prop.type in _WITH_OPTIONS and (value := values.get(prop.id)):
-                    dropped.setdefault(prop.id, set()).update(
-                        value if isinstance(value, list) else [value]
-                    )
-            await rows.update_row(
-                session,
-                row.principal,
-                row,
-                title="",
-                values={prop.id: None for prop in mine if prop.deleted_at is None},
-                shift=False,
-            )
+        if row.page.trashed_at is not None:
+            await rows.restore_row(session, row)
             row = await _row(session, held, entry.id)
-        if live or entry.item_id in kept:
-            await rows.trash_row(session, row)
+        values = row.row.values if row.row is not None else {}
+        for prop in mine:
+            if prop.type in _WITH_OPTIONS and (value := values.get(prop.id)):
+                dropped.setdefault(prop.id, set()).update(
+                    value if isinstance(value, list) else [value]
+                )
+        shown = {
+            prop.id: None for prop in mine if prop.deleted_at is None and prop.type is not T.TITLE
+        }
+        await rows.update_row(session, row.principal, row, title="", values=shown, shift=False)
+        row = await _row(session, held, entry.id)
+        if row.row is not None:
+            # Those of a deleted column too: it can be restored.
+            theirs = {prop.id for prop in mine}
+            row.row.values = {
+                key: value for key, value in row.row.values.items() if key not in theirs
+            }
+            await session.flush()
+        await rows.trash_row(session, row)
     await _forget_options(session, held, dropped)
     return len(gone)
 
@@ -614,13 +603,32 @@ async def _forget_options(
     """The names only withdrawn rows used are kept from the readers of the schema too."""
     for property_id, options in dropped.items():
         found = await get_database(session, held.keeper, held.found.id, Role.EDITOR, in_trash=None)
-        prop = Schema(found.database.properties).get(property_id)
+        schema = Schema(found.database.properties)
+        prop = schema.get(property_id, deleted=True)
         if prop is None:
             continue
         unused = options - await _used_options(session, found.id, prop, options)
-        if unused:
-            left = [option for option in prop.options if option["id"] not in unused]
+        if not unused:
+            continue
+        left = [option for option in prop.options if option["id"] not in unused]
+        if prop.deleted_at is None:
             await _set_options(session, held.keeper, found, prop, left)
+        else:
+            prop.config = {**prop.config, "options": left}
+            found.database.properties = schema.dump()
+            found.database.schema_version += 1
+            await session.flush()
+
+
+async def _withdraw_now(session: AsyncSession, databases: Select[tuple[uuid.UUID]]) -> None:
+    """In the transaction that opens the databases to more people, who find it done."""
+    for database_id in list(await session.scalars(databases.order_by(DatabaseSource.id))):
+        held = await _hold(session, database_id)
+        if held is None or held.found.page.trashed_at is not None:
+            continue
+        with writing_synced():
+            while await _withdraw(session, held):
+                pass
 
 
 async def _bring(session: AsyncSession, held: _Held, principal: Principal) -> int:
@@ -756,15 +764,19 @@ async def _on_page_change(session: AsyncSession, event: events.Event) -> None:
 
 
 async def _on_page_restored(session: AsyncSession, event: events.Event) -> None:
-    """A row the source took away comes back with its item only."""
+    """A row the source took away comes back with its item only, and a database without what
+    was closed to its readers while it was in the trash."""
     if syncing():
         return
+    restored = [uuid.UUID(str(item)) for item in event.payload["page_ids"]]
     withdrawn = select(DatabaseSourceRow.id).where(
-        DatabaseSourceRow.id.in_([uuid.UUID(str(item)) for item in event.payload["page_ids"]]),
-        DatabaseSourceRow.withdrawn,
+        DatabaseSourceRow.id.in_(restored), DatabaseSourceRow.withdrawn
     )
     if await session.scalar(withdrawn.limit(1)) is not None:
         raise _from_source()
+    databases = select(DatabaseSource.id).where(DatabaseSource.id.in_(restored))
+    await _withdraw_now(session, databases)
+    await enqueue(session, list(await session.scalars(databases)))
 
 
 async def _on_page_moved(session: AsyncSession, event: events.Event) -> None:
@@ -788,20 +800,14 @@ async def _on_page_moved(session: AsyncSession, event: events.Event) -> None:
 
 
 async def _on_page_level(session: AsyncSession, event: events.Event) -> None:
-    """What a lowered database may not hold any more goes at once, not at the next import."""
+    """A lowered database is read by more people: what is not for them goes first."""
     if event.target_id is None:
         return
-    project_id = await session.scalar(
-        select(Page.project_id).where(Page.id == uuid.UUID(str(event.target_id)))
-    )
-    await enqueue(
-        session,
-        list(
-            await session.scalars(
-                select(DatabaseSource.id).where(DatabaseSource.project_id == project_id)
-            )
-        ),
-    )
+    page_id = uuid.UUID(str(event.target_id))
+    databases = select(DatabaseSource.id).where(DatabaseSource.id == page_id)
+    if event.metadata.get("to", 0) < event.metadata.get("from", 0):
+        await _withdraw_now(session, databases)
+    await enqueue(session, list(await session.scalars(databases)))
 
 
 async def _on_item_change(session: AsyncSession, event: events.Event) -> None:
