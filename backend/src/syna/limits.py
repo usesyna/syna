@@ -62,6 +62,9 @@ ASSISTANT_ANSWERS_PER_DAY = 500
 AUTOMATION_PREVIEWS_PER_WORKSPACE_PER_MINUTE = 30
 AUTOMATION_PREVIEWS_PER_RULE_PER_HOUR = 60
 AUTOMATION_PREVIEWS_PER_CALLER_PER_HOUR = 60
+# Summaries of what they missed in conversations one person asks for per hour
+# (``syna.messaging.catch_up``).
+CATCH_UPS_PER_PERSON_PER_HOUR = 60
 # Calls one person starts, and calls started in one conversation, per minute
 # (``syna.messaging.calls``).
 CALLS_PER_PERSON_PER_MINUTE = 5

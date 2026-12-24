@@ -10,7 +10,15 @@ from sqlalchemy import select
 from syna.auth.principal import PrincipalDep, allow_guests, endpoints_of
 from syna.db import SessionDep
 from syna.errors import responses
-from syna.messaging import conversations, global_messages, messages, reads, scheduled, search
+from syna.messaging import (
+    catch_up,
+    conversations,
+    global_messages,
+    messages,
+    reads,
+    scheduled,
+    search,
+)
 from syna.messaging.access import ConversationDep, readable_ids
 from syna.messaging.models import Conversation, Message, NotifyLevel
 from syna.messaging.routes.messages import PageSize, _one_anchor
@@ -232,6 +240,18 @@ async def find_message_at(
     )
 
 
+@router.post("/conversations/{conversation_id}/catch-up", responses=responses(404, 429))
+async def catch_up_on_conversation(
+    access: ConversationDep,
+    payload: catch_up.CatchUpRequest,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> catch_up.CatchUp:
+    """What the caller missed since a message, in a few sentences written for them alone."""
+    allowed = await global_messages.sources(session, principal, access)
+    return await catch_up.write(session, principal, allowed, payload.since, payload.language)
+
+
 @router.get("/conversations/{conversation_id}/pins")
 async def list_global_pins(
     access: ConversationDep,
@@ -304,4 +324,5 @@ async def update_global_preferences(
     return result
 
 
-allow_guests(*endpoints_of(router))
+# A guest never uses the models of the workspace.
+allow_guests(*(end for end in endpoints_of(router) if end is not catch_up_on_conversation))
