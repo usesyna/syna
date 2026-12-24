@@ -69,7 +69,6 @@
     "undoConflict": "This changed since; undo is no longer available",
     "undoWouldWiden": "Undoing this move would give more people access.",
     "undoFailed": "Couldn’t undo the change.",
-
     "hidden": "“{{name}}” hidden",
     "hiddenSection": "{{name}} section hidden",
     "onlyYours": "Hidden from your sidebar only: everyone else still sees it. Find it under More.",
@@ -127,5 +126,9 @@
   "workspaceCount_one": "{{count}} workspace",
   "workspaceCount_other": "{{count}} workspaces",
   "projectCount_one": "{{count}} project",
-  "projectCount_other": "{{count}} projects"
+  "projectCount_other": "{{count}} projects",
+  "messageKinds": {
+    "channel": "Channels",
+    "direct": "Direct messages"
+  }
 }

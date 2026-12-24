@@ -69,7 +69,6 @@
     "undoConflict": "L’elemento è cambiato; non puoi più annullare la modifica",
     "undoWouldWiden": "Annullare questo spostamento darebbe accesso a più persone.",
     "undoFailed": "Impossibile annullare la modifica.",
-
     "hidden": "«{{name}}» nascosto",
     "hiddenSection": "Sezione {{name}} nascosta",
     "onlyYours": "Nascosto solo dalla tua barra laterale: gli altri continuano a vederlo. Lo trovi in Altro.",
@@ -127,5 +126,9 @@
   "workspaceCount_one": "{{count}} spazio",
   "workspaceCount_other": "{{count}} spazi",
   "projectCount_one": "{{count}} progetto",
-  "projectCount_other": "{{count}} progetti"
+  "projectCount_other": "{{count}} progetti",
+  "messageKinds": {
+    "channel": "Canali",
+    "direct": "Messaggi diretti"
+  }
 }

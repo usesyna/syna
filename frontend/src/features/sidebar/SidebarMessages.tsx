@@ -1,4 +1,4 @@
-import { Hash, Lock, MessagesSquare, Plus, Users } from 'lucide-react'
+import { ChevronRight, Hash, Lock, MessagesSquare, Plus, Users } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
@@ -13,6 +13,7 @@ import { useGlobalConversations } from '@/features/conversations/global/api'
 import { NewMessageDialog } from '@/features/conversations/manage/NewMessageDialog'
 import { conversationTitle, peerOf } from '@/features/conversations/names'
 import { PresenceDot } from '@/features/conversations/presence/PresenceDot'
+import { useCollapsedSections } from '@/features/conversations/recent'
 import { isGuest } from '@/features/guests/access'
 import { useContacts } from '@/features/guests/api'
 import { rowClasses } from '@/features/shell/Sidebar'
@@ -72,6 +73,69 @@ export function SidebarMessages({
     ).values(),
   ]
   const unread = list.data?.pages[0]?.unread_total ?? 0
+  const sections = useCollapsedSections(`all.${me}`)
+  // Channels keep their place, by name; people come by who wrote last.
+  const groups = {
+    channel: rows
+      .filter((row) => row.conversation.kind === 'channel')
+      .sort((a, b) => (a.conversation.name ?? '').localeCompare(b.conversation.name ?? '')),
+    direct: rows
+      .filter((row) => row.conversation.kind !== 'channel')
+      .sort((a, b) => b.activity_at.localeCompare(a.activity_at)),
+  }
+  const repeated = new Set(
+    groups.channel
+      .map((row) => row.conversation.name)
+      .filter((name, index, names) => names.indexOf(name) !== index),
+  )
+
+  function renderRow({
+    conversation: c,
+    workspace_name,
+    source_ids,
+    unread_count,
+  }: (typeof rows)[number]) {
+    const peer = peerOf(c, me)
+    const ThreadIcon = c.kind === 'channel' ? (c.is_private ? Lock : Hash) : Users
+    const name = conversationTitle(c, { me, name: () => undefined }, tc)
+    const home = workspaces.find((item) => item.id === c.workspace_id)
+    // Two channels of the same name in two workspaces say which is which.
+    const place = c.kind === 'channel' && repeated.has(c.name) ? workspace_name : null
+    return (
+      <Link
+        key={c.id}
+        to={paths.messageThread(c.id)}
+        title={c.kind === 'channel' ? workspace_name : undefined}
+        aria-label={[
+          name,
+          place,
+          unread_count > 0 && tc('sidebar.unreadCount', { count: unread_count }),
+        ]
+          .filter(Boolean)
+          .join(', ')}
+        aria-current={!split && selected && source_ids.includes(selected) ? 'page' : undefined}
+        className={cn(rowClasses, 'pl-6.5', unread_count > 0 && 'font-semibold text-fg')}
+      >
+        {peer && home ? (
+          <DirectPeer userId={peer} name={name} workspace={home} />
+        ) : (
+          <>
+            {peer ? (
+              <Avatar name={name} userId={peer} size="xs" decorative />
+            ) : (
+              <ThreadIcon aria-hidden />
+            )}
+            <span className="min-w-0 flex-1 truncate">
+              {name}
+              {place && <span className="ml-1.5 text-xs font-normal text-fg-subtle">{place}</span>}
+            </span>
+          </>
+        )}
+        {unread_count > 0 && <Count value={unread_count} tone="accent" />}
+      </Link>
+    )
+  }
+
   return (
     <>
       <div
@@ -101,40 +165,34 @@ export function SidebarMessages({
             <ConversationsLoadError retry={list.refetch} busy={list.isFetching} />
           </div>
         )}
-        {rows.map(({ conversation: c, workspace_name, source_ids, unread_count }) => {
-          const peer = peerOf(c, me)
-          const ThreadIcon = c.kind === 'channel' ? (c.is_private ? Lock : Hash) : Users
-          const name = conversationTitle(c, { me, name: () => undefined }, tc)
-          const home = workspaces.find((item) => item.id === c.workspace_id)
+        {(['channel', 'direct'] as const).map((kind) => {
+          const shown = groups[kind]
+          if (!shown.length) return null
+          const folded = sections.isCollapsed(kind)
+          const waiting = shown.reduce((sum, row) => sum + row.unread_count, 0)
           return (
-            <Link
-              key={c.id}
-              to={paths.messageThread(c.id)}
-              title={c.kind === 'channel' ? workspace_name : undefined}
-              aria-label={
-                unread_count > 0
-                  ? `${name}, ${tc('sidebar.unreadCount', { count: unread_count })}`
-                  : undefined
-              }
-              aria-current={
-                !split && selected && source_ids.includes(selected) ? 'page' : undefined
-              }
-              className={cn(rowClasses, unread_count > 0 && 'font-semibold text-fg')}
-            >
-              {peer && home ? (
-                <DirectPeer userId={peer} name={name} workspace={home} />
-              ) : (
-                <>
-                  {peer ? (
-                    <Avatar name={name} userId={peer} size="xs" decorative />
-                  ) : (
-                    <ThreadIcon aria-hidden />
+            <section key={kind} aria-label={t(`messageKinds.${kind}`)}>
+              <button
+                type="button"
+                aria-expanded={!folded}
+                onClick={() => sections.toggle(kind)}
+                className={cn(
+                  rowClasses,
+                  'mt-1 w-full cursor-pointer text-left text-xs text-fg-subtle',
+                )}
+              >
+                <ChevronRight
+                  aria-hidden
+                  className={cn(
+                    '-mr-0.75 -ml-0.5 size-3.5 transition-transform duration-(--duration-fast)',
+                    !folded && 'rotate-90',
                   )}
-                  <span className="flex-1 truncate">{name}</span>
-                </>
-              )}
-              {unread_count > 0 && <Count value={unread_count} tone="accent" />}
-            </Link>
+                />
+                <span className="min-w-0 flex-1 truncate">{t(`messageKinds.${kind}`)}</span>
+                {folded && waiting > 0 && <Count value={waiting} tone="accent" />}
+              </button>
+              {folded ? null : <div className="grid gap-px">{shown.map(renderRow)}</div>}
+            </section>
           )
         })}
         {list.hasNextPage && (
