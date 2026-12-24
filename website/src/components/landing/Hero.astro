@@ -1,5 +1,5 @@
 ---
-// HERO: the window assembles, then the camera moves into the page.
+// HERO: the window assembles, then rises to face the reader.
 import Lines from './Lines.astro';
 import GithubCta from '../GithubCta.astro';
 import type { LandingCopy } from '../../i18n/landing';
@@ -32,12 +32,6 @@ const h = t.hero;
             <div class="ly ly-c2"><img src="/img/hero-c2.webp" srcset="/img/hero-c2-1x.webp 241w, /img/hero-c2.webp 482w" sizes="(max-width: 700px) 20vw, 237px" width="482" height="70" alt="" /></div>
           </div>
         </div>
-      </div>
-      <div class="scrim" aria-hidden="true"></div>
-
-      <div class="hero-after wrap center">
-        <Lines lines={h.after} scrub />
-        <p class="lede" set:html={h.afterLede} />
       </div>
     </div>
   </div>

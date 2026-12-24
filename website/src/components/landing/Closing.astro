@@ -1,35 +1,22 @@
 ---
-// COMPARE teaser, SUPPORT and FAQ.
+// SUPPORT and FAQ.
 import Lines from './Lines.astro';
 import GithubCta from '../GithubCta.astro';
 import type { LandingCopy } from '../../i18n/landing';
 import { localize, type Locale } from '../../i18n/ui';
 interface Props { t: LandingCopy; locale: Locale }
 const { t, locale } = Astro.props;
-const c = t.compare;
+const s = t.support;
 ---
-<section class="s-grey pad" id="compare" data-nav="light">
+<section class="s-grey pad" id="support" data-nav="light">
   <div class="wrap">
     <div class="center">
-      <Lines lines={c.lines} />
-      <p class="lede fade" set:html={c.lede} />
+      <Lines lines={s.lines} />
+      <p class="lede fade" set:html={s.lede} />
     </div>
-    <div class="cmp fade" role="table" aria-label={c.label}>
-      <div class="row h" role="row"><span role="columnheader"><span class="sr">{c.aspect}</span></span><span role="columnheader">Syna</span><span role="columnheader">Notion</span><span role="columnheader">Slack</span></div>
-      {c.rows.map((r) => (
-        <div class="row" role="row"><span class="l" role="rowheader">{r[0]}</span><span class="y" role="cell">{r[1]}</span><span class="o" role="cell">{r[2]}</span><span class="o" role="cell">{r[3]}</span></div>
-      ))}
-    </div>
-    <p class="center cmp-more"><a class="more" href={localize('/compare/', locale)}>{c.more} <svg aria-hidden="true"><use href="#chev" /></svg></a></p>
-  </div>
-</section>
-
-<section class="s-dark pad" id="support" data-nav="dark">
-  <div class="wrap center">
-    <Lines lines={t.support.lines} />
     <div class="pair">
-      <div class="tile fade"><h3>{t.support.sponsorTitle}</h3><p>{t.support.sponsorBody}</p><GithubCta locale={locale} kind="sponsors" variant="more" label={t.support.sponsor} /></div>
-      <div class="tile fade"><h3>{t.support.cloudTitle}</h3><p>{t.support.cloudBody}</p><a class="more" href={localize('/cloud/', locale)}>{t.support.cloud} <svg aria-hidden="true"><use href="#chev" /></svg></a></div>
+      <div class="tile fade"><h3>{s.sponsorTitle}</h3><p>{s.sponsorBody}</p><GithubCta locale={locale} kind="sponsors" variant="more" label={s.sponsor} /></div>
+      <div class="tile fade"><h3>{s.helpTitle}</h3><p>{s.helpBody}</p><a class="more" href={localize('/support/', locale)}>{s.help} <svg aria-hidden="true"><use href="#chev" /></svg></a></div>
     </div>
   </div>
 </section>
@@ -39,7 +26,7 @@ const c = t.compare;
     <Lines lines={t.faq.lines} class="h2 center" />
     <div class="faq">
       {t.faq.items.map(([q, a]) => (
-        <details><summary>{q}<span class="pm" aria-hidden="true"></span></summary><p>{a}</p></details>
+        <details><summary>{q}<span class="pm" aria-hidden="true"></span></summary><p set:html={a} /></details>
       ))}
     </div>
   </div>

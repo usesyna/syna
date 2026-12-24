@@ -1,0 +1,40 @@
+---
+// How to support the project: what it pays for, what stays free, and the ways that cost nothing.
+import Base from '../layouts/Base.astro';
+import '../styles/pages.css';
+import Lines from './landing/Lines.astro';
+import GithubCta from './GithubCta.astro';
+import { support } from '../i18n/support';
+import type { Locale } from '../i18n/ui';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const t = support[locale];
+---
+<Base locale={locale} title={t.meta.title} description={t.meta.description} path="/support/">
+  <main id="main">
+    <section class="s-dark page-hero short" data-nav="dark">
+      <div class="wrap center">
+        <Lines tag="h1" class="h1" lines={t.lines} auto />
+        <p class="lede fade" data-auto set:html={t.lede} />
+        <div class="actions fade" data-auto><GithubCta locale={locale} kind="sponsors" label={t.sponsor} /></div>
+      </div>
+    </section>
+
+    <section class="s-light pad" data-nav="light">
+      <div class="wrap">
+        <p class="k fade">{t.promiseLabel}</p>
+        <p class="statement fade" set:html={t.promise} />
+      </div>
+    </section>
+
+    <section class="s-grey pad" data-nav="light">
+      <div class="wrap">
+        <Lines lines={t.waysLines} class="h2 center" />
+        <ul class="gives">
+          {t.ways.map((way) => <li class="fade"><p set:html={way} /></li>)}
+        </ul>
+      </div>
+    </section>
+  </main>
+</Base>

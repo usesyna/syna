@@ -42,7 +42,7 @@ const other: Locale = locale === 'en' ? 'it' : 'en';
       </ul></div>
       <div><h2>{f.project}</h2><ul>
         <li><GithubCta locale={locale} variant="text" label={f.github} /></li>
-        <li><GithubCta locale={locale} kind="sponsors" variant="text" label={f.sponsor} /></li>
+        <li><a href={localize('/support/', locale)}>{f.sponsor}</a></li>
         <li><a href={localize('/cloud/', locale)}>{f.waitlist}</a></li>
       </ul></div>
       <div><h2>{f.about}</h2><ul>

@@ -1,5 +1,5 @@
 ---
-// FILM: one pinned screen, six chapters. Without motion, a plain list of the same screens.
+// FEATURES: one screen and six buttons. Without scripts, a plain list of the same screens.
 import Lines from './Lines.astro';
 import type { LandingCopy } from '../../i18n/landing';
 interface Props { t: LandingCopy }
@@ -10,21 +10,17 @@ const f = Astro.props.t.film;
     <Lines lines={f.lines} />
     <p class="lede fade" set:html={f.lede} />
   </div>
-  <div class="film-track" id="film">
-    <div class="film-stick">
-      <div class="film-screen tilt" aria-hidden="true">
-        {f.chapters.map((c, i) => (
-          <img class:list={['fs', { on: i === 0 }]} src={`/img/f-${c.key}.webp`} srcset={`/img/f-${c.key}-1x.webp 1200w, /img/f-${c.key}.webp 2400w`} sizes="(max-width: 700px) 92vw, 1100px" width="2400" height="1500" alt="" loading="lazy" decoding="async" />
-        ))}
-      </div>
-      <div class="film-foot">
-        <ol class="chapters" aria-label={f.chaptersLabel}>
-          {f.chapters.map((c, i) => <li><button type="button" data-ch={i} aria-current={i === 0 ? 'true' : undefined}>{c.name}<i></i></button></li>)}
-        </ol>
-        <div class="caps">
-          {f.chapters.map((c, i) => <p class:list={['cap', { on: i === 0 }]} set:html={c.cap} />)}
-        </div>
-      </div>
+  <div class="film-box" id="film">
+    <ol class="chapters" aria-label={f.chaptersLabel}>
+      {f.chapters.map((c, i) => <li><button type="button" data-ch={i} aria-current={i === 0 ? 'true' : undefined}>{c.name}</button></li>)}
+    </ol>
+    <div class="film-screen">
+      {f.chapters.map((c, i) => (
+        <img class:list={['fs', { on: i === 0 }]} src={`/img/f-${c.key}.webp`} srcset={`/img/f-${c.key}-1x.webp 1200w, /img/f-${c.key}.webp 2400w`} sizes="(max-width: 700px) 92vw, 1100px" width="2400" height="1500" alt={c.alt} loading="lazy" decoding="async" />
+      ))}
+    </div>
+    <div class="caps" aria-live="polite">
+      {f.chapters.map((c, i) => <p class:list={['cap', { on: i === 0 }]} set:html={c.cap} />)}
     </div>
   </div>
   <ul class="film-list" aria-label={f.listLabel}>

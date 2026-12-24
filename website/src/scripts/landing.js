@@ -1,4 +1,4 @@
-// The home page of draft G: scroll scenes (hero, film, gallery), counters and the scripted demos.
+// The home page of draft G: the opening scene, the feature screens and the scripted demos.
 // The words of the demos come from the page (#landing-data), in the page's language.
 (function () {
   'use strict';
@@ -62,34 +62,17 @@
 
   /* ---------- HERO ---------- */
   var hero = d.getElementById('hero');
-  var heroCopy = $('.hero-copy'), win = d.getElementById('win'), cam = $('.cam', win);
+  var heroCopy = $('.hero-copy'), win = d.getElementById('win');
   var lySb = $('.ly-sb', win), lyC1 = $('.ly-c1', win), lyC2 = $('.ly-c2', win);
-  var scrim = $('.hero .scrim'), after = $('.hero-after'), afterLines = $$('.hero-after .l > span'), afterLede = $('.hero-after .lede');
-  var FX = .407, FY = .373;
   var H = {};
   if (!RM) addScene(hero, function (p) {
-    var a = eIO(clamp(p / .36));
-    var copyO = 1 - clamp(p / .2);
+    var a = eIO(p);
+    var copyO = 1 - clamp(p / .5);
     heroCopy.style.opacity = copyO;
     heroCopy.style.transform = 'translate3d(0,' + (-a * 64) + 'px,0)';
     heroCopy.style.visibility = copyO < .02 ? 'hidden' : '';
-    var b = eIO(clamp((p - .42) / .4));
-    var ty = lerp(H.dy0, 0, a), rx = lerp(H.rx0, 0, a), sc = lerp(H.s0, 1, a) * lerp(1, H.cover, b);
+    var ty = lerp(H.dy0, 0, a), rx = lerp(H.rx0, 0, a), sc = lerp(H.s0, 1, a);
     win.style.transform = 'translate3d(0,' + ty.toFixed(2) + 'px,0) rotateX(' + rx.toFixed(3) + 'deg) scale(' + sc.toFixed(4) + ')';
-    var z = lerp(1, H.camZ, b);
-    cam.style.transform = 'translate3d(' + ((.5 - FX) * H.w * b).toFixed(2) + 'px,' + ((.5 - FY) * H.h * b).toFixed(2) + 'px,0) scale(' + z.toFixed(4) + ')';
-    lySb.style.transform = b ? 'translate3d(' + (-b * 26) + '%,0,0)' : '';
-    lySb.style.opacity = b ? 1 - b * 1.1 : '';
-    lyC1.style.transform = b ? 'translate3d(' + (b * 70) + '%,' + (-b * 40) + '%,0)' : '';
-    lyC1.style.opacity = b ? 1 - b * 1.4 : '';
-    lyC2.style.transform = b ? 'translate3d(' + (b * 70) + '%,' + (b * 120) + '%,0)' : '';
-    lyC2.style.opacity = b ? 1 - b * 1.6 : '';
-    scrim.style.opacity = (clamp((p - .64) / .22) * .9).toFixed(3);
-    var c = clamp((p - .72) / .2);
-    after.classList.toggle('on', c > 0);
-    afterLines.forEach(function (s, i) { var k = eOut(clamp(c * 1.7 - i * .32)); s.style.transform = 'translate3d(0,' + ((1 - k) * 112).toFixed(2) + '%,0)'; });
-    var lo = clamp(c * 2 - .9);
-    afterLede.style.opacity = lo; afterLede.style.transform = 'translate3d(0,' + ((1 - lo) * 16) + 'px,0)';
   }, function () {
     var stageH = vh - navH, small = vw < 700;
     var w = small ? vw - 32 : Math.min(1180, vw * .92, (stageH - 40) * 1.6);
@@ -99,8 +82,6 @@
     var copyBottom = heroCopy.offsetTop + heroCopy.offsetHeight;
     H.rx0 = small ? 14 : 24; H.s0 = small ? .96 : .9;
     H.dy0 = copyBottom + (small ? 30 : 48) - (stageH / 2 - h * H.s0 / 2);
-    H.cover = small ? 1 : Math.min(Math.max(vw / w, stageH / h) * 1.03, 1.45);
-    H.camZ = small ? 2.1 : 1.8;
   });
 
   function startHero() {
@@ -122,73 +103,22 @@
     });
   }
 
-  /* ---------- FILM ---------- */
-  var film = d.getElementById('film');
-  var fs = $$('.fs', film), caps = $$('.cap', film), chBtns = $$('.chapters button', film), chBars = $$('.chapters i', film);
-  var N = fs.length, FEATHER = 10, curCh = 0;
-  function filmU(p) { return -.3 + p * (N - 1 + .6); }
-  var filmScene = null;
-  if (!RM) filmScene = addScene(film, function (p) {
-    var u = filmU(p), w = [];
-    for (var k = 0; k < N - 1; k++) w.push(eIO(clamp((u - k - .2) / .6)));
-    for (var i = 0; i < N; i++) {
-      var inI = i === 0 ? 1 : w[i - 1], outI = i === N - 1 ? 0 : w[i];
-      var show = inI > 0 && outI < 1;
-      var img = fs[i];
-      img.classList.toggle('on', show);
-      if (show && i > 0 && inI < 1) {
-        var e = inI * (100 + FEATHER);
-        var m = 'linear-gradient(to left,#000 ' + (e - FEATHER).toFixed(2) + '%,transparent ' + e.toFixed(2) + '%)';
-        img.style.webkitMaskImage = m; img.style.maskImage = m;
-        img.style.transform = 'translate3d(' + ((1 - inI) * 2.5).toFixed(3) + '%,0,0) scale(' + (1 + (1 - inI) * .045).toFixed(4) + ')';
-      } else if (img.style.transform) {
-        img.style.webkitMaskImage = ''; img.style.maskImage = ''; img.style.transform = '';
-      }
-      var ci = clamp((inI - .3) / .5), co = clamp(outI / .5);
-      var cap = caps[i];
-      cap.style.opacity = (ci * (1 - co)).toFixed(3);
-      cap.style.transform = 'translate3d(0,' + ((1 - ci) * 28 - co * 20).toFixed(2) + 'px,0)';
-      chBars[i].style.setProperty('--p', clamp(u - i + .3).toFixed(3));
-    }
-    var act = clamp(Math.round(u), 0, N - 1);
-    if (act !== curCh) { chBtns[curCh].removeAttribute('aria-current'); chBtns[act].setAttribute('aria-current', 'true'); curCh = act; }
-  });
-  chBtns.forEach(function (b) {
-    b.addEventListener('click', function () {
-      if (!filmScene) return;
-      var i = +b.dataset.ch, p = (i + .3) / (N - 1 + .6);
-      scrollTo({ top: filmScene.top + p * filmScene.len - navH + 2, behavior: 'smooth' });
-    });
-  });
+  /* ---------- FEATURES: one screen, six buttons ---------- */
+  var film = d.getElementById('film'), curCh = 0;
+  var fs = $$('.fs', film), caps = $$('.cap', film), chBtns = $$('.chapters button', film);
+  function showChapter(i) {
+    if (i === curCh) return;
+    var from = fs[curCh], to = fs[i];
+    fs.forEach(function (x) { x.classList.remove('under'); });
+    chBtns[curCh].removeAttribute('aria-current'); chBtns[i].setAttribute('aria-current', 'true');
+    caps[curCh].classList.remove('on'); caps[i].classList.add('on');
+    from.classList.remove('on'); from.classList.add('under'); to.classList.add('on');
+    curCh = i;
+    if (!RM && to.animate) to.animate([{ clipPath: 'inset(0 0 0 100%)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 700, easing: EASE_OUT });
+  }
+  chBtns.forEach(function (b) { b.addEventListener('click', function () { showChapter(+b.dataset.ch); }); });
 
-  /* ---------- GALLERY ---------- */
-  var gal = d.getElementById('gal'), galRow = d.getElementById('gal-row'), galBar = d.getElementById('gal-bar');
-  var tiles = $$('.tile', galRow), G = { dist: 0, x: [] };
-  if (!RM) addScene(gal, function (p) {
-    var q = clamp((p - .1) / .8);
-    var x = -q * G.dist;
-    galRow.style.transform = 'translate3d(' + x.toFixed(2) + 'px,0,0)';
-    galBar.style.transform = 'scaleX(' + q.toFixed(4) + ')';
-    for (var i = 0; i < tiles.length; i++) {
-      var img = G.imgs[i]; if (!img) continue;
-      var c = (G.x[i] + x - vw / 2) / vw;
-      img.style.transform = 'translate3d(' + (-c * 28).toFixed(2) + 'px,0,0) scale(1.06)';
-    }
-  }, function (s) {
-    if (vw < 834) {
-      s.off = true; gal.style.height = ''; galRow.style.transform = '';
-      tiles.forEach(function (t) { var im = $('.pic img', t); if (im) im.style.transform = ''; });
-      return;
-    }
-    s.off = false;
-    galRow.style.transform = 'none';
-    G.dist = Math.max(0, galRow.scrollWidth - vw);
-    G.x = tiles.map(function (t) { return t.offsetLeft + t.offsetWidth / 2; });
-    G.imgs = tiles.map(function (t) { return $('.pic img', t); });
-    gal.style.height = ((vh - navH) + G.dist * 1.15 + vh * .2) + 'px';
-  });
-
-  /* ---------- big numbers count ---------- */
+  /* ---------- counters ---------- */
   function countTo(el, from, to, dur) {
     var t0 = null;
     function step(t) {
@@ -198,16 +128,6 @@
       if (k < 1) requestAnimationFrame(step);
     }
     requestAnimationFrame(step);
-  }
-  if (!RM && 'IntersectionObserver' in window) {
-    var cio = new IntersectionObserver(function (es) {
-      es.forEach(function (e) {
-        if (!e.isIntersecting) return; cio.unobserve(e.target);
-        var el = e.target;
-        countTo(el, +(el.dataset.from || 0), +el.dataset.count, 1900);
-      });
-    }, { threshold: .6 });
-    $$('[data-count]').forEach(function (el) { el.textContent = el.dataset.from || '0'; cio.observe(el); });
   }
 
   /* ---------- tabs (Ask / MCP) ---------- */
@@ -470,67 +390,23 @@
     wio.observe($('.search-app'));
   }
 
-  /* ---------- Self-host terminal ---------- */
-  var iterm = d.getElementById('inst-term'), stagebox = $('.stagebox'), steps3 = $$('.steps3 li'), instRun = 0, instStarted = false;
-  var URL = 'https://github.com/usesyna/syna/releases/latest/download';
-  var INST = [
-    [0, 'cmd', 'curl -fsSLO ' + URL + '/docker-compose.yml'],
-    [0, 'cmd', 'curl -fsSL ' + URL + '/example.env -o .env'],
-    [1, 'cmd', 'openssl rand -hex 32'],
-    [1, 'out', '3f9c2e71b0d84a6c5e19f7a2d63b08c4e5a1f92d7b6c30e84f15a9d2c7b0e631'],
-    [1, 'dm', T.install],
-    [2, 'cmd', 'docker compose up -d --wait'],
-    [2, 'ok', ' ✔ Container syna-prod-db-1       Healthy'],
-    [2, 'ok', ' ✔ Container syna-prod-migrate-1  Exited'],
-    [2, 'ok', ' ✔ Container syna-prod-api-1      Healthy'],
-    [2, 'ok', ' ✔ Container syna-prod-worker-1   Started'],
-    [2, 'ok', ' ✔ Container syna-prod-web-1      Healthy'],
-    [2, 'cmd', 'docker compose exec api syna admin setup-token'],
-    [2, 'dm', T.setupToken],
-    [2, 'cmd', 'open http://localhost']
-  ];
-  function setStep(k) { steps3.forEach(function (li, i) { li.classList.toggle('on', i === k); li.classList.toggle('done', i < k || k > 2); }); }
-  function runInst() {
-    instStarted = true;
-    var run = ++instRun;
-    iterm.textContent = ''; stagebox.classList.remove('done'); setStep(-1);
-    if (RM) {
-      INST.forEach(function (l) { if (l[1] === 'cmd') iterm.appendChild(span('pr', '$ ')); iterm.appendChild(span(l[1] === 'cmd' ? 'me' : l[1], l[2] + '\n')); });
-      setStep(3); stagebox.classList.add('done'); return;
-    }
-    var cur = span('cur', ''); iterm.appendChild(cur);
-    var chain = wait(300);
-    INST.forEach(function (l) {
-      chain = chain.then(function () {
-        if (run !== instRun) throw 0;
-        setStep(l[0]);
-        if (l[1] !== 'cmd') { iterm.insertBefore(span(l[1], l[2] + '\n'), cur); return wait(l[1] === 'ok' ? 140 : 260); }
-        iterm.insertBefore(span('pr', '$ '), cur);
-        var s = span('me', ''); iterm.insertBefore(s, cur);
-        var txt = l[2], i = 0;
-        return new Promise(function (res, rej) {
-          (function next() {
-            if (run !== instRun) return rej(0);
-            i = Math.min(txt.length, i + 2);
-            s.textContent = txt.slice(0, i);
-            if (i < txt.length) setTimeout(next, 14 + Math.random() * 18); else { iterm.insertBefore(d.createTextNode('\n'), cur); setTimeout(res, 420); }
-          })();
-        });
+  /* ---------- Self-host: copy the commands ---------- */
+  $$('[data-copy]').forEach(function (b) {
+    if (!navigator.clipboard) return;
+    var label = b.textContent, back;
+    b.hidden = false;
+    b.addEventListener('click', function () {
+      navigator.clipboard.writeText(d.getElementById(b.dataset.copy).textContent + '\n').then(function () {
+        b.textContent = b.dataset.done; clearTimeout(back);
+        back = setTimeout(function () { b.textContent = label; }, 1800);
       });
     });
-    chain.then(function () { if (run !== instRun) return; setStep(3); stagebox.classList.add('done'); }).catch(function () {});
-  }
-  if ('IntersectionObserver' in window) {
-    var iio = new IntersectionObserver(function (es) {
-      if (es[0].isIntersecting && !instStarted) { iio.disconnect(); runInst(); }
-    }, { threshold: .4 });
-    iio.observe(stagebox);
-  } else runInst();
+  });
 
   $$('[data-replay]').forEach(function (b) {
     b.addEventListener('click', function () {
       var k = b.dataset.replay;
-      if (k === 'ask') runAsk(); else if (k === 'mcp') runMcp(); else runInst();
+      if (k === 'ask') runAsk(); else runMcp();
     });
   });
 
