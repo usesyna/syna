@@ -20,6 +20,7 @@ import { Input, Textarea } from '@/components/ui/Input'
 import { FormField } from '@/components/ui/FormField'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { getSession, whenApplied } from '@/features/pages/editor/realtimeSession'
 import { useToast } from '@/lib/toast'
 import { topLevelBlockAt } from './anchor'
 import { putThread, toWrite } from './api'
@@ -39,12 +40,15 @@ export function SuggestionDialog({ blockId, onClose }: { blockId: string; onClos
   const pageId = comments.page.id
   const source = useQuery({
     queryKey: ['comments', 'suggestion-source', pageId, blockId],
-    queryFn: () =>
-      unwrap(
+    queryFn: async () => {
+      // The server gives the text it holds: first, what was just typed here reaches it.
+      if (comments.canAnchor) await whenApplied(getSession(pageId).provider)
+      return unwrap(
         api.GET('/api/v1/pages/{page_id}/suggestion-source', {
           params: { path: { page_id: pageId }, query: { block_id: blockId } },
         }),
-      ),
+      )
+    },
     // The text as it is now, never one read before.
     gcTime: 0,
     staleTime: Infinity,
