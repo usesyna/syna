@@ -1,5 +1,6 @@
 ---
-// SELF-HOST: the commands of the installation guide, ready to copy, then the first screen.
+// SELF-HOST: the commands of the installation guide, ready to copy. They are one chain, so
+// a step that fails stops the next ones; the comments are shown and not copied.
 import Lines from './Lines.astro';
 import { githubUrl, repoPublic } from '../../config';
 import type { LandingCopy } from '../../i18n/landing';
@@ -7,8 +8,8 @@ interface Props { t: LandingCopy }
 const s = Astro.props.t.selfhost;
 const files = `${githubUrl}/releases/latest/download`;
 const commands = [
-  ['mkdir syna && cd syna', `curl -fsSLO ${files}/docker-compose.yml`, `curl -fsSL ${files}/example.env -o .env`],
-  [`printf 'SYNA_SECRET_KEY=%s\\nPOSTGRES_PASSWORD=%s\\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" >> .env`],
+  ['mkdir syna && cd syna &&', `curl -fsSLO ${files}/docker-compose.yml &&`, `curl -fsSL ${files}/example.env -o .env &&`, 'chmod 600 .env &&'],
+  [`printf 'SYNA_SECRET_KEY=%s\\nPOSTGRES_PASSWORD=%s\\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" >> .env &&`],
   ['docker compose up -d --wait'],
 ];
 ---

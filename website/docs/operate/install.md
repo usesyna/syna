@@ -20,9 +20,10 @@ Syna runs with Docker Compose from two files: `docker-compose.yml`, the stack, a
 Both files are attached to every [release](https://github.com/usesyna/syna/releases), already set to run that version.
 
 ```bash
-mkdir syna && cd syna
-curl -fsSLO https://github.com/usesyna/syna/releases/latest/download/docker-compose.yml
-curl -fsSL https://github.com/usesyna/syna/releases/latest/download/example.env -o .env
+mkdir syna && cd syna &&
+curl -fsSLO https://github.com/usesyna/syna/releases/latest/download/docker-compose.yml &&
+curl -fsSL https://github.com/usesyna/syna/releases/latest/download/example.env -o .env &&
+chmod 600 .env &&
 printf 'SYNA_SECRET_KEY=%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" >> .env
 ```
 

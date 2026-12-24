@@ -20,9 +20,10 @@ No model provider key is needed to start. Pages and full-text search work withou
 Syna runs from a Compose file and a configuration file, both attached to every [release](https://github.com/usesyna/syna/releases). Paste this in a terminal:
 
 ```bash
-mkdir syna && cd syna
-curl -fsSLO https://github.com/usesyna/syna/releases/latest/download/docker-compose.yml
-curl -fsSL https://github.com/usesyna/syna/releases/latest/download/example.env -o .env
+mkdir syna && cd syna &&
+curl -fsSLO https://github.com/usesyna/syna/releases/latest/download/docker-compose.yml &&
+curl -fsSL https://github.com/usesyna/syna/releases/latest/download/example.env -o .env &&
+chmod 600 .env &&
 printf 'SYNA_SECRET_KEY=%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" >> .env
 ```
 

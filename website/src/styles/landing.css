@@ -289,3 +289,4 @@ html:not(.js) .film-list{display:grid}
 html:not(.js) .hero-track,.rm .hero-track{height:auto}
 html:not(.js) .hero-stick,.rm .hero-stick{position:static;height:auto;overflow:visible}
 html:not(.js) .hero-stage,.rm .hero-stage{position:relative;inset:auto;padding:56px 0 0}
+.install .dm{user-select:none;-webkit-user-select:none}

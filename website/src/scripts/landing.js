@@ -11,7 +11,6 @@
   function clamp(v, a, b) { a = a === undefined ? 0 : a; b = b === undefined ? 1 : b; return v < a ? a : v > b ? b : v; }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function eIO(t) { return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
-  function eOut(t) { return 1 - Math.pow(1 - t, 3); }
   function eExpo(t) { return t >= 1 ? 1 : 1 - Math.pow(2, -10 * t); }
   function $(s, c) { return (c || d).querySelector(s); }
   function $$(s, c) { return [].slice.call((c || d).querySelectorAll(s)); }
@@ -78,7 +77,6 @@
     var w = small ? vw - 32 : Math.min(1180, vw * .92, (stageH - 40) * 1.6);
     var h = w / 1.6;
     win.style.setProperty('--winW', w + 'px');
-    H.w = w; H.h = h;
     var copyBottom = heroCopy.offsetTop + heroCopy.offsetHeight;
     H.rx0 = small ? 14 : 24; H.s0 = small ? .96 : .9;
     H.dy0 = copyBottom + (small ? 30 : 48) - (stageH / 2 - h * H.s0 / 2);
@@ -114,7 +112,9 @@
     caps[curCh].classList.remove('on'); caps[i].classList.add('on');
     from.classList.remove('on'); from.classList.add('under'); to.classList.add('on');
     curCh = i;
-    if (!RM && to.animate) to.animate([{ clipPath: 'inset(0 0 0 100%)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 700, easing: EASE_OUT });
+    if (RM || !to.animate) { from.classList.remove('under'); return; }
+    to.animate([{ clipPath: 'inset(0 0 0 100%)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 700, easing: EASE_OUT })
+      .finished.then(function () { from.classList.remove('under'); }, function () {});
   }
   chBtns.forEach(function (b) { b.addEventListener('click', function () { showChapter(+b.dataset.ch); }); });
 
@@ -396,7 +396,9 @@
     var label = b.textContent, back;
     b.hidden = false;
     b.addEventListener('click', function () {
-      navigator.clipboard.writeText(d.getElementById(b.dataset.copy).textContent + '\n').then(function () {
+      // Without the comments: zsh, the shell of macOS, would run them as commands.
+      var lines = d.getElementById(b.dataset.copy).textContent.split('\n').filter(function (l) { return l && l[0] !== '#'; });
+      navigator.clipboard.writeText(lines.join('\n') + '\n').then(function () {
         b.textContent = b.dataset.done; clearTimeout(back);
         back = setTimeout(function () { b.textContent = label; }, 1800);
       });

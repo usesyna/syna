@@ -25,10 +25,11 @@ Syna is open source under AGPL-3.0, with no limits on users or features.
 You need Docker with Compose v2, on Linux or macOS. Paste this in a terminal:
 
 ```bash
-mkdir syna && cd syna
-curl -fsSLO https://github.com/usesyna/syna/releases/latest/download/docker-compose.yml
-curl -fsSL https://github.com/usesyna/syna/releases/latest/download/example.env -o .env
-printf 'SYNA_SECRET_KEY=%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" >> .env
+mkdir syna && cd syna &&
+curl -fsSLO https://github.com/usesyna/syna/releases/latest/download/docker-compose.yml &&
+curl -fsSL https://github.com/usesyna/syna/releases/latest/download/example.env -o .env &&
+chmod 600 .env &&
+printf 'SYNA_SECRET_KEY=%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" >> .env &&
 docker compose up -d --wait
 ```
 
@@ -68,7 +69,7 @@ How each part works, and what it does not do, is in the [documentation](https://
 
 ## Bring your own AI
 
-Syna works without any AI key: pages, databases, chat, connectors and full-text search are all there. With a model of yours, from Claude or OpenAI or a local one through Ollama or LM Studio, it writes answers and searches by meaning. See [Model providers](https://usesyna.com/docs/operate/model-providers/).
+Syna works without any AI key: pages, databases, chat, connectors and full-text search are all there. With a model of yours, from Claude or OpenAI or a local one through Ollama or LM Studio, Ask Syna writes answers. Search by meaning also needs an embedding model, from OpenAI or a local one. See [Model providers](https://usesyna.com/docs/operate/model-providers/).
 
 There is no telemetry. [What leaves the instance](https://usesyna.com/docs/concepts/what-leaves/) lists every request Syna makes and why.
 
