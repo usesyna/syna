@@ -4,6 +4,9 @@ backend:
     - '.github/workflows/ci.yml'
     - '.github/scripts/last_successful_ci.sh'
     - '.github/scripts/run_shard.sh'
+    - '.github/scripts/release_files.sh'
+    - 'docker-compose.prod.yml'
+    - '.env.production.example'
     - '.github/scripts/test_*.py'
     - 'Makefile'
   - &python

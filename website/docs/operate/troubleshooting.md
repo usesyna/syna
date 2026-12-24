@@ -3,19 +3,21 @@ title: Troubleshooting
 description: Startup errors, sign-in problems, connections, search and answers: what each symptom means and what to do.
 ---
 
-Start with `make logs` (`prod logs -f --tail 100` if you installed from the downloaded compose file, with `prod` defined in [Installation](install.md#day-to-day)), and with the status page if you can sign in as the instance admin. Error messages in Syna say what happened and what to do; the sections below collect the common ones.
+Start with `docker compose logs -f --tail 100` in the folder of the installation (`make logs` in a clone), and with the status page if you can sign in as the instance admin. Error messages in Syna say what happened and what to do; the sections below collect the common ones.
 
 ## The stack does not start
 
-**`error: SYNA_SECRET_KEY is empty` or `is the development key`.** Every production container checks the key before starting. Generate one with `openssl rand -hex 32` and put it in `.env.production`.
+**`error: SYNA_SECRET_KEY is empty` or `is the development key`.** Every production container checks the key before starting. Generate one with `openssl rand -hex 32` and put it in `.env` (`.env.production` in a clone).
 
-**`set POSTGRES_PASSWORD in the env file`.** Docker Compose stops before creating anything. Set `POSTGRES_PASSWORD` (letters and digits only).
+**`set POSTGRES_PASSWORD in the env file`.** Docker Compose stops before creating anything. Set `POSTGRES_PASSWORD` in `.env` (letters and digits only), and run the command from the folder that holds `docker-compose.yml` and `.env`.
 
-**`Missing .env.production`.** The `make` targets need the file: `cp .env.production.example .env.production` and fill it in.
+**`password authentication failed for user "syna"`.** The database keeps the password it was first started with. This happens when the secrets were generated a second time: put the first password back in `.env`. If the instance is still empty, `docker compose down --volumes` deletes its data and lets you start again.
+
+**`Missing .env.production`.** Only in a clone: the `make` targets need the file: `cp .env.production.example .env.production` and fill it in.
 
 **`SYNA_SECRET_KEY cannot decrypt the secrets stored in this database`.** The API was started with a different key than the one this database was set up with, typically after a restore. Put back the original key. Changing it would make stored provider keys and connection secrets unreadable.
 
-**`Cannot use the database`.** The API could not reach PostgreSQL or the migrations are not applied. Check `make logs` (or `prod logs`) for the `db` and `migrate` services; `make up` (or `prod up -d --wait`) applies the migrations.
+**`Cannot use the database`.** The API could not reach PostgreSQL or the migrations are not applied. Check `docker compose logs db migrate`; `docker compose up -d --wait` applies the migrations.
 
 **The certificate is not issued.** With `SYNA_DOMAIN` set, the domain's DNS must point to the server and ports 80 and 443 must be reachable from the internet. Without a domain, leave `SYNA_DOMAIN` empty and use plain HTTP.
 
@@ -23,7 +25,7 @@ Start with `make logs` (`prod logs -f --tail 100` if you installed from the down
 
 ## First sign-in
 
-**Where is the setup token?** Run `make setup-token`, or `prod exec api syna admin setup-token` without a clone. It prints a new token, and the previous one stops working. If `SYNA_SETUP_TOKEN` is set, the token is that value. The API log also says `First-time setup is pending` at startup until the first account exists.
+**Where is the setup token?** Run `docker compose exec api syna admin setup-token`. It prints a new token, and the previous one stops working. If `SYNA_SETUP_TOKEN` is set, the token is that value. The API log also says `First-time setup is pending` at startup until the first account exists.
 
 **`The instance is already set up`.** The first account exists. Ask the instance admin for an invitation, or promote an account from the command line: `syna admin promote <email>`.
 
@@ -62,7 +64,7 @@ The health sentence of each connection says what is wrong and how to fix it, for
 ## Rebuilding the search index
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna search reindex
+docker compose exec api syna search reindex
 ```
 
 Add `--workspace <id>` for one workspace and `--embeddings` to compute every embedding again. The worker does the work in the background.

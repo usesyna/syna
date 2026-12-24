@@ -65,7 +65,7 @@ Every vector records the model and the dimensions that produced it, and a search
 To rebuild the search index by hand, for one workspace or all of them:
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna search reindex --embeddings
+docker compose exec api syna search reindex --embeddings
 ```
 
 ## Without any model

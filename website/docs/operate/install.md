@@ -4,43 +4,83 @@ nav: Installation
 description: Install Syna on a server with Docker, create the first account, and keep the instance running: images, logs, upgrades, e-mail, push, backups and restores.
 ---
 
-The production stack is defined in `docker-compose.prod.yml` and configured by one file, `.env.production`. The commands below use Docker Compose directly. In a clone of the repository, a few `make` targets wrap the same commands.
+Syna runs with Docker Compose from two files: `docker-compose.yml`, the stack, and `.env`, its configuration. Every command on this page is run from the folder that holds them.
 
 ## Requirements
 
-- A Linux or macOS server with Docker (Compose v2) and `curl`. `git` and `make` are needed only to build from source.
+- A Linux or macOS server with Docker (Compose v2), `curl` and `openssl`.
+- The images are built for amd64 and arm64.
 - For HTTPS: a domain whose DNS points to the server, with ports 80 and 443 open. The certificate is obtained and renewed automatically.
 - Without a domain, Syna serves plain HTTP, which is fine on a local network or for a trial.
 
 ## Install
 
-Syna runs from two files of a release: the Compose file and an example of the configuration. Replace `0.1.0` with the [release](https://github.com/usesyna/syna/releases) you want.
+### 1. Download the files and generate the secrets
+
+Both files are attached to every [release](https://github.com/usesyna/syna/releases), already set to run that version.
 
 ```bash
-VERSION=0.1.0
 mkdir syna && cd syna
-curl -fsSLO "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/docker-compose.prod.yml"
-curl -fsSL "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/.env.production.example" -o .env.production
+curl -fsSLO https://github.com/usesyna/syna/releases/latest/download/docker-compose.yml
+curl -fsSL https://github.com/usesyna/syna/releases/latest/download/example.env -o .env
+printf 'SYNA_SECRET_KEY=%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" >> .env
 ```
 
-Edit `.env.production`:
+The last line generates `SYNA_SECRET_KEY` and `POSTGRES_PASSWORD` and writes them at the end of `.env`. Run it once.
 
-| Setting | Value |
-| --- | --- |
-| `SYNA_SECRET_KEY` | The output of `openssl rand -hex 32`. It encrypts stored credentials: keep a copy apart from your backups. |
-| `POSTGRES_PASSWORD` | The output of `openssl rand -hex 24`. Letters and digits only. |
-| `SYNA_VERSION` | The release to run, for example `0.1.0`. |
-| `SYNA_DOMAIN` | Your domain, for example `syna.example.com`, or empty for plain HTTP on `SYNA_HTTP_PORT`. |
+> Keep a copy of `SYNA_SECRET_KEY` apart from your backups, for example in a password manager. It encrypts the stored credentials: without it they cannot be read, even from a backup.
 
-Then start the stack:
+### 2. Set your domain
+
+Point the DNS of a domain to the server, open ports 80 and 443, and set it in `.env`:
+
+```env
+SYNA_DOMAIN=syna.example.com
+```
+
+The HTTPS certificate is obtained and renewed automatically. Leave it empty to serve plain HTTP on `SYNA_HTTP_PORT`, for a local network or a trial. If you already run a reverse proxy, see [Behind your own proxy](#behind-your-own-proxy).
+
+### 3. Start Syna
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --wait
+docker compose up -d --wait
 ```
 
-The command pulls the images, applies the database migrations, starts the services and returns once they are healthy. The images are public: no login is needed. Every other setting is optional; see the [configuration reference](../reference/configuration.md). Model provider keys can be added later. Run the same command again after any change to `.env.production`.
+The command pulls the images, applies the database migrations, starts the services and returns once they are healthy. The images are public: no login is needed.
 
-To build from source instead, clone `https://github.com/usesyna/syna`, copy `.env.production.example` to `.env.production`, fill in the first two values and run `make up BUILD=1`. `make up` fails with a message while `SYNA_SECRET_KEY` or `POSTGRES_PASSWORD` is empty or still a placeholder.
+### 4. Create the first account
+
+```bash
+docker compose exec api syna admin setup-token
+```
+
+Open the address of your instance and create the first account with the token this prints. That account becomes the instance admin.
+
+### 5. What to do next
+
+- [Back up](#back-up-and-restore) the instance, and copy the archives off the server.
+- [Set up e-mail](#e-mail-and-push-notifications), so that invitations and notifications reach people.
+- [Add a model](model-providers.md) for written answers and meaning-based search.
+- [Invite people](../admin/people.md) and [connect an agent](../develop/agent-server.md).
+- On a phone, open the address in the browser and add it to the home screen: Syna installs as an app.
+
+Every other setting is optional and listed in the [configuration reference](../reference/configuration.md). After any change to `.env`, run `docker compose up -d --wait` again: a plain restart does not read it.
+
+## Behind your own proxy
+
+If another reverse proxy (Caddy, nginx, Traefik, a tunnel) already serves HTTPS on the server, leave `SYNA_DOMAIN` empty, publish Syna on another port and tell it the address people open:
+
+```env
+SYNA_HTTP_PORT=8080
+SYNA_HTTPS_PORT=8443
+SYNA_PUBLIC_BASE_URL=https://syna.example.com
+```
+
+Send everything to that port, and let WebSocket connections through: pages, whiteboards and conversations use them.
+
+## Install from source
+
+A clone of the repository keeps the same stack in `docker-compose.prod.yml` and its configuration in `.env.production`, wrapped by `make`. Clone `https://github.com/usesyna/syna`, copy `.env.production.example` to `.env.production`, set `SYNA_SECRET_KEY` (`openssl rand -hex 32`) and `POSTGRES_PASSWORD` (`openssl rand -hex 24`) and run `make up BUILD=1`. The first build takes several minutes. `make setup-token`, `make logs`, `make down` and `make upgrade BUILD=1` do the rest. Leave out `BUILD=1` to pull the published images.
 
 ## Images
 
@@ -65,15 +105,9 @@ Files and attachments live in the volume `storage`, shared by the API and the wo
 
 The address users open is `SYNA_PUBLIC_BASE_URL`. When it is empty, the stack uses `https://<SYNA_DOMAIN>`, or `http://localhost` (with the port when `SYNA_HTTP_PORT` is not 80). Set it explicitly when Syna sits behind another proxy or on a different address.
 
-## Create the first account
+## First account and people
 
-```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna admin setup-token
-```
-
-In a clone, `make setup-token` does the same.
-
-Open the address of the instance and create the first account with this token. That account becomes the instance admin. Only the hash of a generated token is stored, so every run prints a new one and the previous one stops working. If `SYNA_SETUP_TOKEN` is set, that value is the token instead. Until setup is done, the API also writes a token to its log at startup.
+Only the hash of a setup token is stored, so every run of `syna admin setup-token` prints a new one and the previous one stops working. If `SYNA_SETUP_TOKEN` is set, that value is the token instead. Until setup is done, the API also writes a token to its log at startup.
 
 After the first account, people join by invitation from a workspace admin, or through single sign-on for allowed email domains. Every account gets a personal workspace when it is created. See [People](../admin/people.md) and [Single sign-on](single-sign-on.md).
 
@@ -88,19 +122,16 @@ Both are optional and off until configured.
 Run commands of the backend in the `api` container:
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna mail test you@example.com
+docker compose exec api syna mail test you@example.com
 ```
 
 ## Day to day
 
 ```bash
-prod() { docker compose -f docker-compose.prod.yml --env-file .env.production "$@"; }
-prod logs -f --tail 100   # follow the logs of every service
-prod down                 # stop everything; the data is kept
-prod up -d --wait         # start again, or apply a changed .env.production
+docker compose logs -f --tail 100   # follow the logs of every service
+docker compose down                 # stop everything; the data is kept
+docker compose up -d --wait         # start again, or apply a changed .env
 ```
-
-In a clone, `make logs`, `make down` and `make up` do the same (add `BUILD=1` if you build).
 
 Every service has a health check. The API answers `GET /api/v1/health` when it can reach the database; the worker is healthy while it has sent a heartbeat in the last minute. The instance admin's status page shows the worker, the job queues, failed jobs, the embedding backlog, the migration state and storage. See [Instance administration](instance-admin.md).
 
@@ -108,36 +139,32 @@ Every service has a health check. The API answers `GET /api/v1/health` when it c
 
 Syna follows semantic versioning from 0.1.0. Before 1.0, a minor release (0.2.0, 0.3.0) may contain breaking changes. The changelog, on the [release page](https://github.com/usesyna/syna/releases) of each version, calls them out: read it before you upgrade. A patch release (0.1.1) only fixes problems.
 
-Starting the stack applies the database migrations of the new version, and they only move forward. To go back to an earlier release, set `SYNA_VERSION` back to that release and restore the backup you took before the upgrade into an empty database and file store: stop the stack and remove its volumes first (`prod down --volumes`, which deletes the data), then follow [Restore](#restore). A restore refuses a database of a newer version.
+Starting the stack applies the database migrations of the new version, and they only move forward. To go back to an earlier release, set `SYNA_VERSION` back to that release and restore the backup you took before the upgrade into an empty database and file store: stop the stack and remove its volumes first (`docker compose down --volumes`, which deletes the data), then follow [Restore](#restore). A restore refuses a database of a newer version.
 
-1. Back up the instance and read the changelog of the new release.
-2. Download the Compose file and the example configuration of the new release. The example goes to a separate file, so your `.env.production` is not overwritten:
+1. [Back up](#back-up-and-restore) the instance and read the changelog of the new release.
+2. Download the Compose file of the new release. The example configuration goes to a separate file, so your `.env` is not overwritten:
 
    ```bash
-   VERSION=0.2.0
-   curl -fsSLO "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/docker-compose.prod.yml"
-   curl -fsSLO "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/.env.production.example"
+   curl -fsSLO https://github.com/usesyna/syna/releases/latest/download/docker-compose.yml
+   curl -fsSLO https://github.com/usesyna/syna/releases/latest/download/example.env
    ```
 
-   Compare the example with your `.env.production` and add any new setting to yours; keep your own values.
-3. Set `SYNA_VERSION` in `.env.production` to the new release. With `latest`, skip this step.
+   Compare `example.env` with your `.env` and add any new setting to yours; keep your own values.
+3. Set `SYNA_VERSION` in `.env` to the version written in `example.env`.
 4. Pull the images and start the stack:
 
 ```bash
-prod() { docker compose -f docker-compose.prod.yml --env-file .env.production "$@"; }
-prod pull
-prod up -d --wait
+docker compose pull
+docker compose up -d --wait
 ```
 
 The `migrate` service applies the new database migrations before the API and the worker start.
-
-In a clone, `make upgrade` pulls the latest code with `git pull --ff-only`, then the images, and restarts the services. `make upgrade BUILD=1` rebuilds the images from the code instead.
 
 ## Back up and restore
 
 A backup is one archive with the database, every stored file and a manifest (versions, counts, checksums and a fingerprint of the secret key). It never contains `SYNA_SECRET_KEY`. Keep the key separately, for example in a password manager: a restore needs it, and without it the encrypted settings cannot be read (model provider keys, connection secrets, single sign-on client secrets, members' two-step verification, public links, the secrets of bots' outgoing events and of incoming webhooks, push subscription keys).
 
-The commands run in a one-off container of the backend image, which has the PostgreSQL client tools. The containers run as user id 10001, so the host folder that receives the archives must be writable by it. The examples use the published images; if you build your own, define `prod` with the build file too, `docker compose -f docker-compose.prod.yml -f docker-compose.build.yml --env-file .env.production "$@"`, skip `prod pull` and use `make up BUILD=1`.
+The commands run in a one-off container of the backend image, which has the PostgreSQL client tools. The containers run as user id 10001, so the host folder that receives the archives must be writable by it.
 
 ### Create and verify a backup
 
@@ -145,38 +172,37 @@ A backup can be taken while Syna runs.
 
 ```bash
 mkdir -p backups && sudo chown 10001:10001 backups   # once
-prod() { docker compose -f docker-compose.prod.yml --env-file .env.production "$@"; }
-prod run --rm --no-deps -v "$PWD/backups:/backups" api syna backup create --output /backups
-prod run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup verify /backups/<archive>.tar
+docker compose run --rm --no-deps -v "$PWD/backups:/backups" api syna backup create --output /backups
+docker compose run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup verify /backups/<archive>.tar
 ```
 
 `create` writes `syna-backup-<date>-<time>.tar`, readable only by its owner, and prints the fingerprint of the key it was made with. `verify` checks the manifest, every checksum and that the database dump is readable, without touching any database. Copy the archives off the server.
 
 ### Restore
 
-A restore goes into an empty database and file store, with the `.env.production` of the backed-up instance. The restore refuses another secret key, and an archive made by a newer version of Syna. Start only the database, restore, then start everything:
+A restore goes into an empty database and file store, with the `.env` of the backed-up instance. The restore refuses another secret key, and an archive made by a newer version of Syna. Start only the database, restore, then start everything:
 
 ```bash
-prod pull
-prod up -d --wait db
-prod run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup restore /backups/<archive>.tar
-prod up -d --wait
+docker compose pull
+docker compose up -d --wait db
+docker compose run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup restore /backups/<archive>.tar
+docker compose up -d --wait
 ```
 
-An archive from an older version is migrated to the current version after the restore. To replace an instance that already holds data, stop it first (`prod stop api worker`) and add `--force`: the command says what it replaces, refuses while anything else is connected to the database, and never replaces a database of a newer version. It ends with what to check.
+An archive from an older version is migrated to the current version after the restore. To replace an instance that already holds data, stop it first (`docker compose stop api worker`) and add `--force`: the command says what it replaces, refuses while anything else is connected to the database, and never replaces a database of a newer version. It ends with what to check.
 
 If the secret key does not match the database, the API and the worker refuse to start and say that `SYNA_SECRET_KEY` cannot decrypt the secrets stored in this database. Start them with the key the database was set up with.
 
 ### Practise a restore
 
-Try a restore before you need one: on a spare machine, restore the latest archive with a copy of `.env.production`, sign in, open a few pages and attachments and run a sync of one connection, then remove the trial stack with `prod down -v`.
+Try a restore before you need one: on a spare machine, restore the latest archive with a copy of `.env`, sign in, open a few pages and attachments and run a sync of one connection, then remove the trial stack with `docker compose down -v`.
 
 ## Recovery from the command line
 
 The `syna` command line works without the web interface, from inside the `api` container:
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna admin reset-password maya@example.com
+docker compose exec api syna admin reset-password maya@example.com
 ```
 
 It resets passwords, turns off a locked-out person's two-step verification, promotes an instance admin and prints a new setup token. See the [command-line reference](../reference/cli.md).

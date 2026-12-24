@@ -16,6 +16,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # What the installation guide downloads from releases/latest.
+      - name: Files to install from
+        run: .github/scripts/release_files.sh "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/release"
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -24,4 +30,4 @@ jobs:
           flags=(--repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$TAG")
           # v1.2.0-rc.1 and the like are pre-releases.
           if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$TAG" "${flags[@]}"
+          gh release create "$TAG" "$RUNNER_TEMP"/release/* "${flags[@]}"

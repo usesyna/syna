@@ -10,7 +10,7 @@ How to run it:
 
 ```bash
 # Production stack: inside the api container.
-docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna <command>
+docker compose exec api syna <command>
 
 # Development checkout: from the repository root.
 uv run --directory backend syna <command>

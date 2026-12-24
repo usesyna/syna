@@ -186,3 +186,15 @@ class CITests(unittest.TestCase):
         failure = self.invoke(*command)
         assert failure.returncode != 0
         assert "the app's script is not served" in failure.stderr
+
+    def test_release_files_carry_the_version_and_no_empty_secret(self) -> None:
+        script = str(SCRIPTS / "release_files.sh")
+        result = self.invoke(script, "1.2.3", str(self.directory / "release"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        settings = (self.directory / "release" / "example.env").read_text().splitlines()
+        self.assertIn("SYNA_VERSION=1.2.3", settings)
+        self.assertNotIn("SYNA_SECRET_KEY=", settings)
+        self.assertNotIn("POSTGRES_PASSWORD=", settings)
+        stack = (self.directory / "release" / "docker-compose.yml").read_text()
+        self.assertNotIn(".env.production", stack)
+        self.assertEqual(self.invoke(script, "latest", str(self.directory)).returncode, 2)

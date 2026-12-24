@@ -57,30 +57,30 @@ The code contains no telemetry. Syna contacts other systems for your model provi
 - In agent mode, Ask Syna only proposes writes. The person who asked confirms each one.
 - A custom connector is a Python package installed next to Syna. Adding one means rebuilding the image; there is no install from the interface.
 
-## Quick start
+## Install
 
-You need Docker with Compose v2 and `curl`, on Linux or macOS. The images are public on `ghcr.io/usesyna/`.
+You need Docker with Compose v2, on Linux or macOS. Paste this in a terminal:
 
 ```bash
-VERSION=0.1.0   # the release to run, see https://github.com/usesyna/syna/releases
 mkdir syna && cd syna
-curl -fsSLO "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/docker-compose.prod.yml"
-curl -fsSL "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/.env.production.example" -o .env.production
+curl -fsSLO https://github.com/usesyna/syna/releases/latest/download/docker-compose.yml
+curl -fsSL https://github.com/usesyna/syna/releases/latest/download/example.env -o .env
+printf 'SYNA_SECRET_KEY=%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" >> .env
+docker compose up -d --wait
 ```
 
-In `.env.production`, set `SYNA_SECRET_KEY` (the output of `openssl rand -hex 32`), `POSTGRES_PASSWORD` (the output of `openssl rand -hex 24`) and `SYNA_VERSION` (the same release). Leave `SYNA_DOMAIN` empty for plain HTTP on `http://localhost`, or set it to a domain that points to the server to get HTTPS. Then start the stack:
+Syna is now at `http://localhost`. Print the token that creates the first account, then open the address:
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --wait
+docker compose exec api syna admin setup-token
 ```
 
-On a trial instance, load the sample company to explore Syna with several accounts, each with a different role and clearance:
+Just looking? Load the sample company instead, with several accounts that each see different things: `docker compose exec api syna demo seed --force` prints their passwords once. Do not run it on a server you mean to keep.
 
-```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna demo seed --force
-```
+- [Quick start](https://usesyna.com/docs/quick-start/): the sample company, an agent and a model, in about ten minutes.
+- [Installation](https://usesyna.com/docs/operate/install/): a real server, with a domain, HTTPS, backups and upgrades.
 
-The command prints the passwords once. On a fresh instance it also creates an instance admin, `operator@demo.example`, and completes the first-time setup, so do not run it on a server you mean to keep. The [quick start guide](https://usesyna.com/docs/quick-start/) walks through the sample, connecting an agent and adding a model. For a real server, with HTTPS, backups and upgrades, follow [Installation](https://usesyna.com/docs/operate/install/).
+> Syna is young, and it holds what your team knows. [Back it up](https://usesyna.com/docs/operate/install/#back-up-and-restore) and keep a copy on another machine.
 
 ## Documentation
 

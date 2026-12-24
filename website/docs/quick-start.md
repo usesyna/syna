@@ -9,49 +9,41 @@ For a real installation, with a domain and HTTPS, follow [Installation](operate/
 
 ## What you need
 
-- Docker with Compose v2 and `curl`, on Linux or macOS. `git` and `make` are needed only to build the images from source.
+- Docker with Compose v2, on Linux or macOS. `docker compose version` tells you if you have it.
+- `curl` and `openssl`, which most systems already have.
 - Port 80 free on the machine, or another port of your choice.
 
 No model provider key is needed to start. Pages and full-text search work without one; see [Add a model provider](#add-a-model-provider) at the end.
 
-## 1. Download the files and configure them
+## 1. Download two files
 
-Syna runs from two files of a release: the Compose file and an example of the configuration. Replace `0.1.0` with the [release](https://github.com/usesyna/syna/releases) you want.
+Syna runs from a Compose file and a configuration file, both attached to every [release](https://github.com/usesyna/syna/releases). Paste this in a terminal:
 
 ```bash
-VERSION=0.1.0
 mkdir syna && cd syna
-curl -fsSLO "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/docker-compose.prod.yml"
-curl -fsSL "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/.env.production.example" -o .env.production
+curl -fsSLO https://github.com/usesyna/syna/releases/latest/download/docker-compose.yml
+curl -fsSL https://github.com/usesyna/syna/releases/latest/download/example.env -o .env
+printf 'SYNA_SECRET_KEY=%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" >> .env
 ```
 
-Run `openssl rand -hex 32` and `openssl rand -hex 24` to generate two secrets. Open `.env.production` and set three values, each written after the `=` with nothing around it:
+The last line writes the two secrets Syna needs, freshly generated, at the end of `.env`. Run it once: the database keeps the password it starts with.
 
-| Setting | Value |
-| --- | --- |
-| `SYNA_SECRET_KEY` | The output of `openssl rand -hex 32`. |
-| `POSTGRES_PASSWORD` | The output of `openssl rand -hex 24`. |
-| `SYNA_VERSION` | The release whose images run, for example `0.1.0`. |
+There is nothing else to edit. Syna is served over plain HTTP at `http://localhost`. If port 80 is taken, set `SYNA_HTTP_PORT=8080` in `.env` and use `http://localhost:8080` below.
 
-The images come from `ghcr.io/usesyna/` and are public: no login is needed.
-
-Leave `SYNA_DOMAIN` empty: Syna is then served over plain HTTP at `http://localhost`. If port 80 is taken, set `SYNA_HTTP_PORT=8080` and use `http://localhost:8080` below.
-
-## 2. Start the stack
+## 2. Start Syna
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --wait
+docker compose up -d --wait
 ```
 
-Compose pulls the images, applies the database migrations and starts four services: the database, the API, the worker and the web server. The command returns when they are healthy.
+Compose pulls the images, prepares the database and starts four services: the database, the API, the worker and the web server. The command returns when they are healthy. The images are public: no login is needed.
 
-To build the images from the source instead, clone `https://github.com/usesyna/syna`, copy `.env.production.example` to `.env.production`, set the first two values and run `make up BUILD=1`. The first build takes several minutes. The rest of this guide works the same way, run from the clone. See [Installation](operate/install.md#images).
+If something does not start, see [Troubleshooting](operate/troubleshooting.md).
 
 ## 3. Load the sample company
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production \
-  exec api syna demo seed --force
+docker compose exec api syna demo seed --force
 ```
 
 The command creates the sample workspace and one account per kind of person, all at `demo.example`, and prints a table with their passwords. The workspace has projects, levels, pages that cite their sources, two connected sources, facts, databases with board, calendar and table views, whiteboards, comment threads, rules with a living block, saved answers of Ask Syna and team conversations: four channels, a direct conversation, a bot and a scheduled message. Copy it: the passwords are shown only once. It also prints a read-only agent token, limited to the sample workspace and to the Internal level.
@@ -90,7 +82,7 @@ The token printed in step 3 works with any client of the Model Context Protocol.
 
 Without a model key, Syna still stores, links and searches everything by its words. A search says that it matched words only, Ask Syna returns the best passages instead of a written answer, and rules that need a model wait.
 
-To turn on answers, rules and meaning-based search, add a key to `.env.production` and start the stack again with the command of step 2:
+To turn on answers, rules and meaning-based search, add a key to `.env` and start the stack again with the command of step 2:
 
 ```env
 ANTHROPIC_API_KEY=...
@@ -103,11 +95,10 @@ With an Anthropic key, answers and rules use Anthropic. Meaning-based search nee
 
 ```bash
 # Deactivate the demo accounts and remove the sample workspace.
-docker compose -f docker-compose.prod.yml --env-file .env.production \
-  exec api syna demo remove --force
+docker compose exec api syna demo remove --force
 
 # Stop the stack. The data is kept in Docker volumes.
-docker compose -f docker-compose.prod.yml --env-file .env.production down
+docker compose down
 ```
 
-To delete the data as well, remove the stack's volumes with `docker compose -f docker-compose.prod.yml --env-file .env.production down --volumes`. This cannot be undone.
+To delete the data as well, remove the stack's volumes with `docker compose down --volumes`. This cannot be undone.
