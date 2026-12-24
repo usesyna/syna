@@ -9,7 +9,13 @@
 name: docker
 
 on:
+  # ci calls it twice: build while the tests run, publish once they passed.
   workflow_call:
+    inputs:
+      stage:
+        description: build (images pushed by digest) or publish (their tags, the release)
+        type: string
+        required: true
   pull_request:
     paths:
       - ".github/workflows/docker.yml"
@@ -31,7 +37,7 @@ permissions:
 # Serialize publishing builds per ref. Keep pending builds queued even when their
 # CI checks finish out of order.
 concurrency:
-  group: docker-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
+  group: docker-${{ inputs.stage }}-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
   queue: max
 
 jobs:
@@ -83,7 +89,7 @@ jobs:
 
   build:
     name: build ${{ matrix.image }} (${{ matrix.arch }})
-    if: github.event_name != 'pull_request'
+    if: inputs.stage == 'build'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
@@ -121,7 +127,8 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
-      # Pushed by digest only: the tags come in the merge job, once every platform passed.
+      # Pushed by digest only: the tags come in the merge job, once every platform and
+      # the tests passed.
       # Provenance and SBOM attestations only for releases: they cost build time.
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -155,7 +162,7 @@ jobs:
 
   merge:
     name: publish the images
-    needs: build
+    if: inputs.stage == 'publish'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

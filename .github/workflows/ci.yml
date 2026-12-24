@@ -1,4 +1,5 @@
-# `ci-ok` is the only required check. Image publishing starts after it passes.
+# `ci-ok` is the only required check. The images are built while the tests run, and get
+# their tags only after it passes.
 name: ci
 
 on:
@@ -14,6 +15,9 @@ on:
 permissions:
   contents: read
 
+# At most 20 jobs run at once on the free plan: the jobs below, with the two image builds
+# of a pull request, fit in that number, so that none waits for another to end.
+
 # A new push to a pull request cancels its previous run; every run of main completes.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
@@ -24,9 +28,6 @@ env:
   UV_VERSION: "0.12.1"
   NODE_VERSION: "26"
   PNPM_VERSION: "12.18.0"
-  # Test processes side by side on each runner of backend-tests and e2e.
-  BACKEND_PROCESSES: 2
-  E2E_PROCESSES: 1
 
 jobs:
   # The bookkeeping jobs run on the one-CPU runner: a third of the price of a minute.
@@ -105,13 +106,17 @@ jobs:
         env:
           SYNA_REQUIRE_SSHD: "1"
         run: |
-          failed=0
-          for package in packages/* connectors/*; do
-            echo "::group::$package"
-            (cd "$package" && uv run pytest -q -p no:cacheprovider) || failed=1
-            echo "::endgroup::"
-          done
-          exit "$failed"
+          # shellcheck disable=SC2016
+          # Side by side: most of the time goes to the git connector alone.
+          printf '%s\n' packages/* connectors/* | xargs -P "$(nproc)" -I {} bash -c '
+            log="$RUNNER_TEMP/$(basename "$1").log"
+            if (cd "$1" && uv run --no-sync pytest -q -p no:cacheprovider) > "$log" 2>&1; then
+              echo "$1: $(tail -n 1 "$log")"
+            else
+              echo "::error::The tests of $1 failed: their output follows"
+              cat "$log"
+              exit 1
+            fi' _ {}
 
   backend-tests:
     name: backend tests (${{ matrix.shard }})
@@ -122,11 +127,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Two pytest processes per runner (BACKEND_PROCESSES), each with its own database:
-        # a process is busy on the CPU less than half of the time (44% measured), so two
-        # share the two vCPUs of a runner for a private repository. Durations from the
-        # last full run balance the 16 processes by file.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        # One pytest process per CPU of the runner, each with its own database: four on the
+        # runners of a public repository, two on those of a private one. Durations from the
+        # last full run balance the processes by file.
+        shard: [1, 2, 3, 4, 5, 6, 7]
     # One database server per runner, a database per process: the suite runs one
     # process per database.
     services:
@@ -183,7 +187,7 @@ jobs:
           SYNA_TEST_BACKUP_CONTAINER: ${{ job.services.postgres.id }}
         run: >-
           .github/scripts/run_shard.sh backend
-          ${{ strategy.job-total }} ${{ matrix.shard }} ${{ env.BACKEND_PROCESSES }}
+          ${{ strategy.job-total }} ${{ matrix.shard }} "$(nproc)"
       # Main, scheduled and tag runs provide timing data for test_shards.py.
       - name: Durations for the shard file
         if: ${{ !cancelled() && github.event_name != 'pull_request' }}
@@ -194,9 +198,8 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # One job: the build takes seconds, less than a runner of its own would add.
   frontend:
-    name: frontend checks, unit tests and build
+    name: frontend checks and build
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
@@ -218,12 +221,48 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm format:check
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
-      # `pnpm build` is the type check above followed by this.
-      - run: pnpm exec vite build
+      # Side by side, each on one CPU; the output of a check that fails is printed whole.
+      - name: Format, lint, types and build
+        run: |
+          # shellcheck disable=SC2016
+          printf '%s\n' format:check lint typecheck 'exec vite build' | xargs -P "$(nproc)" -I {} bash -c '
+            log="$RUNNER_TEMP/$(tr -c "[:alnum:]" - <<< "$1").log"
+            if pnpm $1 > "$log" 2>&1; then
+              echo "$1: passed"
+            else
+              echo "::error::pnpm $1 failed: its output follows"
+              cat "$log"
+              exit 1
+            fi' _ {}
+
+  frontend-tests:
+    name: frontend unit tests (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   e2e:
     name: e2e (${{ matrix.shard }})
@@ -235,8 +274,8 @@ jobs:
       fail-fast: false
       matrix:
         # Spec files balanced by .github/e2e-test-durations.json. One stack (API, worker,
-        # web server, browser) per runner because each stack keeps about 1.4 cores busy.
-        shard: [1, 2, 3, 4, 5, 6]
+        # web server, browser) for every two CPUs of the runner: each keeps about 1.4 busy.
+        shard: [1, 2, 3, 4, 5, 6, 7]
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -297,7 +336,7 @@ jobs:
       - name: Tests of this shard
         run: >-
           .github/scripts/run_shard.sh e2e
-          ${{ strategy.job-total }} ${{ matrix.shard }} ${{ env.E2E_PROCESSES }}
+          ${{ strategy.job-total }} ${{ matrix.shard }} "$(( $(nproc) / 2 ))"
       - name: Traces, videos and logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -321,7 +360,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, backend-checks, backend-tests, frontend, e2e]
+    needs: [changes, backend-checks, backend-tests, frontend, frontend-tests, e2e]
     runs-on: ubuntu-slim
     timeout-minutes: 2
     steps:
@@ -334,13 +373,24 @@ jobs:
             case "$result" in success | skipped) ;; *) exit 1 ;; esac
           done
 
-  publish-images:
-    needs: [changes, ci-ok]
+  # Pushed without a tag: nobody pulls them before publish-images.
+  build-images:
+    needs: changes
     if: >-
-      needs.ci-ok.result == 'success' &&
-      ((github.event_name == 'push' && needs.changes.outputs.images == 'true') ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+      (github.event_name == 'push' && needs.changes.outputs.images == 'true') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     permissions:
       contents: write
       packages: write
     uses: ./.github/workflows/docker.yml
+    with:
+      stage: build
+
+  publish-images:
+    needs: [build-images, ci-ok]
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/docker.yml
+    with:
+      stage: publish
