@@ -621,13 +621,17 @@ export function useMessagingEvents(workspaceId: string, me: string) {
         queryClient,
         data.user_id,
         (entry) =>
-          data.presence === 'offline' && !entry?.status && !entry?.notifications_paused_until
+          data.presence === 'offline' &&
+          !entry?.status &&
+          !entry?.notifications_paused_until &&
+          !entry?.time_zone
             ? undefined
             : {
                 user_id: data.user_id,
                 presence: data.presence,
                 status: entry?.status ?? null,
                 notifications_paused_until: entry?.notifications_paused_until ?? null,
+                time_zone: entry?.time_zone ?? null,
               },
         event,
       )
@@ -658,6 +662,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
               presence: entry?.presence ?? 'offline',
               status: data.status,
               notifications_paused_until: data.notifications_paused_until,
+              time_zone: entry?.time_zone ?? null,
             }
           : undefined,
       frame,

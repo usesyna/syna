@@ -59,6 +59,7 @@ async function mentionSecondNamesake(role: 'member' | 'guest') {
     status: () => null,
     presence: () => 'offline',
     paused: () => null,
+    timeZone: () => null,
   } satisfies PeopleDirectory
   render(
     <TooltipProvider>

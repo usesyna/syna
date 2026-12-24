@@ -55,6 +55,7 @@ import { useDraftSync } from '@/features/conversations/composer/draftSync'
 import { useSyncTextSize } from '@/features/account/textSize'
 import { useGoogleReturn } from '@/features/google/useGoogleReturn'
 import { useSyncLanguage } from '@/features/account/useSyncLanguage'
+import { useSyncTimeZone } from '@/features/account/useSyncTimeZone'
 import { WorkspaceUnavailable } from '@/features/account/WorkspaceUnavailable'
 import { PaletteSearch } from '@/features/search/PaletteSearch'
 import { SidebarArrangementProvider } from '@/features/sidebar/context'
@@ -153,6 +154,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
   const label = useWorkspaceLabel()
   const signOut = useSignOut()
   useSyncLanguage()
+  useSyncTimeZone()
   useDraftSync()
   useSyncTextSize()
   // Coming back from connecting a Google account, wherever it was started.

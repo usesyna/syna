@@ -14,7 +14,7 @@ from pydantic import (
 
 from syna.auth.models import SessionMethod
 from syna.workspaces.models import Role
-from syna.workspaces.schemas import Email, Name, WorkspaceOut
+from syna.workspaces.schemas import Email, Name, TimeZone, WorkspaceOut
 
 Password = Annotated[str, StringConstraints(min_length=8, max_length=256)]
 Language = Literal["en", "it"]
@@ -65,6 +65,9 @@ class UserOut(BaseModel):
     text_size: TextSize = Field(
         description="Size of the interface text, in percent of the default."
     )
+    time_zone: str | None = Field(
+        default=None, description="Where the person's device says they are; null until it did."
+    )
     two_step_enabled: bool
     has_password: bool = Field(
         description="False for an account created through single sign-on that has no password."
@@ -80,6 +83,11 @@ class ProfileUpdate(BaseModel):
     )
     text_size: TextSize | None = Field(
         default=None, description="Size of the interface text, in percent of the default."
+    )
+    time_zone: TimeZone | None = Field(
+        default=None,
+        description="Where the person's device says they are (IANA name): the people of their "
+        "workspaces see what time it is for them.",
     )
 
 

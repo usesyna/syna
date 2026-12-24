@@ -287,6 +287,7 @@ async def test_invited_person_creates_an_account_and_joins(
         "is_instance_admin": False,
         "language": None,
         "text_size": 100,
+        "time_zone": None,
         "two_step_enabled": False,
         "has_password": True,
     }

@@ -48,6 +48,7 @@ const people = {
   name: (id: string | null | undefined) => (id === ME ? 'Me' : undefined),
   presence: () => 'offline',
   paused: () => null,
+  timeZone: () => null,
   status: () => null,
 } as unknown as PeopleDirectory
 

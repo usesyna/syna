@@ -67,12 +67,16 @@ async def availability(
             )
         ).all()
     )
+    zones = dict(
+        (await session.execute(select(User.id, User.time_zone).where(User.id.in_(user_ids)))).all()
+    )
     return {
         user_id: PresenceOut(
             user_id=user_id,
             presence=presence[user_id],
             status=statuses.get(user_id),
             notifications_paused_until=paused.get(user_id),
+            time_zone=zones.get(user_id),
         )
         for user_id in user_ids
     }

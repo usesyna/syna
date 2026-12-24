@@ -28,6 +28,8 @@ export interface PeopleDirectory {
   status: (userId: string) => UserStatus | null
   /** When the person's pause of notifications ends, while it runs. */
   paused: (userId: string) => string | null
+  /** Where the person's device says they are, when it said it. */
+  timeZone: (userId: string) => string | null
 }
 
 /** The contacts of a guest in the shape of the member list: what they have is a name and a role. */
@@ -56,6 +58,7 @@ function asPresence(query: { data?: Contact[] }) {
       presence: contact.presence,
       status: contact.status,
       notifications_paused_until: contact.notifications_paused_until,
+      time_zone: null,
     })),
   }
 }
@@ -99,6 +102,7 @@ export function usePeopleDirectory(): PeopleDirectory {
         return status?.expires_at && Date.parse(status.expires_at) < Date.now() ? null : status
       },
       paused: (userId) => activeUntil(live.get(userId)?.notifications_paused_until),
+      timeZone: (userId) => live.get(userId)?.time_zone ?? null,
     }
   }, [
     people.data,

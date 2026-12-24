@@ -696,6 +696,9 @@ class PresenceOut(BaseModel):
     notifications_paused_until: datetime | None = Field(
         description="While set, the person receives no push and no e-mail right away."
     )
+    time_zone: str | None = Field(
+        default=None, description="Where the person's device says they are (IANA name)."
+    )
 
 
 class TypingIn(BaseModel):

@@ -502,7 +502,7 @@ async def get_me(principal: PrincipalDep, session: SessionDep, response: Respons
 async def update_profile(
     payload: ProfileUpdate, principal: SessionPrincipalDep, session: SessionDep
 ) -> Me:
-    """Change the name, the preferred language or the text size of the caller."""
+    """Change the name, the preferred language, the text size or the time zone of the caller."""
     user = await session.get_one(User, principal.user_id)
     changes = {}
     if payload.name is not None and payload.name != user.name:
@@ -514,6 +514,10 @@ async def update_profile(
     if payload.text_size is not None and payload.text_size != user.text_size:
         changes["text_size"] = {"from": user.text_size, "to": payload.text_size}
         user.text_size = payload.text_size
+    moved = payload.time_zone is not None and payload.time_zone != user.time_zone
+    if moved:
+        # Told by the device, not chosen: kept without a line in the audit log.
+        user.time_zone = payload.time_zone
     if changes:
         await session.flush()
         await events.emit(
@@ -523,6 +527,7 @@ async def update_profile(
             target_id=user.id,
             metadata={"changes": changes},
         )
+    if changes or moved:
         await session.commit()
     return await _me(session, principal)
 

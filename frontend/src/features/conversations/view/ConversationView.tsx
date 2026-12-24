@@ -33,6 +33,7 @@ import { MessageReferencesProvider, targetsOf } from '../references'
 import type { RowContext } from '../message/MessageRow'
 import { conversationTitle, othersOf } from '../names'
 import { usePeopleDirectory } from '../people'
+import { PeerClock } from './PeerClock'
 import { ConversationHeader } from './ConversationHeader'
 import { COLUMN, MessageList, MessageListSkeleton } from './MessageList'
 import { WelcomeCard } from './WelcomeCard'
@@ -150,6 +151,8 @@ export function ConversationView({
     conversation.kind === 'direct' && peers.length === 1 && people.paused(peers[0]!)
       ? peers[0]!
       : null
+  const peerZone =
+    conversation.kind === 'direct' && peers.length === 1 ? people.timeZone(peers[0]!) : null
   const archived = Boolean(conversation.archived_at)
   const announcementsOnly = Boolean(conversation.managers_post) && !conversation.can_manage
   const member = Boolean(conversation.membership)
@@ -600,6 +603,9 @@ export function ConversationView({
                 </div>
               ) : (
                 <>
+                  {peerZone ? (
+                    <PeerClock name={people.name(peers[0]) ?? title} zone={peerZone} />
+                  ) : null}
                   {pausedPeer ? (
                     <p className="mb-1.5 flex items-center gap-1.5 px-3 text-xs text-fg-subtle">
                       <BellOff aria-hidden className="size-3.5 shrink-0" />
