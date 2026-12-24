@@ -50,7 +50,8 @@ def answer(body: dict) -> dict:
     if "value" in properties and prompt.startswith("{"):
         record = json.loads(prompt)
         written = " ".join([*record["row"]["values"].values(), record["row"]["body"]]).strip()
-        named = [name for name in record.get("options", ()) if name.casefold() in written.casefold()]
+        folded = written.casefold()
+        named = [name for name in record.get("options", ()) if name.casefold() in folded]
         if "options" in record:
             return {"value": named[0] if named else None}
         return {"value": _first_sentence(written) if written else None}
