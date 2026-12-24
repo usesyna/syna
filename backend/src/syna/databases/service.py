@@ -71,6 +71,7 @@ from syna.databases.properties import (
     mapped_conversion,
     new_id,
     render,
+    syncing,
 )
 from syna.errors import ApiError, DatabaseBusy
 from syna.pages import branch_history
@@ -160,7 +161,7 @@ async def update_database(
         await pages.update_page(session, found.page_access, page_changes)
     if "task_settings" in changes:
         await pages.lock_for_content(session, found.page_access)
-        database, schema = await _locked(session, found)
+        database, schema = await lock_schema(session, found)
         settings = {k: v for k, v in (changes["task_settings"] or {}).items() if v is not None}
         if "assigned_property" in settings:
             person = schema.get(settings["assigned_property"])
@@ -190,7 +191,7 @@ async def update_database(
     layout = changes.get("page_layout")
     if layout is not None and layout != found.database.page_layout:
         await pages.lock_for_content(session, found.page_access)
-        database, _ = await _locked(session, found)
+        database, _ = await lock_schema(session, found)
         database.page_layout = RowPageLayout(layout)
         database.schema_version += 1
         await session.flush()
@@ -241,7 +242,7 @@ async def list_databases(
 # --- Schema helpers ---------------------------------------------------------
 
 
-async def _locked(
+async def lock_schema(
     session: AsyncSession, found: DatabaseAccess, partners: set[uuid.UUID] | None = None
 ) -> tuple[Database, Schema]:
     """Lock the schema for a change, with those of the related databases it changes too
@@ -613,7 +614,7 @@ async def add_property(
     permissions.ensure_role(found.access, Role.EDITOR)
     wanted = config or {}
     paired = wanted.get("database_id") if type is T.RELATION and wanted.get("two_way") else None
-    database, schema = await _locked(session, found, _target(paired) if paired else None)
+    database, schema = await lock_schema(session, found, _target(paired) if paired else None)
     if type is T.TITLE:
         raise invalid("A database has exactly one title property")
     name = clean_name(name)
@@ -711,6 +712,8 @@ async def update_property(
         related_name = config.pop("related_property_name", None)
         previous = Property(prop.id, prop.name, prop.type, dict(prop.config))
         cleaned = await _complete_config(session, principal, found, schema, prop, config, previous)
+        if prop.synced and not syncing() and _option_names(cleaned) != _option_names(prop.config):
+            raise conflict("The options of this column come from a source: only colors change here")
         if prop.type is T.RELATION:
             was, wants = bool(previous.config.get("two_way")), cleaned["two_way"]
             cleaned["related_property_id"] = previous.config.get("related_property_id")
@@ -735,6 +738,10 @@ async def update_property(
     await _save(session, database, schema)
     await _record(session, found, "database_property.update", prop, {"changed": changed})
     return prop
+
+
+def _option_names(config: Mapping[str, Any]) -> list[tuple[str, str]]:
+    return sorted((option["id"], option["name"]) for option in config.get("options", []))
 
 
 def _links(schema: Schema, *, renamed: tuple[str, str] | None = None) -> dict[str, str]:
@@ -801,7 +808,7 @@ async def move_property(
 ) -> Property:
     """Place a property before another, or last."""
     permissions.ensure_role(found.access, Role.EDITOR)
-    database, schema = await _locked(session, found)
+    database, schema = await lock_schema(session, found)
     prop = schema.require(property_id)
     if before_id == property_id:
         raise invalid("A property cannot be placed before itself")
@@ -851,7 +858,7 @@ async def delete_property(
     permissions.ensure_role(found.access, Role.EDITOR)
     if replay is not None:
         await pages.lock_for_content(session, found.page_access)
-    database, schema = await _locked(session, found, _related_of(found, property_id))
+    database, schema = await lock_schema(session, found, _related_of(found, property_id))
     row_access.ensure_not_deciding(database, property_id)
     if replay is not None:
         found = await recheck_schema_edit(session, found)
@@ -891,7 +898,7 @@ async def restore_property(
     """Bring back a deleted property with its values and saved view references."""
     permissions.ensure_role(found.access, Role.EDITOR)
     await pages.lock_for_content(session, found.page_access)
-    database, schema = await _locked(
+    database, schema = await lock_schema(
         session, found, _related_of(found, property_id) if undo_token is not None else None
     )
     found = await recheck_schema_edit(session, found)
@@ -1213,6 +1220,8 @@ async def convert_property(
     locked = await _conversion_schemas(session, found.id, partners, apply=not dry_run)
     database = locked[found.id]
     row_access.ensure_not_deciding(database, property_id)
+    if Schema(database.properties).require(property_id).synced:
+        raise conflict("This column is filled from a source: its type cannot change")
     schema = Schema(database.properties)
     old = schema.require(property_id)
     if old.type is T.TITLE or type is T.TITLE:

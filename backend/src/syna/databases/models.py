@@ -31,6 +31,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Computed,
     DateTime,
@@ -41,6 +42,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -110,6 +112,49 @@ class DatabaseRow(ChangeStamp, Base):
     position: Mapped[float | None] = mapped_column(Double)
     number: Mapped[int | None] = mapped_column(Integer)
     public_form_submission: Mapped[bool] = mapped_column(server_default=text("false"))
+
+
+class DatabaseSource(Base):
+    """The connection a database follows (``syna.databases.synced``); ``id`` is the database."""
+
+    __tablename__ = "database_sources"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("databases.id", ondelete="CASCADE"), primary_key=True, sort_order=-1
+    )
+    # No foreign key: a connection can go and leave its items, whose rows stay as they are.
+    connection_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    # Where it was set up: a database moved elsewhere stops following.
+    project_id: Mapped[uuid.UUID] = mapped_column()
+    connector_key: Mapped[str] = mapped_column(String(64))
+    item_types: Mapped[list[str]] = mapped_column(JSONB)
+    # The property each part of an item is written in: {"state": "<property id>", ...}.
+    fields: Mapped[dict[str, str]] = mapped_column(JSONB)
+    # Who set it up: a sync reads and writes with their access.
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    problem: Mapped[str | None] = mapped_column(String(16))
+    full: Mapped[bool] = mapped_column(server_default=text("false"), default=False)
+
+
+class DatabaseSourceRow(Base):
+    """The imported item a row follows; ``id`` is the row."""
+
+    __tablename__ = "database_source_rows"
+    __table_args__ = (UniqueConstraint("database_id", "item_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("database_rows.id", ondelete="CASCADE"), primary_key=True, sort_order=-1
+    )
+    database_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("database_sources.id", ondelete="CASCADE")
+    )
+    # No foreign key: once the item is purged, its row still has to go.
+    item_id: Mapped[uuid.UUID] = mapped_column()
+    # The state of the item the row was last written from.
+    item_seq: Mapped[int | None] = mapped_column(BigInteger)
+    # In the trash because its item went away: back when the item is.
+    withdrawn: Mapped[bool] = mapped_column(server_default=text("false"), default=False)
 
 
 class DatabaseViewLayout(enum.StrEnum):

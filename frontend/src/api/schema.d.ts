@@ -4327,6 +4327,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/databases/{database_id}/source': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Stop Following Source
+     * @description Stop following the source: the rows stay, and become ordinary ones.
+     */
+    delete: operations['stop_following_source']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/databases/{database_id}/templates': {
     parameters: {
       query?: never
@@ -8533,6 +8553,28 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/projects/{project_id}/databases/synced': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Create Synced Database
+     * @description Create a database whose rows are the items of a connection, kept up to date.
+     *
+     *     Only items the whole project may read, up to the level of the database, become rows.
+     */
+    post: operations['create_synced_database']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/files': {
     parameters: {
       query?: never
@@ -9104,6 +9146,26 @@ export interface paths {
      *     listed in ``skipped``.
      */
     post: operations['import_skill']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/syncable-sources': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Syncable Sources
+     * @description The connections whose items, imported in this project, can fill a database.
+     */
+    get: operations['list_syncable_sources']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -17157,6 +17219,8 @@ export interface components {
       role: components['schemas']['Role']
       /** Schema Version */
       schema_version: number
+      /** @description What a synced database follows; null for the others. */
+      source: components['schemas']['DatabaseSourceOut'] | null
       task_settings: components['schemas']['TaskSettings']
       /** Templates */
       templates: components['schemas']['DatabaseTemplateOut'][]
@@ -17360,6 +17424,12 @@ export interface components {
        * @enum {string}
        */
       on_page: 'auto' | 'always' | 'when_filled' | 'hidden' | 'highlight'
+      /**
+       * Synced
+       * @description Filled from the source the database follows, and read-only for everyone.
+       * @default false
+       */
+      synced: boolean
       type: components['schemas']['PropertyType']
     }
     /** DatabasePropertyUndoConversion */
@@ -17846,6 +17916,34 @@ export interface components {
       direction?: 'ascending' | 'descending'
       /** Property */
       property: string
+    }
+    /**
+     * DatabaseSourceOut
+     * @description What a synced database follows. Its synced columns are read-only and its rows come
+     *     from the source alone.
+     */
+    DatabaseSourceOut: {
+      /** Connector Key */
+      connector_key: string
+      /**
+       * Full
+       * @description Whether it holds the most rows it can, the latest ones.
+       */
+      full: boolean
+      /** Item Types */
+      item_types: string[]
+      /** Name */
+      name: string | null
+      /**
+       * Problem
+       * @description Why it stopped: `access` (who set it up can no longer edit it), `moved` (the database is in another project), `removed` (the connection is gone).
+       */
+      problem: string | null
+      /**
+       * Synced At
+       * @description Null until the first sync ends.
+       */
+      synced_at: string | null
     }
     /** DatabaseSummary */
     DatabaseSummary: {
@@ -30511,6 +30609,31 @@ export interface components {
      * @enum {string}
      */
     SuspendReason: 'level_raised' | 'trashed' | 'moved' | 'setting_off' | 'cannot_publish'
+    /**
+     * SyncableSource
+     * @description A connection whose items can fill a database of the project.
+     */
+    SyncableSource: {
+      /**
+       * Connection Id
+       * Format: uuid
+       */
+      connection_id: string
+      /** Connector Key */
+      connector_key: string
+      /**
+       * Item Types
+       * @description How many items of each type the caller reads.
+       */
+      item_types: {
+        [key: string]: number
+      }
+      /**
+       * Name
+       * @description Null for the personal connection of someone else.
+       */
+      name: string | null
+    }
     /** SyncedBlockChoice */
     SyncedBlockChoice: {
       /**
@@ -30695,6 +30818,26 @@ export interface components {
        * @description One entry per line, at most 1000 characters each.
        */
       lines?: string[]
+      /** Title */
+      title?: string
+    }
+    /** SyncedDatabaseCreate */
+    SyncedDatabaseCreate: {
+      /**
+       * Connection Id
+       * Format: uuid
+       */
+      connection_id: string
+      /**
+       * Item Types
+       * @description Such as `issue`, `pull_request`, `document`.
+       */
+      item_types: string[]
+      /**
+       * Parent Id
+       * @description A page, or null for the root.
+       */
+      parent_id?: string | null
       /** Title */
       title?: string
     }
@@ -46933,6 +47076,55 @@ export interface operations {
       }
     }
   }
+  stop_following_source: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_database_templates: {
     parameters: {
       query?: never
@@ -60439,6 +60631,70 @@ export interface operations {
       }
     }
   }
+  create_synced_database: {
+    parameters: {
+      query?: {
+        language?: 'en' | 'it'
+      }
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SyncedDatabaseCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_project_files: {
     parameters: {
       query?: {
@@ -62685,6 +62941,64 @@ export interface operations {
       }
       /** @description The content is too large. */
       413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_syncable_sources: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SyncableSource'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import jobs
 from syna.auth.models import User, UserKind
 from syna.auth.principal import principal_of_user
-from syna.databases import ai_fill
+from syna.databases import ai_fill, synced
 from syna.databases.assigned import assigned_query, assignment_date, parse_assignment_date
 from syna.databases.models import ReminderSweep
 from syna.db import SessionLocal
@@ -124,4 +124,20 @@ async def fill_property(
             only_empty=only_empty,
             auto=auto,
         )
+        await session.commit()
+
+
+@jobs.task(synced.SYNC, retries=2)
+async def sync_source(database_id: str) -> None:
+    async with SessionLocal() as session:
+        if await synced.sync(session, uuid.UUID(database_id)):
+            await synced.enqueue(session, [uuid.UUID(database_id)])
+            await session.commit()
+
+
+@jobs.periodic("databases.sync_sources", cron="*/10 * * * *")
+async def sync_sources() -> None:
+    """What no import tells of: an item moved, raised or put in the trash here."""
+    async with SessionLocal() as session:
+        await synced.enqueue(session, await synced.followers(session, None))
         await session.commit()

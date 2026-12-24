@@ -22,7 +22,7 @@ from syna import events
 from syna.databases import rows, views
 from syna.databases.access import DatabaseAccess
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
-from syna.databases.properties import Property, PropertyType, Schema
+from syna.databases.properties import Property, PropertyType, Schema, without_source
 from syna.pages import dependencies
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
@@ -80,7 +80,9 @@ async def copy_database(
         restricted_by=source.database.restricted_by,
         # Properties deleted and waiting for their restore are not part of the copy.
         properties=[
-            copy.deepcopy(prop) for prop in source.database.properties if not prop.get("deleted_at")
+            copy.deepcopy(prop)
+            for prop in without_source(source.database.properties)
+            if not prop.get("deleted_at")
         ],
         next_number=1,
     )

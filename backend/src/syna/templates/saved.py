@@ -78,6 +78,7 @@ from syna.databases.properties import (
     clean_value,
     default_schema,
     fits,
+    without_source,
 )
 from syna.errors import ApiError
 from syna.pages import dependencies, document
@@ -418,7 +419,7 @@ def _schema(properties: list[Json], databases: set[str]) -> list[Json]:
     rollups that read through it."""
     kept = [
         prop
-        for prop in properties
+        for prop in without_source(properties)
         if prop.get("type") != PropertyType.RELATION
         or str((prop.get("config") or {}).get("database_id", "")).lower() in databases
     ]

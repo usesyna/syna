@@ -12358,6 +12358,17 @@
             "title": "Schema Version",
             "type": "integer"
           },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseSourceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a synced database follows; null for the others."
+          },
           "task_settings": {
             "$ref": "#/components/schemas/TaskSettings"
           },
@@ -12415,6 +12426,7 @@
           "task_settings",
           "page_layout",
           "restricted_by",
+          "source",
           "deleted_properties",
           "schema_version",
           "views",
@@ -12802,6 +12814,12 @@
             "title": "On Page",
             "type": "string"
           },
+          "synced": {
+            "default": false,
+            "description": "Filled from the source the database follows, and read-only for everyone.",
+            "title": "Synced",
+            "type": "boolean"
+          },
           "type": {
             "$ref": "#/components/schemas/PropertyType"
           }
@@ -12812,7 +12830,8 @@
           "type",
           "config",
           "deleted_at",
-          "on_page"
+          "on_page",
+          "synced"
         ],
         "title": "DatabasePropertyOut",
         "type": "object"
@@ -14107,6 +14126,73 @@
           "property"
         ],
         "title": "DatabaseSort",
+        "type": "object"
+      },
+      "DatabaseSourceOut": {
+        "description": "What a synced database follows. Its synced columns are read-only and its rows come\nfrom the source alone.",
+        "properties": {
+          "connector_key": {
+            "title": "Connector Key",
+            "type": "string"
+          },
+          "full": {
+            "description": "Whether it holds the most rows it can, the latest ones.",
+            "title": "Full",
+            "type": "boolean"
+          },
+          "item_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Item Types",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it stopped: `access` (who set it up can no longer edit it), `moved` (the database is in another project), `removed` (the connection is gone).",
+            "title": "Problem"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the first sync ends.",
+            "title": "Synced At"
+          }
+        },
+        "required": [
+          "connector_key",
+          "name",
+          "item_types",
+          "synced_at",
+          "problem",
+          "full"
+        ],
+        "title": "DatabaseSourceOut",
         "type": "object"
       },
       "DatabaseSummary": {
@@ -44385,6 +44471,48 @@
         "title": "SuspendReason",
         "type": "string"
       },
+      "SyncableSource": {
+        "description": "A connection whose items can fill a database of the project.",
+        "properties": {
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "connector_key": {
+            "title": "Connector Key",
+            "type": "string"
+          },
+          "item_types": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How many items of each type the caller reads.",
+            "title": "Item Types",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for the personal connection of someone else.",
+            "title": "Name"
+          }
+        },
+        "required": [
+          "connection_id",
+          "connector_key",
+          "name",
+          "item_types"
+        ],
+        "title": "SyncableSource",
+        "type": "object"
+      },
       "SyncedBlockChoice": {
         "properties": {
           "id": {
@@ -44759,6 +44887,49 @@
           "base_version"
         ],
         "title": "SyncedBlockUpdate",
+        "type": "object"
+      },
+      "SyncedDatabaseCreate": {
+        "properties": {
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "item_types": {
+            "description": "Such as `issue`, `pull_request`, `document`.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Item Types",
+            "type": "array"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A page, or null for the root.",
+            "title": "Parent Id"
+          },
+          "title": {
+            "maxLength": 255,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_id",
+          "item_types"
+        ],
+        "title": "SyncedDatabaseCreate",
         "type": "object"
       },
       "SyncedFileContent": {
@@ -70596,6 +70767,78 @@
         ]
       }
     },
+    "/api/v1/databases/{database_id}/source": {
+      "delete": {
+        "description": "Stop following the source: the rows stay, and become ordinary ones.",
+        "operationId": "stop_following_source",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Stop Following Source",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/databases/{database_id}/templates": {
       "get": {
         "operationId": "list_database_templates",
@@ -91520,6 +91763,112 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/databases/synced": {
+      "post": {
+        "description": "Create a database whose rows are the items of a connection, kept up to date.\n\nOnly items the whole project may read, up to the level of the database, become rows.",
+        "operationId": "create_synced_database",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "enum": [
+                "en",
+                "it"
+              ],
+              "title": "Language",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncedDatabaseCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Synced Database",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/files": {
       "get": {
         "description": "The files of the project the caller can read: in memory, added to pages or imported.\n\nNothing the caller cannot read is counted: twins (files with the same content),\ncopies and the pages a file is used in are computed over what they can read.\n``lens``: ``used`` in a page, ``unused`` (and not a copy), ``copies`` (unused\nduplicates of a kept file), ``duplicates`` (all files that have a twin), ``old``\n(over six months and unused), ``large`` (over 10 MiB). Pass ``next_cursor`` back\nas ``cursor`` with the same sort for the next page.",
@@ -95193,6 +95542,92 @@
         "summary": "Import Skill",
         "tags": [
           "skills"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/syncable-sources": {
+      "get": {
+        "description": "The connections whose items, imported in this project, can fill a database.",
+        "operationId": "list_syncable_sources",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SyncableSource"
+                  },
+                  "title": "Response List Syncable Sources",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Syncable Sources",
+        "tags": [
+          "databases"
         ]
       }
     },

@@ -29,7 +29,9 @@ import math
 import re
 import secrets
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
@@ -162,6 +164,8 @@ class Property:
     deleted_at: str | None = None
     # When the page of a row shows it: "auto" folds it away when it is empty and there are many.
     on_page: str = "auto"
+    # Filled from the source of the database, and by nothing else: see ``synced``.
+    synced: bool = False
 
     @classmethod
     def load(cls, data: Mapping[str, Any]) -> "Property":
@@ -172,6 +176,7 @@ class Property:
             config=dict(data.get("config") or {}),
             deleted_at=data.get("deleted_at"),
             on_page=data.get("on_page", "auto"),
+            synced=bool(data.get("synced")),
         )
 
     def dump(self) -> dict[str, Any]:
@@ -185,6 +190,8 @@ class Property:
             data["deleted_at"] = self.deleted_at
         if self.on_page != "auto":
             data["on_page"] = self.on_page
+        if self.synced:
+            data["synced"] = True
         return data
 
     @property
@@ -225,12 +232,58 @@ class Schema:
     def by_name(self, name: str) -> Property | None:
         return next((prop for prop in self.active if prop.name == name), None)
 
+    @property
+    def synced(self) -> bool:
+        return any(prop.synced for prop in self.all)
+
     def has_sub_pages(self) -> bool:
         return any(prop.type is T.SUB_PAGES for prop in self.active)
 
     def by_name_folded(self, name: str) -> Property | None:
         folded = name.strip().casefold()
         return next((prop for prop in self.active if prop.name.casefold() == folded), None)
+
+
+# --- Columns filled from a source -------------------------------------------
+
+_syncing: ContextVar[bool] = ContextVar("syncing_database", default=False)
+
+
+def syncing() -> bool:
+    return _syncing.get()
+
+
+@contextmanager
+def writing_synced() -> Iterator[None]:
+    """Let the sync of a database write what only its source may."""
+    token = _syncing.set(True)
+    try:
+        yield
+    finally:
+        _syncing.reset(token)
+
+
+def ensure_own(prop: Property) -> None:
+    if prop.synced and not syncing():
+        raise ApiError(
+            409,
+            "database.synced_value",
+            f"{prop.name} comes from the source this database follows: change it there",
+        )
+
+
+def ensure_adds_rows(schema: Schema) -> None:
+    if schema.synced and not syncing():
+        raise ApiError(
+            409,
+            "database.synced_rows",
+            "The rows of this database come from the source it follows: add it there",
+        )
+
+
+def without_source(properties: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The properties for a copy, which follows no source: people write in all of them."""
+    return [{key: value for key, value in data.items() if key != "synced"} for data in properties]
 
 
 def default_schema() -> list[dict[str, Any]]:

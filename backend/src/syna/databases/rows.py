@@ -82,6 +82,8 @@ from syna.databases.properties import (
     PropertyType,
     Schema,
     clean_value,
+    ensure_adds_rows,
+    ensure_own,
     fits,
     invalid,
     is_empty,
@@ -124,6 +126,7 @@ def clean_input(
             if skip_unknown:
                 continue
             raise invalid(f"Unknown property {key!r}")
+        ensure_own(prop)
         if prop.type is T.TITLE:
             title = clean_value(prop, value) if value is not None else ""
         else:
@@ -981,6 +984,7 @@ async def create_row(
     permissions.ensure_role(found.access, Role.EDITOR)
     if found.page.trashed_at is not None:
         raise conflict("This database is in the trash")
+    ensure_adds_rows(Schema(found.database.properties))
     template = None
     state: bytes | None = None
     if template_id is not None:
@@ -1105,6 +1109,7 @@ async def create_rows(
         raise conflict("This database is in the trash")
     if not entries:
         return []
+    ensure_adds_rows(Schema(found.database.properties))
     # The order of create_row: the tree, then the schema (and its partners), then the rows.
     await pages.lock_tree(session, found.page.project_id)
     database = await lock_with_partners(session, found.id, exclusive=True)
@@ -1269,6 +1274,7 @@ async def update_row(
     if title is not None:
         title = clean_value(schema.require(TITLE_ID), title)
         if title != found.page.title:
+            ensure_own(schema.require(TITLE_ID))
             page_changes["title"] = title
     if icon is not _UNSET and icon != found.page.icon:
         page_changes["icon"] = icon

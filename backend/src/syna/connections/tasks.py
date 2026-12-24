@@ -10,7 +10,7 @@ forgotten when the source has not sent them for ``UNROUTED_RETENTION``.
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, func
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs
@@ -22,6 +22,7 @@ from syna.connections.models import (
     UnroutedItem,
     WebhookDelivery,
 )
+from syna.databases import synced
 from syna.db import SessionLocal
 
 #: Deliveries are kept this long: it is also how long a replayed delivery is recognised.
@@ -32,15 +33,31 @@ UNROUTED_RETENTION = timedelta(days=30)
 _STALE = timedelta(minutes=5)
 
 
+async def _fill_databases(connection_id: uuid.UUID) -> None:
+    """The databases that follow this connection take what it just imported."""
+    async with SessionLocal() as session:
+        await synced.enqueue(session, await synced.followers(session, connection_id))
+        await session.commit()
+
+
 # A run retries on its own schedule (backoff in the engine), not through the queue.
 @jobs.task("connections.sync", retries=0)
 async def sync(connection_id: str, trigger: str = RunTrigger.SCHEDULE) -> None:
     await engine.run_sync(uuid.UUID(connection_id), trigger=RunTrigger(trigger))
+    await _fill_databases(uuid.UUID(connection_id))
 
 
 @jobs.task("connections.apply_delivery")
 async def apply_delivery(delivery_id: str) -> None:
     await engine.apply_delivery(uuid.UUID(delivery_id))
+    async with SessionLocal() as session:
+        connection_id = await session.scalar(
+            select(WebhookDelivery.connection_id).where(
+                WebhookDelivery.id == uuid.UUID(delivery_id)
+            )
+        )
+    if connection_id is not None:
+        await _fill_databases(connection_id)
 
 
 @jobs.task("connections.file_waiting")

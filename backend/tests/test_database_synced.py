@@ -1,0 +1,395 @@
+"""Databases whose rows are the items of a connection."""
+
+import secrets
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.connections import tasks as connection_tasks
+from syna.connections.models import Connection, ConnectionScope, ConnectionState
+from syna.databases import synced
+from syna.db import SessionLocal
+from syna.memory import service as memory
+from syna.memory.content import Author, SourceItem
+from syna.memory.models import MemoryItem
+
+from .conftest import Actor, Api, World
+from .database_support import (
+    add_property,
+    create_database,
+    option_id,
+    run_query,
+    titles,
+    update_row,
+)
+from .mcp_support import call, connect, ok
+from .search_support import run_jobs
+
+NOW = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
+
+
+async def _connection(db: AsyncSession, world: World, key: str = "github", **fields: Any) -> str:
+    connection = Connection(
+        **{
+            "workspace_id": uuid.UUID(world.acme),
+            "project_id": uuid.UUID(world.general),
+            "level_rank": 0,
+            "scope": ConnectionScope.SHARED,
+            "created_by_id": world.owner.id,
+            "connector_key": key,
+            "name": "Acme code",
+            "config": {},
+            "hook_id": secrets.token_urlsafe(32),
+            "state": ConnectionState.ACTIVE,
+            "cursor": {},
+            "secret_fields": [],
+            **fields,
+        }
+    )
+    db.add(connection)
+    await db.commit()
+    return str(connection.id)
+
+
+async def _import(
+    db: AsyncSession, world: World, connection: str, number: int, title: str, **fields: Any
+) -> uuid.UUID:
+    placed = {
+        key: fields.pop(key)
+        for key in ("level_rank", "audience_id", "source_type")
+        if key in fields
+    }
+    result = await memory.upsert_source_item(
+        db,
+        connection_id=uuid.UUID(connection),
+        project_id=uuid.UUID(world.general),
+        **{"level_rank": 0, "source_type": "github", **placed},
+        item=SourceItem(
+            **{
+                "external_id": f"acme/app#{number}",
+                "type": "issue",
+                "title": title,
+                "body": "Body",
+                "url": f"https://github.com/acme/app/issues/{number}",
+                "author": Author(name="ada"),
+                "labels": ["bug"],
+                "metadata": {
+                    "repository": "acme/app",
+                    "number": number,
+                    "state": "open",
+                    "assignees": ["bob", "eve"],
+                },
+                "created_at": NOW - timedelta(days=30 - number),
+                "updated_at": NOW,
+                **fields,
+            }
+        ),
+    )
+    await db.commit()
+    return result.item.id
+
+
+async def _follow(actor: Actor, world: World, connection: str, *types: str, **fields: Any) -> dict:
+    response = await actor.client.post(
+        f"/projects/{world.general}/databases/synced",
+        json={"connection_id": connection, "item_types": types or ["issue"], **fields},
+    )
+    assert response.status_code == 201, response.text
+    await run_jobs()
+    return await _get(actor, response.json())
+
+
+async def _get(actor: Actor, database: dict) -> dict:
+    response = await actor.client.get(f"/databases/{database['id']}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def _sync(database: dict) -> None:
+    async with SessionLocal() as session:
+        await synced.enqueue(session, [uuid.UUID(database["id"])])
+        await session.commit()
+    await run_jobs()
+
+
+def _prop(database: dict, name: str) -> dict:
+    return next(prop for prop in database["properties"] if prop["name"] == name)
+
+
+async def test_the_items_of_a_source_become_rows(db: AsyncSession, world: World) -> None:
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    await _import(db, world, connection, 2, "Paint it", labels=["bug", "ui, web"])
+    await _import(db, world, connection, 3, "A change", type="pull_request")
+    sources = (await world.editor.client.get(f"/projects/{world.general}/syncable-sources")).json()
+    assert sources == [
+        {
+            "connection_id": connection,
+            "connector_key": "github",
+            "name": "Acme code",
+            "item_types": {"issue": 2, "pull_request": 1},
+        }
+    ]
+    database = await _follow(world.editor, world, connection, title="Issues")
+    assert database["source"]["connector_key"] == "github"
+    assert database["source"]["item_types"] == ["issue"]
+    assert database["source"]["synced_at"] is not None
+    assert (database["source"]["problem"], database["source"]["full"]) == (None, False)
+    assert all(prop["synced"] for prop in database["properties"])
+    found = {row["title"]: row for row in (await run_query(world.owner, database))["rows"]}
+    assert found.keys() == {"Fix the pump", "Paint it"}
+    values = found["Paint it"]["values"]
+    state, labels = _prop(database, "State"), _prop(database, "Labels")
+    assert values[state["id"]] == option_id(state, "open")
+    assert values[labels["id"]] == [option_id(labels, "bug"), option_id(labels, "ui web")]
+    assert values[_prop(database, "Assignee")["id"]] == "bob, eve"
+    assert values[_prop(database, "Link")["id"]] == "https://github.com/acme/app/issues/2"
+    assert values[_prop(database, "Updated in the source")["id"]]["start"] == "2026-12-20T09:00:00Z"
+
+
+async def test_rows_follow_what_happens_in_the_source(db: AsyncSession, world: World) -> None:
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    await _import(db, world, connection, 2, "Paint it")
+    database = await _follow(world.editor, world, connection)
+    notes = await add_property(world.editor, database, "Notes", "text")
+    [row] = [
+        row
+        for row in (await run_query(world.editor, database))["rows"]
+        if row["title"] == "Paint it"
+    ]
+    await update_row(world.editor, row, {notes["id"]: "Ask Ada"})
+
+    await _import(
+        db,
+        world,
+        connection,
+        2,
+        "Paint it blue",
+        metadata={"repository": "acme/app", "state": "closed", "assignees": []},
+        updated_at=NOW + timedelta(hours=1),
+    )
+    await _import(db, world, connection, 4, "New one")
+    await memory.delete_source_item(
+        db, connection_id=uuid.UUID(connection), external_id="acme/app#1"
+    )
+    await db.commit()
+    await connection_tasks._fill_databases(uuid.UUID(connection))
+    await run_jobs()
+    database = await _get(world.editor, database)
+    found = {row["title"]: row for row in (await run_query(world.editor, database))["rows"]}
+    assert found.keys() == {"Paint it blue", "New one"}
+    painted = found["Paint it blue"]
+    assert painted["id"] == row["id"]
+    state = _prop(database, "State")
+    assert painted["values"][state["id"]] == option_id(state, "closed")
+    assert painted["values"].get(_prop(database, "Assignee")["id"]) is None
+    # What people write in their own columns stays.
+    assert painted["values"][notes["id"]] == "Ask Ada"
+
+    # The item comes back: so does its row, not another one.
+    await _import(db, world, connection, 1, "Fix the pump", updated_at=NOW + timedelta(hours=2))
+    await _sync(database)
+    assert sorted(await titles(world.editor, database)) == [
+        "Fix the pump",
+        "New one",
+        "Paint it blue",
+    ]
+    version = (await run_query(world.editor, database))["rows"][0]["version"]
+    await _sync(database)
+    assert (await run_query(world.editor, database))["rows"][0]["version"] == version
+
+
+async def test_only_what_the_readers_of_the_database_may_read_becomes_a_row(
+    db: AsyncSession, world: World
+) -> None:
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "For everyone")
+    above = await _import(db, world, connection, 2, "Salaries", level_rank=20)
+    # The admin reads both, the readers of the database only the first.
+    database = await _follow(world.admin, world, connection)
+    assert database["level_rank"] == 10
+    assert await titles(world.admin, database) == ["For everyone"]
+    # Raised later: its row goes.
+    await db.execute(
+        update(MemoryItem).where(MemoryItem.external_id == "acme/app#1").values(level_rank=20)
+    )
+    await db.execute(update(MemoryItem).where(MemoryItem.id == above).values(level_rank=0))
+    await db.commit()
+    await _sync(database)
+    assert await titles(world.editor, database) == ["Salaries"]
+
+
+async def test_the_source_alone_writes_its_rows_and_columns(db: AsyncSession, world: World) -> None:
+    editor = world.editor
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    database = await _follow(editor, world, connection)
+    [row] = (await run_query(editor, database))["rows"]
+    author, state = _prop(database, "Author"), _prop(database, "State")
+    refused = [
+        await editor.client.post(f"/databases/{database['id']}/rows", json={"title": "Mine"}),
+        await editor.client.patch(
+            f"/database-rows/{row['id']}",
+            json={"base_version": row["version"], "values": {author["id"]: "me"}},
+        ),
+        await editor.client.patch(
+            f"/database-rows/{row['id']}",
+            json={"base_version": row["version"], "title": "Mine", "values": {}},
+        ),
+        await editor.client.patch(f"/pages/{row['id']}", json={"title": "Mine"}),
+        await editor.client.delete(f"/database-rows/{row['id']}"),
+        await editor.client.post(f"/database-rows/{row['id']}/duplicate"),
+        await editor.client.post(
+            f"/databases/{database['id']}/properties/{author['id']}/convert",
+            json={"type": "select"},
+        ),
+        await editor.client.patch(
+            f"/databases/{database['id']}/properties/{state['id']}",
+            json={"config": {"options": [{**state["config"]["options"][0], "name": "Mine"}]}},
+        ),
+    ]
+    assert [response.status_code for response in refused] == [409] * len(refused), [
+        response.text for response in refused
+    ]
+    assert await titles(editor, database) == ["Fix the pump"]
+    # The color of an option and the name of a column are the people's to choose.
+    option = {**state["config"]["options"][0], "color": "red"}
+    colored = await editor.client.patch(
+        f"/databases/{database['id']}/properties/{state['id']}",
+        json={"name": "Status", "config": {"options": [option]}},
+    )
+    assert colored.status_code == 200, colored.text
+
+
+async def test_stopping_leaves_ordinary_rows(db: AsyncSession, world: World) -> None:
+    editor = world.editor
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    database = await _follow(editor, world, connection)
+    refused = await world.viewer.client.delete(f"/databases/{database['id']}/source")
+    assert refused.status_code == 404
+    stopped = await editor.client.delete(f"/databases/{database['id']}/source")
+    assert stopped.status_code == 200, stopped.text
+    assert stopped.json()["source"] is None
+    assert not any(prop["synced"] for prop in stopped.json()["properties"])
+    [row] = (await run_query(editor, database))["rows"]
+    await update_row(editor, row, {_prop(database, "Author")["id"]: "me"})
+    again = await editor.client.delete(f"/databases/{database['id']}/source")
+    assert again.status_code == 404
+    await _import(db, world, connection, 2, "Another")
+    await _sync(database)
+    assert await titles(editor, database) == ["Fix the pump"]
+
+
+async def test_a_copy_follows_nothing(db: AsyncSession, world: World) -> None:
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    database = await _follow(world.editor, world, connection)
+    response = await world.editor.client.post(f"/pages/{database['id']}/duplicate", json={})
+    assert response.status_code in (200, 201), response.text
+    copied = await _get(world.editor, response.json())
+    assert copied["source"] is None
+    assert not any(prop["synced"] for prop in copied["properties"])
+
+
+async def test_it_stops_when_who_set_it_up_cannot_edit(db: AsyncSession, world: World) -> None:
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    database = await _follow(world.editor, world, connection)
+    demoted = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"role": "viewer"}
+    )
+    assert demoted.status_code == 200, demoted.text
+    await _import(db, world, connection, 2, "Another")
+    await _sync(database)
+    now = await _get(world.owner, database)
+    assert now["source"]["problem"] == "access"
+    assert await titles(world.owner, database) == ["Fix the pump"]
+    connection_row = await db.scalar(
+        select(Connection).where(Connection.id == uuid.UUID(connection))
+    )
+    await db.delete(connection_row)
+    await db.commit()
+    assert (await _get(world.owner, database))["source"]["problem"] == "removed"
+
+
+@pytest.mark.parametrize("language", ["en", "it"])
+async def test_the_events_of_a_calendar_have_their_time(
+    db: AsyncSession, world: World, language: str
+) -> None:
+    connection = await _connection(db, world, "google_calendar", name="Team")
+    await _import(
+        db,
+        world,
+        connection,
+        1,
+        "Review",
+        type="event",
+        source_type="google_calendar",
+        labels=[],
+        metadata={
+            "calendar": "team@example.com",
+            "start": "2026-12-22T10:00:00+01:00",
+            "end": "2026-12-22T11:00:00+01:00",
+            "location": "Torino",
+            "status": "confirmed",
+        },
+    )
+    created = await world.editor.client.post(
+        f"/projects/{world.general}/databases/synced",
+        params={"language": language},
+        json={"connection_id": connection, "item_types": ["event"]},
+    )
+    assert created.status_code == 201, created.text
+    await run_jobs()
+    database = await _get(world.editor, created.json())
+    [row] = (await run_query(world.editor, database))["rows"]
+    when = _prop(database, "Quando" if language == "it" else "When")
+    assert row["values"][when["id"]] == {
+        "start": "2026-12-22T09:00:00Z",
+        "end": "2026-12-22T10:00:00Z",
+    }
+    place = _prop(database, "Luogo" if language == "it" else "Place")
+    assert row["values"][place["id"]] == "Torino"
+
+
+async def test_agents_create_and_stop_them(api: Api, db: AsyncSession, world: World) -> None:
+    connection = await _connection(db, world)
+    await _import(db, world, connection, 1, "Fix the pump")
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        listed = await ok(client, "list_sources", project_id=world.general)
+        assert connection in str(listed.data)
+        wrong = await call(
+            client,
+            "create_synced_database",
+            project_id=world.general,
+            source_id=connection,
+            item_types=["ticket"],
+        )
+        assert "This source has: issue" in str(wrong.error)
+        created = await ok(
+            client,
+            "create_synced_database",
+            project_id=world.general,
+            source_id=connection,
+            item_types=["issue"],
+            title="Issues",
+        )
+        database_id = created.data["database"]["id"]
+        await run_jobs()
+        read = await ok(client, "get_database", database_id=database_id)
+        assert read.data["database"]["source"]["item_types"] == ["issue"]
+        stopped = await ok(client, "stop_synced_database", database_id=database_id)
+        assert "source" not in stopped.data["database"]
+
+
+async def test_a_plain_database_follows_nothing(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    assert database["source"] is None
+    assert not any(prop["synced"] for prop in database["properties"])

@@ -25,6 +25,7 @@ from syna.databases import (
     rows,
     service,
     spreadsheet,
+    synced,
     views,
 )
 from syna.databases.access import (
@@ -105,6 +106,8 @@ from syna.databases.schemas import (
     SpreadsheetHistoryResult,
     SpreadsheetResult,
     SpreadsheetWrite,
+    SyncableSource,
+    SyncedDatabaseCreate,
 )
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
@@ -245,6 +248,7 @@ async def _database_out(
         task_settings=found.database.task_settings or {},
         page_layout=found.database.page_layout,
         restricted_by=found.database.restricted_by,
+        source=await synced.describe(session, principal, page.id),
         properties=[
             DatabasePropertyOut.model_validate(prop.dump()) for prop in shown if not prop.deleted_at
         ],
@@ -359,6 +363,41 @@ async def create_database(
     )
     await session.commit()
     return await _database_out(session, principal, found.id)
+
+
+@router.get("/projects/{project_id}/syncable-sources")
+async def list_syncable_sources(
+    access: AsProjectEditor, principal: PrincipalDep, session: SessionDep
+) -> list[SyncableSource]:
+    """The connections whose items, imported in this project, can fill a database."""
+    return await synced.available(session, principal, access)
+
+
+@router.post("/projects/{project_id}/databases/synced", status_code=status.HTTP_201_CREATED)
+async def create_synced_database(
+    payload: SyncedDatabaseCreate,
+    access: AsProjectEditor,
+    principal: PrincipalDep,
+    session: SessionDep,
+    language: Language = "en",
+) -> DatabaseOut:
+    """Create a database whose rows are the items of a connection, kept up to date.
+
+    Only items the whole project may read, up to the level of the database, become rows.
+    """
+    found = await synced.create(session, principal, access, payload, language=language)
+    await session.commit()
+    return await _database_out(session, principal, found.id)
+
+
+@router.delete("/databases/{database_id}/source")
+async def stop_following_source(
+    database_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> DatabaseOut:
+    """Stop following the source: the rows stay, and become ordinary ones."""
+    await synced.stop(session, principal, database_id)
+    await session.commit()
+    return await _database_out(session, principal, database_id)
 
 
 @router.get("/workspaces/{workspace_id}/database-presets")

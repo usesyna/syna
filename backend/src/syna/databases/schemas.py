@@ -64,6 +64,10 @@ class DatabasePropertyOut(BaseModel):
         default=None, description="Set on deleted properties, which can be restored for 30 days."
     )
     on_page: OnPage = Field(default="auto", description=ON_PAGE_HELP)
+    synced: bool = Field(
+        default=False,
+        description="Filled from the source the database follows, and read-only for everyone.",
+    )
 
 
 class DatabaseCreateProperty(BaseModel):
@@ -150,6 +154,39 @@ class DatabaseTemplateOut(BaseModel):
     position: int
 
 
+class SyncableSource(BaseModel):
+    """A connection whose items can fill a database of the project."""
+
+    connection_id: uuid.UUID
+    connector_key: str
+    name: str | None = Field(description="Null for the personal connection of someone else.")
+    item_types: dict[str, int] = Field(description="How many items of each type the caller reads.")
+
+
+class SyncedDatabaseCreate(BaseModel):
+    connection_id: uuid.UUID
+    item_types: list[str] = Field(
+        min_length=1, max_length=20, description="Such as `issue`, `pull_request`, `document`."
+    )
+    title: Title = ""
+    parent_id: uuid.UUID | None = Field(default=None, description="A page, or null for the root.")
+
+
+class DatabaseSourceOut(BaseModel):
+    """What a synced database follows. Its synced columns are read-only and its rows come
+    from the source alone."""
+
+    connector_key: str
+    name: str | None
+    item_types: list[str]
+    synced_at: datetime | None = Field(description="Null until the first sync ends.")
+    problem: str | None = Field(
+        description="Why it stopped: `access` (who set it up can no longer edit it), `moved` "
+        "(the database is in another project), `removed` (the connection is gone)."
+    )
+    full: bool = Field(description="Whether it holds the most rows it can, the latest ones.")
+
+
 class DatabaseOut(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
@@ -167,6 +204,9 @@ class DatabaseOut(BaseModel):
         description="The person properties that decide who reads each row: the people in them, "
         "who created the row and the admins of the project. Null when everyone who reads the "
         "database reads its rows. Admins change it, at a browser session.",
+    )
+    source: DatabaseSourceOut | None = Field(
+        default=None, description="What a synced database follows; null for the others."
     )
     deleted_properties: list[DatabasePropertyOut]
     schema_version: int
