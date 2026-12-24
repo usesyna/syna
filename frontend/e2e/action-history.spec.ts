@@ -123,6 +123,8 @@ test('undo and redo database edits, refuse a concurrent edit, and undo sidebar c
     ['Timeline', 11],
   ] as const) {
     await page.getByRole('tab', { name, exact: true }).click()
+    // The view before has a button of the same name until the next one takes its place.
+    await expect(page.locator('#timeline-help')).toHaveCount(name === 'Timeline' ? 1 : 0)
     await scheduled.focus()
     await page.keyboard.press('Alt+ArrowRight')
     await expect.poll(savedDate).toBe(date(day + 1))
