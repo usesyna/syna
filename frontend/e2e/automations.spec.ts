@@ -418,7 +418,8 @@ test('a living block fills itself, live for everyone, and becomes text when deta
   const block = page.locator('.syna-living')
   await expect(block).toContainText('Living block')
   await expect(block).toContainText('signing keys')
-  await expect(block).toContainText('Writing the first answer…')
+  // The first answer may already be there.
+  await expect(block).toContainText(/Writing the first answer…|Updated/)
 
   // A viewer opens the page in another browser: same block, no controls.
   const [bobContext, bobPage] = await signInAsBob(browser)
