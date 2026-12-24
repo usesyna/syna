@@ -231,7 +231,7 @@ function IndexGroups({
           name={t('shell.groups.you')}
           scope={t('shell.groupScope.you', { count: workspaces.length })}
         />
-        <div className="grid gap-px">
+        <div className="grid grid-cols-1 gap-px">
           {YOU_SECTIONS.map((section) => (
             <Row
               key={section}
@@ -252,7 +252,7 @@ function IndexGroups({
             name={t('shell.groups.server')}
             scope={t('shell.groupScope.server')}
           />
-          <div className="grid gap-px">
+          <div className="grid grid-cols-1 gap-px">
             {SERVER_SECTIONS.map((section) => (
               <Row
                 key={section}
@@ -323,7 +323,7 @@ function WorkspacesGroup({
         scope={t('shell.groupScope.workspaces')}
       />
       {many ? <Sub>{t('shell.recent')}</Sub> : null}
-      <div className="grid gap-px">
+      <div className="grid grid-cols-1 gap-px">
         {shown.map((workspace) => row(workspace, true))}
         {many ? (
           <>
@@ -351,7 +351,7 @@ function WorkspacesGroup({
             {all ? (
               <div
                 id="settings-all-workspaces"
-                className="relative ml-4 grid gap-px pl-2 before:absolute before:inset-y-0.5 before:left-0 before:w-px before:bg-glass-divider"
+                className="relative ml-4 grid grid-cols-1 gap-px pl-2 before:absolute before:inset-y-0.5 before:left-0 before:w-px before:bg-glass-divider"
               >
                 <SearchField
                   label={t('shell.filterWorkspaces', { count: workspaces.length })}
@@ -444,7 +444,7 @@ function WorkspaceBody({
   const on = (section: WorkspaceSection) =>
     place?.scope === 'workspace' && place.workspace === workspace.slug && place.section === section
   return (
-    <div id={id} className="mb-2 grid gap-px">
+    <div id={id} className="mb-2 grid grid-cols-1 gap-px">
       {workspaceSections(workspace).map((section) => (
         <Row
           key={section}
@@ -502,7 +502,7 @@ function ProjectsBlock({
   )
 
   return (
-    <div className="grid gap-px">
+    <div className="grid grid-cols-1 gap-px">
       <Sub className="grid pt-2.5 pl-6 text-fg-muted">
         {t('shell.projectsOf', { name: label(workspace) })}
         {workspace.kind === 'personal' ? null : (
@@ -536,7 +536,7 @@ function ProjectsBlock({
       {all ? (
         <div
           id={`settings-projects-${workspace.id}`}
-          className="relative ml-8 grid gap-px pl-2 before:absolute before:inset-y-0.5 before:left-0 before:w-px before:bg-glass-divider"
+          className="relative ml-8 grid grid-cols-1 gap-px pl-2 before:absolute before:inset-y-0.5 before:left-0 before:w-px before:bg-glass-divider"
         >
           <SearchField
             label={t('shell.filterProjects', { count: projects.length })}
