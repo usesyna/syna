@@ -4505,6 +4505,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/global-messages/conversations/{conversation_id}/catch-up': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Catch Up On Conversation
+     * @description What the caller missed since a message, in a few sentences written for them alone.
+     */
+    post: operations['catch_up_on_conversation']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/global-messages/conversations/{conversation_id}/message-at': {
     parameters: {
       query?: never
@@ -15215,6 +15235,73 @@ export interface components {
       text?: string | null
       /** Title */
       title?: string | null
+    }
+    /** CatchUp */
+    CatchUp: {
+      /**
+       * Messages
+       * @description How many messages were read.
+       * @default 0
+       */
+      messages: number
+      /**
+       * Points
+       * @default []
+       */
+      points: components['schemas']['CatchUpPoint'][]
+      /**
+       * State
+       * @description `ready`; `empty`: no message to sum up; `no_model`: the workspace has no model; `limited`: the conversation is above its external processing ceiling; `failed`: the model did not answer with a usable sentence, try again.
+       * @enum {string}
+       */
+      state: 'ready' | 'empty' | 'no_model' | 'limited' | 'failed'
+    }
+    /** CatchUpCite */
+    CatchUpCite: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string
+      /**
+       * Message Id
+       * Format: uuid
+       */
+      message_id: string
+      /** Thread Root Id */
+      thread_root_id: string | null
+    }
+    /** CatchUpPoint */
+    CatchUpPoint: {
+      /**
+       * Cites
+       * @description The messages it comes from, at least one.
+       */
+      cites: components['schemas']['CatchUpCite'][]
+      /**
+       * For You
+       * @description Something the reader is asked to do or answer.
+       */
+      for_you: boolean
+      /**
+       * Text
+       * @description Plain text written by a model; never markup.
+       */
+      text: string
+    }
+    /** CatchUpRequest */
+    CatchUpRequest: {
+      /**
+       * Language
+       * @enum {string}
+       */
+      language?: 'en' | 'it'
+      /**
+       * Since
+       * Format: uuid
+       * @description The first message the person has not read.
+       */
+      since: string
     }
     /** ChannelCreate */
     ChannelCreate: {
@@ -47927,6 +48014,77 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  catch_up_on_conversation: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CatchUpRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CatchUp']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }

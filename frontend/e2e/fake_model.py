@@ -8,6 +8,7 @@ writes without calling a real provider:
 * facts: the first sentence of each source, with that source as evidence;
 * labels: the first allowed label named in the sources, else the first one;
 * a property of a row: the option its text names, or its first sentence;
+* what someone missed: the last three messages, each citing itself, questions for the reader;
 * statements (living blocks, digests): one per source, its title, citing it.
 
     python fake_model.py <port>
@@ -33,6 +34,18 @@ def answer(body: dict) -> dict:
     prompt = body["messages"][-1]["content"]
     sources = SOURCE.findall(prompt)
     properties = body["response_format"]["json_schema"]["schema"]["properties"]
+    if "sentences" in properties and '"messages"' in prompt[:20]:
+        lines = json.loads(prompt)["messages"]
+        return {
+            "sentences": [
+                {
+                    "text": f"{line['from']}: {_first_sentence(line['text'])}",
+                    "cites": [line["number"]],
+                    "for_you": line["text"].rstrip().endswith("?"),
+                }
+                for line in lines[-3:]
+            ]
+        }
     if "summary" in properties:
         return {"summary": _first_sentence(sources[0][2] if sources else prompt)}
     if "facts" in properties:

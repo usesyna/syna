@@ -85,7 +85,7 @@ export interface RowContext {
   /** Opens the thread of a message. */
   openThread?: (rootId: string) => void
   /** The address of a message, for "Copy link". */
-  linkTo: (message: Message) => string
+  linkTo: (message: Pick<Message, 'id' | 'conversation_id' | 'thread_root_id'>) => string
   /** Notifies with a short sentence. */
   say: (text: string) => void
   origin?: (message: Message) => string | undefined

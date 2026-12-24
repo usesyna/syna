@@ -941,5 +941,18 @@
     "addressPlaceholder": "Incolla o scrivi un link",
     "text": "Testo da mostrare",
     "add": "Aggiungi il link"
+  },
+  "catchUp": {
+    "ask": "Cosa mi sono perso?",
+    "title": "Cosa ti sei perso",
+    "reading": "Syna sta leggendo i nuovi messaggi",
+    "forYou": "Per te:",
+    "again": "Riprova",
+    "state": {
+      "empty": "Qui non c'è niente da riassumere.",
+      "no_model": "Questo spazio non ha ancora un modello di AI: un admin può sceglierlo nelle Impostazioni.",
+      "limited": "Questa conversazione è sopra il livello che lo spazio manda a un modello di AI.",
+      "failed": "Syna non è riuscita a riassumere."
+    }
   }
 }

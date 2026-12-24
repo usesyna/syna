@@ -176,7 +176,7 @@ function Talk({ conversation, workspace }: { conversation: Conversation; workspa
     readable,
     savedIds,
     openThread,
-    linkTo: (message: Message) =>
+    linkTo: (message: Pick<Message, 'id' | 'conversation_id' | 'thread_root_id'>) =>
       paths.messageThread(id, {
         reply: message.thread_root_id ?? undefined,
         message: message.id,

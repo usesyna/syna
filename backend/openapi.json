@@ -7242,6 +7242,128 @@
         "title": "CaptureUpdate",
         "type": "object"
       },
+      "CatchUp": {
+        "properties": {
+          "messages": {
+            "default": 0,
+            "description": "How many messages were read.",
+            "title": "Messages",
+            "type": "integer"
+          },
+          "points": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CatchUpPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "state": {
+            "description": "`ready`; `empty`: no message to sum up; `no_model`: the workspace has no model; `limited`: the conversation is above its external processing ceiling; `failed`: the model did not answer with a usable sentence, try again.",
+            "enum": [
+              "ready",
+              "empty",
+              "no_model",
+              "limited",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "points",
+          "messages"
+        ],
+        "title": "CatchUp",
+        "type": "object"
+      },
+      "CatchUpCite": {
+        "properties": {
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "message_id": {
+            "format": "uuid",
+            "title": "Message Id",
+            "type": "string"
+          },
+          "thread_root_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Root Id"
+          }
+        },
+        "required": [
+          "message_id",
+          "conversation_id",
+          "thread_root_id"
+        ],
+        "title": "CatchUpCite",
+        "type": "object"
+      },
+      "CatchUpPoint": {
+        "properties": {
+          "cites": {
+            "description": "The messages it comes from, at least one.",
+            "items": {
+              "$ref": "#/components/schemas/CatchUpCite"
+            },
+            "title": "Cites",
+            "type": "array"
+          },
+          "for_you": {
+            "description": "Something the reader is asked to do or answer.",
+            "title": "For You",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "Plain text written by a model; never markup.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "for_you",
+          "cites"
+        ],
+        "title": "CatchUpPoint",
+        "type": "object"
+      },
+      "CatchUpRequest": {
+        "properties": {
+          "language": {
+            "enum": [
+              "en",
+              "it"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "since": {
+            "description": "The first message the person has not read.",
+            "format": "uuid",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since"
+        ],
+        "title": "CatchUpRequest",
+        "type": "object"
+      },
       "ChannelCreate": {
         "properties": {
           "description": {
@@ -72256,6 +72378,108 @@
           }
         ],
         "summary": "Get Global Thread",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/global-messages/conversations/{conversation_id}/catch-up": {
+      "post": {
+        "description": "What the caller missed since a message, in a few sentences written for them alone.",
+        "operationId": "catch_up_on_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatchUpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatchUp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Catch Up On Conversation",
         "tags": [
           "messaging"
         ]

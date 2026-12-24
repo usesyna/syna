@@ -10,7 +10,8 @@ export type Row =
   | { kind: 'start'; key: string }
   | { kind: 'older'; key: string }
   | { kind: 'day'; key: string; date: string }
-  | { kind: 'new'; key: string }
+  /** Where the new messages start: the first one, and how many follow from others. */
+  | { kind: 'new'; key: string; since: string; count: number }
   | { kind: 'joined'; key: string; userIds: string[]; at: string }
   | { kind: 'message'; key: string; message: TimelineMessage; grouped: boolean }
 
@@ -110,7 +111,7 @@ export function buildRows(items: TimelineMessage[], options: RowOptions): Row[] 
       message.author_id !== options.me
     if (isNew) {
       marked = true
-      rows.push({ kind: 'new', key: 'new' })
+      rows.push({ kind: 'new', key: 'new', since: message.id, count: 0 })
       previous = null
     }
     const last = previous as TimelineMessage | null
@@ -128,5 +129,14 @@ export function buildRows(items: TimelineMessage[], options: RowOptions): Row[] 
     previous = message
   }
   flushJoins(null)
+  const start = rows.findIndex((row) => row.kind === 'new')
+  const line = rows[start]
+  if (line?.kind === 'new') {
+    for (const row of rows.slice(start)) {
+      if (row.kind !== 'message' || row.message.system) continue
+      // Replies to a new message are new as well.
+      line.count += (row.message.author_id === options.me ? 0 : 1) + row.message.reply_count
+    }
+  }
   return rows
 }

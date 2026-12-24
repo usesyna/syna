@@ -4,8 +4,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { KeyboardEvent, MutableRefObject, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { mayAskSyna } from '../composer/syna'
 import { setReading } from '../events'
 import { MessageRow } from '../message/MessageRow'
+import { CatchUp, WORTH_SUMMING_UP } from './CatchUp'
 import { DayMenu } from './DayMenu'
 import type { Place } from './DayMenu'
 import type { RowContext } from '../message/MessageRow'
@@ -505,6 +508,7 @@ export function MessageList({
                   tabStop={row.key === lastMessageKey}
                   language={i18n.language}
                   onJump={jumpTo}
+                  conversationId={conversationId}
                 />
               </div>
             )
@@ -551,6 +555,7 @@ function RowView({
   tabStop,
   language,
   onJump,
+  conversationId,
 }: {
   row: Row
   context: RowContext
@@ -561,8 +566,10 @@ function RowView({
   tabStop: boolean
   language: string
   onJump: (place: Place) => void
+  conversationId: string
 }) {
   const { t } = useTranslation('conversations')
+  const askable = mayAskSyna(useCurrentWorkspace(), false)
   switch (row.kind) {
     case 'start':
       return <div className="px-4 pt-10 pb-4 sm:px-5">{start}</div>
@@ -590,12 +597,19 @@ function RowView({
       )
     case 'new':
       return (
-        <div
-          role="separator"
-          aria-label={t('list.newMessages')}
-          className="flex items-center gap-2 px-4 py-1.5 text-xs font-semibold text-accent-text before:h-px before:flex-1 before:bg-accent/60 sm:px-5"
-        >
-          {t('list.new')}
+        <div className="px-4 sm:px-5">
+          <div
+            role="separator"
+            aria-label={t('list.newMessages')}
+            className="flex items-center gap-2 py-1.5 text-xs font-semibold text-accent-text before:h-px before:flex-1 before:bg-accent/60"
+          >
+            {t('list.new')}
+          </div>
+          {row.count >= WORTH_SUMMING_UP && askable ? (
+            <div className="pb-1 pl-12">
+              <CatchUp anchor={conversationId} since={row.since} linkTo={context.linkTo} />
+            </div>
+          ) : null}
         </div>
       )
     case 'joined': {

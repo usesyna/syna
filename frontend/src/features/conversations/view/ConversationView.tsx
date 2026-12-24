@@ -228,7 +228,7 @@ export function ConversationView({
   useOpenAnswerThread(conversation.id, openThread)
   const say = useCallback((text: string) => notify({ title: text }), [notify])
   const linkTo = useCallback(
-    (message: Message) =>
+    (message: Pick<Message, 'id' | 'conversation_id' | 'thread_root_id'>) =>
       paths.messageThread(message.conversation_id, {
         split,
         reply: message.thread_root_id ?? undefined,

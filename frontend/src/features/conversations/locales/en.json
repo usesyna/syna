@@ -941,5 +941,18 @@
     "addressPlaceholder": "Paste or type a link",
     "text": "Text to show",
     "add": "Add link"
+  },
+  "catchUp": {
+    "ask": "What did I miss?",
+    "title": "What you missed",
+    "reading": "Syna is reading the new messages",
+    "forYou": "For you:",
+    "again": "Try again",
+    "state": {
+      "empty": "There is nothing to sum up here.",
+      "no_model": "This workspace has no AI model yet: an admin can choose one in Settings.",
+      "limited": "This conversation is above the level the workspace sends to an AI model.",
+      "failed": "Syna couldn't sum this up."
+    }
   }
 }
