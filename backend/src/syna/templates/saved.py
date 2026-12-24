@@ -7,7 +7,9 @@ A workspace admin, the person who can create projects, saves a project they read
 template of the workspace. The snapshot keeps the tree of document pages and databases (with
 their properties and views) as the saver reads it. Private pages, whiteboards and HTML pages
 are left out. With ``include_content`` it also keeps the text of the pages, the rows with the
-pages and databases under them, the files they show and the image covers; with
+pages and databases under them, the files they show and the image covers. The templates of
+the rows of a database come with it, whole or, from a private project and in another
+workspace, by name and icon only: what a view or a rule starts rows from is there. With
 ``include_automations`` the rules of the project that refer to nothing but what the template
 keeps (never webhooks or connection actions, nor the rules an agent wrote, which run within
 the limits of its token).
@@ -51,6 +53,7 @@ from fastapi import HTTPException, status
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from syna import events, permissions, weblinks
 from syna.automations import envelope
@@ -65,6 +68,7 @@ from syna.databases.models import (
     Database,
     DatabaseForm,
     DatabaseRow,
+    DatabaseTemplate,
     DatabaseView,
     DatabaseViewLayout,
 )
@@ -85,6 +89,9 @@ from syna.pages import service as pages
 from syna.pages.models import ContentDependency, Page, PageKind
 from syna.pages.realtime import rooms
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
+from syna.skills import service as skills
+from syna.skills.models import Skill
+from syna.skills.schemas import SkillCreate
 from syna.storage import service as storage
 from syna.storage.backend import BlobNotFound, get_storage
 from syna.storage.models import Attachment, AttachmentPurpose
@@ -128,6 +135,11 @@ class SaveProjectTemplate(BaseModel):
     include_automations: bool = Field(
         default=False, description="Keep the project's rules; new projects get them paused."
     )
+    include_skills: bool = Field(
+        default=False,
+        description="Bring the skills of the project: new projects get them as drafts to "
+        "approve. Never those of a private project.",
+    )
 
 
 class UpdateProjectTemplate(BaseModel):
@@ -145,6 +157,7 @@ class UpdateProjectTemplate(BaseModel):
 class RefreshProjectTemplate(BaseModel):
     include_content: bool | None = Field(default=None, description="Null keeps the choice.")
     include_automations: bool | None = Field(default=None, description="Null keeps the choice.")
+    include_skills: bool | None = Field(default=None, description="Null keeps the choice.")
 
 
 class SavedProjectTemplateOut(BaseModel):
@@ -161,6 +174,7 @@ class SavedProjectTemplateOut(BaseModel):
     rows: int
     files: int
     automations: int
+    skills: int
     updated_at: datetime
     deleted_at: datetime | None
 
@@ -314,6 +328,13 @@ def _detach(
             return {"type": "text", "text": title} if title and rank <= level else None
         if kind in _DETACHED_BLOCKS or _elsewhere(kind, attrs):
             return _paragraph()
+        if kind == document.BUTTON and (_linked_page(str(attrs.get("url") or "")) or None) not in (
+            None,
+            *parts,
+        ):
+            return _paragraph()
+        if (target := document.button_database(node)) and str(target) not in databases:
+            return _paragraph()
         if kind == document.DATABASE_VIEW_BLOCK and (
             str(attrs.get(document.DATABASE_ATTRIBUTE, "")).lower() not in databases
         ):
@@ -381,6 +402,16 @@ def _relink(
             if target is None:
                 return None
             return {**node, "attrs": {**attrs, document.MENTION_ATTRIBUTE: target}}
+        if (pressed := document.button_database(node)) is not None:
+            copied = document.button_copy(node, ids) if str(pressed) not in withheld else None
+            return copied or _paragraph()
+        if kind == document.BUTTON:
+            # Any other button opens an address: of a page of the template, its copy.
+            url = str(attrs.get("url") or "")
+            if _linked_page(url) is None:
+                return node
+            target = link(url)
+            return {**node, "attrs": {**attrs, "url": target}} if target else _paragraph()
         if kind == document.DATABASE_VIEW_BLOCK:
             shown_database = str(attrs.get(document.DATABASE_ATTRIBUTE, "")).lower()
             target = ids.get(shown_database)
@@ -568,6 +599,12 @@ def _rule_literals(definition: Json, types_of: dict[str, dict[str, Any]]) -> lis
     if trigger.get("type") == "property_changed" and literal(database, trigger.get("property")):
         found.extend([("trigger", "from_value"), ("trigger", "to")])
     scope(("action",), action)
+    if action.get("operation") == "create_row":
+        found.extend(
+            ("action", "values", prop)
+            for prop in action.get("values") or {}
+            if literal(database, prop)
+        )
     tree(action.get("filter"), ("action", "filter"), types_of.get(str(database).lower(), {}))
     for index, step in enumerate(action.get("steps") or []):
         target = step.get("target_database_id") if step.get("type") == "create_row" else database
@@ -575,6 +612,22 @@ def _rule_literals(definition: Json, types_of: dict[str, dict[str, Any]]) -> lis
             if value.get("source", "value") == "value" and literal(target, value.get("property")):
                 found.append(("action", "steps", index, "values", place, "value"))
     return found
+
+
+def _own_row_values(action: Json, types_of: dict[str, dict[str, Any]], known: set[str]) -> Json:
+    """The action of a rule that makes a row, without the values that name a person or a row
+    the template does not keep, as the rows of a template lose theirs."""
+    if action.get("operation") != "create_row" or not action.get("values"):
+        return action
+    types = types_of.get(str(action.get("database_id")).lower(), {})
+    return {
+        **action,
+        "values": {
+            prop: value
+            for prop, value in action["values"].items()
+            if types.get(prop) not in _NAMING or not set(_uuids(value)) - known
+        },
+    }
 
 
 def _at(value: Any, path: tuple[Any, ...]) -> Any:
@@ -622,6 +675,7 @@ async def _snapshot(
     *,
     include_content: bool,
     include_automations: bool,
+    include_skills: bool = False,
 ) -> Json:
     """What the caller reads of the project, as a template keeps it (see the module notes)."""
     project_id = access.project_id
@@ -722,6 +776,23 @@ async def _snapshot(
         _, snapshot = document.derive(document.for_copy(state))
         if snapshot is not None:
             contents[page_id] = snapshot
+    private = (
+        await session.scalar(select(Project.visibility).where(Project.id == project_id))
+        == ProjectVisibility.PRIVATE
+    )
+    row_templates: dict[uuid.UUID, list[DatabaseTemplate]] = {}
+    template_contents: dict[uuid.UUID, Json] = {}
+    for row_template in await session.scalars(
+        select(DatabaseTemplate)
+        .where(DatabaseTemplate.database_id.in_(database_ids))
+        .options(undefer(DatabaseTemplate.state))
+        .order_by(DatabaseTemplate.position, DatabaseTemplate.id)
+    ):
+        row_templates.setdefault(row_template.database_id, []).append(row_template)
+        if row_template.state is not None and not private:
+            _, snapshot = document.derive(document.for_copy(row_template.state))
+            if snapshot is not None:
+                template_contents[row_template.id] = snapshot
     # A title built from other content (an answer named after its question) is content too: a
     # mention of such a page outside the template is not written out as its title.
     titles = {
@@ -730,7 +801,7 @@ async def _snapshot(
 
     # Files: those the pages show and the rows hold, that the caller reads in this project.
     wanted: set[uuid.UUID] = set()
-    for snapshot in contents.values():
+    for snapshot in (*contents.values(), *template_contents.values()):
         wanted |= document.attachment_ids(snapshot)
         # The files its links open.
         for href in _link_hrefs(snapshot):
@@ -791,8 +862,7 @@ async def _snapshot(
         )
         files[str(attachment.id)] = {"id": str(owned.id), "level": attachment.level_rank}
 
-    def detached(page: Page) -> Json | None:
-        content = contents.get(page.id)
+    def detached(page: Page, content: Json | None) -> Json | None:
         if content is None:
             return None
         return _detach(
@@ -803,6 +873,18 @@ async def _snapshot(
             files=set(files),
             titles=titles,
         )
+
+    def row_template(page: Page, item: DatabaseTemplate, properties: list[Json]) -> Json:
+        kept = {
+            "id": str(item.id),
+            "name": item.name,
+            "icon": item.icon,
+            "title": item.title,
+            "values": _stored_values(properties, item.values or {}),
+            "body": item.body,
+            "content": detached(page, template_contents.get(item.id)),
+        }
+        return _bare_row_template(kept) if private else kept
 
     owned_views: dict[uuid.UUID, list[Json]] = {}
     if include_content:
@@ -840,7 +922,7 @@ async def _snapshot(
             "cover_file": str(page.cover_attachment_id)
             if str(page.cover_attachment_id) in files
             else None,
-            "content": detached(page),
+            "content": detached(page, contents.get(page.id)),
             "views": owned_views.get(page.id, []),
             # Its title, its text and, for a row, its values may come from its inputs.
             "restricted": page.id in with_inputs,
@@ -927,6 +1009,9 @@ async def _snapshot(
                 "row_layout": database.page_layout,
                 "properties": properties,
                 "views": database_views,
+                "row_templates": [
+                    row_template(page, item, properties) for item in row_templates.get(page.id, [])
+                ],
                 "rows": [
                     {
                         **part(row),
@@ -944,7 +1029,12 @@ async def _snapshot(
 
     rules: list[Json] = []
     if include_automations:
-        known = {str(project_id), *part_ids, *view_ids}
+        known = {
+            str(project_id),
+            *part_ids,
+            *view_ids,
+            *(str(item.id) for items in row_templates.values() for item in items),
+        }
         types_of = {
             str(database_id): {
                 prop["id"]: prop.get("type")
@@ -967,7 +1057,7 @@ async def _snapshot(
             definition = {
                 "trigger": rule.trigger,
                 "conditions": rule.conditions,
-                "action": rule.action,
+                "action": _own_row_values(rule.action, types_of, known),
             }
             named = _with_literals(definition, _rule_literals(definition, types_of), None)
             if _types(rule.action) & _OUTGOING or set(_uuids(named)) - known:
@@ -979,6 +1069,19 @@ async def _snapshot(
         "pages": nodes,
         "files": files,
         "automations": rules,
+        # Only which ones: their content is read when a project is made, by who makes it, as
+        # it is then and only while they may read it. None: not asked for.
+        "skills": [
+            str(skill_id)
+            for skill_id in await session.scalars(
+                skills.visible_skills(principal, project_id=project_id)
+                .with_only_columns(Skill.id)
+                .where(Skill.trashed_at.is_(None))
+                .order_by(Skill.name, Skill.id)
+            )
+        ]
+        if include_skills and not private
+        else ([] if include_skills else None),
     }
 
 
@@ -993,6 +1096,11 @@ def _row_layout(spec: Json) -> RowPageLayout | None:
     return None if value is None else RowPageLayout(value)
 
 
+def _bare_row_template(template: Json) -> Json:
+    """A template of rows without what was written in it: what names it still finds it."""
+    return {**template, "title": "", "values": {}, "body": "", "content": None}
+
+
 def _withheld_database(spec: Json) -> Json:
     """A database whose schema, views and rows keep the restrictions of its original, where
     they may not come: it comes untitled, with a name column and no description or rows, and
@@ -1005,6 +1113,7 @@ def _withheld_database(spec: Json) -> Json:
         "properties": default_schema(),
         "views": [],
         "rows": [],
+        "row_templates": [],
     }
 
 
@@ -1033,6 +1142,7 @@ def _structure_only(spec: Json) -> Json:
             {**view, "form": form(view["form"])} if "form" in view else view
             for view in spec.get("views", [])
         ],
+        "row_templates": [_bare_row_template(item) for item in spec.get("row_templates", [])],
     }
 
 
@@ -1364,6 +1474,10 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
             node["database"] = {
                 **spec,
                 "rows": [text(row) for row in spec["rows"] if admitted(row) and not held(row)],
+                "row_templates": [
+                    _bare_row_template(item) if held(node) else item
+                    for item in spec.get("row_templates", [])
+                ],
             }
             kept.update(row["id"] for row in node["database"]["rows"])
         nodes.append(node)
@@ -1373,7 +1487,13 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
         for node in nodes
         if "database" in node
     }
-    received = {part: part for part in kept}
+    row_templates = {
+        item["id"]
+        for node in nodes
+        if "database" in node
+        for item in node["database"]["row_templates"]
+    }
+    received = {part: part for part in kept | row_templates}
 
     def views(found: list[Json], database: str | None = None) -> list[Json]:
         shown = []
@@ -1391,7 +1511,7 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
         return shown
 
     shown: set[str] = set()
-    known: set[str] = {reader.project, *kept}
+    known: set[str] = {reader.project, *kept, *row_templates}
     for node in nodes:
         parts_of = [node, *node.get("database", {}).get("rows", [])]
         for part in parts_of:
@@ -1404,12 +1524,14 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
             continue
         spec = node["database"]
         spec["properties"] = schemas[node["id"]]
+        for item in spec["row_templates"]:
+            shown |= _file_targets(item["content"])
         spec["views"] = views(spec["views"], node["id"])
         known.update(view["id"] for view in spec["views"])
         file_properties = {
             prop["id"] for prop in spec["properties"] if prop.get("type") == PropertyType.FILES
         }
-        for row in spec["rows"]:
+        for row in (*spec["rows"], *spec["row_templates"]):
             for key in file_properties:
                 shown.update(str(item).lower() for item in row["values"].get(key) or [])
     rules = []
@@ -1440,6 +1562,7 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
             and reader.admits(max(value["level"], now.files[key]))
         },
         "automations": rules,
+        "skills": [] if reader.foreign else snapshot.get("skills") or [],
     }
 
 
@@ -1505,6 +1628,7 @@ def _counts(snapshot: Json) -> dict[str, int]:
         "rows": sum(len(node["database"]["rows"]) for node in nodes if "database" in node),
         "files": len(snapshot.get("files", {})),
         "automations": len(snapshot.get("automations", [])),
+        "skills": len(snapshot.get("skills") or []),
     }
 
 
@@ -1560,6 +1684,7 @@ async def save_template(
         access,
         include_content=args.include_content,
         include_automations=args.include_automations,
+        include_skills=args.include_skills,
     )
     template = SavedProjectTemplate(
         workspace_id=access.workspace_id,
@@ -1717,6 +1842,9 @@ async def refresh_template(
         access,
         include_content=template.include_content,
         include_automations=template.include_automations,
+        include_skills=args.include_skills
+        if args.include_skills is not None
+        else template.snapshot.get("skills") is not None,
     )
     project = await session.get_one(Project, access.project_id)
     template.icon = project.icon
@@ -1756,6 +1884,38 @@ def _remap(value: Any, ids: dict[str, str]) -> Any:
     if isinstance(value, list):
         return [_remap(item, ids) for item in value]
     return value
+
+
+async def _copy_skill(
+    session: AsyncSession, principal: Principal, access: ProjectAccess, skill_id: uuid.UUID
+) -> None:
+    """A skill of the template as a draft of the new project, for its admins to approve: the
+    published version, or the draft of one never approved. Nothing when the caller cannot
+    read it now, or its project was made private since."""
+    found = await skills.find_skill(session, principal, skill_id)
+    if found is None or found.skill.trashed_at is not None:
+        return
+    project = await session.get_one(Project, found.skill.project_id)
+    if (
+        project.visibility is ProjectVisibility.PRIVATE
+        or project.workspace_id != access.workspace_id
+        or found.skill.level_rank > access.clearance_rank
+    ):
+        return
+    published = await skills.published_version(session, found)
+    snapshot = published[1] if published else await skills.draft_snapshot(session, found.skill)
+    await skills.create_skill(
+        session,
+        principal,
+        access,
+        SkillCreate(
+            name=snapshot.name,
+            description=snapshot.description,
+            body=snapshot.body,
+            files=skills._files_in(dict(snapshot.files)),
+        ),
+        min_level_rank=found.skill.level_rank,
+    )
 
 
 async def apply_saved_template(
@@ -1824,6 +1984,7 @@ async def apply_saved_template(
     files: dict[str, str] = {}
     written: list[tuple[uuid.UUID, Json]] = []
     references: list[tuple[uuid.UUID, str, Json]] = []
+    row_templates: list[tuple[DatabaseTemplate, str, Json]] = []
     created_views: list[tuple[str, DatabaseView]] = []
     forms: dict[str, Json] = {}
     owned = {
@@ -2041,6 +2202,20 @@ async def apply_saved_template(
             )
         )
         await session.flush()
+        for position, item in enumerate(spec["row_templates"]):
+            copied_template = DatabaseTemplate(
+                database_id=page.id,
+                name=item["name"],
+                title=item["title"],
+                icon=item["icon"],
+                body=item["body"],
+                position=position,
+                created_by_id=access.user_id,
+            )
+            session.add(copied_template)
+            await session.flush()
+            ids[item["id"]] = str(copied_template.id)
+            row_templates.append((copied_template, node["id"], item))
         for view in spec["views"]:
             new = DatabaseView(
                 database_id=page.id,
@@ -2091,7 +2266,7 @@ async def apply_saved_template(
     await session.flush()
 
     # Relations, pages and files once every row has its copy.
-    for row_id, node_id, stored in references:
+    async def linked_values(node_id: str, stored: Json) -> Json:
         linked: Json = {}
         for prop in properties_of[uuid.UUID(ids[node_id])]:
             value = stored.get(prop["id"])
@@ -2104,9 +2279,23 @@ async def apply_saved_template(
             mapped = [targets[key] for key in keys if key in targets]
             if mapped:
                 linked[prop["id"]] = mapped
-        if linked:
+        return linked
+
+    for row_id, node_id, stored in references:
+        if linked := await linked_values(node_id, stored):
             row = await session.get_one(DatabaseRow, row_id)
             row.values = {**row.values, **linked}
+    for copied_template, node_id, item in row_templates:
+        properties = properties_of[uuid.UUID(ids[node_id])]
+        types = {prop["id"]: prop.get("type") for prop in properties}
+        copied_template.values = {
+            **{
+                key: value
+                for key, value in _stored_values(properties, item["values"]).items()
+                if types[key] not in _REFERENCES
+            },
+            **await linked_values(node_id, item["values"]),
+        }
     # Views that filter on rows or pages point at their copies; one that names something the
     # copy lacks would show what it was meant to leave out, and is not kept.
     left: set[uuid.UUID] = set()
@@ -2203,6 +2392,27 @@ async def apply_saved_template(
             editor_id=access.user_id,
             has_inserted_answer=bool(node.get("answer")),
         )
+
+    for copied_template, _, item in row_templates:
+        if not item["content"]:
+            continue
+        await copy_files(sorted(_file_targets(item["content"])))
+        doc = document.load(None)
+        document.replace_content(
+            doc,
+            _relink(
+                item["content"],
+                ids=ids,
+                views=views,
+                files=files,
+                withheld=withheld,
+                page_path=page_path,
+            ),
+        )
+        copied_template.state = doc.get_update()
+
+    for skill_id in snapshot["skills"]:
+        await _copy_skill(session, principal, access, uuid.UUID(skill_id))
 
     if "automations" not in skip:
         limits = await envelope.of(session, principal) if principal.token_id else None

@@ -188,6 +188,8 @@
     "contentOn": "On: also the text of the pages, the rows and their files. People who use the template receive only what their clearance lets them read.",
     "contentPrivate": "The project is private: its text and rows stay in it, so the template keeps the structure only.",
     "includeAutomations": "Include automations",
+    "includeSkills": "Include the skills",
+    "skillsHelp": "New projects get them as drafts, for an admin to approve.",
     "automationsHelp": "Rules that refer only to what the template keeps. New projects get them paused.",
     "saveSubmit": "Save template",
     "renameSubmit": "Save",

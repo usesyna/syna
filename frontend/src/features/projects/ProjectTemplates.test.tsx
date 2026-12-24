@@ -53,6 +53,7 @@ const kit: components['schemas']['SavedProjectTemplateOut'] = {
   rows: 0,
   files: 0,
   automations: 0,
+  skills: 0,
   updated_at: '2026-12-06T10:00:00Z',
   deleted_at: null,
 }
@@ -105,6 +106,7 @@ describe('the templates of a project', () => {
           description: '',
           include_content: true,
           include_automations: false,
+          include_skills: false,
         },
       }),
     )

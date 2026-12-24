@@ -249,7 +249,7 @@ DATE_MENTION = "dateMention"
 # A button in the page: ``{label, url}``. Besides a web address it may open a new row
 # (``syna://database/<id>/new``, or ``/new/<template id>`` to start from a template) or run a rule (``syna://automation/<id>``).
 BUTTON = "button"
-_ROW_BUTTON = re.compile(r"syna://database/([0-9a-fA-F-]{36})/new(?:/[0-9a-fA-F-]{36})?")
+_ROW_BUTTON = re.compile(r"syna://database/([0-9a-fA-F-]{36})/new(?:/([0-9a-fA-F-]{36}))?")
 # The block that shows a whiteboard (see "Embedded whiteboards").
 WHITEBOARD_BLOCK = "whiteboard"
 WHITEBOARD_ATTRIBUTE = "whiteboardId"
@@ -300,6 +300,20 @@ def button_database(node: Json) -> uuid.UUID | None:
         return uuid.UUID(match[1]) if match else None
     except ValueError:
         return None
+
+
+def button_copy(node: Json, ids: Mapping[str, str]) -> Json | None:
+    """A button that adds a row, adding it to the copies in ``ids`` of its database and row
+    template; None when either has no copy."""
+    attrs = node.get("attrs") or {}
+    match = _ROW_BUTTON.fullmatch(str(attrs.get("url") or ""))
+    if match is None:
+        return node
+    database, template = (item and ids.get(item.lower()) for item in match.groups())
+    if database is None or (match[2] and template is None):
+        return None
+    url = f"syna://database/{database}/new" + (f"/{template}" if template else "")
+    return {**node, "attrs": {**attrs, "url": url}}
 
 
 def is_comment_anchor(mark_type: Any) -> bool:

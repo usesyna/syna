@@ -9,10 +9,10 @@ mode a person gets when they create one without choosing, and no tool changes th
 """
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Self
 
 from fastapi import status
-from pydantic import Field, StringConstraints, ValidationError
+from pydantic import Field, StringConstraints, ValidationError, model_validator
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +37,7 @@ from syna.mcp.tools import (
 from syna.pages.template_catalog import Language
 from syna.permissions import Role
 from syna.templates import project_catalog, saved
+from syna.templates.models import SavedProjectTemplate
 from syna.templates.projects import apply_project_template
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import FactReviewMode, Project, ProjectVisibility
@@ -372,6 +373,111 @@ async def create_project(call: Call, args: CreateProject) -> Outcome:
         call, workspace_id=project.workspace_id, target_type="project", target_id=project.id
     )
     return await _project_outcome(call, project, access.role, "Created the project")
+
+
+class SaveProjectTemplateArgs(Arguments):
+    project_id: Id | None = Field(default=None, description="Save this project as a new template.")
+    template_id: Id | None = Field(
+        default=None,
+        description="Or change this saved template: with refresh, from its project as it is now.",
+    )
+    name: Name | None = Field(default=None, description="Needed for a new template.")
+    description: str | None = Field(default=None, max_length=500)
+    refresh: bool = Field(
+        default=False, description="With template_id: save its project again, as it is now."
+    )
+    include_content: bool | None = Field(
+        default=None,
+        description="Also the text of the pages, the rows and their files. Never from a "
+        "private project.",
+    )
+    include_automations: bool | None = Field(
+        default=None, description="Also the rules; new projects get them paused."
+    )
+    include_skills: bool | None = Field(
+        default=None, description="Also the skills; new projects get them as drafts to approve."
+    )
+
+    @model_validator(mode="after")
+    def _one_target(self) -> Self:
+        if (self.project_id is None) == (self.template_id is None):
+            raise ValueError("Give either project_id or template_id")
+        if self.project_id is not None and (self.name is None or self.refresh):
+            raise ValueError("A new template needs a name, and takes no refresh")
+        choices = (self.include_content, self.include_automations, self.include_skills)
+        if (
+            self.template_id is not None
+            and not self.refresh
+            and any(choice is not None for choice in choices)
+        ):
+            raise ValueError("What a template includes changes with refresh")
+        return self
+
+
+@tool(
+    "save_project_template",
+    SaveProjectTemplateArgs,
+    target="project_template",
+    writes=True,
+    description=(
+        "Save a project as a template of its workspace, or change a saved one: its name, its "
+        "description or, with refresh, what it holds. It keeps the pages, the databases with "
+        "their properties, views, forms and row templates and, if asked, the text and rows, the "
+        "rules and the skills. What points inside the project points at the copies in each new "
+        "project; people and what is outside are left out. For the admins of the workspace. "
+        "Start a project from it with create_project."
+    ),
+)
+async def save_project_template(call: Call, args: SaveProjectTemplateArgs) -> Outcome:
+    if args.project_id is not None:
+        access = await permissions.require_project_access(
+            call.session, call.principal, args.project_id, Role.EDITOR
+        )
+        out = await saved.save_template(
+            call.session,
+            call.principal,
+            access,
+            saved.SaveProjectTemplate(
+                name=args.name or "",
+                description=args.description or "",
+                include_content=bool(args.include_content),
+                include_automations=bool(args.include_automations),
+                include_skills=bool(args.include_skills),
+            ),
+        )
+        workspace_id = access.workspace_id
+    else:
+        assert args.template_id is not None
+        if args.refresh:
+            out = await saved.refresh_template(
+                call.session,
+                call.principal,
+                args.template_id,
+                saved.RefreshProjectTemplate(
+                    include_content=args.include_content,
+                    include_automations=args.include_automations,
+                    include_skills=args.include_skills,
+                ),
+            )
+        if not args.refresh or args.name is not None or args.description is not None:
+            out = await saved.update_template(
+                call.session,
+                call.principal,
+                args.template_id,
+                saved.UpdateProjectTemplate(name=args.name, description=args.description),
+            )
+        workspace_id = (
+            await call.session.get_one(SavedProjectTemplate, args.template_id)
+        ).workspace_id
+    await _audit_write(
+        call, workspace_id=workspace_id, target_type="project_template", target_id=out.id
+    )
+    return Outcome(
+        {"template": out.model_dump(mode="json")},
+        f"Saved the project template {out.name} id={out.id}: {out.pages} pages, "
+        f"{out.databases} databases, {out.rows} rows, {out.automations} automations, "
+        f"{out.skills} skills",
+    )
 
 
 class RenameProject(Arguments):

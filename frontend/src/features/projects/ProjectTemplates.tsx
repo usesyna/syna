@@ -378,6 +378,7 @@ function TemplateForm({
   // The text and rows of a private project stay in it.
   const closed = project?.visibility === 'private'
   const [automations, setAutomations] = useState(false)
+  const [skills, setSkills] = useState(false)
   const [showErrors, setShowErrors] = useState(false)
   const submit = useMutation({
     mutationFn: () =>
@@ -396,6 +397,7 @@ function TemplateForm({
                 description: description.trim(),
                 include_content: content && !closed,
                 include_automations: automations,
+                include_skills: skills && !closed,
               },
             }),
           ),
@@ -472,6 +474,20 @@ function TemplateForm({
                     {t('templates.includeAutomations')}
                   </span>
                   <span className="text-xs text-fg-subtle">{t('templates.automationsHelp')}</span>
+                </span>
+              }
+            />
+            <Checkbox
+              className="items-start [&>button]:mt-0.5"
+              checked={skills && !closed}
+              disabled={closed}
+              onCheckedChange={(state) => setSkills(state === true)}
+              label={
+                <span className="grid gap-0.5 leading-snug">
+                  <span className="text-sm font-semibold text-fg">
+                    {t('templates.includeSkills')}
+                  </span>
+                  <span className="text-xs text-fg-subtle">{t('templates.skillsHelp')}</span>
                 </span>
               }
             />

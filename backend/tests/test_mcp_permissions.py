@@ -300,6 +300,7 @@ INTERNAL_TOOLS = {
     "get_agent_guide",
     # The skills approved in a project, and a zip imported as a draft of one.
     "get_skill",
+    "get_skill_draft",
     "import_skill_zip",
     "search",
     "get_memory_item",
@@ -326,6 +327,7 @@ INTERNAL_TOOLS = {
     "set_workspace_icon",
     "set_project_icon",
     "create_project",
+    "save_project_template",
     "rename_project",
     # Syna's own review inbox.
     "list_review_items",

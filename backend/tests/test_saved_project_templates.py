@@ -1968,3 +1968,163 @@ async def test_the_templates_of_a_workspace_are_managed_without_their_project(
     assert restored.status_code == 200, restored.text
     assert (await world.admin.client.delete(f"/project-templates/{kept['id']}")).is_success
     assert (await world.editor.client.get(url)).status_code == 403
+
+
+async def test_a_template_brings_the_row_templates_with_what_names_them(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, made = await source_project(api, world)
+    owner = world.owner.client
+    deals, clients = made["deals"], made["clients"]
+    amount = await add_property(world.owner, deals, "Amount", "number")
+    rossi = next(
+        row["id"]
+        for row in (await owner.post(f"/databases/{clients['id']}/query", json={})).json()["rows"]
+        if row["title"] == "Rossi"
+    )
+    model = await create_row(world.owner, deals, "Model", level_rank=0)
+    await store(model["id"], paragraph(t("Steps to follow")), view_block(clients["id"]))
+    row_template = (
+        await owner.post(f"/database-rows/{model['id']}/template", json={"name": "Weekly"})
+    ).json()["id"]
+    values = {
+        amount["id"]: 7,
+        made["client"]["id"]: [rossi],
+        made["owner"]["id"]: [str(world.owner.id)],
+    }
+    changed = await owner.patch(f"/database-templates/{row_template}", json={"values": values})
+    assert changed.is_success, changed.text
+    view = await owner.post(
+        f"/databases/{deals['id']}/views",
+        json={"name": "Orders", "layout": "table", "config": {"default_template": row_template}},
+    )
+    assert view.status_code == 201, view.text
+    await store(
+        made["notes"]["id"],
+        {
+            "type": "button",
+            "attrs": {
+                "label": "New order",
+                "url": f"syna://database/{deals['id']}/new/{row_template}",
+            },
+        },
+    )
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        project_id=project,
+        name="Every Monday",
+        trigger={"type": "schedule", "every": "weekly", "weekday": "monday", "time": "08:00"},
+        action={
+            "type": "database_action",
+            "operation": "create_row",
+            "database_id": deals["id"],
+            "template_id": row_template,
+            "values": values,
+        },
+    )
+    assert rule["action"]["values"] == values
+    template = await save(
+        world.owner, project, "Kit", include_content=True, include_automations=True
+    )
+    copy = await start(world.owner, world.acme, template["id"])
+
+    pages = await tree(db, copy)
+    copied = (await owner.get(f"/databases/{pages['Deals'].id}")).json()
+    [copied_template] = copied["templates"]
+    assert (copied_template["name"], copied_template["values"][amount["id"]]) == ("Weekly", 7)
+    assert copied_template["values"][made["client"]["id"]] == [str(pages["Rossi"].id)]
+    assert made["owner"]["id"] not in copied_template["values"]
+    orders = next(item for item in copied["views"] if item["name"] == "Orders")
+    assert orders["config"]["default_template"] == copied_template["id"]
+    button = await content(world.owner, pages["Notes"])
+    assert f"syna://database/{pages['Deals'].id}/new/{copied_template['id']}" in button
+    [copied_rule] = await db.scalars(
+        select(AutomationRule).where(
+            AutomationRule.project_id == uuid.UUID(copy), AutomationRule.name == "Every Monday"
+        )
+    )
+    assert copied_rule.action["template_id"] == copied_template["id"]
+    assert copied_rule.action["values"] == {
+        amount["id"]: 7,
+        made["client"]["id"]: [str(pages["Rossi"].id)],
+    }
+    started = await owner.post(
+        f"/databases/{pages['Deals'].id}/rows", json={"template_id": copied_template["id"]}
+    )
+    assert started.status_code == 201, started.text
+    body = (await owner.get(f"/pages/{started.json()['id']}/content")).text
+    assert "Steps to follow" in body
+    assert str(pages["Clients"].id) in body
+
+    # Nothing of the copy names a part of the project it came from.
+    originals = {
+        project,
+        row_template,
+        *(str(page.id) for page in (await tree(db, project)).values()),
+        *(item["id"] for item in (await owner.get(f"/databases/{deals['id']}")).json()["views"]),
+    }
+    written = json.dumps(
+        [
+            copied["views"],
+            copied["templates"],
+            copied["properties"],
+            copied_rule.action,
+            button,
+            body,
+            *[
+                await content(world.owner, page)
+                for page in (await tree(db, copy)).values()
+                if page.kind != "database"
+            ],
+        ]
+    )
+    assert not [key for key in originals if key in written]
+
+
+async def test_an_agent_saves_a_template_with_skills_and_refreshes_it(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, _ = await source_project(api, world)
+    skill = await world.owner.client.post(
+        f"/projects/{project}/skills",
+        json={"name": "Weekly review", "description": "How to review", "body": "Read it all."},
+    )
+    assert skill.status_code == 201, skill.text
+    _, token = await api.token(world.owner)
+    async with connect(token["token"]) as client:
+        saved = await ok(
+            client,
+            "save_project_template",
+            project_id=project,
+            name="Kit",
+            include_skills=True,
+        )
+        template = saved.data["template"]
+        assert (template["skills"], template["include_content"]) == (1, False)
+        await create(world.owner, project, "Added later", level_rank=0)
+        again = await ok(
+            client,
+            "save_project_template",
+            template_id=template["id"],
+            refresh=True,
+            name="Kit two",
+        )
+        assert again.data["template"]["name"] == "Kit two"
+        assert again.data["template"]["pages"] == template["pages"] + 1
+        assert again.data["template"]["skills"] == 1
+        refused = await call(client, "save_project_template", project_id=project)
+        assert refused.error["code"] == "request.invalid"
+        draft = await ok(client, "get_skill_draft", skill_id=skill.json()["id"])
+        assert "Read it all." in draft.data["content"]
+        assert draft.data["draft_revision"] == skill.json()["draft_revision"]
+    copy = await start(world.owner, world.acme, template["id"])
+    [copied] = (await world.owner.client.get(f"/projects/{copy}/skills")).json()
+    assert copied["name"] == "Weekly review"
+    assert copied["id"] != skill.json()["id"]
+    assert copied["published_number"] is None
+
+    _, token = await api.token(world.viewer)
+    async with connect(token["token"]) as client:
+        hidden = await call(client, "get_skill_draft", skill_id=skill.json()["id"])
+        assert hidden.error is not None
