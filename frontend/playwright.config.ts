@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { readdirSync } from 'node:fs'
 import { defineConfig } from '@playwright/test'
 
 // An isolated stack: its own database (syna_e2e), API and web server, on ports
@@ -17,7 +18,8 @@ const CI = Boolean(process.env.CI)
 const BUNDLE = Boolean(process.env.SYNA_E2E_BUNDLE)
 
 // Every test worker starts on an empty instance (e2e/empty_database.py). Playwright starts
-// a worker at the beginning of a run and a new one after every failure, so the retry of a
+// a worker for every spec (a project each, below) and a new one after every failure, so no
+// spec depends on the ones that ran before it, and the retry of a
 // spec runs its `beforeAll` where the first attempt ran it, not among the workspaces, people
 // and instance settings the failed attempt left behind. The config is loaded again in each
 // worker; TEST_WORKER_INDEX is only set there.
@@ -29,9 +31,15 @@ if (process.env.TEST_WORKER_INDEX !== undefined) {
   )
 }
 
+const specs = readdirSync(new URL('./e2e', import.meta.url))
+  .filter((name) => name.endsWith('.spec.ts'))
+  .sort()
+
 export default defineConfig({
   testDir: './e2e',
-  // The tests build on each other (setup first) and share one database.
+  // Projects never share a worker: each spec gets an empty instance of its own.
+  projects: specs.map((name) => ({ name: name.replace('.spec.ts', ''), testMatch: `**/${name}` })),
+  // The tests of a spec build on each other (setup first), and all share one database server.
   workers: 1,
   fullyParallel: false,
   forbidOnly: CI,
