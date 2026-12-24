@@ -81,6 +81,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
         "font_pair": "syna",
         "can_create_workspace": None,
         "ask_agent_mode": True,
+        "maps": None,
     }
 
     await api.setup()

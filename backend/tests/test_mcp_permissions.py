@@ -278,6 +278,8 @@ INTERNAL_TOOLS = {
     "reply_to_comment_thread",
     "edit_comment",
     "resolve_comment_thread",
+    "suggest_edit",
+    "decide_suggestion",
     "react_to_comment",
     "move_row",
     "purge_rows",
@@ -348,6 +350,9 @@ INTERNAL_TOOLS = {
     "list_automations",
     "get_database_form",
     "query_database",
+    "fill_property",
+    # It asks the address service and changes nothing there.
+    "find_place",
     "get_row",
     "calculate_database",
     "create_rows",
