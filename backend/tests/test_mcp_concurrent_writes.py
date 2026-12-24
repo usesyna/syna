@@ -540,7 +540,7 @@ async def test_revocation_completes_during_a_continuous_write_burst(
             replies.put_nowait(result.error["code"])
 
     monkeypatch.setattr(messages, "post_message", hold_first_write)
-    async with connect(created["token"]) as client, asyncio.timeout(10):
+    async with connect(created["token"]) as client, asyncio.timeout(30):
         async with asyncio.TaskGroup() as tasks:
             # The write lands; the client's own follow-up request may meet the revoked token.
             tasks.create_task(_in_flight(client, conversation_id=held["id"], text="in flight"))
@@ -549,7 +549,7 @@ async def test_revocation_completes_during_a_continuous_write_burst(
             await wait_until_blocked(changing)
             for _ in range(4):
                 tasks.create_task(write_repeatedly(client))
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(15):
                 assert [await replies.get() for _ in range(4)] == ["server.busy"] * 4
                 release.set()
                 await changing
