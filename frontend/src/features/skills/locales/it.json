@@ -199,9 +199,9 @@
   "propose": {
     "title": "Invia in revisione",
     "reviseTitle": "Aggiorna la proposta della v{{number}}",
-    "lead": "Un amministratore del progetto legge ogni file cambiato e la approva. Fino ad allora i client tengono la versione pubblicata.",
-    "scripts_one": "Cambia uno script: chi approva deve segnarlo come letto.",
-    "scripts_other": "Cambiano {{count}} script: chi approva deve segnarli tutti come letti.",
+    "lead": "Un amministratore del progetto legge cosa cambia e la approva. Fino ad allora i client tengono la versione pubblicata.",
+    "scripts_one": "Cambia uno script: verrà eseguito sui computer di chi usa la skill.",
+    "scripts_other": "Cambiano {{count}} script: verranno eseguiti sui computer di chi usa la skill.",
     "note": "Cosa cambia",
     "noteHelp": "Per chi approva e per la cronologia.",
     "newer": "La bozza è stata salvata di nuovo mentre questa finestra era aperta ed è ora la revisione {{revision}} della bozza. Chiudi per leggere cosa è cambiato, oppure invia la bozza così com’è ora.",
@@ -523,6 +523,7 @@
     "confirm_one": "Approva {{count}} skill",
     "confirm_other": "Approva {{count}} skill",
     "done_one": "{{count}} skill approvata",
-    "done_other": "{{count}} skill approvate"
+    "done_other": "{{count}} skill approvate",
+    "changed": "È cambiata mentre questa finestra era aperta: rileggila, poi approvala."
   }
 }

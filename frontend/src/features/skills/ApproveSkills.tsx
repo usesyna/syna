@@ -73,10 +73,17 @@ function ApproveForm({
   const reviews = useQueries({
     queries: waiting.map((skill) => skillReviewQuery(skill.open_proposal.id)),
   })
-  const rows = waiting.map((skill, index) => ({ skill, review: reviews[index]! }))
+  const rows = waiting.map((skill, index) => {
+    const review = reviews[index]!
+    // Its authors sent another content since this was opened: it is not what was chosen here.
+    const changed =
+      review.data !== undefined &&
+      review.data.version.content_hash !== skill.open_proposal.content_hash
+    return { skill, review, changed }
+  })
   const chosen = rows.filter(
-    ({ skill, review }) =>
-      !left.includes(skill.id) && !done.includes(skill.id) && review.data?.can_approve,
+    ({ skill, review, changed }) =>
+      !left.includes(skill.id) && !done.includes(skill.id) && review.data?.can_approve && !changed,
   )
   const loading = reviews.some((review) => review.isPending)
   const broken = reviews.find((review) => review.isError)
@@ -87,8 +94,8 @@ function ApproveForm({
     const errors: Record<string, string> = {}
     const approved: string[] = []
     // One at a time: each is its own decision, for the exact content that was read here.
-    for (const { skill, review } of chosen) {
-      const version = review.data!.version
+    for (const { skill } of chosen) {
+      const version = skill.open_proposal
       try {
         await unwrap(
           api.POST('/api/v1/skill-versions/{version_id}/approve', {
@@ -121,7 +128,7 @@ function ApproveForm({
         <DialogDescription>{t('approveAll.lead')}</DialogDescription>
         {broken ? <LoadError error={broken.error} onRetry={broken.refetch} /> : null}
         <ul className="divide-y divide-border border-y border-border">
-          {rows.map(({ skill, review }) => {
+          {rows.map(({ skill, review, changed }) => {
             const scripts = review.data?.files.filter(
               (file) => file.script && file.status !== 'removed',
             ).length
@@ -130,9 +137,14 @@ function ApproveForm({
               <li key={skill.id} className="grid gap-0.5 py-2.5">
                 <div className="flex items-center justify-between gap-3">
                   <Checkbox
-                    label={skill.name}
-                    checked={approved || !left.includes(skill.id)}
-                    disabled={pending || approved || (review.isSuccess && !review.data.can_approve)}
+                    label={review.data?.name ?? skill.name}
+                    checked={approved || (!left.includes(skill.id) && !changed)}
+                    disabled={
+                      pending ||
+                      approved ||
+                      changed ||
+                      (review.isSuccess && !review.data.can_approve)
+                    }
                     onCheckedChange={(checked) =>
                       setLeft((before) =>
                         checked === true
@@ -161,6 +173,9 @@ function ApproveForm({
                         .filter(Boolean)
                         .join(' · ')}
                 </p>
+                {changed && !approved ? (
+                  <p className="pl-6 text-xs text-warning-text">{t('approveAll.changed')}</p>
+                ) : null}
                 {failed[skill.id] ? (
                   <p role="alert" className="pl-6 text-xs text-danger-text">
                     {failed[skill.id]}

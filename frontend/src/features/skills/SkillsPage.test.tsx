@@ -180,4 +180,23 @@ describe('approving skills together', () => {
     )
     expect(api.sent('POST', '/api/v1/skill-versions/v2/approve')).toEqual([])
   })
+
+  it('leaves out a proposal whose content changed since the list was read', async () => {
+    const api = stubApi({
+      [`GET ${listPath}`]: [
+        summary({ open_proposal: proposal({ id: 'v1', content_hash: 'before' }) }),
+      ],
+      'GET /api/v1/skill-versions/v1/review': review({
+        name: 'The proposed name',
+        version: { ...review().version, id: 'v1', content_hash: 'after' },
+      }),
+    })
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Approve skills together' }))
+    expect(await dialog.findByText(/It changed while this was open/)).toBeVisible()
+    expect(dialog.getByRole('checkbox', { name: 'The proposed name' })).toBeDisabled()
+    expect(dialog.getByRole('button', { name: /^Approve \d/ })).toBeDisabled()
+    expect(api.sent('POST', '/api/v1/skill-versions/v1/approve')).toEqual([])
+  })
 })

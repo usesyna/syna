@@ -199,9 +199,9 @@
   "propose": {
     "title": "Propose for review",
     "reviseTitle": "Update the proposal of v{{number}}",
-    "lead": "An admin of the project reads every changed file and approves it. Until then clients keep the published version.",
-    "scripts_one": "One script changes: the reviewer has to mark it as read.",
-    "scripts_other": "{{count}} scripts change: the reviewer has to mark each as read.",
+    "lead": "An admin of the project reads what changed and approves it. Until then clients keep the published version.",
+    "scripts_one": "One script changes: it will run on the computers of the people who use the skill.",
+    "scripts_other": "{{count}} scripts change: they will run on the computers of the people who use the skill.",
     "note": "What changes",
     "noteHelp": "For the reviewer and the history.",
     "newer": "The draft was saved again while this was open and is now draft revision {{revision}}. Close this to read what changed, or propose the draft as it is now.",
@@ -523,6 +523,7 @@
     "confirm_one": "Approve {{count}} skill",
     "confirm_other": "Approve {{count}} skills",
     "done_one": "{{count}} skill approved",
-    "done_other": "{{count}} skills approved"
+    "done_other": "{{count}} skills approved",
+    "changed": "It changed while this was open: read it again, then approve it."
   }
 }
