@@ -273,8 +273,7 @@ test('change the role and clearance of a member', async () => {
   const dialog = page.getByRole('dialog', { name: 'Role and clearance of Bob Marley' })
   // Each role is explained in plain words before it is given.
   await expect(dialog.getByText(/Reads, searches and asks questions/)).toBeVisible()
-  await dialog.getByRole('radio', { name: /^Read/ }).check()
-  await dialog.getByText('Advanced', { exact: true }).click()
+  await dialog.getByRole('radio', { name: /^Viewer/ }).check()
   await dialog.getByLabel('Clearance', { exact: true }).selectOption({ label: 'Restricted' })
   await dialog.getByRole('button', { name: 'Save' }).click()
 
