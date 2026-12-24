@@ -190,11 +190,11 @@ class CITests(unittest.TestCase):
     def test_release_files_carry_the_version_and_no_empty_secret(self) -> None:
         script = str(SCRIPTS / "release_files.sh")
         result = self.invoke(script, "1.2.3", str(self.directory / "release"))
-        self.assertEqual(result.returncode, 0, result.stderr)
+        assert result.returncode == 0, result.stderr
         settings = (self.directory / "release" / "example.env").read_text().splitlines()
-        self.assertIn("SYNA_VERSION=1.2.3", settings)
-        self.assertNotIn("SYNA_SECRET_KEY=", settings)
-        self.assertNotIn("POSTGRES_PASSWORD=", settings)
+        assert "SYNA_VERSION=1.2.3" in settings
+        assert "SYNA_SECRET_KEY=" not in settings
+        assert "POSTGRES_PASSWORD=" not in settings
         stack = (self.directory / "release" / "docker-compose.yml").read_text()
-        self.assertNotIn(".env.production", stack)
-        self.assertEqual(self.invoke(script, "latest", str(self.directory)).returncode, 2)
+        assert ".env.production" not in stack
+        assert self.invoke(script, "latest", str(self.directory)).returncode == 2
