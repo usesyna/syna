@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
@@ -51,6 +52,7 @@ import { useMembers } from '@/features/people/api'
 import { PagePrivacy, PrivateStrip } from './PagePrivacy'
 import { ShareControl } from '@/features/sharing/ShareControl'
 import { PagePublishButton } from '@/features/sites/PagePublishButton'
+import { ProjectHomeItem } from './ProjectHomeItem'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { RowChat, RowChatButton } from '@/features/conversations/view/RowChat'
 import { DockedPanel } from '@/features/shell/DockedPanel'
@@ -123,8 +125,21 @@ const TRASH_DAYS = 30
 
 /** /w/:workspace/p/:project/pages/:pageId */
 export function PageRoute() {
+  const { project, pageId } = useParams()
+  return <PageScreen projectSlug={project} pageId={pageId} />
+}
+
+interface PageScreenProps {
+  projectSlug: string | undefined
+  pageId: string | undefined
+  /** The project that opens on this page, by name: the page is shown at the project's address. */
+  homeOf?: string
+  /** Shown in place of a home page that is gone. */
+  fallback?: ReactNode
+}
+
+export function PageScreen({ projectSlug: slug, pageId, homeOf, fallback }: PageScreenProps) {
   const { t } = useTranslation('pages')
-  const { project: slug, pageId } = useParams()
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id)
   const project = projects.data?.find((item) => item.slug === slug)
@@ -147,24 +162,30 @@ export function PageRoute() {
     Boolean(project && visiblePage?.project_id === project.id),
   )
   usePageTitle(
-    ...(project && projectHref ? [{ label: project.name, href: projectHref }] : []),
-    ...(visiblePage?.breadcrumbs.map((crumb) => ({
-      label: [crumb.icon, crumb.title || t('untitled')].filter(Boolean).join(' '),
-      href: project ? pagePaths.page(workspace.slug, project.slug, crumb.id) : undefined,
-    })) ?? []),
-    visiblePage
-      ? [visiblePage.icon, visiblePage.title || t('untitled')].filter(Boolean).join(' ')
-      : '',
+    ...(homeOf
+      ? [homeOf]
+      : [
+          ...(project && projectHref ? [{ label: project.name, href: projectHref }] : []),
+          ...(visiblePage?.breadcrumbs.map((crumb) => ({
+            label: [crumb.icon, crumb.title || t('untitled')].filter(Boolean).join(' '),
+            href: project ? pagePaths.page(workspace.slug, project.slug, crumb.id) : undefined,
+          })) ?? []),
+          visiblePage
+            ? [visiblePage.icon, visiblePage.title || t('untitled')].filter(Boolean).join(' ')
+            : '',
+        ]),
   )
 
   if (projects.isPending || page.isPending) return <PageSkeleton />
   if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
   if (page.isError) {
     if (isApiError(page.error, 404) || isApiError(page.error, 403)) {
+      if (fallback) return fallback
       return <PageGone projectHref={projectHref} accessLost={Boolean(page.data)} />
     }
     return <LoadError error={page.error} onRetry={page.refetch} />
   }
+  if (fallback && (page.data.trashed_at || page.data.project_id !== project?.id)) return fallback
   // Moved to another project: follow it there.
   const home = projects.data.find((item) => item.id === page.data.project_id)
   if (!home) return <NotFoundPage />
@@ -568,6 +589,7 @@ function PageView({
                         {t('templates.save')}
                       </DropdownMenuItem>
                     ) : null}
+                    <ProjectHomeItem project={project} page={page} />
                     {!closed ? (
                       <>
                         <DropdownMenuItem

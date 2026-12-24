@@ -40,6 +40,10 @@ class ActivityItem(BaseModel):
     title: str | None
     excerpt: str | None
     activity_at: datetime
+    # Of a page: what it is, its icon and the person who changed it last.
+    kind: PageKind | None = None
+    icon: str | None = None
+    updated_by_id: uuid.UUID | None = None
     writer: ActivityWriter | None = None
 
 
@@ -148,13 +152,16 @@ async def details(
         # The agent that made the last change, shown to who could read the page then.
         written_at = Page.updated_by_agent["level_rank"].as_integer()
         items = items.add_columns(
+            Page.kind,
+            Page.icon,
+            Page.updated_by_id,
             case(
                 (
                     permissions.content_visible(principal, scope, Page.project_id, written_at),
                     Page.updated_by_agent,
                 ),
                 else_=null(),
-            ).label("writer")
+            ).label("writer"),
         )
     at, item_id = items.selected_columns.activity_at, items.selected_columns.id
     if cursor is not None:

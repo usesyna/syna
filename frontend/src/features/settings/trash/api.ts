@@ -1,6 +1,11 @@
+import { useTranslation } from 'react-i18next'
+import { errorMessage } from '@/api/errors'
+import { useToast } from '@/lib/toast'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
+import { queryKeys } from '@/api/hooks'
+import type { Project } from '@/api/hooks'
 
 export type TrashKind = Schemas['TrashEntry']['kind']
 export type TrashEntry = Schemas['TrashEntry']
@@ -79,5 +84,31 @@ export function useRestore(server: boolean, onRestored: (entry: TrashEntry) => v
     onSettled: () => {
       void queryClient.invalidateQueries()
     },
+  })
+}
+
+/** Puts a project away, or takes it back among the others. */
+export function useArchiveProject(workspaceId: string, project: Project) {
+  const { t } = useTranslation('settings')
+  const client = useQueryClient()
+  const notify = useToast()
+  return useMutation({
+    mutationFn: (archived: boolean) =>
+      unwrap(
+        api.PATCH('/api/v1/projects/{project_id}', {
+          params: { path: { project_id: project.id } },
+          body: { archived, confirm_widening: false },
+        }),
+      ),
+    onSuccess: ({ archived }) => {
+      void client.invalidateQueries({ queryKey: queryKeys.projects(workspaceId) })
+      void client.invalidateQueries({ queryKey: ['project-directory'] })
+      notify({
+        title: t(archived ? 'archive.done' : 'archive.undone', { name: project.name }),
+        description: archived ? t('archive.doneHelp') : undefined,
+      })
+    },
+    onError: (error) =>
+      notify({ tone: 'error', title: t('archive.failed'), description: errorMessage(error) }),
   })
 }

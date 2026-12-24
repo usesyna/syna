@@ -41,6 +41,8 @@ export const paths = {
   /** "All projects": the projects the person can reach, above the workspace-wide tools. */
   projects: (workspace: string) => `/w/${workspace}/projects`,
   project: (workspace: string, project: string) => `/w/${workspace}/p/${project}`,
+  /** The overview of a project that opens on a page of its own. */
+  projectOverview: (workspace: string, project: string) => `/w/${workspace}/p/${project}/overview`,
   /** A tab of a project's page: its review inbox, memories, files, skills, automations, sources, health, graph or settings. */
   projectTab: (workspace: string, project: string, tab: ProjectTab) =>
     `/w/${workspace}/p/${project}/${tab}`,

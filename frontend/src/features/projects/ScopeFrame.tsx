@@ -1,14 +1,22 @@
+import { ChevronDown } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { NavLink, useLocation } from 'react-router'
+import { NavLink, useLocation, useNavigate } from 'react-router'
 import { Count } from '@/components/ui/Badge'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { iconSm } from '@/components/ui/icon'
 import { navTabClasses } from '@/components/ui/Tabs'
 import { useReviewCount } from '@/features/review/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import type { ScopeTab } from './tabs'
-import { tabPath } from './tabs'
+import { splitTabs, tabPath } from './tabs'
 
 interface ScopeFrameProps {
   /** The project's mark, or nothing for "All projects". */
@@ -50,13 +58,28 @@ export function ScopeFrame({
   const { t } = useTranslation('projects')
   const workspace = useCurrentWorkspace()
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   const bar = useRef<HTMLElement>(null)
   const counted = tabs.includes('review')
   const reviewCount = useReviewCount(workspace.id, project?.id, counted).data
   // Whether the tab carries a count, not the count itself: filing an item does not scroll.
   const sorting = sourcesSorting > 0
+  const pathOf = (tab: ScopeTab) =>
+    tabPath(workspace.slug, tab, project?.slug, tabs.includes('home'))
+  // The workspace-wide tools are few enough to stay side by side.
+  const { shown, more } = project
+    ? splitTabs(tabs, {
+        waiting: Boolean(reviewCount),
+        current: tabs.find(
+          (tab) =>
+            tab !== 'home' &&
+            tab !== 'overview' &&
+            (pathname === pathOf(tab) || pathname.startsWith(`${pathOf(tab)}/`)),
+        ),
+      })
+    : { shown: tabs, more: [] }
 
-  // On a phone the eight tabs scroll sideways: the current one stays in view, also once
+  // On a phone the tabs scroll sideways: the current one stays in view, also once
   // the marks that arrive later (what waits for review, a source in trouble) widen the row.
   useEffect(() => {
     bar.current
@@ -91,11 +114,11 @@ export function ScopeFrame({
           aria-label={project ? t('tabs.projectLabel', { name: title }) : t('tabs.allLabel')}
           className="mt-4 flex max-w-200 gap-5 overflow-x-auto border-b border-border [scrollbar-width:none] max-sm:-mx-4 max-sm:scroll-px-4 max-sm:px-4 [&::-webkit-scrollbar]:hidden"
         >
-          {tabs.map((tab) => (
+          {shown.map((tab) => (
             <NavLink
               key={tab}
-              to={tabPath(workspace.slug, tab, project?.slug)}
-              end={tab === 'overview'}
+              to={pathOf(tab)}
+              end={tab === 'home' || tab === 'overview'}
               className={navTabClasses}
             >
               {t(`tabs.${tab}`)}
@@ -121,6 +144,21 @@ export function ScopeFrame({
               ) : null}
             </NavLink>
           ))}
+          {more.length > 0 ? (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger className={navTabClasses}>
+                {t('tabs.more')}
+                <ChevronDown aria-hidden className={iconSm} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-44">
+                {more.map((tab) => (
+                  <DropdownMenuItem key={tab} onSelect={() => void navigate(pathOf(tab))}>
+                    {t(`tabs.${tab}`)}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
         </nav>
       </div>
       <div className={cn('flex flex-col', fill ? 'min-h-0 flex-1' : 'flex-1')}>{children}</div>

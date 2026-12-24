@@ -34,6 +34,7 @@ import type { PageOut } from '@/features/pages/api'
 import { DuplicateItems } from '@/features/pages/DuplicateItems'
 import { IconPicker } from '@/features/pages/IconPicker'
 import { PageDisplayMenu } from '@/features/pages/page/PageDisplayMenu'
+import { ProjectHomeItem } from '@/features/pages/page/ProjectHomeItem'
 import { PageSections } from '@/features/pages/page/PageSections'
 import { PageSummary } from '@/features/pages/page/PageSummary'
 import { LevelControl } from '@/features/pages/page/LevelControl'
@@ -587,6 +588,7 @@ function DatabaseView({
                   {canEdit ? (
                     <>
                       <DropdownMenuSeparator />
+                      <ProjectHomeItem project={project} page={page} />
                       <DuplicateItems
                         page={page}
                         onDuplicate={(all) => pageActions.duplicatePage(page, all)}

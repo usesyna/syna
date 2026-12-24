@@ -36,7 +36,7 @@ import { formatBytes, formatDate } from '@/lib/format'
 import { settingsPaths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { SettingsPage } from '../SettingsPage'
-import { RETENTION_DAYS, useMoveToTrash, useTrashSummary } from './api'
+import { RETENTION_DAYS, useArchiveProject, useMoveToTrash, useTrashSummary } from './api'
 import type { TrashKind, TrashSummary } from './api'
 
 const summaryKeys = [
@@ -251,13 +251,14 @@ function SummaryState({ query }: { query: ReturnType<typeof useTrashSummary> }) 
   return <TrashCounts summary={query.data} />
 }
 
-export function ProjectTrashMenu({ project }: { project: Project }) {
+export function ProjectMenu({ project, canDelete }: { project: Project; canDelete: boolean }) {
   const { t } = useTranslation('settings')
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const openingDialog = useRef(false)
   const workspace = useCurrentWorkspace()
+  const archive = useArchiveProject(workspace.id, project)
   return (
     <>
       <DropdownMenu modal={false}>
@@ -281,15 +282,26 @@ export function ProjectTrashMenu({ project }: { project: Project }) {
           >
             {t('trash.projectSettings')}
           </DropdownMenuItem>
-          <DropdownMenuItem
-            icon={<Trash2 aria-hidden />}
-            onSelect={() => {
-              openingDialog.current = true
-              setOpen(true)
-            }}
-          >
-            {t('trash.deleteProject')}
-          </DropdownMenuItem>
+          {project.is_default ? null : (
+            <DropdownMenuItem
+              icon={<Archive aria-hidden />}
+              disabled={archive.isPending}
+              onSelect={() => archive.mutate(!project.archived)}
+            >
+              {t(project.archived ? 'archive.undo' : 'archive.do')}
+            </DropdownMenuItem>
+          )}
+          {canDelete ? (
+            <DropdownMenuItem
+              icon={<Trash2 aria-hidden />}
+              onSelect={() => {
+                openingDialog.current = true
+                setOpen(true)
+              }}
+            >
+              {t('trash.deleteProject')}
+            </DropdownMenuItem>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       {open ? (

@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { CircleCheck, Pencil, Plus, TriangleAlert } from 'lucide-react'
+import { Archive, CircleCheck, Pencil, Plus, TriangleAlert } from 'lucide-react'
 import { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
@@ -26,8 +26,9 @@ const filterOptions = [
   ['review', CircleCheck],
   ['attention', TriangleAlert],
   ['writable', Pencil],
+  ['archived', Archive],
 ] as const
-const noFilters = { review: false, attention: false, writable: false }
+const noFilters = { review: false, attention: false, writable: false, archived: false }
 
 export function AllProjectsPage() {
   const workspace = useCurrentWorkspace()

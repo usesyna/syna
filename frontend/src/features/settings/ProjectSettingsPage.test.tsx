@@ -569,10 +569,9 @@ describe('personal project settings', () => {
     const user = userEvent.setup()
     const { updates } = renderProject('/w/personal/p/notes')
     const header = within(await screen.findByRole('banner'))
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
-      'href',
-      '/settings/w/personal/p/notes',
-    )
+    await user.click(screen.getByRole('button', { name: 'More' }))
+    expect(screen.getByRole('menuitem', { name: 'Settings' })).toBeVisible()
+    await user.keyboard('{Escape}')
 
     await user.click(header.getByRole('button', { name: 'Rename project' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Rename project' }))

@@ -434,10 +434,31 @@
             ],
             "title": "Excerpt"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "anyOf": [
@@ -449,6 +470,18 @@
               }
             ],
             "title": "Title"
+          },
+          "updated_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By Id"
           },
           "writer": {
             "anyOf": [
@@ -466,6 +499,9 @@
           "title",
           "excerpt",
           "activity_at",
+          "kind",
+          "icon",
+          "updated_by_id",
           "writer"
         ],
         "title": "ActivityItem",
@@ -22532,6 +22568,12 @@
             ],
             "title": "Invited By Name"
           },
+          "open_projects": {
+            "default": 0,
+            "description": "How many other projects the role opens: those open to the whole workspace, or all of them for an admin.",
+            "title": "Open Projects",
+            "type": "integer"
+          },
           "projects": {
             "description": "Projects the invite adds the person to. Deleted ones are left out.",
             "items": {
@@ -22564,6 +22606,7 @@
           "email",
           "role",
           "projects",
+          "open_projects",
           "invited_by_name",
           "expires_at",
           "account_exists"
@@ -42517,7 +42560,7 @@
             "title": "Base Name"
           },
           "blockers": {
-            "description": "Why the caller cannot approve now: `not_open`, `not_admin`, `browser_session_required`, `unseen_files`.",
+            "description": "Why the caller cannot approve now: `not_open`, `not_admin`, `browser_session_required`.",
             "items": {
               "type": "string"
             },
@@ -99036,7 +99079,7 @@
     },
     "/api/v1/skill-versions/{version_id}/approve": {
       "post": {
-        "description": "Approve a proposal: clients receive it from their next sync.\n\nOnly an admin of the project, its authors included, at a browser (403\n``auth.session_required``), for the exact\n``content_hash`` shown (409 ``skill.content_changed``) and once every changed file\nis marked as seen (409 ``skill.unseen_files`` with ``params.paths``).",
+        "description": "Approve a proposal: clients receive it from their next sync.\n\nOnly an admin of the project, its authors included, at a browser (403\n``auth.session_required``), for the exact\n``content_hash`` shown (409 ``skill.content_changed``).",
         "operationId": "approve_skill_version",
         "parameters": [
           {
@@ -99497,7 +99540,7 @@
     },
     "/api/v1/skill-versions/{version_id}/seen": {
       "put": {
-        "description": "Mark a changed file as seen, for the content it has now (``sha256``) and the content\nit is compared with (``old_sha256``), or unmark it. A later revision that changes the file\nvoids the mark. At a browser only (403 ``auth.session_required``): a mark counts toward\nan approval.",
+        "description": "Mark a changed file as seen, for the content it has now (``sha256``) and the content\nit is compared with (``old_sha256``), or unmark it. A later revision that changes the file\nvoids the mark. At a browser only (403 ``auth.session_required``). It keeps\ntrack of what was read: an approval does not need it.",
         "operationId": "mark_skill_file_seen",
         "parameters": [
           {

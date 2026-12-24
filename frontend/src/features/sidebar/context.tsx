@@ -156,11 +156,15 @@ export function SidebarArrangementProvider({
     reset: resetLayout,
   } = useSidebarLayout(customisable ? (mixedProjects ? 'all' : workspace.id) : undefined)
   const projectsQuery = useProjects(workspace.id)
-  const availableProjects = mixedProjects
+  const readableProjects = mixedProjects
     ? mixedProjects.items
     : projectsQuery.isSuccess
       ? projectsQuery.data
       : undefined
+  const availableProjects = useMemo(
+    () => readableProjects?.filter((project) => !project.archived),
+    [readableProjects],
+  )
   const hasConversations = !mixedProjects && sections.includes('conversations')
   const [message, setMessage] = useState('')
 

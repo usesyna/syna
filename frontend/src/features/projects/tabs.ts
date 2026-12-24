@@ -5,6 +5,7 @@ import { paths } from '@/lib/paths'
 
 /** The tabs of a project's page and of "All projects", in the order they are shown. */
 export type ScopeTab =
+  | 'home'
   | 'overview'
   | 'review'
   | 'memories'
@@ -73,9 +74,29 @@ export function workspaceTabs(
   ]
 }
 
-/** Where a tab lives: under the project, or at the workspace-wide address of the tool. */
-export function tabPath(workspace: string, tab: ScopeTab, project?: string): string {
+const mainTabs: ScopeTab[] = ['home', 'overview', 'files', 'automations', 'sources']
+
+/**
+ * The tabs of a project in view, and those under "More": the inbox comes forward while
+ * something waits in it, and the open tool is always in view.
+ */
+export function splitTabs(
+  tabs: ScopeTab[],
+  { waiting, current }: { waiting: boolean; current?: ScopeTab },
+): { shown: ScopeTab[]; more: ScopeTab[] } {
+  const inView = (tab: ScopeTab) =>
+    mainTabs.includes(tab) || tab === current || (tab === 'review' && waiting)
+  return { shown: tabs.filter(inView), more: tabs.filter((tab) => !inView(tab)) }
+}
+
+/**
+ * Where a tab lives: under the project, or at the workspace-wide address of the tool. The
+ * overview of a project that opens on a page of its own (`home`) has its own address.
+ */
+export function tabPath(workspace: string, tab: ScopeTab, project?: string, home = false): string {
   if (project) {
+    if (tab === 'home') return paths.project(workspace, project)
+    if (tab === 'overview' && home) return paths.projectOverview(workspace, project)
     if (tab === 'settings') return paths.projectSettings(workspace, project)
     return tab === 'overview'
       ? paths.project(workspace, project)

@@ -40,6 +40,12 @@ export default {
           index: true,
           lazy: async () => ({ Component: (await import('./ProjectHomePage')).ProjectHomePage }),
         },
+        {
+          path: 'overview',
+          lazy: async () => ({
+            Component: (await import('./ProjectHomePage')).ProjectOverviewPage,
+          }),
+        },
         ...tools.flatMap((tool) => tool.project),
         ...skillsTool.project,
         {

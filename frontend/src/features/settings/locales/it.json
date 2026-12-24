@@ -883,5 +883,13 @@
       "changed": "modificata {{when}}",
       "open": "Apri la guida di {{name}} in {{workspace}}"
     }
+  },
+  "archive": {
+    "do": "Archivia progetto",
+    "undo": "Togli dall’archivio",
+    "done": "«{{name}}» è archiviato",
+    "doneHelp": "Non è più nella barra laterale e negli elenchi. Lo ritrovi in Tutti i progetti, sotto Archiviati, e nella ricerca.",
+    "undone": "«{{name}}» è di nuovo tra i progetti",
+    "failed": "Impossibile modificare il progetto"
   }
 }

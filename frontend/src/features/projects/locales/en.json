@@ -86,11 +86,12 @@
     "queue": "Facts reviewed first",
     "reviewLabel": "Extracted facts",
     "levelLabel": "New content starts at",
-    "emptyTitle": "No pages yet",
-    "emptyBody": "The pages and databases of this project will be listed here, together with the sources that feed it.",
-    "source": "Connect a source",
-    "ask": "Ask Syna",
-    "askAbout": "Ask about this project"
+    "emptyTitle": "Nothing here yet",
+    "emptyBody": "The pages, databases and whiteboards of this project will be here.",
+    "askAbout": "Ask about this project",
+    "latest": "Latest changes",
+    "contents": "Everything here",
+    "archived": "Archived"
   },
   "activity": {
     "period": "Last 7 days",
@@ -126,7 +127,9 @@
     "reviewWaiting_other": "{{count}} waiting",
     "sourcesAttention": "A source needs attention",
     "sourcesSorting_one": "{{count}} to sort",
-    "sourcesSorting_other": "{{count}} to sort"
+    "sourcesSorting_other": "{{count}} to sort",
+    "home": "Home",
+    "more": "More"
   },
   "all": {
     "title": "All projects",
@@ -151,7 +154,8 @@
     "filters": {
       "review": "With items to review",
       "attention": "Sources needing attention",
-      "writable": "Where I can write"
+      "writable": "Where I can write",
+      "archived": "Archived"
     },
     "workspaceFilter": "Filter by workspace",
     "allSpaces": "All workspaces",
@@ -228,5 +232,30 @@
       "instance": "Template “{{name}}” offered to every workspace, as structure only",
       "workspace": "Template “{{name}}” kept in this workspace"
     }
+  },
+  "new": {
+    "button": "New",
+    "page": "Page",
+    "database": "Database",
+    "whiteboard": "Whiteboard",
+    "template": "Page from a template",
+    "import": "Import…"
+  },
+  "start": {
+    "title": "How do you want to start?",
+    "blank": "Blank page",
+    "blankHelp": "Write from scratch.",
+    "template": "From a template",
+    "templateHelp": "Notes, plans, meetings and the ones you saved.",
+    "import": "Import",
+    "importHelp": "Bring what you have in Notion or Obsidian."
+  },
+  "homePage": {
+    "choose": "Use as the project’s home",
+    "remove": "Stop using as the project’s home",
+    "chosen": "“{{name}}” now opens on this page",
+    "chosenHelp": "Whoever cannot read it still sees the overview.",
+    "removed": "“{{name}}” opens on its overview again",
+    "failed": "The home of the project could not be changed"
   }
 }

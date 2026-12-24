@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Role } from '@/api/hooks'
-import { projectTabs, tabPath, workspaceTabs } from './tabs'
+import { projectTabs, splitTabs, tabPath, workspaceTabs } from './tabs'
 
 const company = (role: Role) => ({ kind: 'company' as const, role })
 const project = (role: Role) => ({ role })
@@ -54,6 +54,23 @@ describe('projectTabs', () => {
   })
 })
 
+describe('splitTabs', () => {
+  const all = projectTabs(project('admin'), true, true, true)
+
+  it('keeps four tabs in view and the rest under "More"', () => {
+    const { shown, more } = splitTabs(all, { waiting: false })
+    expect(shown).toEqual(['overview', 'files', 'automations', 'sources'])
+    expect(more).toEqual(['review', 'memories', 'skills', 'health', 'graph', 'site', 'settings'])
+  })
+
+  it('brings the inbox forward while something waits, and the open tool always', () => {
+    expect(splitTabs(all, { waiting: true }).shown).toContain('review')
+    const open = splitTabs(all, { waiting: false, current: 'graph' })
+    expect(open.shown).toContain('graph')
+    expect(open.more).not.toContain('graph')
+  })
+})
+
 describe('workspaceTabs', () => {
   it('never has settings: those are the workspace settings', () => {
     expect(workspaceTabs(company('owner'), [project('owner')])).toEqual([
@@ -93,6 +110,11 @@ describe('tabPath', () => {
     expect(tabPath('acme', 'review', 'launch')).toBe('/w/acme/p/launch/review')
     expect(tabPath('acme', 'files', 'launch')).toBe('/w/acme/p/launch/files')
     expect(tabPath('acme', 'settings', 'launch')).toBe('/settings/w/acme/p/launch')
+  })
+
+  it('gives the overview its own address when the project opens on a page', () => {
+    expect(tabPath('acme', 'home', 'launch', true)).toBe('/w/acme/p/launch')
+    expect(tabPath('acme', 'overview', 'launch', true)).toBe('/w/acme/p/launch/overview')
   })
 
   it('keeps the workspace-wide tools at their addresses', () => {

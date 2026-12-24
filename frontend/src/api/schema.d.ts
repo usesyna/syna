@@ -9768,8 +9768,7 @@ export interface paths {
      *
      *     Only an admin of the project, its authors included, at a browser (403
      *     ``auth.session_required``), for the exact
-     *     ``content_hash`` shown (409 ``skill.content_changed``) and once every changed file
-     *     is marked as seen (409 ``skill.unseen_files`` with ``params.paths``).
+     *     ``content_hash`` shown (409 ``skill.content_changed``).
      */
     post: operations['approve_skill_version']
     delete?: never
@@ -9870,8 +9869,8 @@ export interface paths {
      * Mark Skill File Seen
      * @description Mark a changed file as seen, for the content it has now (``sha256``) and the content
      *     it is compared with (``old_sha256``), or unmark it. A later revision that changes the file
-     *     voids the mark. At a browser only (403 ``auth.session_required``): a mark counts toward
-     *     an approval.
+     *     voids the mark. At a browser only (403 ``auth.session_required``). It keeps
+     *     track of what was read: an approval does not need it.
      */
     put: operations['mark_skill_file_seen']
     post?: never
@@ -12503,13 +12502,18 @@ export interface components {
       activity_at: string
       /** Excerpt */
       excerpt: string | null
+      /** Icon */
+      icon: string | null
       /**
        * Id
        * Format: uuid
        */
       id: string
+      kind: components['schemas']['PageKind'] | null
       /** Title */
       title: string | null
+      /** Updated By Id */
+      updated_by_id: string | null
       writer: components['schemas']['ActivityWriter'] | null
     }
     /** ActivityItems */
@@ -21491,6 +21495,12 @@ export interface components {
       /** Invited By Name */
       invited_by_name: string | null
       /**
+       * Open Projects
+       * @description How many other projects the role opens: those open to the whole workspace, or all of them for an admin.
+       * @default 0
+       */
+      open_projects: number
+      /**
        * Projects
        * @description Projects the invite adds the person to. Deleted ones are left out.
        */
@@ -29911,7 +29921,7 @@ export interface components {
       base_name: string | null
       /**
        * Blockers
-       * @description Why the caller cannot approve now: `not_open`, `not_admin`, `browser_session_required`, `unseen_files`.
+       * @description Why the caller cannot approve now: `not_open`, `not_admin`, `browser_session_required`.
        */
       blockers: string[]
       /** Can Approve */

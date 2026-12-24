@@ -1,4 +1,4 @@
-import { Lock, MessageCircle, ShieldCheck } from 'lucide-react'
+import { Archive, Lock, MessageCircle, ShieldCheck } from 'lucide-react'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Outlet, useMatch, useParams } from 'react-router'
@@ -12,16 +12,18 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { ProjectIcon } from './ProjectIcon'
 import { ProjectRename } from './ProjectRename'
 import { rememberRecentProject } from '@/features/settings/shell/memory'
-import { ProjectTrashMenu } from '@/features/settings/trash/DeleteTenancy'
+import { ProjectMenu } from '@/features/settings/trash/DeleteTenancy'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useSourcesTab } from '@/features/sources/scope'
 import { paths } from '@/lib/paths'
 import { ProjectRefusal, ProjectScopeContext, useRefusal } from './scope'
 import { ScopeFrame } from './ScopeFrame'
+import { NewInProject } from './NewInProject'
+import { useProjectHome } from './home'
 import { projectTabs } from './tabs'
 import { useProjectSite } from '@/features/sites/api'
-import { canEdit } from '@/features/pages/roles'
+import { canEdit, canEditIn } from '@/features/pages/roles'
 
 /** `p/:project`: the project's header and tabs, above its overview or one of its tools. */
 export function ProjectLayout() {
@@ -35,6 +37,7 @@ export function ProjectLayout() {
   const project = projects.data?.find((item) => item.slug === slug)
   const sources = useSourcesTab(workspace, project)
   const site = useProjectSite(canEdit(project?.role) ? project?.id : undefined)
+  const home = useProjectHome(project?.id)
   // A tool's read refused: the project is not found until it is read again.
   const { refused, refuse } = useRefusal(projects)
   // Settings lists the projects used last first.
@@ -50,6 +53,12 @@ export function ProjectLayout() {
   const level = levels.data?.find((item) => item.rank === project.default_level_rank)
   // Only what differs from a project's defaults: private, facts held for review, the level.
   const notes = [
+    project.archived ? (
+      <span key="archived" className="inline-flex items-center gap-1">
+        <Archive aria-hidden className={iconSm} />
+        {t('home.archived')}
+      </span>
+    ) : null,
     !isPersonal && project.visibility === 'private' ? (
       <span key="private" className="inline-flex items-center gap-1">
         <Lock aria-hidden className={iconSm} />
@@ -94,17 +103,25 @@ export function ProjectLayout() {
           isAdminRole(project.role) ? (
             <div key={project.id} className="flex items-center gap-1">
               <ProjectRename project={project} />
-              {workspace.role === 'owner' && <ProjectTrashMenu project={project} />}
+              <ProjectMenu project={project} canDelete={workspace.role === 'owner'} />
             </div>
           ) : undefined
         }
         meta={meta}
-        tabs={projectTabs(
-          project,
-          sources.shown,
-          !!(site.data?.can_publish || site.data?.settings),
-          !isPersonal,
-        )}
+        actions={
+          canEditIn(project) ? (
+            <NewInProject key={project.id} workspace={workspace} project={project} />
+          ) : undefined
+        }
+        tabs={[
+          ...(home.data ? (['home'] as const) : []),
+          ...projectTabs(
+            project,
+            sources.shown,
+            !!(site.data?.can_publish || site.data?.settings),
+            !isPersonal,
+          ),
+        ]}
         sourcesAttention={sources.failing}
         sourcesSorting={sources.sorting}
         project={project}

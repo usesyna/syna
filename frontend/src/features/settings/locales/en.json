@@ -883,5 +883,13 @@
       "changed": "changed {{when}}",
       "open": "Open the guide of {{name}} in {{workspace}}"
     }
+  },
+  "archive": {
+    "do": "Archive project",
+    "undo": "Take out of the archive",
+    "done": "“{{name}}” is archived",
+    "doneHelp": "It is out of the sidebar and the lists. You find it in All projects, under Archived, and in search.",
+    "undone": "“{{name}}” is back among the projects",
+    "failed": "The project could not be changed"
   }
 }

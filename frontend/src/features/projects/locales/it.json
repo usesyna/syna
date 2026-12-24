@@ -86,11 +86,12 @@
     "queue": "Fatti con revisione",
     "reviewLabel": "Fatti estratti",
     "levelLabel": "I nuovi contenuti partono da",
-    "emptyTitle": "Ancora nessuna pagina",
-    "emptyBody": "Qui troverai le pagine e i database di questo progetto, insieme alle fonti che lo alimentano.",
-    "source": "Collega una fonte",
-    "ask": "Chiedi a Syna",
-    "askAbout": "Chiedi su questo progetto"
+    "emptyTitle": "Ancora niente qui",
+    "emptyBody": "Qui troverai le pagine, i database e le lavagne di questo progetto.",
+    "askAbout": "Chiedi su questo progetto",
+    "latest": "Ultime modifiche",
+    "contents": "Tutto il progetto",
+    "archived": "Archiviato"
   },
   "activity": {
     "period": "Ultimi 7 giorni",
@@ -126,7 +127,9 @@
     "reviewWaiting_other": "{{count}} in attesa",
     "sourcesAttention": "Una fonte richiede attenzione",
     "sourcesSorting_one": "{{count}} da smistare",
-    "sourcesSorting_other": "{{count}} da smistare"
+    "sourcesSorting_other": "{{count}} da smistare",
+    "home": "Home",
+    "more": "Altro"
   },
   "all": {
     "title": "Tutti i progetti",
@@ -151,7 +154,8 @@
     "filters": {
       "review": "Con cose da rivedere",
       "attention": "Fonti da sistemare",
-      "writable": "Dove posso scrivere"
+      "writable": "Dove posso scrivere",
+      "archived": "Archiviati"
     },
     "workspaceFilter": "Filtra per spazio",
     "allSpaces": "Tutti gli spazi",
@@ -228,5 +232,30 @@
       "instance": "Modello «{{name}}» offerto a tutti gli spazi, solo come struttura",
       "workspace": "Modello «{{name}}» tenuto in questo spazio"
     }
+  },
+  "new": {
+    "button": "Nuovo",
+    "page": "Pagina",
+    "database": "Database",
+    "whiteboard": "Lavagna",
+    "template": "Pagina da un modello",
+    "import": "Importa…"
+  },
+  "start": {
+    "title": "Da dove vuoi cominciare?",
+    "blank": "Pagina vuota",
+    "blankHelp": "Scrivi da zero.",
+    "template": "Parti da un modello",
+    "templateHelp": "Appunti, piani, riunioni e quelli che hai salvato.",
+    "import": "Importa",
+    "importHelp": "Porta qui quello che hai in Notion o Obsidian."
+  },
+  "homePage": {
+    "choose": "Usa come home del progetto",
+    "remove": "Non usare più come home del progetto",
+    "chosen": "«{{name}}» ora si apre su questa pagina",
+    "chosenHelp": "Chi non può leggerla vede la panoramica.",
+    "removed": "«{{name}}» si apre di nuovo sulla panoramica",
+    "failed": "Impossibile cambiare la home del progetto"
   }
 }
