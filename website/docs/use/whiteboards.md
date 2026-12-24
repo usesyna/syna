@@ -9,7 +9,7 @@ A whiteboard is a canvas for diagrams, flows and sketches, drawn together in rea
 
 A whiteboard belongs to a project and sits in its tree, in one of two places:
 
-- at the top level of the project: **New whiteboard** on the project's **Overview** tab, or in the palette;
+- at the top level of the project: **New**, then **Whiteboard**, beside the project's name, or in the palette;
 - under a page, as a leaf of the tree: the "…" of the page in the sidebar, **New whiteboard inside**, or **Whiteboard** in the `/` menu of the page, which also shows the new board in the page.
 
 A board never has pages or boards under it. To move it, use **Move to…** in its "…" menu in the sidebar and pick a page or the top level of a project; it goes last under that page, and its images come along.

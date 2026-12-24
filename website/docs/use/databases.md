@@ -5,7 +5,7 @@ description: Keep structured information in a table of rows with typed propertie
 
 A database is a page that holds rows: customers, incidents, a release plan, the people on a project. Each row has values for the database's properties, and each row is also a page with its own body, so a row about Harbourline can hold the meeting notes about Harbourline.
 
-A database sits in the page tree like any page, or inside a page (see [A database inside a page](#a-database-inside-a-page)). It can also be filled by a connected source (see [Databases that follow a source](#databases-that-follow-a-source)). It has a confidentiality level, a place in the trash, and a mirror in the memory, so search and Ask Syna find its rows. Create one with **New database** on a project's **Overview** tab, or with **Database – inline** in the `/` menu of a page.
+A database sits in the page tree like any page, or inside a page (see [A database inside a page](#a-database-inside-a-page)). It can also be filled by a connected source (see [Databases that follow a source](#databases-that-follow-a-source)). It has a confidentiality level, a place in the trash, and a mirror in the memory, so search and Ask Syna find its rows. Create one with **New**, then **Database**, beside a project's name, or with **Database – inline** in the `/` menu of a page.
 
 ## Who sees which rows
 

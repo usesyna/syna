@@ -38,7 +38,9 @@ When the draft is ready, someone with the editor role chooses **Propose for revi
 
 An admin of the project reads the proposal in the **Review** tab, file by file, as a diff against the published version. Images show before and after. The reviewer can comment on a line or a whole file. For each script, Syna adds a hint read from its text: whether it seems to touch files, open network connections or run other programs. It is a hint, not a guarantee.
 
-To approve, the reviewer marks every changed file as read, then chooses **Approve and publish**. Approving needs a signed-in browser, not an access token, and applies to the exact content shown: if the proposal changed meanwhile, the approval is refused. The reviewer can also ask for changes, which sends the proposal back to its authors as a draft with a note.
+To approve, the reviewer chooses **Approve and publish**: the whole version at once, whatever the number of files. Ticking **Read** on a file only helps to keep track of a long review. Approving needs a signed-in browser, not an access token, and applies to the exact content shown: if the proposal changed meanwhile, the approval is refused. The reviewer can also ask for changes, which sends the proposal back to its authors as a draft with a note.
+
+When several skills wait, an admin approves them from the list with **Approve together**: a dialog shows each one with its files and scripts, with a link to read it, and leaves out the ones you untick. Scripts run on the computers of the people who use a skill, so open the ones you do not know.
 
 In the review, **J** and **K** move between the files and **V** marks the open one as read. **Alt+A** approves and **Alt+R** asks for changes (**Option** on a Mac). A letter alone never decides.
 

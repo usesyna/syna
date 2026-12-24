@@ -14,7 +14,11 @@ Under a project in the sidebar you find its tree: pages, databases and whiteboar
 | Row | One row of a database. It has a body like a page. |
 | Whiteboard | A canvas, at the top of the project or under a page, as a leaf of the tree. See [Whiteboards](whiteboards.md). |
 
-The project's **Overview** tab lists its pages and whiteboards too, with **New page**, **New database** and **Trash**.
+The project's **Overview** tab shows what changed in the last seven days, with who changed it, and then everything at the top of the project in one list. **New**, beside the project's name, starts anything: a page, a database, a whiteboard, a page from a template, a private page, an HTML page or an import.
+
+### A page as the home of a project
+
+An admin of the project can make it open on a page or a database instead of the overview: open it and choose **Use as the project's home** in its **…** menu. The page then has a tab of its own, **Home**, and **Overview** stays next to it. People who cannot read that page still open the project on the overview and are not told about it. Choose **Stop using as the project's home** to go back.
 
 ## Who can read and edit a page
 
@@ -38,7 +42,11 @@ You can move a page with everything under it to another place in the same projec
 
 **New page from template** opens a gallery with the templates that come with Syna, those shared in the workspace and **Yours**. Choose one, look at its preview and pick where to create the page.
 
-To make one, open the menu of a page and choose **Save as template**. Keep the text and the structure, or only the headings and blocks, and decide who finds it: only you, or the workspace members who can read the original page. Checklist items start unticked; mentions of people, embedded content and attachments are left out. A template you saved creates pages in the project it comes from, at its level or higher.
+To make one, open the menu of a page and choose **Save as template**. Keep the text and the structure, or only the headings and blocks, and decide who finds it: only you, or the workspace members who can read the original page. Checklist items start unticked; mentions of people, embedded content and attachments are left out.
+
+A saved template can be used in every project of the workspace where you can write, at its level or higher. What belongs to its own project, such as mentions of other pages and citations, is left out there. Some templates stay in the project they come from: those of a private project, of a page with its own readers, and of a page that holds an answer from Ask Syna or restricted content.
+
+To rename or delete a template, choose it in the gallery and open its **…** menu. The person who saved it and the admins of its project can do it. Deleting it leaves the pages made from it as they are.
 
 Databases have [row templates](databases.md#row-templates), and a whole project can be [saved as a template](../admin/projects-and-levels.md#project-templates) too.
 

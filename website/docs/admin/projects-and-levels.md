@@ -21,13 +21,20 @@ Owners and admins open **Projects**, **All projects** in the sidebar (or the **+
 | `default_level_rank` | Required. The rank of an existing level, within your own clearance. |
 | `fact_review_mode` | `auto` (the default) or `queue`. See [review of extracted facts](#review-of-extracted-facts). |
 
-`GET /api/v1/workspaces/{workspace_id}/projects` lists the projects the caller can reach. `GET /api/v1/projects/{project_id}` reads one. Syna has no route to delete a project.
+`GET /api/v1/workspaces/{workspace_id}/projects` lists the projects the caller can reach. `GET /api/v1/projects/{project_id}` reads one.
 
 The default level is what new content in the project gets when the author does not pick one, and the level a connection takes when you do not choose. A person whose clearance is below the default level must choose a level within their clearance.
 
 ### Project settings
 
 Each project's settings are the **Settings** tab of its page, for the people who manage it: the admins of the project and the workspace's owners and admins. There you change its name, **Who can see it**, its default level, the review of extracted facts, how its pages open (including where [the pages of database rows show their properties](../use/databases.md#where-the-properties-show)) and its **Members**, save it as a template, and export it (see [Exports](../use/exports.md)). The old address `/settings/projects/<project>` leads there.
+
+### Archive or delete a project
+
+Both are in the **…** menu beside the project's name.
+
+- **Archive project**, for the admins of the project, puts it away: it leaves the sidebar and the lists, and is found under **Archived** in **All projects** and in search. Everything in it stays readable and works as before. **Take out of the archive** brings it back. The default project cannot be archived, since new captures land there. Through the API: `PATCH /api/v1/projects/{project_id}` with `archived`.
+- **Delete project…**, for the owners of the workspace, moves it to the trash with everything in it. It can be restored from **Settings**, **In the trash**, for 30 days, then it is gone for good.
 
 ### Project templates
 
