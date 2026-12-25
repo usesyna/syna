@@ -13852,6 +13852,12 @@ export interface components {
       /** Project Ids */
       project_ids?: string[]
       /**
+       * Shape
+       * @description How the answer is laid out. `auto`: each refresh picks the shape that serves the instruction. The others fix one; an answer that does not fill it is shown as a list.
+       * @enum {string}
+       */
+      shape?: 'auto' | 'list' | 'headings' | 'callouts' | 'table' | 'todos' | 'columns' | 'numbers'
+      /**
        * Trigger
        * @description A schedule, `memory_item` (when sources change) or `manual`.
        */
@@ -13894,6 +13900,13 @@ export interface components {
        * Format: uuid
        */
       rule_id: string
+      /**
+       * Shape
+       * @description The shape its rule asks for; null for a digest, which is always a list.
+       */
+      shape:
+        | ('auto' | 'list' | 'headings' | 'callouts' | 'table' | 'todos' | 'columns' | 'numbers')
+        | null
       /** Sources */
       sources: components['schemas']['AutomationBlockSource'][]
       /**
@@ -28108,6 +28121,12 @@ export interface components {
        */
       project_ids?: string[]
       /**
+       * Shape
+       * @description How the answer is laid out. `auto`: each refresh picks the shape that serves the instruction. The others fix one; an answer that does not fill it is shown as a list.
+       * @enum {string}
+       */
+      shape?: 'auto' | 'list' | 'headings' | 'callouts' | 'table' | 'todos' | 'columns' | 'numbers'
+      /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
@@ -28132,6 +28151,13 @@ export interface components {
        * @description Where to look; empty: every project the page allows.
        */
       project_ids: string[]
+      /**
+       * Shape
+       * @description How the answer is laid out. `auto`: each refresh picks the shape that serves the instruction. The others fix one; an answer that does not fill it is shown as a list.
+       * @default auto
+       * @enum {string}
+       */
+      shape: 'auto' | 'list' | 'headings' | 'callouts' | 'table' | 'todos' | 'columns' | 'numbers'
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}

@@ -44,18 +44,8 @@ WriteOutcome = Literal["written", "unchanged", "recovered", "missing", "gone", "
 # --- Content ----------------------------------------------------------------
 
 
-def _container(content: Json) -> Json:
+def container(content: Json) -> Json:
     return {"type": CONTAINER, "attrs": {"id": str(uuid.uuid4())}, "content": [content]}
-
-
-def merge_repeated_statements(
-    statements: list[tuple[str, list[uuid.UUID]]],
-) -> list[tuple[str, list[uuid.UUID]]]:
-    """Keep one copy of each statement and its distinct citations in their original order."""
-    by_text: dict[str, dict[uuid.UUID, None]] = {}
-    for text, sources in statements:
-        by_text.setdefault(text, {}).update(dict.fromkeys(sources))
-    return [(text, list(sources)) for text, sources in by_text.items()]
 
 
 def statement_blocks(statements: list[tuple[str, list[uuid.UUID]]]) -> list[Json]:
@@ -67,19 +57,25 @@ def statement_blocks(statements: list[tuple[str, list[uuid.UUID]]]) -> list[Json
             {"type": document.MEMORY_CITATION, "attrs": {"itemId": str(source)}}
             for source in sources
         ]
-        blocks.append(_container({"type": "bulletListItem", "attrs": _plain(), "content": inline}))
+        blocks.append(
+            container({"type": "bulletListItem", "attrs": plain_attrs(), "content": inline})
+        )
     return blocks
 
 
 def message_blocks(text: str) -> list[Json]:
     return [
-        _container(
-            {"type": "paragraph", "attrs": _plain(), "content": [{"type": "text", "text": text}]}
+        container(
+            {
+                "type": "paragraph",
+                "attrs": plain_attrs(),
+                "content": [{"type": "text", "text": text}],
+            }
         )
     ]
 
 
-def _plain() -> Json:
+def plain_attrs() -> Json:
     return {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
 
 

@@ -39,6 +39,7 @@ from syna.automations import (
     envelope,
     living,
     publications,
+    shapes,
     webhooks,
 )
 from syna.automations.models import (
@@ -1588,7 +1589,10 @@ async def create_living_block(
     ):
         raise _invalid("block_not_found", "The block to place this one after is not in the page")
     action = RuleLivingBlockAction(
-        page_id=page.id, instruction=payload.instruction, project_ids=payload.project_ids
+        page_id=page.id,
+        instruction=payload.instruction,
+        project_ids=payload.project_ids,
+        shape=payload.shape,
     )
     definition = _definition(
         payload.trigger.model_dump(), RuleConditions().model_dump(), action.model_dump()
@@ -1682,6 +1686,12 @@ async def list_living_blocks(
                 name=rule.name,
                 instruction=rule.action.get("instruction"),
                 action=rule.action["type"],
+                shape=(
+                    # A block from before shapes existed leaves the choice to its refresh.
+                    rule.action.get("shape", shapes.AUTO)
+                    if rule.action["type"] == "living_block"
+                    else None
+                ),
                 state=state_of(rule, ready),
                 content_state="pending" if rule.id in hidden else states.get(rule.id, "pending"),
                 generated_at=binding.generated_at

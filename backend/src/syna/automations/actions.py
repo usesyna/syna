@@ -29,7 +29,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, llm, permissions
-from syna.automations import envelope, living
+from syna.automations import envelope, living, shapes
 from syna.automations.models import (
     AutomationModelUsage,
     AutomationOutboundWrite,
@@ -451,6 +451,36 @@ def parse_statements(
             continue
         statements.append((text, cited))
     return statements[:limit]
+
+
+def parse_answer(
+    ctx: RunContext,
+    data: dict[str, Any] | None,
+    items: dict[uuid.UUID, MemoryItem],
+    action: RuleLivingBlockAction,
+) -> shapes.Answer:
+    """What a block says: the statements that cite only ``items``, each once, in the shape of
+    the rule or the one the model chose (``syna.automations.shapes``)."""
+    raw = data.get("statements") if data else None
+    if data is None or not isinstance(raw, list):
+        ctx.skip("rejected_output")
+        return shapes.Answer([])
+    ids = {str(source): source for source in items}
+    shape = shapes.chosen(action.shape, data)
+    statements = []
+    for entry in raw:
+        cited = _cited(entry.get("source_ids"), ids) if isinstance(entry, dict) else None
+        text = _line(entry.get("text"), MAX_STATEMENT_CHARS) if cited else None
+        statement = shapes.read(shape, entry, text, cited) if cited else None
+        if statement is None:
+            ctx.skip("rejected_output")
+            continue
+        statements.append(statement)
+    merged = [
+        replace(statement, sources=_distinct_statement_sources(statement.sources, items))
+        for statement in shapes.merge_repeated(statements[: action.max_statements])
+    ]
+    return shapes.arrange(shape, data, merged)
 
 
 def _citation_url(url: str) -> tuple[str, ...] | None:
@@ -1329,7 +1359,7 @@ async def _record_write(
     ctx: RunContext,
     binding: AutomationPageBlock | None,
     page: Page,
-    statements: list[tuple[str, list[uuid.UUID]]],
+    answer: shapes.Answer,
     empty_message: str,
     inputs: list[uuid.UUID],
     provenance,
@@ -1374,12 +1404,10 @@ async def _record_write(
         Place(page.workspace_id, *chosen_for),
     ):
         raise SourcesChanged()
-    status = "ready" if statements else "empty"
-    blocks = (
-        living.statement_blocks(statements) if statements else living.message_blocks(empty_message)
-    )
-    sources = list(dict.fromkeys(source for _, cited in statements for source in cited))
-    digest = living.content_hash(statements, status)
+    status = answer.status
+    blocks = answer.blocks() if answer.statements else living.message_blocks(empty_message)
+    sources = answer.sources
+    digest = answer.digest()
 
     async def record(session, version):
         if binding is None:
@@ -1454,11 +1482,10 @@ class BlockRemoved(Exception):
 def _preview_write(
     ctx: RunContext,
     binding: AutomationPageBlock | None,
-    statements: list[tuple[str, list[uuid.UUID]]],
+    answer: shapes.Answer,
 ) -> None:
     """A dry run of a block: it would be written, unless it already holds just this."""
-    status = "ready" if statements else "empty"
-    if binding is not None and binding.content_hash == living.content_hash(statements, status):
+    if binding is not None and binding.content_hash == answer.digest():
         ctx.skip("unchanged")
     else:
         ctx.written += 1
@@ -1614,15 +1641,21 @@ async def living_block(ctx: RunContext) -> None:
         if passage.item_id in texts:
             inputs.extend(passage.input_ids)
     ctx.read += len(sources)
-    statements: list[tuple[str, list[uuid.UUID]]] = []
+    answer = shapes.Answer([])
     if sources and binding is not None and not ctx.dry_run:
         await _record_pending(ctx, binding, inputs, provenance)
     if sources:
         task = (
             "Answer the instruction below for the readers of a page, using only the sources. "
-            f"Write at most {action.max_statements} short, plain statements; each one cites in "
-            "source_ids the distinct ids of the sources that support it. When the sources do "
-            "not answer, return no statements.\n\n"
+            f"Write at most {action.max_statements} statements, the most useful first; each one "
+            "cites in source_ids the distinct ids of the sources that support it. When the "
+            "sources do not answer, return no statements.\n\n"
+            "Each statement is one sentence of at most 20 words, in the language of the "
+            "instruction and without Markdown, that tells the reader one thing to know or to "
+            "act on: who, what, by when, how much. Prefer names, dates and figures to general "
+            "remarks. Say each thing once: do not repeat the instruction, a heading or another "
+            "statement, and add no introduction, no conclusion and no comment on the sources."
+            f"\n\n{shapes.task(action.shape)}\n\n"
             f"Current date and time: {now:%Y-%m-%d %H:%M %z} ({now:%A}, {zone.key}). "
             "Use this time to interpret relative dates in the instruction. For the next or "
             "upcoming event, prefer the earliest future event supported by the sources.\n\n"
@@ -1633,21 +1666,16 @@ async def living_block(ctx: RunContext) -> None:
             feature="automation.living_block",
             task=task,
             sources=sources,
-            schema=STATEMENTS_SCHEMA,
+            schema=shapes.schema(action.shape),
             scope=scope,
         )
-        statements = [
-            (text, _distinct_statement_sources(cited, items))
-            for text, cited in living.merge_repeated_statements(
-                parse_statements(ctx, data, list(texts), action.max_statements)
-            )
-        ]
-    ctx.preview["statements"] = statements
+        answer = parse_answer(ctx, data, {item_id: items[item_id] for item_id in texts}, action)
+    ctx.preview["statements"] = answer.pairs
     if ctx.dry_run:
-        _preview_write(ctx, binding, statements)
+        _preview_write(ctx, binding, answer)
         return
     assert binding is not None
-    await _record_write(ctx, binding, page, statements, NOTHING_FOUND, inputs, provenance)
+    await _record_write(ctx, binding, page, answer, NOTHING_FOUND, inputs, provenance)
 
 
 async def _digest_targets(
@@ -2068,7 +2096,7 @@ async def digest(ctx: RunContext) -> None:
         )
         ctx.preview.setdefault("statements", []).extend(statements)
         if ctx.dry_run:
-            _preview_write(ctx, existing, statements)
+            _preview_write(ctx, existing, shapes.listed(statements))
             continue
         inputs = [item.id for item in changed]
         if drafted is not None:
@@ -2080,7 +2108,9 @@ async def digest(ctx: RunContext) -> None:
             ctx.written += 1
             continue
         assert page is not None
-        await _record_write(ctx, binding, page, statements, NOTHING_CHANGED, inputs, provenance)
+        await _record_write(
+            ctx, binding, page, shapes.listed(statements), NOTHING_CHANGED, inputs, provenance
+        )
 
 
 async def _prepare_page_draft(
@@ -2195,7 +2225,7 @@ async def publish_draft(
         ctx,
         binding,
         page,
-        statements,
+        shapes.listed(statements),
         NOTHING_CHANGED,
         inputs,
         draft.provenance,

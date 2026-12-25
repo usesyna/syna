@@ -122,7 +122,9 @@ written again. In ProseMirror JSON the block reads
 
 The rule rewrites only the nested blocks and the attributes of its own block,
 as one change that connected editors receive; the rest of the page is never
-touched. People may edit the nested blocks, which the next refresh replaces.
+touched. The nested blocks are ordinary ones, laid out in the shape of the answer
+(``syna.automations.shapes``: bullets, headings, callouts, a table, to-dos, columns).
+People may edit the nested blocks, which the next refresh replaces.
 Detaching replaces the block by its nested blocks, which become ordinary
 content. A ``livingBlock`` without a rule that owns it is ignored.
 

@@ -356,6 +356,14 @@ class RuleWebhookAction(_Shape):
         return self
 
 
+# How a living block lays out its answer (``syna.automations.shapes``).
+BlockShape = Literal["auto", "list", "headings", "callouts", "table", "todos", "columns", "numbers"]
+_BLOCK_SHAPE = (
+    "How the answer is laid out. `auto`: each refresh picks the shape that serves the "
+    "instruction. The others fix one; an answer that does not fill it is shown as a list."
+)
+
+
 class RuleLivingBlockAction(_Shape):
     """Keep a block of a page answering an instruction, grounded with citations."""
 
@@ -368,6 +376,7 @@ class RuleLivingBlockAction(_Shape):
         default_factory=list, description="Where to look; empty: every project the page allows."
     )
     max_statements: int = Field(default=8, ge=1, le=30)
+    shape: BlockShape = Field(default="auto", description=_BLOCK_SHAPE)
 
 
 class RowValue(_Shape):
@@ -929,6 +938,7 @@ class AutomationLivingBlockCreate(BaseModel):
     )
     name: Name | None = Field(default=None, description="Defaults to the instruction.")
     project_ids: list[uuid.UUID] = Field(default_factory=list)
+    shape: BlockShape = Field(default="auto", description=_BLOCK_SHAPE)
     trigger: RuleTrigger = Field(
         default_factory=lambda: RuleScheduleTrigger(every="daily", time="07:00"),
         description="A schedule, `memory_item` (when sources change) or `manual`.",
@@ -964,6 +974,9 @@ class AutomationLivingBlockOut(BaseModel):
     name: str
     instruction: str | None
     action: Literal["living_block", "digest"]
+    shape: BlockShape | None = Field(
+        description="The shape its rule asks for; null for a digest, which is always a list."
+    )
     state: RuleState
     content_state: Literal["preparing", "pending", "ready", "empty", "failed"] = Field(
         description=(

@@ -3645,6 +3645,21 @@
             "title": "Project Ids",
             "type": "array"
           },
+          "shape": {
+            "description": "How the answer is laid out. `auto`: each refresh picks the shape that serves the instruction. The others fix one; an answer that does not fill it is shown as a list.",
+            "enum": [
+              "auto",
+              "list",
+              "headings",
+              "callouts",
+              "table",
+              "todos",
+              "columns",
+              "numbers"
+            ],
+            "title": "Shape",
+            "type": "string"
+          },
           "trigger": {
             "description": "A schedule, `memory_item` (when sources change) or `manual`.",
             "discriminator": {
@@ -3754,6 +3769,28 @@
             "title": "Rule Id",
             "type": "string"
           },
+          "shape": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "list",
+                  "headings",
+                  "callouts",
+                  "table",
+                  "todos",
+                  "columns",
+                  "numbers"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shape its rule asks for; null for a digest, which is always a list.",
+            "title": "Shape"
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/AutomationBlockSource"
@@ -3778,6 +3815,7 @@
           "name",
           "instruction",
           "action",
+          "shape",
           "state",
           "content_state",
           "generated_at",
@@ -38046,6 +38084,21 @@
             "title": "Project Ids",
             "type": "array"
           },
+          "shape": {
+            "description": "How the answer is laid out. `auto`: each refresh picks the shape that serves the instruction. The others fix one; an answer that does not fill it is shown as a list.",
+            "enum": [
+              "auto",
+              "list",
+              "headings",
+              "callouts",
+              "table",
+              "todos",
+              "columns",
+              "numbers"
+            ],
+            "title": "Shape",
+            "type": "string"
+          },
           "type": {
             "const": "living_block",
             "title": "Type",
@@ -38089,6 +38142,22 @@
             "title": "Project Ids",
             "type": "array"
           },
+          "shape": {
+            "default": "auto",
+            "description": "How the answer is laid out. `auto`: each refresh picks the shape that serves the instruction. The others fix one; an answer that does not fill it is shown as a list.",
+            "enum": [
+              "auto",
+              "list",
+              "headings",
+              "callouts",
+              "table",
+              "todos",
+              "columns",
+              "numbers"
+            ],
+            "title": "Shape",
+            "type": "string"
+          },
           "type": {
             "const": "living_block",
             "default": "living_block",
@@ -38101,7 +38170,8 @@
           "page_id",
           "instruction",
           "project_ids",
-          "max_statements"
+          "max_statements",
+          "shape"
         ],
         "title": "RuleLivingBlockActionOut",
         "type": "object"
