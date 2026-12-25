@@ -60,6 +60,8 @@ interface MessageListProps {
   /** Room left under the list for the composer floating over it. */
   bottomInset: number
   /** The list is read up to its newest message. */
+  /** False while another tab covers the messages: nothing is read then. */
+  active?: boolean
   onReadToEnd: () => void
   onLeaveEnd: () => void
   /** Opens the history at another day, or at its beginning. */
@@ -85,6 +87,7 @@ export function MessageList({
   start,
   footer,
   bottomInset,
+  active = true,
   onReadToEnd,
   onLeaveEnd,
   onJumpTo,
@@ -297,8 +300,8 @@ export function MessageList({
     return () => clearTimeout(timer)
   }, [highlight])
 
-  // Remember the place when leaving the conversation.
-  useEffect(
+  // Remember the place when leaving the conversation, while its rows are still on the page.
+  useLayoutEffect(
     () => () => {
       positions.set(conversationId, atBottom.current ? 'bottom' : (captureAnchor() ?? 'bottom'))
       setReading(conversationId, false)
@@ -342,12 +345,13 @@ export function MessageList({
   }, [])
 
   const readIfAtEnd = useCallback(() => {
-    const reading = atBottom.current && !timeline.hasNewer && document.visibilityState === 'visible'
+    const reading =
+      active && atBottom.current && !timeline.hasNewer && document.visibilityState === 'visible'
     setReading(conversationId, reading && document.hasFocus())
     if (!reading) return
     onReadToEnd()
     setSeenKey(rows.at(-1)?.key ?? null)
-  }, [conversationId, timeline.hasNewer, onReadToEnd, rows])
+  }, [active, conversationId, timeline.hasNewer, onReadToEnd, rows])
 
   const onScroll = useCallback(() => {
     const element = scrollRef.current
@@ -421,7 +425,7 @@ export function MessageList({
       onEscape()
       return
     }
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    if (event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
     if (event.target !== current) return
     const all = Array.from(
       scrollRef.current?.querySelectorAll<HTMLElement>('article[data-message-id]') ?? [],

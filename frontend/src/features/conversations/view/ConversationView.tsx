@@ -492,7 +492,7 @@ export function ConversationView({
         title={title}
         me={people.me}
       />
-      <ToolPage className="min-h-0 flex-1">
+      <ToolPage className="relative min-h-0 flex-1">
         {tab !== 'messages' ? (
           <section
             aria-label={t(`view.tab.${tab}`)}
@@ -500,7 +500,9 @@ export function ConversationView({
           >
             {tab === 'files' ? (
               <ConversationFiles
-                conversation={conversation}
+                anchor={anchor}
+                sourceIds={thread.sources.map((source) => source.conversation_id)}
+                split={split}
                 people={people}
                 onClose={() => setTab('messages')}
               />
@@ -511,10 +513,12 @@ export function ConversationView({
         ) : null}
         <section
           aria-label={title}
-          hidden={tab !== 'messages'}
+          // Kept in place under another tab: the position, an edit and a draft stay as they were.
+          inert={tab !== 'messages'}
+          aria-hidden={tab !== 'messages' || undefined}
           className={cn(
-            'relative min-h-0 min-w-0 flex-1 flex-col',
-            tab === 'messages' ? 'flex' : 'hidden',
+            'flex min-h-0 min-w-0 flex-1 flex-col',
+            tab === 'messages' ? 'relative' : 'invisible absolute inset-0',
           )}
         >
           <ConnectionNotice />
@@ -526,7 +530,7 @@ export function ConversationView({
               {t('list.targetMissing')}
             </p>
           ) : null}
-          {tab !== 'messages' ? null : timeline.query.isPending ? (
+          {timeline.query.isPending ? (
             <MessageListSkeleton />
           ) : timeline.query.isError ? (
             <div className="grid flex-1 place-items-center p-6">
@@ -562,6 +566,7 @@ export function ConversationView({
                 />
               }
               bottomInset={composerHeight}
+              active={tab === 'messages'}
               onReadToEnd={readToEnd}
               onLeaveEnd={resumeReading}
               onJumpTo={(place) =>
