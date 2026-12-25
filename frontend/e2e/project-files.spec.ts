@@ -109,6 +109,8 @@ test('cleans up the nine screenshots an agent uploaded twice, and inserts a file
   await copies.click()
   await expect(copies).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('9 identical copies,')).toBeVisible()
+  // Until the lens has its own list, the previous one stays on screen and nothing acts on it.
+  await expect(page.locator('[aria-busy="true"]', { has: ledger })).toHaveCount(0)
   await ledger.getByRole('button', { name: 'Move the 9 to the trash' }).click()
   await expect(page.getByText('9 files moved to the trash', { exact: true })).toBeVisible()
   await expect(page.getByText('Duplicate upload.')).toHaveCount(0)
