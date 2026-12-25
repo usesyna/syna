@@ -22757,6 +22757,12 @@
             "title": "Account Exists",
             "type": "boolean"
           },
+          "all_projects": {
+            "default": true,
+            "description": "False when the person will reach only the projects listed here.",
+            "title": "All Projects",
+            "type": "boolean"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -22816,6 +22822,7 @@
           "role",
           "projects",
           "open_projects",
+          "all_projects",
           "invited_by_name",
           "expires_at",
           "account_exists"

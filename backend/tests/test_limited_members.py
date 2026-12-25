@@ -103,7 +103,7 @@ async def test_an_invitation_to_some_projects(api: Api, world: World) -> None:
     token = created.json()["token"]
     anyone = api.client()
     info = (await anyone.get(f"/auth/invites/{token}")).json()
-    assert info["open_projects"] == 0
+    assert (info["open_projects"], info["all_projects"]) == (0, False)
     assert [project["name"] for project in info["projects"]] == ["Alpha"]
     accepted = await anyone.post(
         f"/auth/invites/{token}/accept",

@@ -21636,6 +21636,12 @@ export interface components {
        * @description True when the invited email already has an account: log in, then accept.
        */
       account_exists: boolean
+      /**
+       * All Projects
+       * @description False when the person will reach only the projects listed here.
+       * @default true
+       */
+      all_projects: boolean
       /** Email */
       email: string
       /**

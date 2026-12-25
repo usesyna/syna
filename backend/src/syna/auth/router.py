@@ -780,6 +780,7 @@ async def inspect_invite(token: str, session: SessionDep) -> InviteInfo:
         if not invite.all_projects:
             others = others.where(false())
     return InviteInfo(
+        all_projects=invite.all_projects and invite.role is not Role.GUEST,
         open_projects=0 if invite.role is Role.GUEST else await session.scalar(others) or 0,
         workspace_id=workspace.id,
         workspace_slug=workspace.slug,

@@ -185,6 +185,10 @@ class InviteInfo(BaseModel):
         description="How many other projects the role opens: those open to the whole workspace, "
         "or all of them for an admin.",
     )
+    all_projects: bool = Field(
+        default=True,
+        description="False when the person will reach only the projects listed here.",
+    )
     invited_by_name: str | None
     expires_at: datetime
     account_exists: bool = Field(
