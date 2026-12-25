@@ -348,6 +348,8 @@ test('global Messages keeps the selected workspace, merges history and respects 
         await posted.promise
         await list.press('Escape')
         await expect(page).toHaveURL(/\/messages$/)
+        // Closed for good: coming back before that would find the composer still sending.
+        await expect(page.locator('.syna-composer')).toHaveCount(0)
         await list.getByRole('link', { name: /Marco Rossi/ }).click()
         await expect(editor).toHaveText('First outgoing draft')
         const removeFirstFile = page.getByRole('button', { name: 'Remove first-draft.txt' })
@@ -392,7 +394,7 @@ test('global Messages keeps the selected workspace, merges history and respects 
     )
     await say(owner, welcome, 'Welcome channel preview')
     await page.goto('/messages')
-    await expect(list.getByText('Acme · General', { exact: true })).toBeVisible()
+    await expect(list.getByText('Acme / General', { exact: true })).toBeVisible()
     const invitation = await data<{ invites: { token: string }[] }>(
       await owner.request.post(`/api/v1/workspaces/${acme.id}/guests`, {
         data: { emails: [guest.email], conversation_ids: [welcome.id] },
@@ -428,7 +430,8 @@ test('global Messages keeps the selected workspace, merges history and respects 
     await say(owner, guestThread, 'Guest history stays readable')
     await page.goto(`/w/${studio.slug}/c/${guestThread.id}`)
     await expect(page).toHaveURL(new RegExp(`/messages/${guestThread.id}$`))
-    await expect(page.getByText('In common: Acme · Guest')).toBeVisible()
+    await expect(page.getByText('In common: Acme', { exact: true })).toBeVisible()
+    await expect(page.getByRole('main').getByText('Guest', { exact: true }).first()).toBeVisible()
     const guestPage = await visitor.newPage()
     await guestPage.goto(`/messages/${guestThread.id}`)
     await expect(guestPage.getByText('In common: Acme', { exact: true })).toBeVisible()

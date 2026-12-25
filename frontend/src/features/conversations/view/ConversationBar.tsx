@@ -1,6 +1,7 @@
 import { BellOff } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/Avatar'
+import { Badge } from '@/components/ui/Badge'
 import { toggleTabClasses } from '@/components/ui/Tabs'
 import { cn } from '@/lib/cn'
 import { useCommonWorkspaces } from '../global/api'
@@ -67,12 +68,10 @@ export function ConversationBar({
             className="size-3.5 shrink-0 text-fg-muted"
           />
         )}
-        {(context || guest) && (
-          <span className={cn('min-w-0 truncate', peer && 'hidden sm:block')}>
-            {context}
-            {guest ? `, ${t('global.roles.guest')}` : ''}
-          </span>
+        {context && (
+          <span className={cn('min-w-0 truncate', peer && 'hidden sm:block')}>{context}</span>
         )}
+        {guest && <Badge>{t('global.roles.guest')}</Badge>}
         {peer && (
           <PersonProfileTrigger
             person={peer}
