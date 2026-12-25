@@ -143,3 +143,28 @@ async def test_agents_merge_rows(api: Api, world: World) -> None:
         )
         assert [str(item) for item in merged.data["merged_row_ids"]] == [double["id"]]
     assert (await get_row(editor, keep))["values"][city["id"]] == "Turin"
+
+
+async def test_a_merge_says_the_versions_it_moved(api: Api, world: World) -> None:
+    editor = world.editor
+    companies = await create_database(editor, world.general, "Companies")
+    city = await add_property(editor, companies, "City", "text")
+    tasks = await create_database(editor, world.general, "Tasks")
+    company = await add_property(editor, tasks, "Company", "relation", database_id=companies["id"])
+    keep = await create_row(editor, companies, "ACME")
+    double = await create_row(editor, companies, "Acme", values={city["id"]: "Turin"})
+    task = await create_row(editor, tasks, "Call", values={company["id"]: [double["id"]]})
+    read = {row["id"]: (await get_row(editor, row))["version"] for row in (keep, task)}
+    async with connect((await api.token(editor))[1]["token"]) as client:
+        merged = await ok(
+            client,
+            "merge_rows",
+            database_id=companies["id"],
+            keep_id=keep["id"],
+            row_ids=[double["id"]],
+        )
+        moved = {row["id"]: row for row in merged.data["related_rows"]}
+        assert {key: row["previous_version"] for key, row in moved.items()} == read
+        for row_id, row in moved.items():
+            assert f"{row_id} (version {row['previous_version']} before" in merged.text
+            await ok(client, "update_row", row_id=row_id, base_version=row["version"], title="Acme")

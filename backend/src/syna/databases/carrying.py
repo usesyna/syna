@@ -199,10 +199,13 @@ async def close_and_carry(
     principal: Principal,
     found: RowAccess,
     into_id: uuid.UUID | None,
+    *,
+    related: dict[uuid.UUID, int] | None = None,
 ) -> tuple[uuid.UUID, int]:
     """Close the row and link its open tasks to ``into_id``, or to a new row that follows it.
 
-    Returns the row that took the tasks and how many it took.
+    Returns the row that took the tasks and how many it took. The rows written are noted in
+    ``related`` when given, each with its version before the sprint closed.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
     if into_id == found.id:
@@ -231,7 +234,10 @@ async def close_and_carry(
         }
     await lock_databases(session, wanted, exclusive={database.id})
 
-    values = dict((await rows.lock_row_snapshot(session, found.id)).values)
+    closing = await rows.lock_row_snapshot(session, found.id)
+    if related is not None:
+        related.setdefault(found.id, closing.version)
+    values = dict(closing.values)
     carried = [
         (item, row_id, linked)
         for item in tasks
@@ -258,10 +264,16 @@ async def close_and_carry(
         target = await get_row(session, principal, into_id, Role.EDITOR)
         if target.database_id != database.id:
             raise invalid("The open tasks go to a row of the same database")
+        if related is not None:
+            related.setdefault(into_id, target.row.version)
         if running is not None:
-            await rows.update_row(session, principal, target, values={running[0]: running[1]})
+            await rows.update_row(
+                session, principal, target, values={running[0]: running[1]}, related=related
+            )
     for item, row_id, linked in carried:
         task = await get_row(session, principal, row_id, Role.EDITOR)
+        if related is not None:
+            related.setdefault(row_id, task.row.version)
         old, new = str(found.id), str(into_id)
         moved = {
             prop.id: list(dict.fromkeys(new if link == old else link for link in linked[prop.id]))
@@ -283,8 +295,11 @@ async def close_and_carry(
             values={
                 key: [link for link in value if link in readable] for key, value in moved.items()
             },
+            related=related,
         )
     if closed is not None:
         fresh_row = await get_row(session, principal, found.id, Role.EDITOR)
-        await rows.update_row(session, principal, fresh_row, values={closed[0]: closed[1]})
+        await rows.update_row(
+            session, principal, fresh_row, values={closed[0]: closed[1]}, related=related
+        )
     return into_id, len(carried)

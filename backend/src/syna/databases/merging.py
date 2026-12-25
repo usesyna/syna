@@ -88,6 +88,7 @@ async def _write(
     row: DatabaseRow,
     after: dict[str, Any],
     user_id: uuid.UUID,
+    related: dict[uuid.UUID, int] | None,
 ) -> None:
     # A two-way relation of an earlier write may have changed it meanwhile.
     await session.refresh(row)
@@ -95,10 +96,12 @@ async def _write(
     changed = [key for key in {**before, **after} if before.get(key) != after.get(key)]
     if not changed:
         return
+    if related is not None:
+        related.setdefault(row.id, row.version)
     row.values = after
     row.version += 1
     await session.flush()
-    await rows._sync_two_way(session, schema, row.id, before, after)
+    await rows._sync_two_way(session, schema, row.id, before, after, related)
     await rows._touch(session, [row.id], user_id, page.level_rank)
     await session.refresh(row)
     await events.emit(
@@ -159,11 +162,14 @@ async def merge_rows(
     found: DatabaseAccess,
     keep_id: uuid.UUID,
     row_ids: Sequence[uuid.UUID],
+    *,
+    related: dict[uuid.UUID, int] | None = None,
 ) -> list[uuid.UUID]:
     """Merge ``row_ids`` into ``keep_id``; returns the ids of the pages trashed.
 
     Links from rows the caller cannot edit stay as they are. The text of the pages is left
-    where it is (see :func:`body_blocks`).
+    where it is (see :func:`body_blocks`). The rows written are noted in ``related`` when
+    given, each with its version before the merge.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
     others = [row_id for row_id in dict.fromkeys(row_ids) if row_id != keep_id]
@@ -214,9 +220,18 @@ async def merge_rows(
             row = locked[row_id]
             left = [item for item in row.values.get(prop.id) or [] if item not in taken]
             await _write(
-                session, schema, by_id[row_id], row, {**row.values, prop.id: left}, user_id
+                session,
+                schema,
+                by_id[row_id],
+                row,
+                {**row.values, prop.id: left},
+                user_id,
+                related,
             )
-    await _write(session, schema, keep, kept, after, user_id)
+    # Its title may be taken over below, without its values changing.
+    if related is not None:
+        related.setdefault(keep.id, kept.version)
+    await _write(session, schema, keep, kept, after, user_id, related)
     if not keep.title.strip():
         title = next((by_id[item].title for item in others if by_id[item].title.strip()), None)
         if title is not None:
@@ -259,7 +274,9 @@ async def merge_rows(
                     if prop.config.get("single")
                     else list(dict.fromkeys([*items, str(keep_id)]))
                 )
-            await _write(session, Schema(access.database.properties), page, row, values, user_id)
+            await _write(
+                session, Schema(access.database.properties), page, row, values, user_id, related
+            )
     trashed, _ = await rows.bulk_trash(session, principal, found, others)
     return trashed
 

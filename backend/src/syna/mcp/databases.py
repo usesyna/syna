@@ -1837,8 +1837,9 @@ class CloseSprint(Arguments):
 )
 async def close_sprint(call: Call, args: CloseSprint) -> Outcome:
     found = await get_row_access(call.session, call.principal, args.row_id, Role.EDITOR)
+    related: dict[uuid.UUID, int] = {}
     row_id, carried = await carrying.close_and_carry(
-        call.session, call.principal, found, args.into_id
+        call.session, call.principal, found, args.into_id, related=related
     )
     await _audit_write(
         call,
@@ -1846,9 +1847,15 @@ async def close_sprint(call: Call, args: CloseSprint) -> Outcome:
         target_type="database_row",
         target_id=found.id,
     )
+    changed = await _related_rows(call, related, [])
     return Outcome(
-        {"closed_row_id": found.id, "row_id": row_id, "carried": carried},
-        f"Closed {found.id}; {carried} open tasks moved to {row_id}.",
+        {
+            "closed_row_id": found.id,
+            "row_id": row_id,
+            "carried": carried,
+            "related_rows": changed,
+        },
+        f"Closed {found.id}; {carried} open tasks moved to {row_id}." + _related_line(changed),
     )
 
 
@@ -1875,8 +1882,9 @@ class MergeRows(Arguments):
 )
 async def merge_rows(call: Call, args: MergeRows) -> Outcome:
     found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    related: dict[uuid.UUID, int] = {}
     trashed = await merging.merge_rows(
-        call.session, call.principal, found, args.keep_id, args.row_ids
+        call.session, call.principal, found, args.keep_id, args.row_ids, related=related
     )
     after_outer_commit(
         call.session, f"mcp-merge-rows:{uuid.uuid4()}", lambda: rooms.recheck(trashed)
@@ -1889,9 +1897,16 @@ async def merge_rows(call: Call, args: MergeRows) -> Outcome:
         target_id=found.id,
         row_ids=[str(args.keep_id), *map(str, merged)],
     )
+    changed = await _related_rows(call, related, merged)
     return Outcome(
-        {"database_id": found.id, "row_id": args.keep_id, "merged_row_ids": merged},
-        f"Merged {len(merged)} rows into {args.keep_id}; they are in the trash.",
+        {
+            "database_id": found.id,
+            "row_id": args.keep_id,
+            "merged_row_ids": merged,
+            "related_rows": changed,
+        },
+        f"Merged {len(merged)} rows into {args.keep_id}; they are in the trash."
+        + _related_line(changed),
     )
 
 

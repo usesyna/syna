@@ -77,6 +77,20 @@ async def test_the_open_tasks_go_to_the_sprint_chosen(api: Api, world: World) ->
     assert _linked(await get_row(editor, todo), link) == [other["id"]]
 
 
+async def test_close_sprint_says_the_versions_it_moved(api: Api, world: World) -> None:
+    editor = world.editor
+    sprints, _, _, _, sprint, todo, _ = await _board(world)
+    other = await create_row(editor, sprints, "Backlog")
+    read = {row["id"]: (await get_row(editor, row))["version"] for row in (sprint, todo, other)}
+    async with connect((await api.token(editor))[1]["token"]) as client:
+        closed = await ok(client, "close_sprint", row_id=sprint["id"], into_id=other["id"])
+        moved = {row["id"]: row for row in closed.data["related_rows"]}
+        assert {key: row["previous_version"] for key, row in moved.items()} == read
+        for row_id, row in moved.items():
+            assert f"{row_id} (version {row['previous_version']} before" in closed.text
+            await ok(client, "update_row", row_id=row_id, base_version=row["version"], title="Next")
+
+
 async def test_only_a_row_with_tasks_is_closed_by_who_edits_it(world: World) -> None:
     _, _, _, _, sprint, todo, _ = await _board(world)
     url = "/database-rows/{}/carry-over"
