@@ -35,9 +35,10 @@ function useCounts(
 
 /** The shell only observes counts. Feed changes belong to the Inbox outlet. */
 export function useInboxCounts() {
-  const userId = useMe().data!.user.id
+  // Nobody for a moment, when the session ends under the shell.
+  const userId = useMe().data?.user.id ?? ''
   const { hidden, today } = useInboxVisibility(userId)
-  const enabled = useMemberSomewhere()
+  const enabled = useMemberSomewhere() && userId !== ''
   return useCounts(userId, Object.keys(hidden).sort(), today, enabled, inboxPollMs).data ?? noCounts
 }
 
