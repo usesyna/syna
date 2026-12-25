@@ -19715,7 +19715,7 @@ export interface components {
        * Preview Kind
        * @description What the last message is when it has no text of its own.
        */
-      preview_kind: ('text' | 'files' | 'call') | null
+      preview_kind: ('text' | 'files' | 'call' | 'forward') | null
       /** Project Name */
       project_name: string | null
       /** Source Ids */

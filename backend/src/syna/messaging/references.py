@@ -284,5 +284,11 @@ def one_line(body: str, names: Mapping[uuid.UUID, str], titles: Mapping[uuid.UUI
                 parts.append(" ")
         if token.nesting == -1:
             parts.append(" ")
-    line = re.sub("\ue000(\\d+)\ue001", lambda match: written[int(match[1])], "".join(parts))
+
+    def restore(match: re.Match[str]) -> str:
+        # A character reference in the body can spell a marker nobody left here.
+        index = int(match[1])
+        return written[index] if index < len(written) else ""
+
+    line = re.sub("\ue000([0-9]{1,6})\ue001", restore, "".join(parts))
     return " ".join(line.split())

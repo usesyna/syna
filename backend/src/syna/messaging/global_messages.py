@@ -32,6 +32,7 @@ from syna.messaging.models import (
     ConversationKind,
     ConversationMember,
     Message,
+    MessageAttachment,
     ScheduledMessage,
     ScheduledState,
 )
@@ -67,7 +68,7 @@ class Preview(NamedTuple):
 
     at: datetime
     text: str | None
-    kind: Literal["text", "files", "call"]
+    kind: Literal["text", "files", "call", "forward"]
     author_id: uuid.UUID | None
     author: str | None
 
@@ -641,7 +642,8 @@ async def list_conversations(
         Conversation.direct_key,
         Conversation.workspace_id,
         func.coalesce(Conversation.last_message_at, Conversation.created_at).label("activity"),
-        # Nobody wrote in a direct conversation that was only opened: it is no activity.
+        # A new channel shows at once to who made it or was added. A direct conversation that
+        # was only opened shows once somebody writes.
         case(
             (Conversation.kind != ConversationKind.CHANNEL, Conversation.last_message_at),
             else_=func.coalesce(Conversation.last_message_at, Conversation.created_at),
@@ -902,11 +904,43 @@ async def _previews(
         (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
     )
     titles = await _titles(session, principal, shown, hidden_pages)
+    with_files = set(
+        await session.scalars(
+            select(MessageAttachment.message_id).where(
+                MessageAttachment.message_id.in_([item.id for item in shown])
+            )
+        )
+    )
+    # A guest learns the names of the people they share a conversation with, and of no group.
+    guest_spaces = set(
+        await session.scalars(
+            permissions.guest_scope(principal).with_only_columns(WorkspaceMember.workspace_id)
+        )
+    )
+    contacts = {
+        workspace_id: await conversations.shared_with(session, workspace_id, principal.user_id)
+        for workspace_id in guest_spaces.intersection(spaces.values())
+    }
+    everyone = names
     previews = {}
     for item in shown:
-        groups_named = await groups.names(session, spaces[item.conversation_id], item.mentions)
-        text = one_line(without_pages(item.body, hidden_pages), names | groups_named, titles)
-        kind = "text" if text else "call" if (item.system_event or {}).get("url") else "files"
+        workspace_id = spaces[item.conversation_id]
+        if workspace_id in contacts:
+            names = {id: name for id, name in everyone.items() if id in contacts[workspace_id]}
+            called = names
+        else:
+            names = everyone
+            called = names | await groups.names(session, workspace_id, item.mentions)
+        text = one_line(without_pages(item.body, hidden_pages), called, titles)
+        if (item.system_event or {}).get("url"):
+            # The body of a call is a fixed English text: the client says it in its language.
+            text, kind = "", "call"
+        elif text:
+            kind = "text"
+        elif item.id in with_files:
+            kind = "files"
+        else:
+            kind = "forward" if item.forwarded else "text"
         author = (
             "Syna"
             if item.author_kind is AuthorKind.ASSISTANT

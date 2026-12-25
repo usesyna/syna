@@ -822,7 +822,8 @@
     },
     "you": "Tu",
     "preview": {
-      "text": "…",
+      "text": "Messaggio",
+      "forward": "Messaggio inoltrato",
       "files": "File",
       "call": "Chiamata"
     },

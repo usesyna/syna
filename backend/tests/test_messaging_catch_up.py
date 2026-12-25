@@ -46,16 +46,17 @@ async def test_it_sums_up_what_was_said_since_a_message_with_the_way_back(
     page = await create_page(world.owner, world.general, "Secret title")
     await post(world.owner, channel, "Read long ago")
     first = await post(world.owner, channel, f"We ship on **Monday**, see [[page:{page['id']}]]")
+    await post(world.owner, channel, f"[Private roadmap](/pages/{page['id']}) is ready")
     asked = await post(world.owner, channel, f"[[user:{world.editor.id}]] can you check the copy?")
     reply = await post(world.owner, channel, "Only the banner", thread_root_id=asked["id"])
     answer(
         model,
         {"text": "They ship on Monday [1].", "cites": [1], "for_you": False},
-        {"text": "You are asked to check the banner.", "cites": [2, 3], "for_you": True},
+        {"text": "You are asked to check the banner.", "cites": [3, 4], "for_you": True},
         {"text": "Made up.", "cites": [9], "for_you": False},
     )
     found = await ask(world.editor, channel, first, language="it")
-    assert (found["state"], found["messages"]) == ("ready", 3)
+    assert (found["state"], found["messages"]) == ("ready", 4)
     # What is asked of the reader comes first; a sentence about nothing it was given is dropped.
     assert [(point["text"], point["for_you"]) for point in found["points"]] == [
         ("You are asked to check the banner.", True),
@@ -71,10 +72,11 @@ async def test_it_sums_up_what_was_said_since_a_message_with_the_way_back(
     ]
     lines = sent(model)
     assert lines[0]["text"] == "We ship on Monday, see"
-    assert lines[2]["in_thread"] is True
+    assert lines[3]["in_thread"] is True
     assert not model.sent("Read long ago")
     # The level of a page is not the conversation's: its title stays here.
     assert not model.sent("Secret title")
+    assert not model.sent("Private roadmap")
     assert "Italian" in json.dumps(model.requests[-1])
 
 

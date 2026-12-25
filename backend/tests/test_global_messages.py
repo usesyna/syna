@@ -16,6 +16,7 @@ from syna.workspaces.models import Workspace
 from .conftest import SESSION_COOKIE, Actor, Api, Streams, World
 from .mcp_support import connect, ok
 from .messaging import add_member, create_channel, open_direct, post
+from .test_calls import JITSI, set_calls
 from .test_exports import build, download, request
 from .test_guests import invite_guest
 from .test_messaging_memory import mirror_now
@@ -989,3 +990,63 @@ async def test_a_conversation_opens_at_a_date(world, db):
             f"{thread(channel)}/message-at", params={"moment": "2026-01-01T00:00:00Z"}
         )
     ).status_code == 404
+
+
+async def last_preview(actor, conversation: dict) -> tuple[str | None, str | None]:
+    rows = (await data(await actor.client.get(LIST)))["items"]
+    [row] = [row for row in rows if row["conversation"]["id"] == conversation["id"]]
+    return row["preview"], row["preview_kind"]
+
+
+async def test_a_preview_names_to_a_guest_only_who_they_share_a_conversation_with(
+    api: Api, world: World
+):
+    channel = await create_channel(world.owner, world.general, "partners", level_rank=0)
+    guest = await invite_guest(api, world.owner, world.acme, "reader@example.com", channel)
+    created = await world.owner.client.post(
+        f"/workspaces/{world.acme}/mention-groups",
+        json={"name": "secret-team", "member_ids": [str(world.editor.id)]},
+    )
+    group = await data(created, 201)
+    await post(
+        world.owner,
+        channel,
+        f"Ask [[user:{world.editor.id}]], [[group:{group['id']}]] or [[user:{world.owner.id}]]",
+    )
+    people = await data(await world.owner.client.get(f"/workspaces/{world.acme}/members"))
+    names = {person["user_id"]: person["name"] for person in people}
+    editor, owner = names[str(world.editor.id)], names[str(world.owner.id)]
+    assert await last_preview(world.owner, channel) == (
+        f"Ask @{editor}, @secret-team or @{owner}",
+        "text",
+    )
+    assert await last_preview(guest, channel) == (f"Ask @someone, @group or @{owner}", "text")
+
+
+async def test_a_preview_survives_a_body_that_spells_its_own_markers(world):
+    channel = await create_channel(world.owner, world.general, "markers")
+    await post(world.owner, channel, f"a &#xE000;7&#xE001; b &#xE000;{'9' * 5000}&#xE001; c")
+    text, kind = await last_preview(world.owner, channel)
+    assert kind == "text"
+    assert text is not None
+    assert text.startswith("a b")
+
+
+async def test_a_preview_without_text_says_what_the_message_is(world):
+    channel = await create_channel(world.owner, world.general, "kinds")
+    original = await post(world.owner, channel, "the original")
+    direct = await open_direct(world.owner, world.acme, world.editor)
+    forwarded = await world.owner.client.post(
+        f"/messages/{original['id']}/forward", json={"conversation_id": direct["id"]}
+    )
+    assert forwarded.status_code == 201, forwarded.text
+    assert await last_preview(world.editor, direct) == (None, "forward")
+
+    private = await create_page(world.owner, world.general, "Salaries", private=True)
+    await post(world.owner, direct, f"[[page:{private['id']}]]")
+    assert await last_preview(world.editor, direct) == (None, "text")
+
+    await set_calls(world.owner, world.acme, calls="rooms", call_link_template=JITSI)
+    started = await world.owner.client.post(f"/conversations/{channel['id']}/calls", json={})
+    assert started.status_code == 201, started.text
+    assert await last_preview(world.owner, channel) == (None, "call")

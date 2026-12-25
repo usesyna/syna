@@ -730,7 +730,7 @@ class GlobalConversationRow(BaseModel):
     unread_count: int
     favourite: bool
     preview: str | None = Field(description="The last message as one line of plain text.")
-    preview_kind: Literal["text", "files", "call"] | None = Field(
+    preview_kind: Literal["text", "files", "call", "forward"] | None = Field(
         description="What the last message is when it has no text of its own."
     )
     preview_author_id: uuid.UUID | None

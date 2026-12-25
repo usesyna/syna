@@ -822,7 +822,8 @@
     },
     "you": "You",
     "preview": {
-      "text": "…",
+      "text": "Message",
+      "forward": "Forwarded message",
       "files": "Files",
       "call": "Call"
     },
