@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import cli, jobs
 from syna.extensions import registry
 from syna.instance.models import InstanceSetting
-from syna.jobs import overview, worker
+from syna.jobs import overview, tasks, worker
 from syna.jobs.models import JobError
 
 from .search_support import run_jobs
@@ -216,6 +216,39 @@ async def test_a_sweeper_enqueues_stale_work_in_its_own_committed_session(
         "swept",
         {"source": "sweeper"},
     )
+
+
+async def test_a_stalled_job_with_a_twin_waiting_does_not_stop_the_others(
+    db: AsyncSession,
+) -> None:
+    await jobs.enqueue(db, record, idempotency_key="same", run="stalled")
+    await jobs.enqueue(db, record, idempotency_key="other", run="other")
+    # Both were taken by a worker that is gone, then the work of one was asked again.
+    await db.execute(
+        text("UPDATE procrastinate_jobs SET status = 'doing' WHERE task_name = 'test.record'")
+    )
+    await jobs.enqueue(db, record, idempotency_key="same", run="twin")
+    await db.commit()
+
+    async with jobs.app.open_async():
+        await tasks.recover_stalled.func()
+
+    assert [(job.args["run"], job.status) for job in await _jobs(db)] == [
+        ("stalled", "doing"),
+        ("other", "todo"),
+        ("twin", "todo"),
+    ]
+    await db.commit()
+
+    # The twin has run: the stalled job takes its turn at the next sweep.
+    await run_jobs()
+    async with jobs.app.open_async():
+        await tasks.recover_stalled.func()
+    [left] = await _jobs(db)
+    assert (left.args["run"], left.status) == ("stalled", "todo")
+    await db.commit()
+    await run_jobs()
+    assert sorted(call["run"] for call in calls) == ["other", "stalled", "twin"]
 
 
 async def test_workers_report_a_heartbeat(db: AsyncSession) -> None:

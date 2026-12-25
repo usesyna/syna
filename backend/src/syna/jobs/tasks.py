@@ -1,12 +1,17 @@
 """Maintenance of the queue itself."""
 
+import logging
 from datetime import timedelta
 
+from procrastinate.exceptions import UniqueViolation
+from procrastinate.manager import QUEUEING_LOCK_CONSTRAINT
 from sqlalchemy import delete, func
 
 from syna.db import SessionLocal
 from syna.jobs import app, periodic
 from syna.jobs.models import JobError
+
+logger = logging.getLogger("syna.jobs")
 
 # Failed jobs and their errors stay visible on the status page this long.
 FAILURE_RETENTION = timedelta(days=30)
@@ -16,7 +21,14 @@ FAILURE_RETENTION = timedelta(days=30)
 async def recover_stalled() -> None:
     """Put back in the queue the jobs of workers that stopped sending heartbeats."""
     for job in await app.job_manager.get_stalled_jobs():
-        await app.job_manager.retry_job(job)
+        try:
+            await app.job_manager.retry_job(job)
+        except UniqueViolation as exc:
+            if exc.constraint_name != QUEUEING_LOCK_CONSTRAINT:
+                raise
+            # One job per queueing lock waits at a time, and another one does: this one
+            # is left as it is, and a later run puts it back once that one has started.
+            logger.info("Job %s waits: %s is queued already", job.id, job.queueing_lock)
 
 
 @periodic("jobs.prune", cron="17 3 * * *")
