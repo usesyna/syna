@@ -1248,7 +1248,9 @@
       "lose_other": "{{count}} persone non potranno più aprirlo. Quello che hanno scritto resta.",
       "loseUnknown": "Lo apriranno solo le persone aggiunte e chi amministra lo spazio. Quello che gli altri hanno scritto resta.",
       "andMore_one": "{{names}} e un'altra persona",
-      "andMore_other": "{{names}} e altre {{count}} persone"
+      "andMore_other": "{{names}} e altre {{count}} persone",
+      "open": "Aperto allo spazio",
+      "workspaceHintUnknown": "Tranne gli ospiti e chi vede solo i progetti scelti per nome."
     },
     "people": {
       "same": "Ognuno fa quello che fa nello spazio",

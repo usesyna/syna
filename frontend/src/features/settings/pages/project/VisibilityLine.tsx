@@ -35,7 +35,7 @@ export function VisibilityLine({ project }: { project: Project }) {
   const [asking, setAsking] = useState<Visibility | null>(null)
 
   const outside = (access?.members ?? [])
-    .filter(isActive)
+    .filter((member) => isActive(member) && member.role !== 'guest')
     .filter((member) => !member.projects.some((grant) => grant.project_id === project.id))
   const limited = (access?.members ?? [])
     .filter(isActive)
@@ -49,14 +49,17 @@ export function VisibilityLine({ project }: { project: Project }) {
       ? readers === undefined
         ? t('projectPage.visibility.onlyAdded')
         : t('projectPage.visibility.only', { count: readers })
-      : !names.length
-        ? t('projectPage.visibility.everyone', { workspace: name })
-        : names.length > 3
-          ? t('projectPage.visibility.exceptCount', { workspace: name, count: names.length })
-          : t('projectPage.visibility.except', {
-              workspace: name,
-              names: joinNames(names, i18n.language),
-            })
+      : // Whoever does not manage the workspace cannot know who is left out.
+        !access
+        ? t('projectPage.visibility.open')
+        : !names.length
+          ? t('projectPage.visibility.everyone', { workspace: name })
+          : names.length > 3
+            ? t('projectPage.visibility.exceptCount', { workspace: name, count: names.length })
+            : t('projectPage.visibility.except', {
+                workspace: name,
+                names: joinNames(names, i18n.language),
+              })
 
   return (
     <Line id="project.visibility" value={value}>
@@ -69,14 +72,16 @@ export function VisibilityLine({ project }: { project: Project }) {
           {
             value: 'workspace',
             label: t('projectPage.visibility.workspace'),
-            hint: limited.length
-              ? limited.length > 3
-                ? t('projectPage.visibility.workspaceHintCount', { count: limited.length })
-                : t('projectPage.visibility.workspaceHint', {
-                    count: limited.length,
-                    names: joinNames(limited, i18n.language),
-                  })
-              : undefined,
+            hint: !access
+              ? t('projectPage.visibility.workspaceHintUnknown')
+              : limited.length
+                ? limited.length > 3
+                  ? t('projectPage.visibility.workspaceHintCount', { count: limited.length })
+                  : t('projectPage.visibility.workspaceHint', {
+                      count: limited.length,
+                      names: joinNames(limited, i18n.language),
+                    })
+                : undefined,
           },
           {
             value: 'private',

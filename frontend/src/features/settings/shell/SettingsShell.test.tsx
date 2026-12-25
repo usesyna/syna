@@ -137,7 +137,7 @@ describe('the pages of Settings', () => {
     const { asked } = renderShell('/settings/w/acme/p/handbook', 'editor')
     expect(await screen.findByRole('heading', { name: 'Handbook', level: 1 })).toBeVisible()
     expect(await screen.findByRole('button', { name: 'Ask Ada' })).toBeVisible()
-    expect(screen.getByText('Everyone in Acme')).toBeVisible()
+    expect(screen.getByText('Open to the workspace')).toBeVisible()
     // Read, not opened: no line is a button, and the rare ones are only counted.
     expect(screen.queryByRole('button', { name: /^Name/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Advanced/ })).toBeNull()

@@ -1248,7 +1248,9 @@
       "lose_other": "{{count}} people will no longer be able to open it. What they wrote stays.",
       "loseUnknown": "Only the people added and whoever manages the workspace will open it. What the others wrote stays.",
       "andMore_one": "{{names}} and {{count}} more person",
-      "andMore_other": "{{names}} and {{count}} more people"
+      "andMore_other": "{{names}} and {{count}} more people",
+      "open": "Open to the workspace",
+      "workspaceHintUnknown": "Except guests and whoever only sees the projects chosen for them."
     },
     "people": {
       "same": "Everyone does what they do in the workspace",

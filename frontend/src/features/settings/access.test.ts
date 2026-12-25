@@ -92,6 +92,18 @@ describe('visibilityChange', () => {
     expect(change.gain.map((item) => item.user_id)).toEqual(['bob'])
   })
 
+  it('opening a private project lets no guest in', () => {
+    const [bob] = overview.members.filter((member) => member.user_id === 'bob')
+    const guest = { ...bob!, user_id: 'gina', role: 'guest' as const, projects: [] }
+    const change = visibilityChange(
+      { ...overview, members: [...overview.members, guest] },
+      'atlas',
+      'workspace',
+      [],
+    )
+    expect(change.gain.map((item) => item.user_id)).not.toContain('gina')
+  })
+
   it('closing a project keeps owners, admins and explicit members', () => {
     const change = visibilityChange(overview, 'general', 'private', ['cy'])
     expect(change.lose.map((item) => item.user_id)).toEqual(['bob'])
