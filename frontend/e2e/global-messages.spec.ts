@@ -153,13 +153,13 @@ test('global Messages keeps the selected workspace, merges history and respects 
     await expect(page.getByRole('img', { name: 'Notifications muted' })).toBeVisible()
     await explanation.getByRole('button', { name: 'Got it' }).click()
 
-    await page.getByRole('heading', { name: 'Marco Rossi' }).getByRole('button').hover()
-    const profileButton = page
-      .getByRole('button', { name: 'Profile', exact: true })
-      .filter({ hasText: 'Profile' })
-    await expect(profileButton).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Marco Rossi', level: 1 })).toBeAttached()
+    const profileButton = page.getByRole('button', { name: 'Profile', exact: true })
+    await profileButton.hover()
+    // The card that opens has the way to the whole profile too.
+    await expect(profileButton).toHaveCount(2)
     await expect(page.getByText('Workspaces in common', { exact: true })).toBeVisible()
-    await profileButton.click()
+    await profileButton.last().click()
     const profile = page
       .getByRole('complementary', { name: 'Profile' })
       .or(page.getByRole('dialog', { name: 'Profile' }))

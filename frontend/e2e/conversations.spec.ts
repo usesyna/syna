@@ -492,7 +492,7 @@ test('a conversation with many unread messages opens at the first of them', asyn
   // The divider says where the news start, and the way to the latest stays in reach.
   await expect(ada1.getByRole('separator', { name: 'New messages from here' })).toBeVisible()
   await expect(messages(ada1).getByText('Backlog line 1 ', { exact: false }).first()).toBeVisible()
-  const latest = ada1.getByRole('button', { name: 'Jump to latest' })
+  const latest = ada1.getByRole('button', { name: /new messages?$|Jump to latest/ })
   await expect(latest).toBeVisible()
   await latest.click()
   await expect(messages(ada1).getByText('Backlog line 24 ', { exact: false })).toBeVisible()

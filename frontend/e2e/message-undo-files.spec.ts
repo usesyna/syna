@@ -42,11 +42,11 @@ test('a message just sent is taken back, and the files of a channel are in one l
 
   await page.getByRole('button', { name: 'Details', exact: true }).click()
   await page.getByRole('tab', { name: 'Files' }).click()
-  const files = page.getByRole('list', { name: 'Files' })
+  const files = page.getByRole('region', { name: 'Documents' })
   await expect(files.getByRole('listitem')).toHaveCount(1)
   await expect(files.getByRole('link', { name: 'plan.txt' })).toBeVisible()
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-files.png` })
-  await files.getByRole('button', { name: 'Go to the message' }).click()
+  await files.getByRole('button', { name: 'Go to the message with plan.txt' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page).toHaveURL(/message=/)
   expect(problems).toEqual([])
