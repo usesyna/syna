@@ -3,7 +3,7 @@ import { CircleCheck, Download, Folder, Info, Lightbulb, Terminal } from 'lucide
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useLocation, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useLevels, useProjects, useWorkspaces } from '@/api/hooks'
@@ -28,8 +28,8 @@ import { useClaudeBindings } from './api'
 import type { useClientConfig } from './api'
 import { ClaudeApproval } from './ClaudeApproval'
 import { ClaudeInstall } from './ClaudeInstall'
+import type { ClaudeOptions } from './ClaudeInstall'
 
-export type ClaudeOptions = Schemas['InstallOptions']
 type Hook = ClaudeOptions['hooks'][number]
 const EVENTS: Record<Hook, string> = {
   context: 'SessionStart',
@@ -56,6 +56,7 @@ export function ClaudeCodePage({
   const { t } = useTranslation('agents')
   const [params] = useSearchParams()
   const { hash } = useLocation()
+  const navigate = useNavigate()
   const token = params.get('token')
   const bindings = useClaudeBindings(Boolean(token))
   const binding = bindings.data?.find((item) => item.token_id === token)
@@ -65,7 +66,11 @@ export function ClaudeCodePage({
   if (hash.startsWith('#approve=')) {
     return (
       <TwoStepConfirmProvider>
-        <ClaudeApproval key={hash} request={hash.slice('#approve='.length)} />
+        <ClaudeApproval
+          key={hash}
+          request={hash.slice('#approve='.length)}
+          onClose={() => void navigate(paths.tokens)}
+        />
       </TwoStepConfirmProvider>
     )
   }

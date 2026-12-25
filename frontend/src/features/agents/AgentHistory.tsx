@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useLocation } from 'react-router'
+import { Link } from 'react-router'
 import { useWorkspaces } from '@/api/hooks'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { FormField } from '@/components/ui/FormField'
 import { Select } from '@/components/ui/Input'
 import { useTokens } from '@/features/account/tokens'
 import { AgentWrite } from '@/features/audit/AgentWrite'
@@ -30,18 +29,20 @@ export function RecentWrites({ tokenId }: { tokenId: string }) {
 
 const KINDS = ['write', 'feedback', 'revoke'] as const
 
+/** What the assistants did for the person, by app and by kind, a page at a time. */
 export function AgentHistory({
   activity,
   auditUrl,
+  startToken = '',
 }: {
   activity: ReturnType<typeof useAgentActivity>
   auditUrl?: string
+  /** The app to start from, when the person comes from one. */
+  startToken?: string
 }) {
-  const { t } = useTranslation('agents')
+  const { t } = useTranslation('settings')
   const tokens = useTokens()
-  const { hash } = useLocation()
-  const section = useRef<HTMLElement>(null)
-  const [token, setToken] = useState('')
+  const [token, setToken] = useState(startToken)
   const [kind, setKind] = useState<AgentActivityKind>()
   const [cursors, setCursors] = useState<string[]>([])
   const cursor = cursors.at(-1)
@@ -52,98 +53,89 @@ export function AgentHistory({
   )
   const current = filtered ? filteredActivity : activity
   const next = current.data?.next_cursor
+  const revoked = activity.data?.revoked_tokens ?? []
   const tokenNames = new Map(
-    [...(tokens.data ?? []), ...(activity.data?.revoked_tokens ?? [])].map((item) => [
-      item.id,
-      item.name,
-    ]),
+    [...(tokens.data ?? []), ...revoked].map((item) => [item.id, item.name]),
   )
-
-  useEffect(() => {
-    if (hash !== '#agent-activity') return
-    const frame = requestAnimationFrame(() => section.current?.scrollIntoView())
-    return () => cancelAnimationFrame(frame)
-  }, [hash, activity.isPending, tokens.isPending])
+  const tall = 'max-[760px]:h-11'
 
   return (
-    <section
-      ref={section}
-      id="agent-activity"
-      aria-labelledby="agent-history"
-      className="mt-9 scroll-mt-4"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="agent-history" className="font-display text-xl font-semibold tracking-heading">
-          {t('manage.history')}
-        </h2>
-        {auditUrl ? (
-          <Button asChild variant="ghost" size="sm">
-            <Link to={auditUrl}>{t('manage.workspaceLog')}</Link>
-          </Button>
-        ) : null}
-      </div>
-      <p className="mt-1 text-sm text-fg-muted">{t('manage.historyLead')}</p>
-      <div className="my-3 flex flex-wrap items-end gap-3">
-        <FormField label={t('manage.filterAgent')}>
+    <div className="grid gap-2">
+      {tokenNames.size || filtered ? (
+        <div className="flex flex-wrap gap-2 max-[760px]:[&_select]:h-11">
           <Select
+            aria-label={t('youApps.log.which')}
+            className="max-w-full"
             value={token}
             onChange={(event) => {
               setToken(event.target.value)
               setCursors([])
             }}
           >
-            <option value="">{t('manage.allAgents')}</option>
+            <option value="">{t('youApps.log.all')}</option>
             {tokens.data?.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
               </option>
             ))}
-            {activity.data?.revoked_tokens.map((item) => (
+            {revoked.map((item) => (
               <option key={item.id} value={item.id}>
-                {item.name} · {t('manage.revokedToken')}
+                {t('youApps.log.gone', { app: item.name })}
               </option>
             ))}
           </Select>
-        </FormField>
-        <div className="flex flex-wrap gap-1" aria-label={t('manage.filterKind')} role="group">
-          {KINDS.map((value) => (
-            <Button
-              size="sm"
-              key={value}
-              aria-pressed={kind === value}
-              variant={kind === value ? 'secondary' : 'ghost'}
-              onClick={() => {
-                setKind(kind === value ? undefined : value)
-                setCursors([])
-              }}
-            >
-              {t(`manage.kind.${value}`)}
-            </Button>
-          ))}
-        </div>
-      </div>
-      <ActivityResults
-        activity={current}
-        empty={t(filtered ? 'manage.noMatches' : 'manage.noHistory')}
-        tokenNames={tokenNames}
-      />
-      {cursor || next ? (
-        <div className="mt-3 flex gap-2">
-          <Button size="sm" disabled={!cursor} onClick={() => setCursors(cursors.slice(0, -1))}>
-            {t('manage.newer')}
-          </Button>
-          <Button
-            size="sm"
-            disabled={!next}
-            onClick={() => {
-              if (next) setCursors([...cursors, next])
+          <Select
+            aria-label={t('youApps.log.what')}
+            value={kind ?? ''}
+            onChange={(event) => {
+              setKind(KINDS.find((item) => item === event.target.value))
+              setCursors([])
             }}
           >
-            {t('manage.older')}
-          </Button>
+            <option value="">{t('youApps.log.any')}</option>
+            {KINDS.map((value) => (
+              <option key={value} value={value}>
+                {t(`youApps.log.${value}`)}
+              </option>
+            ))}
+          </Select>
         </div>
       ) : null}
-    </section>
+      <ActivityResults
+        activity={current}
+        empty={t(filtered ? 'youApps.log.noMatch' : 'youApps.log.empty')}
+        tokenNames={tokenNames}
+      />
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+        {cursor || next ? (
+          <>
+            <Button
+              size="sm"
+              className={tall}
+              disabled={!cursor}
+              onClick={() => setCursors(cursors.slice(0, -1))}
+            >
+              {t('youApps.log.newer')}
+            </Button>
+            <Button
+              size="sm"
+              className={tall}
+              disabled={!next}
+              onClick={() => {
+                if (next) setCursors([...cursors, next])
+              }}
+            >
+              {t('youApps.log.older')}
+            </Button>
+          </>
+        ) : null}
+        {auditUrl ? (
+          <Button asChild variant="ghost" size="sm" className={tall}>
+            <Link to={auditUrl}>{t('youApps.log.seeAll')}</Link>
+          </Button>
+        ) : null}
+      </div>
+    </div>
   )
 }
 

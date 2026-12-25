@@ -8,10 +8,12 @@ interface CodeSnippetProps {
   title: string
   /** What is shown, and what the copy button copies. */
   code: string
+  /** False while the text is not ready to be used. */
+  copyable?: boolean
 }
 
 /** A command or a file to paste, on a reading surface, with a copy button. */
-export function CodeSnippet({ title, code }: CodeSnippetProps) {
+export function CodeSnippet({ title, code, copyable = true }: CodeSnippetProps) {
   const { t } = useTranslation('agents')
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
 
@@ -33,12 +35,19 @@ export function CodeSnippet({ title, code }: CodeSnippetProps) {
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
       <div className="paper overflow-hidden rounded-lg">
-        <div className="flex items-center justify-between gap-3 border-b border-border py-1 pr-1.5 pl-4">
+        <div className="flex min-h-9 items-center justify-between gap-3 border-b border-border py-1 pr-1.5 pl-4">
           <span className="truncate font-mono text-xs text-fg-subtle">{title}</span>
-          <Button size="sm" variant="ghost" onClick={() => void copy()}>
-            {state === 'copied' ? <Check aria-hidden /> : <Copy aria-hidden />}
-            {state === 'copied' ? t('client.copied') : t('client.copy')}
-          </Button>
+          {copyable ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="max-[760px]:h-11"
+              onClick={() => void copy()}
+            >
+              {state === 'copied' ? <Check aria-hidden /> : <Copy aria-hidden />}
+              {state === 'copied' ? t('client.copied') : t('client.copy')}
+            </Button>
+          ) : null}
         </div>
         <pre
           tabIndex={0}

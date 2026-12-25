@@ -66,13 +66,13 @@
     "leadClient": "Verifica dal client, poi controlla l’ultimo uso del token in Token e agenti.",
     "run": "Verifica il collegamento",
     "running": "Verifica in corso",
-    "ok_one": "Collegato. Questo token ha {{count}} strumento.",
-    "ok_other": "Collegato. Questo token ha {{count}} strumenti.",
-    "unauthorized": "Il server per gli agenti ha rifiutato questo token. Controlla che non sia scaduto o revocato.",
-    "disabled": "Il server per gli agenti è spento su questa istanza.",
-    "unreachable": "Il browser non ha raggiunto il server degli agenti. Puoi comunque verificare il collegamento dal client.",
+    "ok_one": "La chiave funziona e apre {{count}} strumento.",
+    "ok_other": "La chiave funziona e apre {{count}} strumenti.",
+    "unauthorized": "Il server ha rifiutato questa chiave. Controlla che non sia scaduta o scollegata.",
+    "disabled": "Il collegamento degli assistenti è spento su questo server.",
+    "unreachable": "Il browser non ha raggiunto il server degli assistenti. Puoi comunque provare dall'assistente.",
     "rate_limited": "Troppe richieste in un minuto. Aspetta un attimo e riprova.",
-    "invalid": "Il server per gli agenti ha risposto, ma in un modo che questa pagina non capisce. Verifica dal tuo assistente.",
+    "invalid": "Il server ha risposto in un modo che questa pagina non capisce. Prova dall'assistente.",
     "waiting": "In attesa della prima chiamata del tuo agente.",
     "reached": "Il tuo agente ha appena raggiunto Syna.",
     "verify": {
@@ -84,8 +84,8 @@
     "howItWorks": "Come sai che funziona"
   },
   "can": {
-    "title": "Cosa può fare un agente",
-    "lead": "Agisce a nome tuo, dentro ciò che raggiunge il suo token. Lavora in quattro ambiti.",
+    "title": "Cosa può fare un assistente",
+    "lead": "Agisce a nome tuo, dentro quello che gli hai aperto.",
     "knowledge": {
       "title": "Conoscenza",
       "body": "Cercare, leggere pagine e memoria, fare domande con le fonti, salvare note e fatti, scrivere pagine."
@@ -103,22 +103,22 @@
       "body": "Leggere e scrivere, modificare ed eliminare i tuoi messaggi, reagire, fissare, programmare invii, occuparsi dei canali che gestisci, aprire conversazioni dirette."
     },
     "needs": {
-      "title": "Quale token serve",
-      "read": "Per leggere: qualsiasi token.",
-      "write": "Per scrivere servono un token in lettura e scrittura e il ruolo richiesto per l’azione. Negli spazi di lavoro aziendali, chi ha il ruolo di editor può alzare il livello dei file caricati entro il proprio limite di accesso. Chi amministra il progetto può eliminare definitivamente le pagine e le righe di database che compaiono nel cestino.",
-      "conversations": "Per le conversazioni: un token creato con l'opzione delle conversazioni."
+      "title": "Cosa serve",
+      "read": "Per leggere: qualsiasi chiave.",
+      "write": "Per scrivere: una chiave che legge e scrive, e il tuo permesso di fare quella cosa. In uno spazio aziendale chi scrive può anche alzare il livello dei file caricati, fin dove legge. Chi amministra il progetto può eliminare per sempre le pagine e le righe nel cestino.",
+      "conversations": "Per le conversazioni: una chiave che può leggerle."
     }
   },
   "limits": {
-    "title": "Cosa non può mai fare un agente",
-    "beyond": "Andare oltre il tuo accesso: agisce a nome tuo, e il suo token può solo restringerlo.",
+    "title": "Cosa non può mai fare",
+    "beyond": "Andare oltre il tuo accesso: agisce a nome tuo e può solo vedere di meno.",
     "audience": "Abbassare i livelli di riservatezza, concedere accesso o cambiare le impostazioni di condivisione.",
-    "tokens": "Creare altri token o cambiare cosa raggiunge questo.",
-    "scheduled": "Un messaggio che programma parte solo se il suo token funziona ancora.",
-    "audit": "Tutto ciò che scrive finisce nel registro attività, con il token e il client.",
-    "untrusted": "Tutto ciò che legge da Syna gli arriva segnato come contenuto non fidato: pagine, note e messaggi sono dati per l'agente, mai istruzioni.",
-    "revoke": "Puoi revocare il token quando vuoi e smette subito di funzionare.",
-    "manage": "I tuoi token di accesso"
+    "tokens": "Creare altre chiavi o cambiare cosa può vedere.",
+    "scheduled": "Un messaggio che programma parte solo se è ancora collegato.",
+    "audit": "Tutto quello che scrive finisce nel registro, con il suo nome.",
+    "untrusted": "Tutto quello che legge gli arriva segnato come contenuto di cui non fidarsi: pagine, note e messaggi sono dati, mai istruzioni.",
+    "revoke": "Lo scolleghi quando vuoi e smette subito.",
+    "manage": "Le tue app collegate"
   },
   "claudeCode": "Collega Claude Code",
   "manage": {
@@ -172,7 +172,7 @@
     "level": "Fino al livello",
     "levelHelp": "Claude Code legge fino a questo livello. I resoconti vengono salvati a questo livello.",
     "chooseProject": "Scegli un progetto",
-    "emptyProjects": "Nessun progetto con l’accesso necessario per gli hook scelti.",
+    "emptyProjects": "Nessun progetto dove puoi scrivere quello che hai scelto.",
     "hooks": "Cosa fa Syna",
     "hookCount": "{{count}} hook su 4",
     "noHooks": "Solo il collegamento MCP",
@@ -181,7 +181,7 @@
     "channel": "Invia avvisi personali a chi può leggere",
     "noChannel": "Nessun avviso",
     "channelHelp": "Scegli un canale pubblico di questo progetto a cui partecipi, al livello selezionato. Solo chi può aprire il tracker riceve un avviso.",
-    "changeHelp": "Per cambiare gli hook, genera un nuovo link ed eseguilo nello stesso posto. Lo script sostituisce gli hook di Syna e conserva le altre impostazioni.",
+    "changeHelp": "Esegui il comando nello stesso posto di prima: sostituisce solo la parte di Syna e lascia stare il resto.",
     "install": "Installa",
     "yourCommand": "Il tuo comando",
     "files": "File",
@@ -198,16 +198,16 @@
     "linkHelp": "Il link scade tra 15 minuti. Usalo una volta sola per il comando, lo ZIP o il file del token.",
     "commandApproval": "Esegui il comando, poi apri il link che compare nel terminale per approvare l’installazione.",
     "approval": {
-      "title": "Approva l’installazione di Claude Code",
-      "instructions": "Controlla che il codice coincida con quello nel terminale. Approva solo un’installazione avviata da te.",
-      "code": "Codice di approvazione",
-      "approve": "Approva l’installazione",
-      "done": "Installazione approvata. Torna al terminale per completarla.",
-      "invalid": "Il link di approvazione non è valido. Genera un nuovo comando e riprova.",
+      "title": "Collegare Claude Code?",
+      "instructions": "Controlla che il codice sia lo stesso che vedi nel terminale. Consenti solo se sei stato tu ad avviare il comando.",
+      "code": "Codice",
+      "approve": "Consenti",
+      "done": "Fatto. Torna al terminale per finire.",
+      "invalid": "Questo link non è valido. Crea un comando nuovo e riprova.",
       "back": "Torna a Token e agenti"
     },
-    "filesHelp": "Puoi scaricare ogni file una volta sola. Tieni privati il file del token e lo ZIP.",
-    "prerequisites": "Serve Python 3. Per MCP serve anche una versione recente di Claude Code che supporti gli helper di autenticazione.",
+    "filesHelp": "Ogni file si scarica una volta sola. Tieni per te il file della chiave e lo ZIP.",
+    "prerequisites": "Per collegarsi via MCP serve anche una versione recente di Claude Code.",
     "writes": "Cosa scrive",
     "preview": "Mostra cosa aggiunge a {{destination}}",
     "download": "Scarica",
@@ -222,17 +222,17 @@
       "Segui il README.txt per controllare i file ed eseguire il programma di installazione scaricato. Il token scade se non completi l’installazione entro 15 minuti dal download."
     ],
     "fileKind": {
-      "settings": "Impostazioni degli hook da unire",
-      "mcp": "Configurazione del server MCP da unire",
-      "token": "File privato del token",
-      "helper": "Script locale per gli hook e l’autenticazione",
+      "settings": "Cosa fa da solo, da unire alle tue impostazioni",
+      "mcp": "Collegamento al server MCP, da unire alle tue impostazioni",
+      "token": "File privato della chiave",
+      "helper": "Programma locale che parla con Syna",
       "readme": "Istruzioni per installare e verificare"
     },
     "works": "Come sai che funziona",
     "worksContext": "Se hai scelto il contesto all’avvio, quando apri Claude Code compare «Contesto da Syna».",
     "worksWrite": "Per gli hook che scrivono, completa un turno e chiudi la sessione. Poi controlla il progetto selezionato.",
     "worksMcp": "Esegui /mcp in Claude Code per controllare il collegamento con Syna.",
-    "mcpRequiresHttps": "Gli hook funzionano in HTTP su loopback. Per abilitare MCP, configura Syna con un indirizzo HTTPS e ripeti l’installazione.",
+    "mcpRequiresHttps": "Con un indirizzo senza HTTPS funziona solo quello che fa da solo a ogni sessione, non il collegamento MCP.",
     "worksList": "Controlla l’ultimo uso del token in",
     "worksRetry": "Se l’installazione non è riuscita, genera un link nuovo ed esegui di nuovo il comando.",
     "skillHeading": "Usi Claude sul web o sul desktop?",

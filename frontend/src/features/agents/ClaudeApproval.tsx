@@ -1,16 +1,26 @@
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
-import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/Button'
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+} from '@/components/ui/Dialog'
 import { isCancelled, useConfirmed } from '@/features/account/confirmation'
-import { paths } from '@/lib/paths'
+import { AgentCapabilities } from './AgentCapabilities'
+import { AgentLimits } from './AgentLimits'
 
-export function ClaudeApproval({ request }: { request: string }) {
+/** The last step of connecting Claude Code: the terminal opens it with its request. */
+export function ClaudeApproval({ request, onClose }: { request: string; onClose: () => void }) {
   const { t } = useTranslation('agents')
+  const { t: settings } = useTranslation('settings')
   const confirmed = useConfirmed()
   const match = /^([A-Za-z0-9_-]{43})\.([a-f0-9]{64})$/.exec(request)
   const grant = match?.[1]
@@ -27,40 +37,56 @@ export function ClaudeApproval({ request }: { request: string }) {
         ),
       ),
   })
+  const asking = Boolean(challenge) && !approval.isSuccess
 
   return (
-    <Page className="max-w-160" title={t('claude.approval.title')}>
-      <div className="grid gap-4">
-        {approval.isSuccess ? (
-          <p role="status">{t('claude.approval.done')}</p>
-        ) : challenge ? (
-          <>
-            <p className="text-fg-muted">{t('claude.approval.instructions')}</p>
-            <p className="flex flex-wrap items-baseline gap-2">
-              {t('claude.approval.code')}
-              <code className="rounded-sm bg-subtle px-2 py-1 font-semibold">
-                {challenge.slice(0, 12).toUpperCase()}
-              </code>
-            </p>
-            {approval.error && !isCancelled(approval.error) ? (
-              <FormAlert>{errorMessage(approval.error)}</FormAlert>
-            ) : null}
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-140 flex-col">
+        <DialogHeader title={t('claude.approval.title')} />
+        <DialogBody className="grid min-h-0 gap-4 space-y-0 overflow-y-auto">
+          {approval.isSuccess ? (
+            <DialogDescription role="status">{t('claude.approval.done')}</DialogDescription>
+          ) : challenge ? (
+            <>
+              <DialogDescription>{t('claude.approval.instructions')}</DialogDescription>
+              <p className="flex flex-wrap items-baseline gap-2 text-fg">
+                {t('claude.approval.code')}
+                <code className="rounded-sm bg-subtle px-2 py-1 font-semibold">
+                  {challenge.slice(0, 12).toUpperCase()}
+                </code>
+              </p>
+              <AgentCapabilities />
+              <AgentLimits />
+            </>
+          ) : (
+            <DialogDescription asChild>
+              <div>
+                <FormAlert>{t('claude.approval.invalid')}</FormAlert>
+              </div>
+            </DialogDescription>
+          )}
+          {approval.error && !isCancelled(approval.error) ? (
+            <FormAlert>{errorMessage(approval.error)}</FormAlert>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button className="max-[760px]:h-11" variant={asking ? 'secondary' : 'primary'}>
+              {settings(asking ? 'page.cancel' : 'page.close')}
+            </Button>
+          </DialogClose>
+          {asking ? (
             <Button
               variant="primary"
-              className="justify-self-start"
+              className="max-[760px]:h-11"
               loading={approval.isPending}
               onClick={() => approval.mutate()}
             >
               {t('claude.approval.approve')}
             </Button>
-          </>
-        ) : (
-          <FormAlert>{t('claude.approval.invalid')}</FormAlert>
-        )}
-        <Button variant="ghost" className="justify-self-start" asChild>
-          <Link to={paths.tokens}>{t('claude.approval.back')}</Link>
-        </Button>
-      </div>
-    </Page>
+          ) : null}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

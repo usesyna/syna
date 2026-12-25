@@ -233,7 +233,6 @@ function ScanStep({
             </p>
           </div>
         </div>
-        <p className="text-sm text-fg-subtle">{t('enrol.scan.apps')}</p>
       </DialogBody>
       <DialogFooter>
         <Button onClick={onBack}>{t('enrol.back')}</Button>

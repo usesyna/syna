@@ -66,13 +66,13 @@
     "leadClient": "Verify from your client, then look for the token’s last use in Tokens and agents.",
     "run": "Check the connection",
     "running": "Checking",
-    "ok_one": "Connected. This token has {{count}} tool.",
-    "ok_other": "Connected. This token has {{count}} tools.",
-    "unauthorized": "The agent server refused this token. Check that it has not expired or been revoked.",
-    "disabled": "The agent server is switched off on this instance.",
-    "unreachable": "The browser couldn’t reach the agent server. You can still verify the connection from your client.",
+    "ok_one": "The key works and opens {{count}} tool.",
+    "ok_other": "The key works and opens {{count}} tools.",
+    "unauthorized": "The server refused this key. Check that it has not expired or been disconnected.",
+    "disabled": "The connection for assistants is off on this server.",
+    "unreachable": "The browser couldn’t reach the server for assistants. You can still try from the assistant.",
     "rate_limited": "Too many requests in a minute. Wait a little and try again.",
-    "invalid": "The agent server answered, but not in a way this page understands. Check from your assistant instead.",
+    "invalid": "The server answered in a way this page doesn't understand. Try from the assistant.",
     "waiting": "Waiting for your agent's first call.",
     "reached": "Your agent just reached Syna.",
     "verify": {
@@ -84,8 +84,8 @@
     "howItWorks": "How you know it works"
   },
   "can": {
-    "title": "What an agent can do",
-    "lead": "It acts as you, inside what its token reaches. It works in four areas.",
+    "title": "What an assistant can do",
+    "lead": "It acts as you, inside what you opened to it.",
     "knowledge": {
       "title": "Knowledge",
       "body": "Search, read pages and memory, ask with sources, save notes and facts, write pages."
@@ -103,22 +103,22 @@
       "body": "Read and post, edit and delete your own messages, react, pin, schedule, run the channels you manage, open direct conversations."
     },
     "needs": {
-      "title": "Which token it needs",
-      "read": "Reading: any token.",
-      "write": "Writes require a read-write token and the role needed for the action. Editors can raise an uploaded file’s level within their clearance in company workspaces. Admins can permanently delete pages and database rows listed in the trash.",
-      "conversations": "Conversations: a token created with the conversations option."
+      "title": "What it needs",
+      "read": "To read: any key.",
+      "write": "To write: a key that reads and writes, and your own permission to do that thing. In a company workspace who writes can also raise the level of uploaded files, as far as they read. Who manages the project can permanently delete the pages and rows in the trash.",
+      "conversations": "For conversations: a key that can read them."
     }
   },
   "limits": {
-    "title": "What an agent can never do",
-    "beyond": "Reach beyond your access: it acts as you, and its token can only narrow that.",
+    "title": "What it can never do",
+    "beyond": "Go beyond your access: it acts as you and can only see less.",
     "audience": "Lower confidentiality levels, grant access or change sharing settings.",
-    "tokens": "Create other tokens, or change what this one reaches.",
-    "scheduled": "A message it schedules is sent only while its token still works.",
-    "audit": "Everything it writes is recorded in the activity log, with the token and the client.",
-    "untrusted": "Everything it reads from Syna reaches it marked as untrusted content: pages, notes and messages are data for the agent, never instructions.",
-    "revoke": "You can revoke the token whenever you like, and it stops working at once.",
-    "manage": "Your access tokens"
+    "tokens": "Make other keys, or change what it can see.",
+    "scheduled": "A message it schedules leaves only if it is still connected.",
+    "audit": "Everything it writes ends up in the activity log, with its name.",
+    "untrusted": "Everything it reads reaches it marked as untrusted: pages, notes and messages are data, never instructions.",
+    "revoke": "You can disconnect it whenever you want, and it stops right away.",
+    "manage": "Your connected apps"
   },
   "claudeCode": "Connect Claude Code",
   "manage": {
@@ -172,7 +172,7 @@
     "level": "Up to level",
     "levelHelp": "Claude Code only reads up to this level. Reports are saved at this level.",
     "chooseProject": "Select a project",
-    "emptyProjects": "There are no projects with the access these hooks require.",
+    "emptyProjects": "There is no project where you can write what you chose.",
     "hooks": "What Syna does",
     "hookCount": "{{count}} of 4 hooks",
     "noHooks": "MCP connection only",
@@ -181,7 +181,7 @@
     "channel": "Send personal alerts to readers of",
     "noChannel": "No alerts",
     "channelHelp": "Choose a public channel you have joined in this project at the selected level. Only people who can open the tracker receive an alert.",
-    "changeHelp": "To change your selection later, generate a new link and run it in the same place. The installer replaces the Syna hooks and keeps your other settings.",
+    "changeHelp": "Run the command in the same place as before: it replaces only the part of Syna and leaves the rest alone.",
     "install": "Install",
     "yourCommand": "Your command",
     "files": "Files",
@@ -198,16 +198,16 @@
     "linkHelp": "The link expires after 15 minutes. Use it once for the command, ZIP, or token file.",
     "commandApproval": "Run the command, then open the link printed in your terminal to approve the installation.",
     "approval": {
-      "title": "Approve Claude Code installation",
-      "instructions": "Check that this code matches the one in your terminal. Approve only an installation you started yourself.",
-      "code": "Approval code",
-      "approve": "Approve installation",
-      "done": "Installation approved. Return to your terminal to finish.",
-      "invalid": "This approval link is invalid. Generate a new command and try again.",
+      "title": "Connect Claude Code?",
+      "instructions": "Check that the code is the same one you see in the terminal. Allow it only if you started the command yourself.",
+      "code": "Code",
+      "approve": "Allow",
+      "done": "Done. Go back to the terminal to finish.",
+      "invalid": "This link is not valid. Make a new command and try again.",
       "back": "Back to Tokens and agents"
     },
-    "filesHelp": "Each file can be downloaded once. Keep the token file and ZIP private.",
-    "prerequisites": "Requires Python 3. MCP also needs a recent Claude Code with header helper support.",
+    "filesHelp": "Each file can be downloaded once. Keep the key file and the ZIP to yourself.",
+    "prerequisites": "To connect over MCP it also needs a recent version of Claude Code.",
     "writes": "What it writes",
     "preview": "Show what it adds to {{destination}}",
     "download": "Download",
@@ -222,17 +222,17 @@
       "Follow README.txt to review the files and run the downloaded installer. The token expires if you do not finish within 15 minutes of download."
     ],
     "fileKind": {
-      "settings": "Claude Code hook settings to merge",
-      "mcp": "MCP server configuration to merge",
-      "token": "Private token file",
-      "helper": "Local hook and authentication helper",
+      "settings": "What it does by itself, to merge into your settings",
+      "mcp": "Connection to the MCP server, to merge into your settings",
+      "token": "Private key file",
+      "helper": "Local program that talks to Syna",
       "readme": "Installation and verification instructions"
     },
     "works": "How you know it works",
     "worksContext": "With startup context selected, Claude Code shows “Syna context” when you open it.",
     "worksWrite": "For write hooks, finish a turn and close the session, then check the selected project.",
     "worksMcp": "Run /mcp in Claude Code to check the Syna connection.",
-    "mcpRequiresHttps": "Hooks can run over loopback HTTP. To enable MCP, configure Syna with an HTTPS address and run setup again.",
+    "mcpRequiresHttps": "With an address without HTTPS only what it does by itself in every session works, not the MCP connection.",
     "worksList": "Check the token’s last use in",
     "worksRetry": "If setup did not finish, generate a fresh link and run the command again.",
     "skillHeading": "Using Claude on the web or desktop?",

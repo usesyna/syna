@@ -24,7 +24,7 @@ it('shows the selected client’s verification steps when a proxy blocks the bro
 
   fireEvent.click(screen.getByRole('button', { name: 'Check the connection' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'The browser couldn’t reach the agent server.',
+    'The browser couldn’t reach the server for assistants.',
   )
   expect(screen.getByText(/Open Cursor's settings/)).toBeVisible()
   expect(screen.getByText(/look for the token’s last use in Tokens and agents/)).toBeVisible()

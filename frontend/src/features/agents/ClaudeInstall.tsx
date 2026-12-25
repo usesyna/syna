@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Download, FileText, KeyRound } from 'lucide-react'
+import { Download } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
@@ -7,11 +7,10 @@ import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
-import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { isCancelled, needsConfirmation, useConfirmed } from '@/features/account/confirmation'
-import type { ClaudeOptions } from './ClaudeCodePage'
 import { CodeSnippet } from './CodeSnippet'
 
+export type ClaudeOptions = Schemas['InstallOptions']
 type Mode = 'command' | 'files'
 type Preview = Schemas['InstallPreview']
 
@@ -37,7 +36,7 @@ export function ClaudeInstall({
   options?: ClaudeOptions
   tokenSummary?: string
 }) {
-  const { t } = useTranslation('agents')
+  const { t: settings } = useTranslation('settings')
   const confirmed = useConfirmed()
   const [mode, setMode] = useState<Mode>('command')
   const selection = options ? JSON.stringify(options) : undefined
@@ -70,34 +69,9 @@ export function ClaudeInstall({
       : preview.error
 
   return (
-    <aside aria-labelledby="claude-install" className="min-w-0 rounded-lg border border-border">
-      <div className="grid gap-3 border-b border-border p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="claude-install" className="font-display text-lg font-semibold tracking-heading">
-            {t(mode === 'command' ? 'claude.yourCommand' : 'claude.files')}
-          </h2>
-          <SegmentedControl
-            label={t('claude.install')}
-            value={mode}
-            onValueChange={setMode}
-            options={[
-              { value: 'command', label: t('claude.command') },
-              { value: 'files', label: t('claude.files') },
-            ]}
-          />
-        </div>
-        {tokenSummary ? (
-          <p className="flex items-start gap-2 text-sm text-fg-muted">
-            <KeyRound aria-hidden className="mt-0.5 size-4 shrink-0 text-secondary-text" />
-            {tokenSummary}
-          </p>
-        ) : null}
-      </div>
-      {error ? (
-        <div className="px-4 pt-3">
-          <FormAlert>{errorMessage(error)}</FormAlert>
-        </div>
-      ) : null}
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+      {tokenSummary ? <p className="text-sm">{tokenSummary}</p> : null}
+      {error ? <FormAlert>{errorMessage(error)}</FormAlert> : null}
       <InstallContents
         key={install?.url ?? 'preview'}
         install={install ?? preview.data}
@@ -106,16 +80,17 @@ export function ClaudeInstall({
         pending={Boolean(options) && (!matches || issue.isPending)}
         generate={selection ? () => mutate({ selection, confirm: true }) : undefined}
       />
-      <div className="flex justify-end border-t border-border px-3 py-2">
-        <Button
-          variant="ghost"
-          size="sm"
+      <p className="flex flex-wrap items-center gap-x-1.5 text-sm">
+        {mode === 'command' ? settings('youApps.code.noCommand') : null}
+        <button
+          type="button"
+          className="cursor-pointer rounded-xs font-semibold text-secondary-text underline underline-offset-2 outline-none focus-visible:shadow-focus max-[760px]:min-h-11"
           onClick={() => setMode(mode === 'command' ? 'files' : 'command')}
         >
-          {t(mode === 'command' ? 'claude.useFiles' : 'claude.useCommand')}
-        </Button>
-      </div>
-    </aside>
+          {settings(mode === 'command' ? 'youApps.code.sameFiles' : 'youApps.code.backToCommand')}
+        </button>
+      </p>
+    </div>
   )
 }
 
@@ -133,6 +108,7 @@ function InstallContents({
   generate?: () => void
 }) {
   const { t } = useTranslation('agents')
+  const { t: settings } = useTranslation('settings')
   const [expired, setExpired] = useState(false)
   const [downloaded, setDownloaded] = useState<string[]>([])
   const [downloading, setDownloading] = useState<string>()
@@ -179,15 +155,12 @@ function InstallContents({
   }
 
   return (
-    <div className="grid gap-3 p-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
       {mode === 'command' && url && !gotToken ? (
-        <>
-          <CodeSnippet
-            title={t(repository ? 'claude.terminalRepo' : 'claude.terminalGlobal')}
-            code={installCommand(url)}
-          />
-          <p className="text-sm text-fg-muted">{t('claude.commandApproval')}</p>
-        </>
+        <CodeSnippet
+          title={t(repository ? 'claude.terminalRepo' : 'claude.terminalGlobal')}
+          code={installCommand(url)}
+        />
       ) : null}
       {mode === 'command' && (!url || gotToken) ? (
         <p role="status" className="rounded-md bg-subtle p-3 text-sm text-fg-muted">
@@ -201,13 +174,13 @@ function InstallContents({
               const done = downloaded.includes(file.name)
               return (
                 <li key={file.name} className="flex flex-wrap items-center gap-2 py-2.5">
-                  <FileText className="size-4 shrink-0 text-fg-subtle" aria-hidden />
                   <div className="min-w-0 grow">
                     <code className="text-sm wrap-anywhere">{file.name}</code>
                     <p className="text-xs text-fg-muted wrap-anywhere">{file.destination}</p>
                   </div>
                   <Button
-                    size="xs"
+                    size="sm"
+                    className="max-[760px]:h-11"
                     disabled={
                       !url || Boolean(downloading) || done || (file.kind === 'token' && gotToken)
                     }
@@ -223,8 +196,7 @@ function InstallContents({
           </ul>
           <Button
             size="sm"
-            variant="primary"
-            className="justify-self-start"
+            className="justify-self-start max-[760px]:h-11"
             loading={downloading === 'zip'}
             disabled={!url || gotToken || Boolean(downloading)}
             onClick={() => void download('zip')}
@@ -241,41 +213,40 @@ function InstallContents({
           {failed ? <FormAlert>{t('claude.downloadError')}</FormAlert> : null}
         </>
       ) : null}
-      <p className="text-xs text-fg-muted">
-        {t('claude.linkHelp')} {t('claude.prerequisites')}
+      <p className="text-sm">
+        {settings('youApps.code.good')} {t('claude.prerequisites')}
       </p>
       <Button
         size="sm"
         variant="ghost"
-        className="-ms-2 justify-self-start"
+        className="-ms-3 justify-self-start max-[760px]:h-11"
         onClick={generate}
         disabled={!generate || pending || Boolean(downloading)}
       >
         {t('claude.generate')}
       </Button>
       {mode === 'command' && files.length ? (
-        <div className="border-t border-border pt-3">
-          <h3 className="mb-2 text-sm font-semibold">{t('claude.writes')}</h3>
-          <ul className="grid gap-2 text-sm">
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold text-fg max-[760px]:py-3">
+            {t('claude.writes')}
+          </summary>
+          <ul className="mt-2 grid gap-2 text-sm">
             {files
               .filter((file) => file.kind !== 'readme')
               .map((file) => (
-                <li key={file.name} className="flex items-start gap-2">
-                  <FileText aria-hidden className="mt-0.5 size-4 shrink-0 text-fg-subtle" />
-                  <div className="min-w-0">
-                    <code className="text-xs wrap-anywhere">{file.destination}</code>
-                    <p className="text-xs text-fg-muted">{t(`claude.fileKind.${file.kind}`)}</p>
-                  </div>
+                <li key={file.name}>
+                  <code className="text-xs wrap-anywhere text-fg">{file.destination}</code>
+                  <p className="text-xs text-fg-muted">{t(`claude.fileKind.${file.kind}`)}</p>
                 </li>
               ))}
           </ul>
-        </div>
+        </details>
       ) : null}
       {files
         .filter((file) => file.preview)
         .map((file) => (
           <details key={file.name} className="min-w-0">
-            <summary className="cursor-pointer text-sm font-medium text-secondary-text wrap-anywhere">
+            <summary className="cursor-pointer text-sm font-semibold text-fg wrap-anywhere max-[760px]:py-3">
               {t('claude.preview', { destination: file.destination })}
             </summary>
             <pre className="mt-2 overflow-auto rounded-sm bg-subtle p-3 text-xs" tabIndex={0}>

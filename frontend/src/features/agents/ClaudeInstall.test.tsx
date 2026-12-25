@@ -56,7 +56,7 @@ it('refreshes the command for the selected hooks and shows individual file desti
     ),
   )
   expect(screen.getByText('Read only')).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Download the files' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Download the same files' }))
   expect(screen.getByText('~/.claude/syna/test/token')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Download token' })).toBeEnabled()
   fireEvent.click(screen.getByRole('button', { name: 'Download token' }))
@@ -106,7 +106,7 @@ it.each(['token', 'zip'])(
       expect(await screen.findByLabelText('Terminal, in the repository')).toHaveTextContent(
         "curl -q -fsS --proto '=http' --noproxy '*'",
       )
-      fireEvent.click(screen.getByRole('button', { name: 'Download the files' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Download the same files' }))
       fireEvent.click(
         screen.getByRole('button', {
           name: file === 'zip' ? 'Download all as ZIP' : 'Download token',
@@ -136,14 +136,14 @@ it('shows the terminal code and submits approval only after an explicit click', 
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <ClaudeApproval request={`${grant}.${challenge}`} />
+        <ClaudeApproval request={`${grant}.${challenge}`} onClose={() => {}} />
       </MemoryRouter>
     </QueryClientProvider>,
   )
   expect(screen.getByText('0123456789AB')).toBeVisible()
   expect(fetch).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Approve installation' }))
-  expect(await screen.findByRole('status')).toHaveTextContent(/approved/i)
+  fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
+  expect(await screen.findByRole('status')).toHaveTextContent(/go back to the terminal/i)
   const [request] = fetch.mock.calls[0]!
   expect(request.url).toContain(`/api/v1/mcp/claude-code/install/${grant}/approve`)
   expect(request.method).toBe('POST')

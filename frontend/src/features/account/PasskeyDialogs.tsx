@@ -18,10 +18,11 @@ import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { Spinner } from '@/components/ui/Spinner'
 import { useToast } from '@/lib/toast'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { createPasskey, passkeyFailure } from '@/lib/webauthn'
 import { defaultPasskeyName, passkeyErrorMessage, passkeyKeys } from './passkeys'
 import type { Passkey } from './passkeys'
-import { PasswordAndCode } from './TwoStepSection'
+import { PasswordAndCode } from './TwoStepDialogs'
 
 interface Confirmation {
   password: string
@@ -124,6 +125,7 @@ export function AddPasskeyDialog({ withCode, onClose }: AddPasskeyDialogProps) {
   const { t } = useTranslation('account')
   const queryClient = useQueryClient()
   const notify = useToast()
+  const device = useMediaQuery(PHONE) ? 'phone' : 'computer'
   const [step, setStep] = useState<AddStep>('confirm')
   const [options, setOptions] = useState<Record<string, unknown> | null>(null)
   const [added, setAdded] = useState<Passkey | null>(null)
@@ -169,7 +171,7 @@ export function AddPasskeyDialog({ withCode, onClose }: AddPasskeyDialogProps) {
   })
 
   function finish() {
-    notify({ title: t('passkeys.addDialog.addedToast') })
+    notify({ title: t(`passkeys.addDialog.added.${device}`) })
     onClose()
   }
 
@@ -200,8 +202,10 @@ export function AddPasskeyDialog({ withCode, onClose }: AddPasskeyDialogProps) {
   // Once the passkey exists, closing the dialog keeps it under its first name.
   const close = () => (step === 'name' ? finish() : onClose())
   const title: Record<AddStep, string> = {
-    confirm: t('passkeys.addDialog.title'),
-    browser: make.isError ? t('passkeys.addDialog.title') : t('passkeys.addDialog.waitingTitle'),
+    confirm: t(`passkeys.addDialog.titles.${device}`),
+    browser: make.isError
+      ? t(`passkeys.addDialog.titles.${device}`)
+      : t('passkeys.addDialog.waitingTitle'),
     name: t('passkeys.addDialog.nameTitle'),
   }
 
@@ -305,7 +309,7 @@ export function RemovePasskeyDialog({ passkey, withCode, onClose }: RemovePasske
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="w-130">
-        <DialogHeader title={t('passkeys.removeDialog.title')} />
+        <DialogHeader title={t('passkeys.removeDialog.title', { name: passkey.name })} />
         <ConfirmStep
           withCode={withCode}
           lead={t('passkeys.removeDialog.lead', { name: passkey.name })}

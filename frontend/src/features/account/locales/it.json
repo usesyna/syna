@@ -102,11 +102,11 @@
     "turnOff": "Disattiva",
     "offBody": "Con la verifica in due passaggi attiva, per accedere servono la password e un codice di sei cifre generato da un'app di autenticazione sul telefono. Attivarla richiede circa un minuto.",
     "heldLabel": "Per ora è chiuso per te.",
-    "held_one": "{{names}} chiede ai suoi membri di usare la verifica in due passaggi. Attivala per aprirlo.",
-    "held_other": "{{names}} chiedono ai loro membri di usare la verifica in due passaggi. Attivala per aprirli.",
-    "needsPassword": "Questo account non ha una password, perché accedi con l'accesso unico. Imposta prima una password nella sezione Password qui sotto: la verifica in due passaggi protegge l'accesso con password.",
+    "held_one": "{{names}} vuole il codice dal telefono e resta chiuso finché non lo attivi.",
+    "held_other": "{{names}} vogliono il codice dal telefono e restano chiusi finché non lo attivi.",
+    "needsPassword": "Entri con l'account aziendale e non hai una password. Il codice protegge l'accesso con la password: impostane prima una, qui sopra.",
     "turnOn": "Attiva",
-    "cancel": "Annulla"
+    "cancel": "Lascia com'è"
   },
   "enrol": {
     "progress": "Passaggio {{step}} di {{total}}",
@@ -114,64 +114,66 @@
     "back": "Indietro",
     "continue": "Continua",
     "password": {
-      "title": "Attiva la verifica in due passaggi",
-      "lead": "Ci vuole circa un minuto e ti serve il telefono con un'app di autenticazione. Prima di tutto, conferma che sei tu.",
+      "title": "Attiva il codice dal telefono",
+      "lead": "Dopo la password scriverai anche un codice che leggi su un'app del telefono. Prima di tutto, conferma che sei tu.",
       "label": "La tua password",
       "help": "Te la chiediamo di nuovo perché cambia il modo in cui accedi.",
       "required": "Inserisci la password."
     },
     "scan": {
-      "title": "Inquadra il codice con l'app",
-      "lead": "Apri la tua app di autenticazione, aggiungi un nuovo account e inquadra questo codice.",
-      "qrLabel": "Codice QR che aggiunge Syna alla tua app di autenticazione",
-      "manualTitle": "Non riesci a inquadrarlo?",
-      "manual": "Scrivi invece questa chiave di configurazione nell'app.",
-      "secretLabel": "Chiave di configurazione",
+      "title": "Attiva il codice dal telefono",
+      "lead": "Inquadra questo disegno con un'app che genera codici, per esempio Google Authenticator.",
+      "qrLabel": "Codice da inquadrare",
+      "manualTitle": "Non riesci?",
+      "manual": "Scrivi a mano questa chiave nell'app.",
+      "secretLabel": "Chiave da scrivere a mano",
       "copy": "Copia",
       "copied": "Copiata",
       "copyFailed": "Non è stato possibile copiare. Seleziona la chiave e copiala a mano.",
-      "samePhone": "Lo stai configurando proprio su questo telefono?",
-      "openApp": "Aprilo nella tua app di autenticazione",
+      "samePhone": "Sei già sul telefono?",
+      "openApp": "Aprila nella tua app",
       "apps": "Va bene qualsiasi app di autenticazione, per esempio Google Authenticator, Microsoft Authenticator, 1Password o Aegis."
     },
     "code": {
-      "title": "Inserisci il primo codice",
-      "lead": "La tua app ora mostra un codice di sei cifre per Syna. Inseriscilo per verificare che funzioni.",
+      "title": "Il codice che leggi",
+      "lead": "L'app ora mostra un codice di 6 cifre per Syna. Scrivilo qui.",
       "help": "Il codice cambia ogni 30 secondi. Se non viene accettato, aspetta il successivo.",
       "submit": "Attiva"
     },
     "codes": {
-      "title": "Salva i codici di recupero",
-      "lead": "Fallo adesso, prima di chiudere questa finestra. Se perdi il telefono, questi codici sono l'unico modo per rientrare nel tuo account e vengono mostrati solo questa volta.",
+      "title": "I tuoi codici di riserva",
+      "lead": "Conservali fuori dal telefono: se lo perdi, sono l'unico modo per rientrare. Dopo non li vedrai più.",
       "continue": "Torna dove eri",
-      "done": "Fatto"
+      "done": "Fine"
     }
   },
   "recovery": {
-    "fileTitle": "Codici di recupero di Syna",
+    "fileTitle": "Codici di riserva di Syna",
     "fileAccount": "Account: {{email}}",
     "fileCreated": "Creati il: {{date}}",
-    "fileNote": "Ogni codice vale una sola volta, al posto del codice della tua app di autenticazione. Conserva questo file in un posto sicuro, lontano dal telefono, ed eliminalo quando non ti serve più.",
-    "listLabel": "Codici di recupero",
-    "copy": "Copia i codici",
+    "fileNote": "Ogni codice vale una sola volta, al posto di quello del telefono. Conserva questo file in un posto sicuro, lontano dal telefono, ed eliminalo quando non ti serve più.",
+    "listLabel": "Codici di riserva",
+    "copy": "Copia",
     "copied": "Copiati",
     "copyFailed": "Non è stato possibile copiare. Seleziona i codici e copiali a mano.",
     "download": "Scarica come file di testo",
-    "help": "Conservali in un gestore di password, oppure stampali e custodiscili in un posto sicuro. Ognuno vale una volta sola.",
-    "saved": "Ho salvato i codici di recupero in un posto sicuro"
+    "help": "Ognuno funziona una volta sola.",
+    "saved": "Li ho salvati"
   },
   "regenerate": {
-    "title": "Genera nuovi codici di recupero",
-    "lead": "I codici attuali smettono di funzionare e ne arrivano dieci nuovi al loro posto. Ti chiediamo la password e un codice per essere sicuri che sei tu.",
-    "submit": "Genera nuovi codici",
-    "doneTitle": "I tuoi nuovi codici di recupero",
-    "doneLead": "I vecchi codici non funzionano più. Salva subito questi: vengono mostrati solo questa volta."
+    "title": "Fare codici di riserva nuovi?",
+    "lead": "Quelli di adesso smettono di funzionare. Scrivi la password e un codice, così sappiamo che sei tu.",
+    "submit": "Fanne di nuovi",
+    "doneTitle": "I tuoi codici di riserva",
+    "doneLead": "Conservali fuori dal telefono. Quelli di prima non valgono più, e questi dopo non li vedrai più.",
+    "done_one": "Hai un codice di riserva nuovo.",
+    "done_other": "Hai {{count}} codici di riserva nuovi."
   },
   "disable": {
-    "title": "Disattivare la verifica in due passaggi?",
-    "lead": "Per accedere basterà di nuovo la password. Gli spazi di lavoro che richiedono la verifica in due passaggi resteranno chiusi per te finché non la riattivi. Inserisci la password e un codice per confermare.",
-    "submit": "Disattiva",
-    "done": "La verifica in due passaggi è disattivata"
+    "title": "Non chiedere più il codice?",
+    "lead": "Basterà la password per entrare al posto tuo. I codici di riserva non serviranno più, e gli spazi che vogliono il codice resteranno chiusi per te. Per confermare scrivi la password e un codice.",
+    "submit": "Non chiederlo più",
+    "done": "Il codice non serve più."
   },
   "passkeys": {
     "title": "Passkey",
@@ -187,43 +189,51 @@
     "rename": "Rinomina",
     "renameLabel": "Rinomina {{name}}",
     "name": "Nome",
-    "nameRequired": "Dai un nome alla passkey.",
+    "nameRequired": "Scrivi un nome.",
     "save": "Salva",
     "cancel": "Annulla",
     "remove": "Rimuovi",
     "removeLabel": "Rimuovi {{name}}",
     "defaultName": "Passkey",
-    "needsPassword": "Le passkey sono per gli account che accedono con una password, e il tuo accede con l'accesso unico. Per aggiungere una passkey, imposta prima una password nella sezione Password qui sotto.",
-    "unsupported": "Questo browser non può creare né usare passkey. Apri Syna in un browser aggiornato per aggiungerne una.",
-    "full": "Hai {{limit}} passkey, il massimo per un account. Rimuovine una per aggiungerne un'altra.",
+    "needsPassword": "Entri con l'account aziendale e non hai una password. Per usare l'impronta o il volto impostane prima una, qui sopra.",
+    "unsupported": "Questo browser non può usare l'impronta o il volto. Apri Syna in un browser aggiornato per aggiungerlo.",
+    "full": "Ne hai {{limit}}, il massimo per un account. Togline una per aggiungerne un'altra.",
     "password": "La tua password",
     "passwordRequired": "Inserisci la password.",
     "code": "Inserisci anche un codice della tua app di autenticazione.",
     "addDialog": {
-      "title": "Aggiungi una passkey",
-      "lead": "Prima di tutto, conferma che sei tu. Poi il browser ti chiede dove conservare la passkey.",
-      "leadWithCode": "Prima di tutto, conferma che sei tu con la password e un codice. Poi il browser ti chiede dove conservare la passkey.",
+      "lead": "Prima di tutto, conferma che sei tu. Poi il browser ti chiede l'impronta, il volto o il PIN.",
+      "leadWithCode": "Prima di tutto, conferma che sei tu con la password e un codice. Poi il browser ti chiede l'impronta, il volto o il PIN.",
       "continue": "Continua",
       "waitingTitle": "Continua nel browser",
-      "waiting": "Il browser o il dispositivo ti sta chiedendo come conservare la passkey. Conferma lì con l'impronta, il volto o il PIN.",
+      "waiting": "Conferma con l'impronta, il volto o il PIN, dove te lo chiede il browser.",
       "tryAgain": "Riprova",
-      "cancelled": "La richiesta è stata chiusa prima che la passkey venisse creata: non è stato aggiunto nulla.",
-      "alreadyAdded": "Questo dispositivo ha già una passkey per il tuo account. Usa quella, oppure rimuovila prima dall'elenco.",
-      "unavailable": "Il browser non è riuscito a creare una passkey qui. Controlla che sia aggiornato e che il dispositivo abbia un blocco schermo.",
+      "cancelled": "La richiesta è stata chiusa prima della fine: non è stato aggiunto nulla.",
+      "alreadyAdded": "Questo dispositivo è già nell'elenco. Usa quello, oppure prima toglilo.",
+      "unavailable": "Qui il browser non ci è riuscito. Controlla che sia aggiornato e che il dispositivo abbia un blocco schermo.",
       "expired": "Sono passati più di cinque minuti e la richiesta è scaduta, per la tua sicurezza. Conferma di nuovo che sei tu.",
-      "refused": "Non è stato possibile accettare questa passkey. Quando ne crea una, il dispositivo deve verificare l'impronta, il volto o il PIN. Ricomincia da capo.",
-      "nameTitle": "Dai un nome alla passkey",
-      "nameLead": "La passkey è pronta. Dalle un nome che riconoscerai in seguito, per esempio quello del dispositivo che la conserva.",
+      "refused": "Non è andata. Il dispositivo deve riconoscere la tua impronta, il tuo volto o il PIN. Ricomincia da capo.",
+      "nameTitle": "Che nome gli dai?",
+      "nameLead": "È pronto. Scegli un nome che riconoscerai, per esempio quello del dispositivo.",
       "done": "Fine",
+      "titles": {
+        "computer": "Aggiungi questo computer",
+        "phone": "Aggiungi questo telefono"
+      },
+      "added": {
+        "computer": "Da ora entri anche con l'impronta di questo computer.",
+        "phone": "Da ora entri anche con l'impronta o il volto di questo telefono."
+      },
+      "title": "Aggiungi una passkey",
       "addedToast": "Passkey aggiunta"
     },
     "renamed": "Passkey rinominata",
     "removeDialog": {
-      "title": "Rimuovere questa passkey?",
-      "lead": "«{{name}}» non ti farà più accedere. I browser a cui ha già dato accesso restano attivi finché non li chiudi in «Dove hai effettuato l'accesso». Inserisci la password per confermare.",
-      "leadWithCode": "«{{name}}» non ti farà più accedere. I browser a cui ha già dato accesso restano attivi finché non li chiudi in «Dove hai effettuato l'accesso». Inserisci la password e un codice per confermare.",
-      "submit": "Rimuovi passkey",
-      "done": "Passkey rimossa"
+      "title": "Togliere «{{name}}»?",
+      "lead": "Da lì non entrerai più con l'impronta o il volto. La password continua a funzionare, e i browser già entrati restano dentro. Per confermare scrivi la password.",
+      "leadWithCode": "Da lì non entrerai più con l'impronta o il volto. La password continua a funzionare, e i browser già entrati restano dentro. Per confermare scrivi la password e un codice.",
+      "submit": "Togli",
+      "done": "Tolta."
     }
   },
   "password": {

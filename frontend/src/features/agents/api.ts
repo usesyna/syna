@@ -33,10 +33,11 @@ export function useAgentActivity(
 
 export const claudeBindingsKey = ['claude-code', 'bindings'] as const
 
-export function useClaudeBindings(enabled = true) {
+export function useClaudeBindings(enabled = true, refetchInterval?: number) {
   return useQuery({
     queryKey: claudeBindingsKey,
     queryFn: () => unwrap(api.GET('/api/v1/mcp/claude-code/bindings')),
     enabled,
+    refetchInterval,
   })
 }
