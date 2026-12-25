@@ -171,16 +171,10 @@ _TEXT = {
                 "{workspace}.",
             ),
         },
-        "some_projects": {
-            Role.EDITOR: (
-                "You will be able to read and write in the projects you are added to, and see "
-                "nothing of the others. You find their names when you open the link."
-            ),
-            Role.VIEWER: (
-                "You will be able to read the projects you are added to, and see nothing of the "
-                "others. You find their names when you open the link."
-            ),
-        },
+        "some_projects": (
+            "You will only see the projects you are added to, and nothing of the others. "
+            "When you open the link you find their names and what you can do in each."
+        ),
     },
     "it": {
         "subject": "{who} ti ha invitato in {workspace}",
@@ -223,16 +217,10 @@ _TEXT = {
                 "Vedrai solo le conversazioni a cui vieni aggiunto, nient'altro di {workspace}.",
             ),
         },
-        "some_projects": {
-            Role.EDITOR: (
-                "Potrai leggere e scrivere nei progetti a cui vieni aggiunto, senza vedere gli "
-                "altri. Trovi i loro nomi aprendo il link."
-            ),
-            Role.VIEWER: (
-                "Potrai leggere i progetti a cui vieni aggiunto, senza vedere gli altri. Trovi i "
-                "loro nomi aprendo il link."
-            ),
-        },
+        "some_projects": (
+            "Vedrai solo i progetti a cui vieni aggiunto, e niente degli altri. "
+            "Aprendo il link trovi i loro nomi e cosa puoi fare in ognuno."
+        ),
     },
 }
 
@@ -256,8 +244,8 @@ def invitation_email(
     named = f"{workspace.icon} {workspace.name}" if workspace.icon else workspace.name
     who = inviter.name.split()[0] if inviter and inviter.name.split() else text["someone"]
     heading, allows = text["roles"][invite.role]
-    if not invite.all_projects and invite.role in text["some_projects"]:
-        allows = text["some_projects"][invite.role]
+    if not invite.all_projects and invite.role in (Role.EDITOR, Role.VIEWER):
+        allows = text["some_projects"]
     date = mail.format_date(invite.expires_at, language)
     return mail.compose(
         invite.email,
