@@ -115,7 +115,7 @@ const en: Record<SegmentKey, Segment> = {
       {
         img: 'activity-people-and-agents',
         text: '<strong>A trail.</strong> Agent writes and access changes are logged, with who made them and through which token.',
-        alt: 'The workspace activity log: database rows added to Launch tasks by Claude Code for Maya Rossi, pages created with an access token, and access tokens revoked.',
+        alt: 'The workspace activity log, showing only what assistants did: seven changes made by Claude Code for Maya Rossi with an access token, on a page, a whiteboard and the Launch tasks database.',
       },
     ],
     ctaLines: ['Run it where', 'your data lives.'],
@@ -269,7 +269,7 @@ const it: Record<SegmentKey, Segment> = {
       {
         img: 'activity-people-and-agents',
         text: '<strong>Una traccia.</strong> Le scritture degli agenti e i cambi di accesso restano nel registro, con chi li ha fatti e con quale token.',
-        alt: 'Il registro attività dello spazio: righe aggiunte a Launch tasks da Claude Code per conto di Maya Rossi, pagine create con un token di accesso e token di accesso revocati.',
+        alt: 'Il registro attività dello spazio, con le sole azioni degli assistenti: sette modifiche fatte da Claude Code per conto di Maya Rossi con un token di accesso, su una pagina, una lavagna e il database Launch tasks.',
       },
     ],
     ctaLines: ['Dove stanno', 'i tuoi dati.'],
