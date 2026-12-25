@@ -554,21 +554,30 @@ test('the level dialog warns about a public link', async () => {
 
   // The admin list shows the link, and stops it.
   await page.goto(`/settings/w/${workspaceSlug}/sharing`)
-  const row = page.getByRole('listitem').filter({ hasText: 'Release checklist' })
-  await expect(row).toContainText('Public')
-  await expect(row).toContainText(`Shared by ${ada.name}`)
-  await row.getByRole('button', { name: 'Stop sharing' }).click()
+  const row = page.locator('[data-line^="page:"]').filter({ hasText: 'Release checklist' })
+  await expect(row).toContainText(/\d+ visits?, no expiry/)
+  await row.getByRole('button', { name: /Release checklist/ }).click()
+  await expect(row).toContainText(`Published by ${ada.name}`)
+  // It is live, and the level is still the one before the question.
+  await expect(row.getByRole('link', { name: 'Look at the page' })).toBeVisible()
+  await expect(row).toContainText('Confidentiality level: Internal')
+  await row.getByRole('button', { name: 'Take it off the web' }).click()
   await page
-    .getByRole('dialog', { name: 'Stop sharing this page?' })
-    .getByRole('button', { name: 'Stop sharing' })
+    .getByRole('dialog', { name: 'Take “Release checklist” off the web?' })
+    .getByRole('button', { name: 'Take it off the web' })
     .click()
-  await expect(page.getByText('No page is shared on the web')).toBeVisible()
+  await expect(page.locator('[data-line="ws.publicPages"]')).toContainText('None')
 })
 
 test('with the setting off, Share explains who can turn it on', async ({ browser }) => {
-  await page.goto(`/settings/w/${workspaceSlug}/sharing`)
-  await page.getByRole('radio', { name: /Nobody/ }).click()
-  await expect(page.getByText('Public links are turned off', { exact: true })).toBeVisible()
+  await page.goto(`/settings/w/${workspaceSlug}/sharing?open=ws.publish`)
+  const publish = page.locator('[data-line="ws.publish"]')
+  await publish.getByRole('radio', { name: /^Nobody/ }).click()
+  const question = page.getByRole('dialog', { name: 'Stop the public pages?' })
+  await expect(question).toContainText('Every page and site that is on the web stops being visible')
+  await question.getByRole('button', { name: 'Stop the links' }).click()
+  await expect(publish.getByRole('status').first()).toContainText('Saved')
+  await expect(publish).toContainText('Nobody')
 
   const graceContext = await signedIn(browser, grace)
   const editorPage = await graceContext.newPage()
@@ -580,10 +589,11 @@ test('with the setting off, Share explains who can turn it on', async ({ browser
   await expect(dialog.getByRole('button', { name: 'Publish' })).toHaveCount(0)
   await graceContext.close()
 
-  await page.getByRole('radio', { name: /Editors and admins/ }).click()
-  await expect(
-    page.getByText('Editors and admins can share pages on the web', { exact: true }),
-  ).toBeVisible()
+  await publish.getByRole('button', { name: /^Who can publish/ }).click()
+  await publish.getByRole('radio', { name: /^Whoever can edit the page/ }).click()
+  await expect(publish.getByRole('button', { name: /^Who can publish/ })).toContainText(
+    'Whoever can edit the page',
+  )
 })
 
 test('a link whose publisher can no longer publish is taken over by someone who can', async ({
@@ -646,15 +656,15 @@ test('opening a private project to the workspace shows who gains access first', 
   })
   expect(refused.status()).toBe(409)
 
-  await page.goto(`/settings/w/${workspaceSlug}/p/${created.slug}`)
-  await page.waitForLoadState('networkidle')
-  await page.getByRole('radio', { name: /Everyone in/ }).click()
-  await page.getByRole('button', { name: 'Save changes' }).click()
+  await page.goto(`/settings/w/${workspaceSlug}/p/${created.slug}?open=project.visibility`)
+  const line = page.locator('[data-line="project.visibility"]')
+  await line.getByRole('radio', { name: /^Everyone in the workspace/ }).click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('3 more people will be able to open this project')
-  await expect(dialog.getByRole('listitem').filter({ hasText: 'Viewer' })).toHaveCount(2)
+  await expect(dialog).toContainText('3 more people will be able to get in and read')
+  // By name: the two who only read are among them.
+  for (const person of [grace, linus, marie]) await expect(dialog).toContainText(person.name)
   await dialog.getByRole('button', { name: 'Open to everyone' }).click()
-  await expect(page.getByText('Project settings saved', { exact: true })).toBeVisible()
+  await expect(line.getByRole('status').first()).toContainText('Saved')
   const after = await (await adaContext.request.get(`/api/v1/projects/${created.id}`)).json()
   expect(after.visibility).toBe('workspace')
 })

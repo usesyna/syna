@@ -36,7 +36,7 @@ test.afterAll(async () => {
 })
 
 async function downloadFirst() {
-  const row = page.getByRole('list', { name: 'Your exports' }).getByRole('listitem').first()
+  const row = page.getByRole('list', { name: 'Already made' }).getByRole('listitem').first()
   const link = row.getByRole('link', { name: 'Download' })
   await expect(link).toBeVisible({ timeout: 60_000 })
   const [download] = await Promise.all([page.waitForEvent('download'), link.click()])
@@ -48,26 +48,28 @@ async function downloadFirst() {
 }
 
 test('the workspace is exported and the zip is downloaded', async () => {
-  await page.goto(`/settings/w/${WORKSPACE}/data`)
-  await expect(page.getByText('Comments, your personal Ask Syna conversations')).toBeVisible()
-  await expect(page.getByText("You haven't exported anything yet.")).toBeVisible()
-  await page.getByRole('button', { name: 'Export this workspace' }).click()
+  await page.goto(`/settings/w/${WORKSPACE}/sharing?open=ws.export`)
+  await expect(page.getByText(/Comments, your questions to Syna, .* stay out/)).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Already made' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Prepare the file' }).click()
   await expect(
     page
-      .getByRole('progressbar', { name: 'Preparing your export' })
-      .or(page.getByRole('list', { name: 'Your exports' })),
+      .getByRole('progressbar', { name: 'Preparing the file, you can leave' })
+      .or(page.getByRole('list', { name: 'Already made' })),
   ).toBeVisible()
   const row = await downloadFirst()
-  await expect(row).toContainText('available until')
+  await expect(row).toContainText('You can download it until')
   await expect(row).toContainText('1 page')
 })
 
 test('one project is exported from its settings', async () => {
-  await page.goto(`/settings/w/${WORKSPACE}/p/${projectSlug}`)
-  await expect(page.getByText('An export of Field notes is a zip')).toBeVisible()
+  await page.goto(`/settings/w/${WORKSPACE}/p/${projectSlug}?open=project.export`)
+  await expect(page.getByText('A zip file of this project')).toBeVisible()
   // The workspace export made above belongs to the workspace, not to the project.
-  await expect(page.getByText("You haven't exported anything yet.")).toBeVisible()
-  await page.getByRole('button', { name: 'Export this project' }).click()
+  const prepare = page.getByRole('button', { name: 'Prepare the file' })
+  await expect(prepare).toBeEnabled()
+  await expect(page.getByRole('list', { name: 'Already made' })).toHaveCount(0)
+  await prepare.click()
   await downloadFirst()
 })
 

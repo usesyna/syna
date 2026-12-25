@@ -92,20 +92,24 @@ test('calls are off until an admin turns them on with a link template', async ()
   await expect(gracePage.getByRole('button', { name: /Start a call/ })).toHaveCount(0)
 
   await adaPage.goto(`/settings/w/${slug}/calls`)
-  await expect(adaPage.getByRole('heading', { name: 'Calls', level: 1 })).toBeVisible()
-  await adaPage.getByRole('radio', { name: /Rooms on a server/ }).check()
-  const template = adaPage.getByRole('textbox', { name: 'Link template' })
+  await expect(adaPage.getByRole('heading', { name: 'Chat and calls', level: 1 })).toBeVisible()
+  await adaPage.locator('[data-line="ws.calls"]').getByRole('button').click()
+  // Rooms need an address: choosing them leads to its line.
+  await adaPage.getByRole('radio', { name: /^A new room opens/ }).click()
+  const rooms = adaPage.locator('[data-line="ws.callRooms"]')
+  const template = rooms.getByRole('textbox', { name: 'Address of the rooms' })
   // A template without a room is refused before it is sent.
   await template.fill('https://meet.example.com/team')
-  await adaPage.getByRole('button', { name: 'Save' }).click()
+  await rooms.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(adaPage.getByText('Put {room} once, in the path or after the ?')).toBeVisible()
   await template.fill('https://meet.example.com/team/{room}')
   await expect(
     adaPage.getByText(/everyone's audio and video go to meet\.example\.com/),
   ).toBeVisible()
   await shot(adaPage, 'calls-settings-rooms')
-  await adaPage.getByRole('button', { name: 'Save' }).click()
-  await expect(adaPage.getByText('Call settings saved').first()).toBeVisible()
+  await rooms.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(rooms.getByRole('status')).toContainText('Saved')
+  await expect(adaPage.locator('[data-line="ws.calls"]')).toContainText('A new room opens')
 })
 
 test('a writer starts a call and another member joins it in a new tab', async () => {
@@ -221,8 +225,8 @@ test('a call in a direct conversation reaches the other person', async () => {
 })
 
 test('a person keeps their own link in their account', async () => {
-  await gracePage.goto('/settings/you/profile')
-  const section = gracePage.getByRole('region', { name: 'Meeting link' })
+  await gracePage.goto('/settings/you/profile?open=you.meetingLink')
+  const section = gracePage.locator('[data-line="you.meetingLink"]')
   await expect(section).toBeVisible()
   await gracePage.getByRole('textbox', { name: 'Your meeting link' }).fill('http://zoom.us/j/1')
   await section.getByRole('button', { name: 'Save', exact: true }).click()
@@ -240,7 +244,7 @@ test('a person keeps their own link in their account', async () => {
   await shot(gracePage, 'calls-account')
   await adaPage.emulateMedia({ colorScheme: 'dark' })
   await adaPage.goto(`/settings/w/${slug}/calls`)
-  await expect(adaPage.getByRole('heading', { name: 'Calls', level: 1 })).toBeVisible()
+  await expect(adaPage.getByRole('heading', { name: 'Chat and calls', level: 1 })).toBeVisible()
   await shot(adaPage, 'calls-settings-dark')
   await adaPage.emulateMedia({ colorScheme: 'light' })
 })
@@ -258,7 +262,7 @@ test('the screens look right on a phone, in Italian', async () => {
   await katherinePage.keyboard.press('Escape')
   await adaPage.setViewportSize({ width: 390, height: 844 })
   await adaPage.goto(`/settings/w/${slug}/calls?lang=it`)
-  await expect(adaPage.getByRole('heading', { name: 'Chiamate', level: 1 })).toBeVisible()
+  await expect(adaPage.getByRole('heading', { name: 'Chat e chiamate', level: 1 })).toBeVisible()
   await shot(adaPage, 'calls-settings-phone-it')
   await adaPage.setViewportSize({ width: 1280, height: 800 })
   await katherinePage.setViewportSize({ width: 1280, height: 800 })

@@ -181,12 +181,12 @@ test('the menu has one Settings entry, the same for everyone, with a theme short
   await expect(
     adaPage
       .getByRole('navigation', { name: 'Settings index' })
-      .getByRole('heading', { name: 'Server' }),
+      .getByRole('heading', { name: 'Administration' }),
   ).toBeVisible()
   await expect(
     katePage
       .getByRole('navigation', { name: 'Settings index' })
-      .getByRole('heading', { name: 'Server' }),
+      .getByRole('heading', { name: 'Administration' }),
   ).toHaveCount(0)
 })
 

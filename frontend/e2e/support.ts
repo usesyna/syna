@@ -163,20 +163,46 @@ export const nextCode = (secret: string) => totp(secret, 1)
  * opened here from the Security page) to the end of the recovery codes. Returns what it showed.
  */
 export async function enrolThroughScreens(page: Page, password: string) {
-  const first = page.getByRole('dialog', { name: 'Turn on two-step verification' })
-  if (!(await first.isVisible())) await page.getByRole('button', { name: 'Turn on' }).click()
+  const first = page.getByRole('dialog', { name: 'Turn on the code from your phone' })
+  if (!(await first.isVisible())) {
+    const line = await openLine(page, 'you.twoStep')
+    await line.getByRole('button', { name: 'Turn on the code' }).click()
+  }
   await first.getByLabel('Your password').fill(password)
   await first.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.getByRole('img', { name: /QR code/ })).toBeVisible()
-  const secret = ((await page.getByLabel('Setup key').textContent()) ?? '').replace(/\s/g, '')
+  await expect(page.getByRole('img', { name: 'Code to scan' })).toBeVisible()
+  const secret = ((await page.getByLabel('Key to type by hand').textContent()) ?? '').replace(
+    /\s/g,
+    '',
+  )
   await page.getByRole('button', { name: 'Continue' }).click()
   await codeField(page).pressSequentially(totp(secret))
-  const codes = page.getByRole('dialog', { name: 'Save your recovery codes' })
+  const codes = page.getByRole('dialog', { name: 'Your backup codes' })
   await expect(codes).toBeVisible()
   const recoveryCodes = (await codes.getByRole('listitem').allTextContents()).map(
     (text) => /[a-z2-7]{4}(?:-[a-z2-7]{4}){3}/.exec(text)![0],
   )
-  await codes.getByRole('checkbox', { name: /I've saved my recovery codes/ }).click()
+  await codes.getByRole('checkbox', { name: 'I saved them' }).click()
   await codes.getByRole('button', { name: /^(Done|Continue to where I was)$/ }).click()
   return { secret, recoveryCodes }
+}
+
+/** A line of the settings, by its id: the words on it may change. */
+export const settingLine = (page: Page, id: string) => page.locator(`[data-line="${id}"]`)
+
+/** Opens a line of the settings on the page in view, unless it is open already. */
+export async function openLine(page: Page, id: string) {
+  const line = settingLine(page, id)
+  const row = line.locator('button[aria-expanded]').first()
+  if ((await row.getAttribute('aria-expanded')) === 'false') await row.click()
+  await expect(row).toHaveAttribute('aria-expanded', 'true')
+  return line
+}
+
+/** Opens the line of one account of the server, among the ones the page may keep folded away. */
+export async function openAccount(page: Page, name: string) {
+  await page.getByRole('searchbox', { name: 'Search a name or an email' }).fill(name)
+  const account = page.locator('[data-line^="account:"]').filter({ hasText: name })
+  await expect(account).toHaveCount(1)
+  return openLine(page, (await account.getAttribute('data-line'))!)
 }

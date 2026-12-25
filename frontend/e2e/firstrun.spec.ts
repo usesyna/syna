@@ -134,7 +134,7 @@ test('a screen that needs a model says so once, calmly', async () => {
 
 test('inviting people says when the instance cannot send email', async () => {
   await page.goto('/settings/w/first-run/people')
-  await page.getByRole('button', { name: 'Invite people' }).first().click()
+  await page.getByRole('button', { name: 'Invite someone' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('note')).toContainText("can't send email yet")
 })

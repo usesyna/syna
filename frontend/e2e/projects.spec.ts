@@ -106,11 +106,12 @@ test('an admin walks the tabs of a project while its header stays', async () => 
   await expect(page).toHaveURL(new RegExp(`${base}/health$`))
   await page.goForward()
   await expect(page).toHaveURL(new RegExp(`${base}/graph$`))
-  // Settings leads to the project in Settings, with the same form as before.
+  // Settings leads to the project in Settings, where its name is changed.
   await bar.getByRole('button', { name: 'More' }).click()
   await page.getByRole('menuitem', { name: 'Settings' }).click()
   await expect(page).toHaveURL(new RegExp(`/settings/w/${WORKSPACE}/p/${launch.slug}$`))
-  await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Launch')
+  await page.locator('[data-line="project.name"]').getByRole('button').click()
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Launch')
 })
 
 test("a project's review tab and count are its own, and all projects sum them up", async () => {
@@ -205,14 +206,15 @@ test('the old settings addresses lead to the new places', async () => {
   await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/projects$`))
   await page.goto(`/w/${WORKSPACE}/settings/projects/${launch.slug}`)
   await expect(page).toHaveURL(new RegExp(`/settings/w/${WORKSPACE}/p/${launch.slug}$`))
-  await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Launch')
+  await page.locator('[data-line="project.name"]').getByRole('button').click()
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Launch')
   await page.goto(`/w/${WORKSPACE}/p/${launch.slug}/settings`)
   await expect(page).toHaveURL(new RegExp(`/settings/w/${WORKSPACE}/p/${launch.slug}$`))
   await page.goto(`/connect-agent?workspace=${WORKSPACE}`)
   await expect(page).toHaveURL(new RegExp(`/settings/you/tokens/connect\\?workspace=${WORKSPACE}$`))
-  // Connecting an agent is the person's own, under Tokens and agents.
+  // Connecting an agent is the person's own, under Agents and apps.
   const index = page.getByRole('navigation', { name: 'Settings index' })
-  await expect(index.getByRole('link', { name: 'Tokens and agents' })).toHaveAttribute(
+  await expect(index.getByRole('link', { name: 'Agents and apps' })).toHaveAttribute(
     'aria-current',
     'page',
   )
@@ -239,10 +241,11 @@ test('a reader sees only the tabs they can use, and the others answer as before'
   // Its settings are read only for a reader, saying who changes them.
   await readerPage.goto(`/w/${WORKSPACE}/p/${launch.slug}/settings`)
   await expect(readerPage).toHaveURL(new RegExp(`/settings/w/${WORKSPACE}/p/${launch.slug}$`))
-  await expect(
-    readerPage.getByText('You can see how Launch is set up, not change it.'),
-  ).toBeVisible()
-  await expect(readerPage.getByRole('textbox', { name: 'Project name' })).toHaveCount(0)
+  await expect(readerPage.getByText('For whoever opens this project. Ada decides.')).toBeVisible()
+  const nameLine = readerPage.locator('[data-line="project.name"]')
+  await expect(nameLine).toContainText('Launch')
+  await expect(nameLine).toContainText('Decided by the people who manage it')
+  await expect(nameLine.getByRole('button')).toHaveCount(0)
   await readerPage.goto(`/w/${WORKSPACE}/projects`)
   await readerPage.getByRole('table').getByRole('button', { name: 'Only Project Tabs' }).click()
   await expect(tabs(readerPage, 'Sections of all projects').getByRole('link')).toHaveText([
@@ -262,18 +265,21 @@ test('a member opens People and Connect an agent from Settings, and reads the re
   // Settings is for every member: the rules that apply to them, read only.
   await memberPage.goto(`/w/${WORKSPACE}/settings`)
   await expect(memberPage).toHaveURL(new RegExp(`/settings/w/${WORKSPACE}/general$`))
-  await expect(memberPage.getByText('You can see these settings, not change them.')).toBeVisible()
+  await expect(memberPage.getByText(/^For everyone in .+\. Ada decides\./)).toBeVisible()
+  const nameLine = memberPage.locator('[data-line="ws.name"]')
+  await expect(nameLine).toContainText('Decided by Ada')
+  await expect(nameLine.getByRole('button')).toHaveCount(0)
   await memberPage.goto(`/w/${WORKSPACE}/people`)
   await expect(memberPage).toHaveURL(new RegExp(`/settings/w/${WORKSPACE}/people$`))
-  await expect(memberPage.getByRole('heading', { name: 'People', level: 1 })).toBeVisible()
-  await memberPage.goto(`/w/${WORKSPACE}/settings/agents`)
   await expect(
-    memberPage.getByRole('heading', { name: 'Connect an agent', level: 1 }),
+    memberPage.getByRole('heading', { name: 'People and access', level: 1 }),
   ).toBeVisible()
+  await memberPage.goto(`/w/${WORKSPACE}/settings/agents`)
+  await expect(memberPage.getByRole('dialog', { name: 'Connect an assistant' })).toBeVisible()
   // The sections for admins say who opens them, without their content.
-  await memberPage.goto(`/settings/w/${WORKSPACE}/access`)
+  await memberPage.goto(`/settings/w/${WORKSPACE}/activity`)
   await expect(
-    memberPage.getByText(/^Only the owners and admins of .+ open this page\.$/),
+    memberPage.getByText(/^Only Ada, who manages .+, can open this page\.$/),
   ).toBeVisible()
   await own.close()
 })

@@ -230,27 +230,31 @@ test('the sidebar collapses with the shortcut and stays collapsed after a reload
 })
 
 test('width follows workspace and project settings when the page inherits', async () => {
-  await page.goto(`/settings/w/${workspaceSlug}/pages`)
-  const workspaceWidth = page.getByRole('radiogroup', { name: 'Width', exact: true })
-  await workspaceWidth.getByText('Narrow', { exact: true }).click()
-  await expect(workspaceWidth.getByText('Narrow', { exact: true })).toHaveAttribute(
-    'data-state',
-    'on',
-  )
+  await page.goto(`/settings/w/${workspaceSlug}/general?open=ws.width`)
+  const workspaceWidth = page.locator('[data-line="ws.width"]')
+  await workspaceWidth.getByRole('radio', { name: /^Narrow/ }).click()
+  await expect(workspaceWidth.getByRole('status').first()).toContainText('Saved')
+  await expect(workspaceWidth.getByRole('button', { name: /^Width/ })).toContainText('Narrow')
 
   await page.goto(pageUrl)
   await expect(page.locator('.bn-editor')).toContainText('Revenue grew')
   expect(await widthOf(column(page))).toBeLessThan(READING_MAX)
 
   const projectSettings = `/settings/w/${workspaceSlug}/p/${projectSlug}`
-  await page.goto(projectSettings)
-  const projectWidth = page.getByRole('radiogroup', { name: 'Width', exact: true })
-  await expect(projectWidth.getByText('Same as Width Lab')).toBeVisible()
-  await projectWidth.getByText('Wide', { exact: true }).click()
-  await expect(projectWidth.getByText('Wide', { exact: true })).toHaveAttribute('data-state', 'on')
+  await page.goto(`${projectSettings}?open=project.width`)
+  const projectWidth = page.locator('[data-line="project.width"]')
+  await expect(projectWidth.getByRole('radio', { name: /^Like the workspace/ })).toBeChecked()
+  await expect(projectWidth.getByText('Now: Narrow.').first()).toBeVisible()
+  await projectWidth.getByRole('radio', { name: 'Wide' }).click()
+  await expect(projectWidth.getByRole('status').first()).toContainText('Saved')
+  await expect(projectWidth.getByRole('button', { name: /^Width of pages/ })).toContainText('Wide')
 
-  await page.goto(`/settings/w/${workspaceSlug}/pages`)
-  await expect(page.getByRole('link', { name: /Handbook.*Width · Wide/ })).toBeVisible()
+  await page.goto(`/settings/w/${workspaceSlug}/general?open=ws.different`)
+  const different = page.locator('[data-line="ws.different"]')
+  await expect(
+    different.getByRole('listitem').filter({ hasText: 'Handbook' }).getByText('wide pages'),
+  ).toBeVisible()
+  await expect(different.getByRole('link', { name: 'Open Handbook' })).toBeVisible()
   await page.goto(pageUrl)
   await expect(page.locator('.bn-editor')).toContainText('Revenue grew')
   expect(await widthOf(column(page))).toBeGreaterThan(1000)
@@ -261,11 +265,16 @@ test('width follows workspace and project settings when the page inherits', asyn
   ).toHaveAttribute('aria-checked', 'true')
 
   const reader = await viewerContext.newPage()
-  await reader.goto(projectSettings)
-  await expect(reader.getByText('Read only', { exact: true }).last()).toBeVisible()
+  await reader.goto(`${projectSettings}?open=project.width`)
+  // Whoever only reads is told that there is more, and gets nothing to change.
   await expect(
-    reader.getByRole('region', { name: 'Pages' }).getByText('Wide', { exact: true }),
+    reader.getByText(/more settings are only for the people who manage the project/),
   ).toBeVisible()
-  await expect(reader.getByRole('radiogroup', { name: 'Width', exact: true })).toHaveCount(0)
+  await expect(reader.locator('[data-line="project.width"]')).toHaveCount(0)
+  await expect(reader.getByRole('radio')).toHaveCount(0)
+  // The width reaches them all the same, on the page.
+  await reader.goto(pageUrl)
+  await expect(reader.locator('.bn-editor')).toContainText('Revenue grew')
+  expect(await widthOf(column(reader))).toBeGreaterThan(1000)
   await reader.close()
 })

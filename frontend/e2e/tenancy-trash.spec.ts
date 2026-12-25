@@ -19,9 +19,11 @@ test('an owner moves a project and workspace to the trash and restores them', as
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toBeHidden()
 
-  await page.goto(`/settings/w/${workspace.slug}/p/${project.slug}`)
-  const section = page.getByRole('region', { name: 'Delete this project' })
-  await section.getByRole('button', { name: 'Delete project…' }).click()
+  await page.goto(`/settings/w/${workspace.slug}/p/${project.slug}?open=project.delete`)
+  await page
+    .locator('[data-line="project.delete"]')
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click()
   const moveProject = dialog.getByRole('button', { name: 'Move to trash' })
   const name = dialog.getByRole('textbox', { name: 'Type Release Notes to confirm' })
   await expect(dialog.getByRole('button', { name: 'Export first' })).toBeVisible()
@@ -36,20 +38,31 @@ test('an owner moves a project and workspace to the trash and restores them', as
   await page.goto(projectPath)
   await expect(page.getByRole('heading', { name: 'Release Notes', exact: true })).toBeVisible()
 
-  await page.goto('/settings/w/trash-exercise/general')
-  await page.getByRole('link', { name: 'Delete workspace…' }).click()
-  for (const step of ['What goes to the trash', 'Keep a copy', 'Confirm']) {
-    await expect(page.getByRole('heading', { name: step, exact: true })).toBeVisible()
-  }
-  await page.getByRole('textbox', { name: 'Type Trash Exercise to confirm' }).fill('Trash Exercise')
-  const last = page.getByRole('checkbox', {
+  await page.goto('/settings/w/trash-exercise/general?open=ws.delete')
+  await page
+    .locator('[data-line="ws.delete"]')
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click()
+  const leaving = page.getByRole('dialog', { name: 'Delete Trash Exercise?' })
+  // What goes with it, a copy to keep, and the name typed to confirm.
+  await expect(leaving.getByRole('listitem').filter({ hasText: 'project' })).toBeVisible()
+  await expect(leaving.getByRole('button', { name: 'Prepare the zip file' })).toBeVisible()
+  const moveWorkspace = leaving.getByRole('button', { name: 'Delete the workspace' })
+  await expect(moveWorkspace).toBeDisabled()
+  await leaving
+    .getByRole('textbox', { name: 'Type Trash Exercise to confirm' })
+    .fill('Trash Exercise')
+  const last = leaving.getByRole('checkbox', {
     name: 'I understand and want to move it to the trash.',
   })
   if (await last.isVisible()) await last.check()
-  await page.getByRole('button', { name: 'Move to trash' }).click()
+  await moveWorkspace.click()
   await expect(page).toHaveURL(/\/settings\/trash$/)
-  await page.goto('/settings/server/workspaces')
-  const row = page.getByRole('row', { name: /Trash Exercise/ })
+  await page.goto('/settings/server/sources?open=server.deletedWorkspaces')
+  const row = page
+    .locator('[data-line="server.deletedWorkspaces"]')
+    .getByRole('listitem')
+    .filter({ hasText: 'Trash Exercise' })
   await expect(row).toBeVisible()
   await row.getByRole('button', { name: 'Restore Trash Exercise' }).click()
   await expect(row).toHaveCount(0)

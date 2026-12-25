@@ -28,11 +28,13 @@ test('the properties of a row move from the workspace down to its own page', asy
   await expect(page.getByRole('region', { name: 'Properties' })).toBeVisible()
   await expect(panel).toHaveCount(0)
 
-  await page.goto('/settings/w/row-layout/pages')
-  const setting = page.getByRole('radiogroup', { name: 'Properties of rows' })
-  await expect(setting.getByRole('radio', { name: /^Same as the server/ })).toBeChecked()
-  await setting.getByRole('radio', { name: 'Side panel' }).click()
-  await expect(setting.getByRole('radio', { name: 'Side panel' })).toBeChecked()
+  await page.goto('/settings/w/row-layout/general?open=ws.rowFields')
+  const setting = page.locator('[data-line="ws.rowFields"]')
+  await expect(setting.getByRole('radio', { name: /^As the server decided/ })).toBeChecked()
+  await setting.getByRole('radio', { name: 'In a side panel' }).click()
+  await expect(setting.getByRole('status').first()).toContainText('Saved')
+  await setting.getByRole('button', { name: /^Where the fields of a row go/ }).click()
+  await expect(setting.getByRole('radio', { name: 'In a side panel' })).toBeChecked()
 
   await page.goto(path)
   await expect(panel).toBeVisible()

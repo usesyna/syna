@@ -279,13 +279,16 @@ test('pages and memories show where they are linked from', async () => {
 })
 
 test('model settings show the search index and rebuild it after asking', async () => {
-  await page.goto(`/settings/w/${WORKSPACE}/models`)
-  await expect(page.getByRole('heading', { name: 'Search index' })).toBeVisible()
-  await expect(page.getByText(/Search matches words only/)).toBeVisible()
-  await page.getByRole('button', { name: 'Rebuild the index' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Rebuild the search index?' })
+  await page.goto(`/settings/w/${WORKSPACE}/models?open=ws.searchIndex`)
+  const line = page.locator('[data-line="ws.searchIndex"]')
+  await expect(line.getByText('Search index', { exact: true })).toBeVisible()
+  await expect(line.getByText('It only finds exact words')).toBeVisible()
+  await line.getByRole('button', { name: 'Rebuild', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Rebuild the index?' })
   await dialog.getByRole('button', { name: 'Rebuild' }).click()
-  await expect(page.getByText('The search index is being rebuilt', { exact: true })).toBeVisible()
+  await expect(
+    page.getByText('Making the index again. Search keeps working meanwhile.', { exact: true }),
+  ).toBeVisible()
   await expect(dialog).toHaveCount(0)
   expect(workspaceId).toBeTruthy()
 })
