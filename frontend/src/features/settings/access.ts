@@ -65,8 +65,9 @@ export function audienceOfProject(
 
 /**
  * Who gains or loses access when a project changes visibility. Opening a
- * private project lets in every active member; closing it keeps only the
- * owners, the admins and the explicit project members.
+ * private project lets in every active member who is not limited to some
+ * projects; closing it keeps only the owners, the admins and the explicit
+ * project members.
  */
 export function visibilityChange(
   overview: AccessOverview,
@@ -76,7 +77,10 @@ export function visibilityChange(
 ): { gain: AccessMember[]; lose: AccessMember[] } {
   const active = overview.members.filter(isActive)
   if (to === 'workspace') {
-    return { gain: active.filter((member) => !roleIn(member, projectId)), lose: [] }
+    return {
+      gain: active.filter((member) => member.all_projects && !roleIn(member, projectId)),
+      lose: [],
+    }
   }
   return {
     gain: [],

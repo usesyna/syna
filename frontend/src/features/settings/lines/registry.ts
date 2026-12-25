@@ -568,6 +568,25 @@ export const LINES = [
     keywords: 'azzera verifica verification',
   },
   {
+    id: 'project.width',
+    page: 'project',
+    advanced: true,
+    keywords: 'larga stretta schermo wide narrow full width',
+  },
+  { id: 'project.subpages', page: 'project', advanced: true, keywords: 'sottopagine children' },
+  {
+    id: 'project.backlinks',
+    page: 'project',
+    advanced: true,
+    keywords: 'collegamenti backlink links',
+  },
+  {
+    id: 'project.rowFields',
+    page: 'project',
+    advanced: true,
+    keywords: 'proprietà database righe properties rows layout',
+  },
+  {
     id: 'project.template',
     page: 'project',
     advanced: true,
@@ -583,6 +602,7 @@ export const LINES = [
     id: 'project.move',
     page: 'project',
     advanced: true,
+    owner: true,
     keywords: 'unisci altro spazio progetto transfer merge workspace',
   },
   { id: 'project.archive', page: 'project', advanced: true, keywords: 'chiudi finito hide close' },
@@ -630,10 +650,11 @@ export function lineAccess(line: LineDef, viewer: Viewer): LineAccess {
   if (scope === 'you') return 'edit'
   if (scope === 'server') return viewer.instanceAdmin ? 'edit' : 'hidden'
   const { workspace } = viewer
-  if (workspace.kind === 'personal') return line.company ? 'hidden' : 'edit'
   if (workspace.role === 'guest') return 'hidden'
+  if (line.owner && workspace.role !== 'owner') return 'hidden'
+  if (workspace.kind === 'personal') return line.company ? 'hidden' : 'edit'
+  if (line.owner) return 'edit'
   const manager = isAdminRole(workspace.role)
-  if (line.owner) return workspace.role === 'owner' ? 'edit' : 'hidden'
   if (scope === 'project') {
     // These belong to the workspace, whoever manages the project.
     if (line.id === 'project.default' || line.id === 'project.template')

@@ -10,7 +10,6 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 import { ProjectLayout } from '@/features/projects/ProjectLayout'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import i18n from '@/i18n'
-import { ProjectSettingsFrame } from './shell/pages'
 import { SettingsSidebar } from './shell/SettingsIndex'
 import { SettingsShell } from './shell/SettingsShell'
 
@@ -83,6 +82,9 @@ function renderProject(
       const { pathname, searchParams } = new URL(request.url)
       requests.push(pathname)
       let body: unknown = []
+      if (pathname.endsWith('/instance')) body = { capabilities: [], page_layout: 'stacked' }
+      if (pathname.endsWith('/agent-guide')) body = { markdown: '', content: {}, max_length: 100 }
+      if (pathname.endsWith('/page-display-overrides')) body = { total: 0, pages: [] }
       if (pathname.endsWith('/projects')) {
         body = [
           saved,
@@ -220,7 +222,7 @@ function renderProject(
             <SettingsShell />
           </>
         ),
-        children: [{ path: 'w/:ws/p/:project', element: <ProjectSettingsFrame /> }],
+        children: [{ path: '*', element: null }],
       },
       { path: '/settings/trash', element: null },
       { path: '/w/:ws/p/:project', element: <ProjectLayout /> },
@@ -246,6 +248,11 @@ function renderProject(
   return { requests, updates, trashRequests, previewTargets, mergeRequests, router }
 }
 
+/** Opens "Advanced", where the rare lines of a project are. */
+async function advanced(user: ReturnType<typeof userEvent.setup>, name = 'Advanced') {
+  await user.click(await screen.findByRole('button', { name: new RegExp(`^${name}`) }))
+}
+
 describe('personal project settings', () => {
   beforeEach(async () => {
     localStorage.clear()
@@ -262,6 +269,7 @@ describe('personal project settings', () => {
         merge: true,
       },
     )
+    await advanced(user)
     await user.click(await screen.findByRole('button', { name: 'Move into another project' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Move into another project' }))
     const archive = await dialog.findByRole('option', { name: 'Archive' })
@@ -311,6 +319,7 @@ describe('personal project settings', () => {
       merge: true,
       crossWorkspace: true,
     })
+    await advanced(user)
     await user.click(await screen.findByRole('button', { name: 'Move into another project' }))
     const dialog = within(screen.getByRole('dialog'))
     const search = dialog.getByRole('combobox', { name: 'Search projects or workspaces' })
@@ -344,6 +353,7 @@ describe('personal project settings', () => {
   it('returns to the destination search with its filter and clears confirmation', async () => {
     const user = userEvent.setup()
     const { mergeRequests } = renderProject('/settings/w/personal/p/notes', { merge: true })
+    await advanced(user)
     await user.click(await screen.findByRole('button', { name: 'Move into another project' }))
     const dialog = within(screen.getByRole('dialog'))
     await user.type(dialog.getByRole('combobox'), 'archive')
@@ -367,6 +377,7 @@ describe('personal project settings', () => {
       merge: true,
       crossWorkspace: true,
     })
+    await advanced(user)
     await user.click(await screen.findByRole('button', { name: 'Move into another project' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Move into another project' }))
     const studio = within(dialog.getByRole('group', { name: 'Studio' }))
@@ -391,13 +402,15 @@ describe('personal project settings', () => {
   })
 
   it('hides the move action from a source workspace admin', async () => {
+    const user = userEvent.setup()
     renderProject('/settings/w/personal/p/notes', {
       merge: true,
       crossWorkspace: true,
       workspaceRole: 'admin',
       projectRole: 'admin',
     })
-    await screen.findByRole('button', { name: 'Make default project' })
+    await advanced(user)
+    await screen.findByRole('switch', { name: 'Gathers what has no project' })
     expect(
       screen.queryByRole('button', { name: 'Move into another project' }),
     ).not.toBeInTheDocument()
@@ -411,6 +424,7 @@ describe('personal project settings', () => {
       defaultOptions: [],
       projectName: 'General',
     })
+    await advanced(user, 'Avanzate')
     await user.click(await screen.findByRole('button', { name: 'Sposta in un altro progetto' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Sposta in un altro progetto' }))
     await user.click(await dialog.findByRole('option', { name: 'Archive' }))
@@ -459,17 +473,18 @@ describe('personal project settings', () => {
       merge: true,
       mergeConflict: { detail: 'Conflict', code, params },
     })
+    await advanced(user, language === 'it' ? 'Avanzate' : 'Advanced')
     await user.click(await screen.findByRole('button', { name: title }))
     const dialog = within(screen.getByRole('dialog', { name: title }))
     await user.click(await dialog.findByRole('option', { name: 'Blocked' }))
     expect(await dialog.findByRole('alert')).toHaveTextContent(message)
   })
 
-  it('opens the shared project trash dialog from General settings', async () => {
+  it('opens the trash dialog of the project', async () => {
     const user = userEvent.setup()
     renderProject('/settings/w/personal/p/notes', { projectRole: 'admin' })
-    const section = await screen.findByRole('region', { name: 'Delete this project' })
-    const trigger = within(section).getByRole('button', { name: 'Delete project…' })
+    await advanced(user)
+    const trigger = await screen.findByRole('button', { name: 'Delete' })
     await user.click(trigger)
     const dialog = screen.getByRole('dialog', { name: 'Delete Notes?' })
     expect(within(dialog).getByRole('button', { name: 'Move to trash' })).toBeDisabled()
@@ -486,7 +501,8 @@ describe('personal project settings', () => {
         { id: 'archive', name: 'Archive' },
       ],
     })
-    await user.click(await screen.findByRole('button', { name: 'Delete project…' }))
+    await advanced(user)
+    await user.click(await screen.findByRole('button', { name: 'Delete' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Delete Notes?' }))
     const replacement = await dialog.findByRole('combobox', {
       name: 'This is the default project; new captures and items without a project will go to:',
@@ -503,7 +519,8 @@ describe('personal project settings', () => {
   it('explains what happens when deleting the only active project', async () => {
     const user = userEvent.setup()
     renderProject('/settings/w/personal/p/notes', { defaultOptions: [] })
-    await user.click(await screen.findByRole('button', { name: 'Delete project…' }))
+    await advanced(user)
+    await user.click(await screen.findByRole('button', { name: 'Delete' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Delete Notes?' }))
     expect(await dialog.findByText(/A new General project will become the default/)).toBeVisible()
     expect(dialog.queryByRole('combobox')).not.toBeInTheDocument()
@@ -512,56 +529,51 @@ describe('personal project settings', () => {
   it('lets a workspace admin make the project the default', async () => {
     const user = userEvent.setup()
     renderProject('/settings/w/personal/p/notes', { workspaceRole: 'admin', projectRole: 'admin' })
-    await user.click(await screen.findByRole('button', { name: 'Make default project' }))
-    expect(
-      await screen.findByText('New captures and items without a project go here.'),
-    ).toBeVisible()
+    await advanced(user)
+    const line = await screen.findByRole('switch', { name: 'Gathers what has no project' })
+    await user.click(line)
+    expect(await screen.findByText('Yes, this one')).toBeVisible()
+    // The job is only handed over from the project that takes it.
+    expect(line).toBeDisabled()
   })
 
-  it.each([
-    { workspaceRole: 'admin', projectRole: 'admin' },
-    { workspaceRole: 'owner', projectRole: 'editor' },
-  ] as const)(
-    'hides project deletion for a $workspaceRole with project role $projectRole',
-    async (roles) => {
-      renderProject('/settings/w/personal/p/notes', roles)
-      await screen.findByRole('heading', { name: 'Settings of Notes' })
-      expect(screen.queryByRole('region', { name: 'Delete this project' })).not.toBeInTheDocument()
-    },
-  )
+  it('hides project deletion from who does not own the workspace', async () => {
+    const user = userEvent.setup()
+    renderProject('/settings/w/personal/p/notes', { workspaceRole: 'admin', projectRole: 'admin' })
+    await advanced(user)
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+  })
 
-  it('edits personal settings without displaying or requesting people settings', async () => {
+  it('saves each line by itself, without asking about people', async () => {
     const user = userEvent.setup()
     const { requests, updates } = renderProject('/settings/w/personal/p/notes')
-    const name = await screen.findByRole('textbox', { name: 'Project name' })
-    expect(screen.queryByText('Who can see it')).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Members' })).not.toBeInTheDocument()
-    expect(screen.getByText('Projects of Personal')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Notes' })).toHaveAttribute('aria-current', 'page')
-    const level = screen.getByRole('combobox', { name: 'Default confidentiality level' })
-    await within(level).findByRole('option', { name: 'Restricted' })
-    expect(level).toHaveValue('10')
-    await user.selectOptions(level, '20')
-    expect(screen.getByRole('link', { name: 'Sources' })).toHaveAttribute(
-      'href',
-      '/w/personal/p/notes/sources',
-    )
-    expect(screen.getByRole('link', { name: 'Automations' })).toHaveAttribute(
-      'href',
-      '/w/personal/p/notes/automations',
-    )
+    expect(await screen.findByRole('heading', { name: 'Notes' })).toBeVisible()
+    expect(screen.queryByText('Who can open it')).not.toBeInTheDocument()
+    expect(screen.queryByText('People of the project')).not.toBeInTheDocument()
 
+    await user.click(screen.getByRole('button', { name: /^Name/ }))
+    const name = screen.getByRole('textbox', { name: 'Name' })
     await user.clear(name)
-    await user.type(name, 'Research')
-    await user.click(screen.getByRole('radio', { name: /Review them first/ }))
-    await user.click(screen.getByRole('button', { name: 'Change icon' }))
-    await user.click(await screen.findByRole('button', { name: 'Remove' }))
-    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByText('Give the project a name.')).toBeVisible()
+    await user.type(name, 'Research{Enter}')
+    expect(await screen.findByRole('heading', { name: 'Research' })).toBeVisible()
 
-    expect(await screen.findByRole('heading', { name: 'Settings of Research' })).toBeInTheDocument()
-    expect(updates).toEqual([
-      { name: 'Research', icon: null, default_level_rank: 20, fact_review_mode: 'queue' },
-    ])
+    await user.click(screen.getByRole('button', { name: /^New things start as/ }))
+    await user.click(await screen.findByRole('radio', { name: 'Restricted' }))
+    await advanced(user)
+    await user.click(screen.getByRole('button', { name: /^What Syna learns by itself/ }))
+    await user.click(screen.getByRole('radio', { name: /^Someone checks it first/ }))
+    await vi.waitFor(() => expect(updates).toHaveLength(3))
+    await user.click((await screen.findAllByRole('button', { name: 'Undo' })).at(-1)!)
+    await vi.waitFor(() =>
+      expect(updates).toEqual([
+        { name: 'Research' },
+        { default_level_rank: 20 },
+        { fact_review_mode: 'queue' },
+        { fact_review_mode: 'auto' },
+      ]),
+    )
     expect(requests.some((path) => /\/(access|members)$/.test(path))).toBe(false)
   })
 

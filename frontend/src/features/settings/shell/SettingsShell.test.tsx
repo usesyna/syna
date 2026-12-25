@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { act, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Me, Workspace } from '@/api/hooks'
@@ -9,8 +8,8 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import type { ShellPageValue } from '@/features/shell/WorkspaceContext'
-import { WorkspacePagesSettingsPage } from '../PageDisplaySettings'
-import { ProjectSettingsFrame } from './pages'
+import { ThemeProvider } from '@/lib/theme'
+import { setSettingsQuery } from './memory'
 import { SettingsShell } from './SettingsShell'
 
 const members = [
@@ -84,6 +83,8 @@ function renderShell(path: string, role: Workspace['role']) {
         body = rules
       } else if (url.pathname.endsWith('/projects')) {
         body = [handbook]
+      } else if (url.pathname.endsWith('/instance')) {
+        body = { capabilities: [], page_layout: 'stacked' }
       } else if (url.pathname.endsWith('/page-display-overrides')) {
         body = { total: 0, pages: [] }
       }
@@ -105,12 +106,7 @@ function renderShell(path: string, role: Workspace['role']) {
       {
         path: '/settings',
         element: <SettingsShell />,
-        children: [
-          { path: 'w/:ws/general', element: <p>The general settings to change</p> },
-          { path: 'w/:ws/access', element: <p>The access overview</p> },
-          { path: 'w/:ws/pages', element: <WorkspacePagesSettingsPage /> },
-          { path: 'w/:ws/p/:project', element: <ProjectSettingsFrame /> },
-        ],
+        children: [{ path: '*', element: null }],
       },
     ],
     { initialEntries: [path] },
@@ -118,88 +114,59 @@ function renderShell(path: string, role: Workspace['role']) {
   render(
     <QueryClientProvider client={client}>
       <ShellPageContext.Provider value={shell}>
-        <TooltipProvider>
-          <RouterProvider router={router} />
-        </TooltipProvider>
+        <ThemeProvider>
+          <TooltipProvider>
+            <RouterProvider router={router} />
+          </TooltipProvider>
+        </ThemeProvider>
       </ShellPageContext.Provider>
     </QueryClientProvider>,
   )
-  return { asked, writes }
+  return { asked }
 }
 
-describe('a page of Settings the person cannot change', () => {
+describe('the pages of Settings', () => {
   beforeEach(async () => {
     sessionStorage.clear()
+    setSettingsQuery('')
     await i18n.changeLanguage('en')
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('shows a member the rules that apply to them, read-only, with whom to ask', async () => {
-    const { asked } = renderShell('/settings/w/acme/general', 'editor')
+  it('shows a member the settings that apply to them, with who decides and whom to ask', async () => {
+    const { asked } = renderShell('/settings/w/acme/p/handbook', 'editor')
+    expect(await screen.findByRole('heading', { name: 'Handbook', level: 1 })).toBeVisible()
+    expect(await screen.findByRole('button', { name: 'Ask Ada' })).toBeVisible()
+    expect(screen.getByText('Everyone in Acme')).toBeVisible()
+    // Read, not opened: no line is a button, and the rare ones are only counted.
+    expect(screen.queryByRole('button', { name: /^Name/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Advanced/ })).toBeNull()
     expect(
-      await screen.findByText('You can see these settings, not change them.'),
-    ).toBeInTheDocument()
-    expect(await screen.findByText('Required')).toBeInTheDocument()
-    expect(screen.getByText('Only a summary')).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: 'Ask Ada' })).toBeInTheDocument()
-    expect(screen.queryByText('The general settings to change')).not.toBeInTheDocument()
-    // Only what members may read: never the admins' settings.
-    expect(asked).toContain('/api/v1/workspaces/w1/rules')
-    expect(asked).not.toContain('/api/v1/workspaces/w1/settings')
+      screen.getByText(/more settings are only for the people who manage the project/),
+    ).toBeVisible()
+    expect(asked.some((path) => /\/(access|agent-guide)$/.test(path))).toBe(false)
   })
 
-  it('saves a workspace page setting and shows the project defaults list', async () => {
-    const { writes } = renderShell('/settings/w/acme/pages', 'admin')
-    const user = userEvent.setup()
-    const width = within(await screen.findByRole('radiogroup', { name: 'Width' }))
-    expect(width.getByRole('radio', { name: 'Wide' })).toBeChecked()
-    await user.click(width.getByRole('radio', { name: 'Narrow' }))
-    expect(await width.findByRole('radio', { name: 'Narrow', checked: true })).toBeVisible()
-    expect(writes).toEqual([{ page_display: { full_width: false } }])
-    expect(await screen.findByRole('link', { name: /Handbook.*Width · Wide/ })).toHaveAttribute(
-      'href',
-      '/settings/w/acme/p/handbook#page-display',
-    )
-  })
-
-  it('shows an editor the workspace and project defaults as read-only values', async () => {
-    const { writes } = renderShell('/settings/w/acme/pages', 'editor')
-    const user = userEvent.setup()
-    expect(await screen.findByRole('heading', { name: 'Pages', level: 1 })).toBeVisible()
-    expect(screen.getByText('Read only', { exact: true })).toBeVisible()
-    expect(screen.queryByRole('radiogroup', { name: 'Width' })).not.toBeInTheDocument()
-    await user.click(await screen.findByRole('link', { name: /Handbook.*Width · Wide/ }))
-    const pages = within(await screen.findByRole('region', { name: 'Pages' }))
-    expect(pages.getByText('Wide', { exact: true })).toBeVisible()
-    expect(pages.getAllByText('Same as Acme · show', { exact: true })).toHaveLength(2)
-    expect(pages.queryByRole('radiogroup')).not.toBeInTheDocument()
-    expect(writes).toEqual([])
-  })
-
-  it('shows who decides a page a member may not open, without loading it', async () => {
-    const { asked } = renderShell('/settings/w/acme/access', 'viewer')
-    expect(
-      await screen.findByText('Only the owners and admins of Acme open this page.'),
-    ).toBeInTheDocument()
-    expect(
-      await screen.findByText(/Ada Lovelace, who manages Acme, changes it/, { selector: 'span' }),
-    ).toBeInTheDocument()
-    expect(screen.queryByText('The access overview')).not.toBeInTheDocument()
-    expect(asked.some((path) => path.endsWith('/access'))).toBe(false)
-  })
-
-  it('opens the page itself for an owner, with who it applies to', async () => {
-    renderShell('/settings/w/acme/access', 'owner')
-    expect(await screen.findByText('The access overview')).toBeInTheDocument()
-    expect(screen.queryByText(/You can see these settings/)).not.toBeInTheDocument()
+  it('names who opens a page a member may not, without loading it', async () => {
+    const { asked } = renderShell('/settings/w/acme/activity', 'viewer')
+    expect(await screen.findByText('Only Ada, who manages Acme, can open this page.')).toBeVisible()
+    expect(asked.some((path) => path.endsWith('/audit') || path.endsWith('/activity'))).toBe(false)
   })
 
   it('shows a guest only who decides, and nothing of the members', async () => {
     const { asked } = renderShell('/settings/w/acme/general', 'guest')
-    expect(
-      await screen.findByText('As a guest, you see only who decides the rules of Acme.'),
-    ).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Ask/ })).not.toBeInTheDocument()
+    expect(await screen.findByText(/manage Acme/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^Ask/ })).toBeNull()
     expect(asked.some((path) => path.endsWith('/members') || path.endsWith('/rules'))).toBe(false)
+  })
+
+  it('puts the lines found in place of the page, and closes the search with a new page', async () => {
+    renderShell('/settings/w/acme/p/handbook', 'editor')
+    await screen.findByRole('heading', { name: 'Handbook', level: 1 })
+    act(() => setSettingsQuery('theme'))
+    expect(await screen.findByRole('heading', { name: /with “theme”/, level: 1 })).toBeVisible()
+    expect(await screen.findByRole('button', { name: /^Theme/ })).toBeVisible()
+    act(() => setSettingsQuery('nothing like this'))
+    expect(await screen.findByText(/Nothing with “nothing like this”/)).toBeVisible()
   })
 })

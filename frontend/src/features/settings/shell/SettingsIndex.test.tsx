@@ -7,6 +7,7 @@ import type { Me, Project, Workspace } from '@/api/hooks'
 import { queryKeys } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
+import { setSettingsQuery } from './memory'
 import { SettingsSidebar } from './SettingsIndex'
 
 function workspace(
@@ -47,7 +48,11 @@ function renderIndex(path: string, instanceAdmin = false) {
     'fetch',
     vi.fn<typeof fetch>().mockImplementation((input) => {
       const url = new URL((input as Request).url)
-      const body = url.pathname.endsWith('/projects') ? projects : []
+      const body = url.pathname.endsWith('/projects')
+        ? projects
+        : url.pathname.endsWith('/instance')
+          ? { capabilities: [] }
+          : []
       return Promise.resolve(
         new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } }),
       )
@@ -81,87 +86,58 @@ describe('the index of Settings', () => {
   beforeEach(async () => {
     localStorage.clear()
     sessionStorage.clear()
+    setSettingsQuery('')
     await i18n.changeLanguage('en')
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('groups the settings by who they apply to, the server only for its admins', () => {
+  it('groups the settings by who they apply to, the server only for who runs it', () => {
     const index = renderIndex('/settings/you/profile')
     expect(within(index).getByRole('heading', { name: 'You' })).toBeInTheDocument()
-    expect(within(index).getByRole('heading', { name: 'Workspaces' })).toBeInTheDocument()
-    expect(within(index).queryByRole('heading', { name: 'Server' })).not.toBeInTheDocument()
-    expect(within(index).getByRole('link', { name: 'Profile' })).toHaveAttribute(
+    expect(within(index).getAllByRole('link')).toHaveLength(10)
+    expect(within(index).queryByRole('heading', { name: 'Administration' })).toBeNull()
+    expect(within(index).getByRole('link', { name: 'Profile and appearance' })).toHaveAttribute(
       'aria-current',
       'page',
     )
   })
 
-  it('shows the server to an instance admin', () => {
-    const index = renderIndex('/settings/server/ask', true)
-    expect(within(index).getByRole('heading', { name: 'Server' })).toBeInTheDocument()
-    expect(within(index).getByRole('link', { name: 'Ask Syna' })).toHaveAttribute(
+  it('shows the server to who runs it', () => {
+    const index = renderIndex('/settings/server/agents', true)
+    expect(within(index).getByRole('heading', { name: 'Administration' })).toBeInTheDocument()
+    expect(within(index).getAllByRole('link')).toHaveLength(15)
+    expect(within(index).getByRole('link', { name: 'AI and agents' })).toHaveAttribute(
       'aria-current',
       'page',
     )
   })
 
-  it('opens one workspace at a time, like an accordion, with its pages under its row', async () => {
+  it('changes workspace and keeps the page', async () => {
     const user = userEvent.setup()
-    const index = renderIndex('/settings/w/acme/levels')
-    const acmeRow = within(index).getByRole('link', { name: /^Acme/ })
-    const northRow = within(index).getByRole('link', { name: /^North/ })
-    expect(acmeRow).toHaveAttribute('aria-expanded', 'true')
-    expect(northRow).toHaveAttribute('aria-expanded', 'false')
-    expect(within(index).getByRole('link', { name: /Confidentiality levels/ })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
-
-    await user.click(northRow)
-    expect(screen.getByTestId('where')).toHaveTextContent('/settings/w/north/general')
-    expect(within(index).getByRole('link', { name: /^North/ })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
-    expect(within(index).getByRole('link', { name: /^Acme/ })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    )
-
-    // On its own pages, the open workspace folds and unfolds in place.
-    await user.click(within(index).getByRole('link', { name: /^North/ }))
-    expect(within(index).getByRole('link', { name: /^North/ })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    )
-    expect(screen.getByTestId('where')).toHaveTextContent('/settings/w/north/general')
+    const index = renderIndex('/settings/w/acme/people')
+    await user.click(within(index).getByRole('button', { name: /Acme/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /^North/ }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/settings/w/north/people')
+    expect(within(index).getByRole('button', { name: /North/ })).toBeInTheDocument()
   })
 
-  it('marks what the person may only read', () => {
+  it('marks the pages the person may not open', () => {
     const index = renderIndex('/settings/w/acme/general')
     const locked = (name: RegExp) =>
-      within(within(index).getByRole('link', { name })).queryByRole('img', { name: 'Read only' })
-    expect(locked(/^Who sees what/)).toBeInTheDocument()
-    expect(locked(/^General/)).toBeInTheDocument()
-    expect(locked(/^People/)).not.toBeInTheDocument()
+      within(within(index).getByRole('link', { name })).queryByRole('img', {
+        name: 'Decided by the people who manage it',
+      })
+    expect(locked(/^Activity/)).toBeInTheDocument()
+    expect(locked(/^General/)).toBeNull()
+    expect(locked(/^People/)).toBeNull()
   })
 
-  it('filters the projects, the ones the person changes first, the others on demand', async () => {
+  it('fades what the search does not find', async () => {
     const user = userEvent.setup()
-    const index = renderIndex('/settings/w/acme/general')
-    await user.click(await within(index).findByRole('button', { name: /^All projects/ }))
-    await user.type(
-      within(index).getByRole('searchbox', { name: /Filter the 3 projects/ }),
-      'launch',
-    )
-    const panel = within(index).getByRole('button', { name: /^All projects/ })
-      .nextElementSibling as HTMLElement
-    expect(within(panel).getByRole('link', { name: 'Launch plan' })).toBeInTheDocument()
-    expect(within(panel).queryByRole('link', { name: /Launch lab/ })).not.toBeInTheDocument()
-    await user.click(
-      within(panel).getByRole('switch', { name: /Also show the read-only ones \(2\)/ }),
-    )
-    expect(within(panel).getByRole('link', { name: /Launch lab/ })).toBeInTheDocument()
-    expect(within(panel).queryByRole('link', { name: /Atlas/ })).not.toBeInTheDocument()
+    const index = renderIndex('/settings/you/profile')
+    await user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'password')
+    const link = (name: string) => within(index).getByRole('link', { name })
+    await vi.waitFor(() => expect(link('Notifications')).toHaveClass('opacity-45'))
+    expect(link('Security')).not.toHaveClass('opacity-45')
   })
 })

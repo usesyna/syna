@@ -17,7 +17,7 @@ describe('the addresses of before Settings was one place', () => {
     const acme = { workspace: 'acme' }
     expect(oldAddress('/w/acme/settings', acme, '')).toBe('/settings/w/acme/general')
     expect(oldAddress('/w/acme/settings/levels', { ...acme, section: 'levels' }, '')).toBe(
-      '/settings/w/acme/levels',
+      '/settings/w/acme/people?open=ws.levels',
     )
     expect(oldAddress('/w/acme/people', acme, '')).toBe('/settings/w/acme/people')
     expect(oldAddress('/w/acme/p/atlas/settings', { ...acme, project: 'atlas' }, '')).toBe(
@@ -28,7 +28,7 @@ describe('the addresses of before Settings was one place', () => {
     )
   })
 
-  it('lead connecting an agent to Tokens and agents, from the workspace it names', () => {
+  it('lead connecting an agent to Agents and apps, from the workspace it names', () => {
     expect(
       oldAddress('/w/acme/settings/agents', { workspace: 'acme', section: 'agents' }, ''),
     ).toBe('/settings/you/tokens/connect?workspace=acme')
@@ -38,9 +38,11 @@ describe('the addresses of before Settings was one place', () => {
     expect(oldAddress('/connect-agent', {}, '')).toBe('/settings/you/tokens/connect')
   })
 
-  it('lead the administration to Server', () => {
+  it('lead the administration to the server', () => {
     expect(oldAddress('/admin', {}, '')).toBe('/settings/server/users')
-    expect(oldAddress('/admin/usage', { section: 'usage' }, '')).toBe('/settings/server/usage')
+    expect(oldAddress('/admin/usage', { section: 'usage' }, '')).toBe(
+      '/settings/server/status?open=server.cost',
+    )
     expect(oldAddress('/admin/appearance', { section: 'appearance' }, '')).toBe(
       '/settings/server/appearance',
     )
