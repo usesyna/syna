@@ -111,6 +111,8 @@ NOT_FOR_GUESTS = {
     # They take a message out of the conversation.
     ("POST", "/messages/{message_id}/forward"),
     ("POST", "/messages/{message_id}/rows"),
+    # A guest never uses the models of the workspace.
+    ("POST", "/global-messages/conversations/{conversation_id}/catch-up"),
     # An approval is for the people of the workspace.
     ("POST", "/messages/{message_id}/button"),
 }
