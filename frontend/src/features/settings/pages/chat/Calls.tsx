@@ -93,10 +93,12 @@ export function CallRoomsLine({
   const { save, saving } = useSaveLine('ws.callRooms')
   const change = useChangeSettings()
   const [refused, setRefused] = useState<TemplateProblem | null>(null)
+  const [typed, setTyped] = useState<string | null>(null)
   if (!settings) return <Line id="ws.callRooms" />
   const saved = settings.call_link_template ?? ''
   const mode = settings.calls
-  const host = templateHost(saved)
+  // Said while typing too: where audio and video go is known before saving.
+  const host = templateHost(typed ?? saved)
 
   function store(template: string) {
     setRefused(null)
@@ -109,9 +111,13 @@ export function CallRoomsLine({
             setRefused(error.params.reason as TemplateProblem)
           throw error
         }
+        setTyped(null)
         onSaved()
       },
-      { undo: () => change({ call_link_template: saved || null, calls: mode }) },
+      {
+        undo: () =>
+          change({ call_link_template: saved || null, ...(waiting ? { calls: mode } : {}) }),
+      },
     )
   }
 
@@ -134,7 +140,10 @@ export function CallRoomsLine({
               ? t('wsChat.callRooms.required')
               : tCalls(`settings.templateErrors.${problem}`)
           }}
-          onChangeCapture={() => setRefused(null)}
+          onChangeCapture={(event) => {
+            setRefused(null)
+            setTyped(event.currentTarget.value.trim())
+          }}
           saving={saving}
           onSave={store}
         />

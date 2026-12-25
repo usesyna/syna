@@ -18,8 +18,8 @@ const settings = {
 beforeEach(() => i18n.changeLanguage('en'))
 afterEach(() => vi.unstubAllGlobals())
 
-function show() {
-  let now: object = settings
+function show(start: object = {}) {
+  let now: object = { ...settings, ...start }
   return showPage(ChatPage, {
     'GET workspaces/w1/settings': () => now,
     'PATCH workspaces/w1/settings': (body: unknown) => (now = { ...now, ...(body as object) }),
@@ -49,4 +49,26 @@ it('brings the default down with the most that may be shown outside', async () =
       notification_text: 'summary',
     }),
   )
+})
+
+it('turns rooms on with their address, and forgets them when it is closed', async () => {
+  const user = userEvent.setup()
+  const { sent } = show()
+  const rooms = async () => {
+    await user.click(await screen.findByRole('button', { name: /^When someone calls/ }))
+    await user.click(
+      (await screen.findAllByRole('radio')).find(
+        (radio) => radio.getAttribute('value') === 'rooms',
+      )!,
+    )
+    return screen.findByText(/Rooms need an address/)
+  }
+  await rooms()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByText(/Rooms need an address/)).toBeNull())
+  await user.click(await screen.findByRole('button', { name: /^Address of the rooms/ }))
+  expect(screen.queryByText(/Rooms need an address/)).toBeNull()
+  await user.click(await screen.findByRole('button', { name: 'Use the public Jitsi server' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]?.body).not.toHaveProperty('calls')
 })

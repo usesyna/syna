@@ -44,13 +44,19 @@ function ChatLines() {
   const { t } = useTranslation('settings')
   const { settings, failed } = useChatSettings()
   const workspace = useCurrentWorkspace()
-  const { found } = usePageState()
+  const { found, open } = usePageState()
   const navigate = useNavigate()
   const location = useLocation()
   // Rooms were chosen before saying where they are: the address, once saved, turns them on.
   const [waiting, setWaiting] = useState<CallMode | null>(
     () => (location.state as { calls?: CallMode } | null)?.calls ?? null,
   )
+  // Closing the address without saving it leaves the calls as they are.
+  const [shown, setShown] = useState(open)
+  if (open !== shown) {
+    setShown(open)
+    if (shown === 'ws.callRooms') setWaiting(null)
+  }
   function askForRooms(mode: CallMode) {
     setWaiting(mode)
     void navigate(settingsPaths.workspace(workspace.slug, 'calls', 'ws.callRooms'), {
