@@ -43,7 +43,10 @@ test('configures a tracker, opens its assigned row from My tasks, edits it and c
   await title.fill('Ship printed invitations')
   await title.press('Enter')
   await expect(main.getByRole('heading', { name: 'Ship printed invitations' })).toHaveCount(1)
+  // Completing writes against the version the list holds: wait for it to be read again.
+  const refreshed = page.waitForResponse((r) => r.url().includes('/api/v1/me/tasks/feed'))
   await tasks.click()
+  await refreshed
   await main.getByRole('checkbox', { name: 'Mark Ship printed invitations done' }).click()
   await expect(main.getByText('No assigned rows')).toBeVisible()
   const shipped = db.properties.find((p: { name: string }) => p.name === 'Shipped')
