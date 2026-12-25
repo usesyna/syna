@@ -172,6 +172,32 @@ def _libpq_dsn(database: str) -> str:
     return url.render_as_string(hide_password=False)
 
 
+def _rebuild_schema() -> None:
+    name = TEST_DATABASE_URL.database
+    with psycopg.connect(_libpq_dsn(name), autocommit=True) as conn:
+        current = conn.execute("SELECT current_database()").fetchone()[0]
+        require_connected_to_test_database(current, "the schema reset", name)
+        conn.execute("DROP SCHEMA public CASCADE")
+        conn.execute("CREATE SCHEMA public")
+    command.upgrade(Config(BACKEND_DIR / "alembic.ini"), "head")
+
+
+# PostgreSQL counts dropped columns towards its limit of 1600 for a table, and every
+# migration test that goes back and forth leaves some behind.
+_MOST_COLUMNS = text(
+    "SELECT coalesce(max(a.attnum), 0) FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid "
+    "WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'"
+)
+
+
+async def _renew_worn_schema() -> None:
+    async with engine.connect() as conn:
+        used = await conn.scalar(_MOST_COLUMNS)
+    if used > 800:
+        await engine.dispose()
+        await asyncio.to_thread(_rebuild_schema)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _database() -> None:
     require_app_on_test_database()
@@ -180,12 +206,7 @@ def _database() -> None:
     with psycopg.connect(_libpq_dsn("postgres"), autocommit=True) as conn:
         if conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone() is None:
             conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-    with psycopg.connect(_libpq_dsn(name), autocommit=True) as conn:
-        current = conn.execute("SELECT current_database()").fetchone()[0]
-        require_connected_to_test_database(current, "the schema reset", name)
-        conn.execute("DROP SCHEMA public CASCADE")
-        conn.execute("CREATE SCHEMA public")
-    command.upgrade(Config(BACKEND_DIR / "alembic.ini"), "head")
+    _rebuild_schema()
 
 
 _JOB_TABLES = ["procrastinate_jobs", "procrastinate_periodic_defers", "procrastinate_workers"]
@@ -217,6 +238,7 @@ async def _clean_state() -> AsyncIterator[None]:
         await conn.execute(text(f"TRUNCATE {', '.join(_JOB_TABLES)} CASCADE"))
     yield
     await clean_state()
+    await _renew_worn_schema()
 
 
 async def _require_on_test_database(conn: AsyncConnection) -> None:
