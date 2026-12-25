@@ -1290,11 +1290,7 @@ test('changing column wrap keeps the top visible row and its offset deep in the 
               element.querySelectorAll<HTMLElement>('[data-row-id]'),
             ).filter((row) => row.getBoundingClientRect().bottom > viewportTop)
             const first = visible[0]
-            if (first && Number(first.getAttribute('aria-rowindex')) >= 550) {
-              // Leave the first row partially clipped to test the pixel offset.
-              element.scrollTop += first.getBoundingClientRect().top - viewportTop + 12
-              return true
-            }
+            if (first && Number(first.getAttribute('aria-rowindex')) >= 550) return true
             if (
               first &&
               visible.at(-1)!.getBoundingClientRect().bottom >=
@@ -1323,7 +1319,14 @@ test('changing column wrap keeps the top visible row and its offset deep in the 
         ? { id: first.dataset.rowId, offset: first.getBoundingClientRect().top - viewportTop }
         : null
     })
-  await expect.poll(async () => (await topRow())?.offset).toBeCloseTo(-12, 0)
+  // Leave the first row partially clipped to test the pixel offset. On a slow runner the
+  // table can still settle after the scroll: place it again until it stays.
+  await expect(async () => {
+    const { offset } = (await topRow())!
+    await scroller.evaluate((element, by) => element.scrollBy(0, by), offset + 12)
+    await page.waitForTimeout(500)
+    expect((await topRow())?.offset).toBeCloseTo(-12, 0)
+  }).toPass({ timeout: 20_000 })
   const anchor = (await topRow())!
   await table.getByRole('columnheader').getByRole('button', { name: 'Empty', exact: true }).click()
   const limit = page.getByRole('menuitemradio', { name: '2', exact: true })
