@@ -145,6 +145,31 @@ export function describeEvent(
   const targetProject = project(event.target_id)
   const conversation = event.target_id ? context.conversationName(event.target_id) : ''
   const failed = event.outcome === 'failure'
+  // Some events of a project carry only its id.
+  const name =
+    text(meta.name) ||
+    (event.target_type === 'project' && event.target_id
+      ? (context.projectName(event.target_id) ?? '')
+      : '')
+
+  const plain = () => {
+    const key = plainKey(event, name)
+    return key
+      ? t(`plain.${key}`, {
+          actor,
+          name,
+          email: email || text(meta.to),
+          conversation,
+          from: level(meta.from),
+          to: level(meta.to),
+        })
+      : undefined
+  }
+  // The names of a project the reader cannot open any more are left out by the server.
+  if (event.target_type === 'project' && Object.keys(meta).length === 0) {
+    const said = plain()
+    if (said) return said
+  }
 
   switch (event.action) {
     case 'auth.sign_in': {
@@ -281,6 +306,13 @@ export function describeEvent(
         from: level(meta.from),
         to: level(meta.to),
       })
+    case 'member.change_projects':
+      // Which projects were added or removed is said by events of their own.
+      return meta.to === 'all'
+        ? t('events.memberAllProjects', { actor, email })
+        : meta.from === 'some'
+          ? t('events.memberProjects', { actor, email })
+          : t('events.memberSomeProjects', { actor, email })
     case 'member.change_status':
       return meta.to === 'suspended'
         ? t('events.memberSuspend', { actor, email })
@@ -404,14 +436,39 @@ export function describeEvent(
         ? t('events.revisionRestore', { actor })
         : t('events.revisionSave', { actor })
     default:
-      return t('events.unknown', { actor })
+      return plain() ?? t('events.unknown', { actor })
   }
+}
+
+type PlainKey = keyof typeof labels.plain
+
+/**
+ * The sentence of an action that needs nothing but a few names: `plain` in the strings is
+ * the table, by action. A more precise one is used when there is one: `_failed`, `_auto`
+ * (nobody did it), `_self` (joined or left), `_private`, `_named`.
+ */
+function plainKey(event: AuditEvent, name: string): PlainKey | undefined {
+  const meta = event.metadata as Meta
+  const key = event.action.replace('.', '_')
+  const variants = [
+    event.outcome === 'failure' && '_failed',
+    !event.actor && '_auto',
+    (meta.via === 'join' || meta.via === 'leave') && '_self',
+    meta.private === true && '_private',
+    name && '_named',
+    '',
+  ]
+  return variants
+    .filter((variant) => typeof variant === 'string')
+    .map((variant) => `${key}${variant}`)
+    .find((found): found is PlainKey => Object.hasOwn(labels.plain, found))
 }
 
 /** The actions the filter offers, in the order they are listed. */
 export const WORKSPACE_ACTIONS = [
   'member.change_role',
   'member.change_clearance',
+  'member.change_projects',
   'member.change_status',
   'member.remove',
   'invite.create',
@@ -475,6 +532,35 @@ export const INSTANCE_ACTIONS = [
 ] as const
 
 export type FilterAction = (typeof WORKSPACE_ACTIONS)[number] | (typeof INSTANCE_ACTIONS)[number]
+
+type WorkspaceArea = 'people' | 'projects' | 'settings' | 'assistant'
+type InstanceArea = 'signIns' | 'accounts' | 'server' | 'jobs'
+
+function areaOf(action: (typeof WORKSPACE_ACTIONS)[number]): WorkspaceArea {
+  if (action === 'mcp.write') return 'assistant'
+  if (/^(member|invite|project_member|token)\./.test(action)) return 'people'
+  return /^(workspace|level)\./.test(action) ? 'settings' : 'projects'
+}
+
+function instanceAreaOf(action: (typeof INSTANCE_ACTIONS)[number]): InstanceArea {
+  if (action.startsWith('auth.')) return 'signIns'
+  if (/^(user|token)\./.test(action)) return 'accounts'
+  return action === 'job.retry' ? 'jobs' : 'server'
+}
+
+export interface ActionFamily {
+  id: WorkspaceArea | InstanceArea
+  actions: FilterAction[]
+}
+
+/** The few families the filter offers in place of the long list: each action is in one. */
+export const WORKSPACE_FAMILIES: ActionFamily[] = (
+  ['people', 'projects', 'settings', 'assistant'] as const
+).map((id) => ({ id, actions: WORKSPACE_ACTIONS.filter((action) => areaOf(action) === id) }))
+
+export const INSTANCE_FAMILIES: ActionFamily[] = (
+  ['signIns', 'accounts', 'server', 'jobs'] as const
+).map((id) => ({ id, actions: INSTANCE_ACTIONS.filter((action) => instanceAreaOf(action) === id) }))
 
 /** The key of an action's label: dots would be read as nesting. */
 export function actionKey(action: FilterAction): string {

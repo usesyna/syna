@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { queryKeys } from '@/api/hooks'
@@ -80,7 +80,7 @@ it.each<AuditScope>([{ kind: 'workspace', workspaceId: 'w1' }, { kind: 'instance
     const pages = await screen.findByRole('button', { name: 'Import agent updated 2 pages' })
     expect(pages).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText(/Created a page/)).toBeNull()
-    expect(screen.getByText('Ada signed out')).toBeVisible()
+    expect(screen.getByText('signed out')).toHaveTextContent('Ada signed out')
     expect(screen.getByRole('button', { name: 'Import agent made 2 changes' })).toBeVisible()
     fireEvent.click(pages)
     expect(pages).toHaveAttribute('aria-expanded', 'true')
@@ -90,9 +90,11 @@ it.each<AuditScope>([{ kind: 'workspace', workspaceId: 'w1' }, { kind: 'instance
     expect(rows[1]).toHaveTextContent('Updated a page')
     fireEvent.click(pages)
     expect(screen.queryByText(/Updated a page/)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Older' }))
-    expect(await screen.findByText(/Updated a page/)).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Import agent updated 2 pages' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    // The writes go on under the same day: the older one joins the last burst.
+    expect(await screen.findByRole('button', { name: 'Import agent made 3 changes' })).toBeVisible()
+    expect(pages).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
     expect(cursors).toEqual([null, 'older-events'])
   },
 )
@@ -143,4 +145,36 @@ it('keeps what the writes did along the way inside their burst, named after the 
   fireEvent.click(burst)
   expect(within(burst.closest('li')!).getAllByRole('listitem')).toHaveLength(4)
   await i18n.changeLanguage('en')
+})
+
+it('starts again from the first page when the server no longer reads the cursor', async () => {
+  await i18n.changeLanguage('en')
+  let stale = false
+  vi.stubGlobal('fetch', async (request: Request) => {
+    if (!new URL(request.url).searchParams.get('cursor'))
+      return Response.json({
+        items: [write(stale ? 'fresh' : 'first', 'create_page')],
+        next_cursor: stale ? null : 'old',
+      })
+    stale = true
+    return Response.json({ detail: 'No', code: 'audit.invalid_cursor' }, { status: 422 })
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(queryKeys.me, { user: { name: 'Ada' }, workspaces: [] })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <AuditLog
+          scope={{ kind: 'instance' }}
+          actions={[]}
+          people={[]}
+          context={{ levelName: String, projectName: () => undefined }}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Show more' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull())
+  expect(screen.getByText(/Created a page/)).toBeVisible()
+  expect(screen.queryByRole('alert')).toBeNull()
 })
