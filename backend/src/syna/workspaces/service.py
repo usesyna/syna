@@ -692,18 +692,17 @@ async def _replace_projects(
     ``before``: what the caller started from; others in their place are refused, so that
     access somebody took away meanwhile does not come back."""
     wanted = {entry.project_id: entry.role for entry in projects}
-    known = set(
-        await session.scalars(
-            select(Project.id)
-            .where(
-                Project.workspace_id == actor.workspace_id,
-                Project.id.in_(wanted),
-                Project.trashed_at.is_(None),
-            )
-            .with_for_update(read=True, key_share=True)
+    rows = await session.execute(
+        select(Project.id, Project.visibility)
+        .where(
+            Project.workspace_id == actor.workspace_id,
+            Project.id.in_(wanted),
+            Project.trashed_at.is_(None),
         )
+        .with_for_update(read=True)
     )
-    if known != set(wanted) or len(wanted) != len(projects):
+    known = {row.id: row.visibility for row in rows}
+    if known.keys() != wanted.keys() or len(wanted) != len(projects):
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "member.unknown_project",
@@ -726,6 +725,12 @@ async def _replace_projects(
     if before is not None and {entry.project_id: entry.role for entry in before.projects} != {
         project_id: row.role for project_id, row in current.items()
     }:
+        raise _projects_changed()
+    # Chosen because everybody opened it: private now, it is a different thing to give.
+    if before is not None and any(
+        known.get(project_id) is ProjectVisibility.PRIVATE and project_id not in current
+        for project_id in before.open_projects
+    ):
         raise _projects_changed()
     for project_id in sorted(wanted.keys() | current.keys()):
         there = ProjectAccess(

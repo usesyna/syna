@@ -156,6 +156,11 @@ class MemberReach(BaseModel):
 
     all_projects: bool
     projects: list[InviteProject]
+    open_projects: list[uuid.UUID] = Field(
+        default=[],
+        description="The projects that were open to the workspace. Adding the person to one of "
+        "them that is private now answers 409 too.",
+    )
 
 
 class MemberUpdate(BaseModel):

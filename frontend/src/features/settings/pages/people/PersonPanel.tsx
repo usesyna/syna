@@ -493,6 +493,11 @@ function ReachEditor({
   const state = mine ? saves[line] : undefined
   const next = draft?.reach ?? now
   const changed = !sameReach(next, now)
+  // An open project taken along is refused if it became private before the save.
+  const start: MemberReach = draft?.read ?? {
+    ...read,
+    open_projects: projects.filter(isOpen).map((project) => project.id),
+  }
 
   async function submit() {
     setMine(true)
@@ -500,7 +505,7 @@ function ReachEditor({
     const done = await save(
       async () => {
         try {
-          await onSave({ ...saved, before: draft?.read ?? read })
+          await onSave({ ...saved, before: start })
         } catch (error) {
           // Somebody else changed them meanwhile: the choice starts again from what is true now.
           if (errorKey(error) === 'memberProjectsChanged') onDraft(undefined)
@@ -544,7 +549,7 @@ function ReachEditor({
         disabled={saving}
         onChange={(value) => {
           setMine(false)
-          onDraft({ reach: value, read: draft?.read ?? read })
+          onDraft({ reach: value, read: start })
         }}
       />
       <div role="status" className="empty:hidden">

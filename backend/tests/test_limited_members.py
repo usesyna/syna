@@ -186,6 +186,21 @@ async def test_a_choice_made_on_old_projects_is_refused(world: World) -> None:
     assert await reached(world, world.editor) == {alpha}
 
 
+async def test_an_open_project_made_private_meanwhile_is_not_given(world: World) -> None:
+    alpha, beta = await new_project(world, "Alpha"), await new_project(world, "Beta")
+    read = {"all_projects": True, "projects": [], "open_projects": [alpha, beta]}
+    closed = await world.owner.client.patch(f"/projects/{beta}", json={"visibility": "private"})
+    assert closed.status_code == 200, closed.text
+    refused = await limit(world, world.editor, alpha, beta, before=read, status=409)
+    assert refused["code"] == "member.projects_changed"
+    assert beta not in await reached(world, world.editor)
+    # Without it the choice stands, and so does the private one asked for as such.
+    await limit(world, world.editor, alpha, before=read)
+    now = {"all_projects": False, "projects": [{"project_id": alpha, "role": None}]}
+    await limit(world, world.editor, alpha, beta, before={**now, "open_projects": [alpha]})
+    assert await reached(world, world.editor) == {alpha, beta}
+
+
 async def test_a_guest_is_given_no_projects(api: Api, world: World) -> None:
     channel = await create_channel(world.editor, world.general, "partners")
     guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)

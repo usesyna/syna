@@ -24125,6 +24125,15 @@
             "title": "All Projects",
             "type": "boolean"
           },
+          "open_projects": {
+            "description": "The projects that were open to the workspace. Adding the person to one of them that is private now answers 409 too.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Open Projects",
+            "type": "array"
+          },
           "projects": {
             "items": {
               "$ref": "#/components/schemas/InviteProjectInput"

@@ -22230,6 +22230,11 @@ export interface components {
     MemberReach: {
       /** All Projects */
       all_projects: boolean
+      /**
+       * Open Projects
+       * @description The projects that were open to the workspace. Adding the person to one of them that is private now answers 409 too.
+       */
+      open_projects?: string[]
       /** Projects */
       projects: components['schemas']['InviteProjectInput'][]
     }

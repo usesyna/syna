@@ -254,7 +254,7 @@ it('limits a person to some projects, and takes it back', async () => {
         body: {
           all_projects: false,
           projects: [{ project_id: 'p2', role: null }],
-          before: { all_projects: true, projects: [] },
+          before: { all_projects: true, projects: [], open_projects: ['p1', 'p2'] },
         },
       },
     ]),
