@@ -2177,6 +2177,40 @@ async def test_a_write_returns_the_versions_of_the_rows_a_two_way_relation_chang
         assert concurrent.error["code"] == "database.conflict"
 
 
+async def test_rows_linked_from_another_database_move_to_their_next_version(
+    api: Api, world: World
+) -> None:
+    projects = await create_database(world.editor, world.general, "Projects")
+    tasks = await create_database(world.editor, world.general, "Tasks")
+    await add_property(
+        world.editor,
+        tasks,
+        "Project",
+        "relation",
+        database_id=projects["id"],
+        two_way=True,
+        related_property_name="Tasks",
+    )
+    await add_property(world.editor, projects, "Notes", "text")
+    alpha = await create_row(world.editor, projects, "Alpha")
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(
+            client,
+            "create_rows",
+            database_id=tasks["id"],
+            rows=[{"title": "Design", "values": {"Project": [alpha["id"]]}}],
+        )
+        [linked] = created.data["related_rows"]
+        assert linked == {"id": alpha["id"], "previous_version": 0, "version": 1}
+        write = {"row_id": alpha["id"], "values": {"Notes": "kick-off"}}
+        stale = await call(client, "update_row", base_version=0, **write)
+        assert stale.error["code"] == "database.conflict"
+        await ok(client, "update_row", base_version=linked["version"], **write)
+        # Without a version only the values given are written: the link stays.
+        kept = await ok(client, "update_row", **write)
+        assert str(created.data["rows"][0]["id"]) in str(kept.data["row"])
+
+
 async def test_create_and_duplicate_rows_return_the_versions_two_way_relations_moved(
     api: Api, world: World
 ) -> None:
