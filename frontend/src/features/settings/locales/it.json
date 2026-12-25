@@ -1835,7 +1835,15 @@
       "help": "Un ospite entra solo nei canali in cui lo aggiungi. Non vede pagine né progetti.",
       "now": "Gli ospiti di adesso",
       "channels_one": "{{company}}, è nel canale {{channels}}",
-      "channels_other": "{{company}}, è nei canali {{channels}}"
+      "channels_other": "{{company}}, è nei canali {{channels}}",
+      "suspended": "In pausa. {{where}}",
+      "blocked": "Account spento. {{where}}",
+      "suspendNamed": "Sospendi {{name}}",
+      "reactivateNamed": "Riattiva {{name}}",
+      "removeNamed": "Rimuovi {{name}}",
+      "remove": "Rimuovi",
+      "suspendBody": "Non potrà leggere né scrivere nei suoi canali finché non cambi idea. Quello che ha scritto resta.",
+      "removeBody": "Perde subito i suoi canali. Quello che ha scritto resta, con il suo nome. Per tornare serve un nuovo invito."
     },
     "grid": {
       "value": "Una tabella con persone e progetti",

@@ -151,7 +151,11 @@ function People({ project, members }: { project: Project; members: ProjectMember
       <AddPerson
         candidates={(everyone.data ?? []).filter(
           (member) =>
-            member.status === 'active' && !members.some((item) => item.user_id === member.user_id),
+            member.status === 'active' &&
+            member.account_active &&
+            // A guest reaches conversations, never a project.
+            member.role !== 'guest' &&
+            !members.some((item) => item.user_id === member.user_id),
         )}
         saving={saving}
         onAdd={(userId, role) =>

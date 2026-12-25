@@ -25,6 +25,25 @@ export interface Person {
 export const isIn = (member: Pick<Member, 'status' | 'account_active'>) =>
   member.status === 'active' && member.account_active
 
+export type MemberReach = Schemas['MemberReach']
+
+/** A choice of projects not saved yet, and what the person reached when it began. */
+export interface Draft {
+  reach: Reach
+  read: MemberReach
+}
+
+/** What the person reaches, as the server keeps it. */
+export const reachRead = ({ access }: Person): MemberReach => ({
+  all_projects: access?.all_projects ?? true,
+  projects: (access?.projects ?? [])
+    .filter((grant) => grant.added)
+    .map((grant) => ({
+      project_id: grant.project_id,
+      role: grant.own_role as Grant['role'],
+    })),
+})
+
 export const firstName = (name: string) => name.split(' ')[0] || name
 
 const ORDER: Record<Role, number> = { owner: 0, admin: 1, editor: 2, viewer: 2, guest: 3 }
@@ -104,13 +123,17 @@ export function useUpdateMember(userId: string) {
   const workspace = useCurrentWorkspace()
   const refresh = useRefreshPeople()
   return async (body: Schemas['MemberUpdate']) => {
-    await unwrap(
-      api.PATCH('/api/v1/workspaces/{workspace_id}/members/{user_id}', {
-        params: { path: { workspace_id: workspace.id, user_id: userId } },
-        body,
-      }),
-    )
-    await refresh(userId)
+    try {
+      await unwrap(
+        api.PATCH('/api/v1/workspaces/{workspace_id}/members/{user_id}', {
+          params: { path: { workspace_id: workspace.id, user_id: userId } },
+          body,
+        }),
+      )
+    } finally {
+      // Refused too: what is on screen may be what is no longer true.
+      await refresh(userId)
+    }
   }
 }
 

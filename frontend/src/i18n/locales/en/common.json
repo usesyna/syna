@@ -214,6 +214,7 @@
     "claudeInstallUnavailable": "This link has expired, was used, or belongs to another browser session. Generate a new link to try again.",
     "expiryInPast": "The expiry date has to be in the future.",
     "browserOnly": "This only works from the browser, not with an access token.",
+    "memberProjectsChanged": "Somebody changed the projects of this person meanwhile. Look at them again, then choose.",
     "lastOwner": "A workspace needs at least one active owner. Make someone else an owner first.",
     "levelRankTaken": "There is already a level in that position. Reload the page and pick the position again.",
     "levelNameTaken": "Another level already has this name. Pick a different one.",

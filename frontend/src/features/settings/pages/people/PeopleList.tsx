@@ -8,14 +8,14 @@ import { activeUntil } from '@/features/account/status/api'
 import { PersonName } from '@/features/account/status/PersonStatus'
 import { usePresence } from '@/features/conversations/api'
 import { PresenceDot } from '@/features/conversations/presence/PresenceDot'
-import type { Reach, ReachProject } from '@/features/people/reach'
+import type { ReachProject } from '@/features/people/reach'
 import { useReachWords } from '@/features/people/words'
 import { usePageState } from '../../lines/context'
 import { Thing } from '../../lines/Line'
 import { matches, searchWords } from '../../lines/registry'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { personReach } from './data'
-import type { Person } from './data'
+import type { Draft, Person } from './data'
 import { PersonPanel } from './PersonPanel'
 
 /** So many people are listed at first, when there are clearly more. */
@@ -41,7 +41,7 @@ export function PeopleList({
   const { open } = usePageState()
   const [query, setQuery] = useState('')
   const [all, setAll] = useState(false)
-  const [drafts, setDrafts] = useState<Record<string, Reach | undefined>>({})
+  const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>({})
 
   const rows = people.map((person) => {
     const { member } = person
@@ -145,8 +145,8 @@ export function PeopleList({
                   levels={levels}
                   me={me}
                   draft={drafts[member.user_id]}
-                  onDraft={(reach) =>
-                    setDrafts((current) => ({ ...current, [member.user_id]: reach }))
+                  onDraft={(draft) =>
+                    setDrafts((current) => ({ ...current, [member.user_id]: draft }))
                   }
                 />
               ) : undefined}

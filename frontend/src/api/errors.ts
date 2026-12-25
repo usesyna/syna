@@ -82,6 +82,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'member.already_member': 'inviteeAlreadyMember',
   'member.last_owner': 'lastOwner',
   'workspace.personal': 'personalNoMembers',
+  'member.projects_changed': 'memberProjectsChanged',
   'workspace.slug_taken': 'slugTaken',
   'workspace.creation_restricted': 'workspaceCreationRestricted',
   'permission.level_above_clearance': 'levelAboveClearance',
@@ -230,6 +231,7 @@ type ErrorKey =
   | 'lastOwner'
   | 'levelRankTaken'
   | 'levelNameTaken'
+  | 'memberProjectsChanged'
   | 'alreadyProjectMember'
   | 'notWorkspaceMember'
   | 'projectTemplatePart'

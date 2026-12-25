@@ -1835,7 +1835,15 @@
       "help": "A guest only enters the channels you add them to. They see no pages and no projects.",
       "now": "The guests there are now",
       "channels_one": "{{company}}, in the channel {{channels}}",
-      "channels_other": "{{company}}, in the channels {{channels}}"
+      "channels_other": "{{company}}, in the channels {{channels}}",
+      "suspended": "Suspended. {{where}}",
+      "blocked": "Account off. {{where}}",
+      "suspendNamed": "Suspend {{name}}",
+      "reactivateNamed": "Reactivate {{name}}",
+      "removeNamed": "Remove {{name}}",
+      "remove": "Remove",
+      "suspendBody": "They won't be able to read or write in their channels until you change your mind. What they wrote stays.",
+      "removeBody": "They lose their channels right away. What they wrote stays, with their name. To come back they need a new invite."
     },
     "grid": {
       "value": "A table with people and projects",

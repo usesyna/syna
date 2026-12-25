@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
-import { errorMessage } from '@/api/errors'
+import { errorKey, errorMessage } from '@/api/errors'
 import { queryKeys } from '@/api/hooks'
 import type { Level, Role } from '@/api/hooks'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -26,8 +26,16 @@ import { useToast } from '@/lib/toast'
 import { usePageState, useSaveLine } from '../../lines/context'
 import { managersOf } from '../../shell/frame'
 import { Ask, touch } from '../pieces'
-import { firstName, isIn, personReach, reachBody, useRefreshPeople, useUpdateMember } from './data'
-import type { Person } from './data'
+import {
+  firstName,
+  isIn,
+  personReach,
+  reachBody,
+  reachRead,
+  useRefreshPeople,
+  useUpdateMember,
+} from './data'
+import type { Draft, MemberReach, Person } from './data'
 
 interface Question {
   title: string
@@ -53,8 +61,8 @@ export function PersonPanel({
   levels: Level[]
   me: string | undefined
   /** A choice of projects not saved yet: it survives closing the line. */
-  draft: Reach | undefined
-  onDraft: (reach: Reach | undefined) => void
+  draft: Draft | undefined
+  onDraft: (draft: Draft | undefined) => void
 }) {
   const { t } = useTranslation('settings')
   const { t: tCommon } = useTranslation()
@@ -241,6 +249,7 @@ export function PersonPanel({
             line={line}
             name={name}
             now={now}
+            read={reachRead(person)}
             draft={draft}
             onDraft={onDraft}
             projects={projects}
@@ -278,7 +287,7 @@ export function PersonPanel({
               {runs ? null : (
                 <p className="text-sm text-warning-text empty:hidden">
                   <LimitClash
-                    projects={seenBy(draft ?? now, projects)}
+                    projects={seenBy(draft?.reach ?? now, projects)}
                     levels={levels}
                     rank={member.clearance_rank}
                     mine={mine}
@@ -459,6 +468,7 @@ function ReachEditor({
   line,
   name,
   now,
+  read,
   draft,
   onDraft,
   projects,
@@ -467,10 +477,12 @@ function ReachEditor({
   line: string
   name: string
   now: Reach
-  draft: Reach | undefined
-  onDraft: (reach: Reach | undefined) => void
+  /** The same as the server has it: a save says what it starts from. */
+  read: MemberReach
+  draft: Draft | undefined
+  onDraft: (draft: Draft | undefined) => void
   projects: ReachProject[]
-  onSave: (body: ReturnType<typeof reachBody>) => Promise<void>
+  onSave: (body: Schemas['MemberUpdate']) => Promise<void>
 }) {
   const { t } = useTranslation('settings')
   const { naming } = useReachWords()
@@ -479,15 +491,24 @@ function ReachEditor({
   // The panel is long: the answer to "Save" is where the button was, not only up on the line.
   const [mine, setMine] = useState(false)
   const state = mine ? saves[line] : undefined
-  const next = draft ?? now
+  const next = draft?.reach ?? now
   const changed = !sameReach(next, now)
 
   async function submit() {
     setMine(true)
-    const done = await save(() => onSave(reachBody(next)), {
-      undo: () => onSave(reachBody(now)),
-      keepOpen: true,
-    })
+    const saved = reachBody(next)
+    const done = await save(
+      async () => {
+        try {
+          await onSave({ ...saved, before: draft?.read ?? read })
+        } catch (error) {
+          // Somebody else changed them meanwhile: the choice starts again from what is true now.
+          if (errorKey(error) === 'memberProjectsChanged') onDraft(undefined)
+          throw error
+        }
+      },
+      { undo: () => onSave({ ...reachBody(now), before: saved }), keepOpen: true },
+    )
     if (done) onDraft(undefined)
   }
 
@@ -523,7 +544,7 @@ function ReachEditor({
         disabled={saving}
         onChange={(value) => {
           setMine(false)
-          onDraft(value)
+          onDraft({ reach: value, read: draft?.read ?? read })
         }}
       />
       <div role="status" className="empty:hidden">

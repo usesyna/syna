@@ -65,13 +65,23 @@ function show({
   role = 'owner',
   path = '/people',
   limited = false,
-}: { role?: Workspace['role']; path?: string; limited?: boolean } = {}) {
+  guest = false,
+  refuse,
+}: {
+  role?: Workspace['role']
+  path?: string
+  limited?: boolean
+  guest?: boolean
+  /** The code every change is refused with. */
+  refuse?: string
+} = {}) {
   const sent: Sent[] = []
   const asked: string[] = []
   const members = [
     person('ada', 'Ada Neri', 'owner'),
     { ...person('bob', 'Bob Rossi', 'editor'), all_projects: !limited },
     person('cy', 'Cy Verdi', 'viewer'),
+    ...(guest ? [person('gina', 'Gina Blu', 'guest')] : []),
   ]
   const me = role === 'owner' ? 'ada' : 'bob'
   const seen = (id: string, added: boolean) => ({
@@ -121,7 +131,12 @@ function show({
     if (pathname.endsWith('/instance')) return { capabilities: [] }
     return []
   }
-  vi.stubGlobal('fetch', async (input: Request) => Response.json(await answer(input)))
+  vi.stubGlobal('fetch', async (input: Request) => {
+    const body = await answer(input)
+    return refuse && input.method !== 'GET'
+      ? Response.json({ code: refuse, detail: refuse }, { status: 409 })
+      : Response.json(body)
+  })
   const current = { ...workspace, role }
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -236,12 +251,55 @@ it('limits a person to some projects, and takes it back', async () => {
       {
         method: 'PATCH',
         path: '/api/v1/workspaces/w1/members/bob',
-        body: { all_projects: false, projects: [{ project_id: 'p2', role: null }] },
+        body: {
+          all_projects: false,
+          projects: [{ project_id: 'p2', role: null }],
+          before: { all_projects: true, projects: [] },
+        },
       },
     ]),
   )
   await user.click((await screen.findAllByRole('button', { name: 'Annulla' }))[0]!)
-  await waitFor(() => expect(sent[1]?.body).toEqual({ all_projects: true, projects: [] }))
+  await waitFor(() =>
+    expect(sent[1]?.body).toEqual({
+      all_projects: true,
+      projects: [],
+      before: { all_projects: false, projects: [{ project_id: 'p2', role: null }] },
+    }),
+  )
+})
+
+it('starts again when somebody else changed the projects meanwhile', async () => {
+  const user = userEvent.setup()
+  show({ path: '/people?open=person:bob', limited: true, refuse: 'member.projects_changed' })
+  await user.click(await box('Studio'))
+  await user.click(screen.getByRole('button', { name: 'Salva' }))
+  expect((await screen.findAllByText(/Qualcuno ha cambiato nel frattempo/)).length).toBeGreaterThan(
+    0,
+  )
+  // The choice made on the old projects is gone.
+  expect(await box('Studio')).not.toBeChecked()
+  expect(await box('Design')).toBeChecked()
+})
+
+it('suspends and removes a guest, asking first', async () => {
+  const user = userEvent.setup()
+  const { sent } = show({ path: '/people?open=ws.guests', guest: true })
+  await user.click(await screen.findByRole('button', { name: 'Sospendi Gina Blu' }))
+  const question = await screen.findByRole('dialog')
+  expect(sent).toEqual([])
+  await user.click(within(question).getByRole('button', { name: 'Sospendi' }))
+  await waitFor(() =>
+    expect(sent[0]).toMatchObject({
+      path: '/api/v1/workspaces/w1/members/gina',
+      body: { status: 'suspended' },
+    }),
+  )
+  await user.click(screen.getByRole('button', { name: 'Rimuovi Gina Blu' }))
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Togli dallo spazio' }),
+  )
+  await waitFor(() => expect(sent[1]?.method).toBe('DELETE'))
 })
 
 it('opens all the projects again to who had only some', async () => {
@@ -250,7 +308,7 @@ it('opens all the projects again to who had only some', async () => {
   expect(await screen.findByText('solo 1 progetto')).toBeInTheDocument()
   await user.click(screen.getByRole('radio', { name: 'Tutti quelli aperti a tutti' }))
   await user.click(screen.getByRole('button', { name: 'Salva' }))
-  await waitFor(() => expect(sent[0]?.body).toEqual({ all_projects: true, projects: [] }))
+  await waitFor(() => expect(sent[0]?.body).toMatchObject({ all_projects: true, projects: [] }))
 })
 
 it('never saves a person without projects', async () => {

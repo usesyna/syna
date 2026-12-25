@@ -214,6 +214,7 @@
     "claudeInstallUnavailable": "Questo link è scaduto, è già stato usato o appartiene a un’altra sessione del browser. Genera un nuovo link per riprovare.",
     "expiryInPast": "La data di scadenza deve essere nel futuro.",
     "browserOnly": "Questa operazione funziona solo dal browser, non con un token di accesso.",
+    "memberProjectsChanged": "Qualcuno ha cambiato nel frattempo i progetti di questa persona. Riguardali, poi scegli.",
     "lastOwner": "Uno spazio di lavoro ha bisogno di almeno un proprietario attivo. Prima rendi proprietario qualcun altro.",
     "levelRankTaken": "In quella posizione c'è già un livello. Ricarica la pagina e scegli di nuovo la posizione.",
     "levelNameTaken": "Un altro livello ha già questo nome. Scegline uno diverso.",
