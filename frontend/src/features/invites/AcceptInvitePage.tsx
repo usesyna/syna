@@ -127,12 +127,13 @@ function InviteForm({ token, invite, me }: { token: string; invite: InviteInfo; 
       {invite.role !== 'guest' ? (
         <p className="mt-1 text-sm">
           {[
-            limited
-              ? invite.projects.length > 0
-                ? t(`getsOnly.${invite.role === 'viewer' ? 'viewer' : 'editor'}`, {
-                    projects: names(invite.projects),
-                  })
-                : t('getsNothing')
+            limited && invite.projects.length === 0 ? t('getsNothing') : null,
+            // With another role in some of them, each role says its own projects.
+            limited && same.length > 0
+              ? t(
+                  `${others.length ? 'getsApart' : 'getsOnly'}.${invite.role === 'viewer' ? 'viewer' : 'editor'}`,
+                  { projects: names(same) },
+                )
               : null,
             !limited && (same.length > 0 || invite.open_projects > 0 || others.length === 0)
               ? t(`gets.${invite.role}`, { count: invite.open_projects + same.length })
@@ -141,6 +142,7 @@ function InviteForm({ token, invite, me }: { token: string; invite: InviteInfo; 
             ...others.map(({ role, projects }) =>
               t(`getsApart.${role}`, { projects: names(projects) }),
             ),
+            limited && others.length > 0 ? t('getsNoOther') : null,
           ]
             .filter(Boolean)
             .join(' ')}

@@ -51,5 +51,6 @@
     "viewer": "Vedrai solo {{projects}}, e potrai leggere.",
     "editor": "Vedrai solo {{projects}}, e potrai scrivere."
   },
-  "getsNothing": "Per ora non vedrai nessun progetto: chi ti ha invitato può aggiungertene."
+  "getsNothing": "Per ora non vedrai nessun progetto: chi ti ha invitato può aggiungertene.",
+  "getsNoOther": "Non vedrai altri progetti."
 }

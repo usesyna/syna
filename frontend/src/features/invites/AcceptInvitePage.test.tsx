@@ -90,3 +90,20 @@ it('says when an invitation opens only some projects', async () => {
   })
   expect(await screen.findByText(/see only Studio and Contracts/)).toBeInTheDocument()
 })
+
+it('says each role once when only some projects open', async () => {
+  show({
+    open_projects: 0,
+    all_projects: false,
+    projects: [
+      { id: '1', name: 'Studio', role: null },
+      { id: '2', name: 'Contracts', role: 'viewer' },
+    ],
+  })
+  expect(
+    await screen.findByText(
+      'You will read and write in Studio. You will only read Contracts. ' +
+        "You won't see any other project.",
+    ),
+  ).toBeInTheDocument()
+})
