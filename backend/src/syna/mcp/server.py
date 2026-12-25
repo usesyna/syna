@@ -126,7 +126,7 @@ def _client_name(ctx: ServerRequestContext) -> str | None:
 def _tool_definition(spec: tools.ToolSpec) -> Tool:
     return Tool(
         name=spec.name,
-        description=spec.description,
+        description=spec.described(),
         input_schema=spec.client_schema(),
         annotations=ToolAnnotations(read_only_hint=not spec.writes),
     )

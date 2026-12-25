@@ -210,6 +210,12 @@ class ToolSpec:
     # Creates something: a token may give an ``idempotency_key`` (``syna.mcp.idempotency``),
     # and a retry with it answers with the ids of the first result this shape names.
     replay: "ReplayIds | None" = None
+    # A sentence of the description that depends on the settings of the instance.
+    limits: Callable[[], str] | None = None
+
+    def described(self) -> str:
+        """The description as clients and the assistant get it."""
+        return f"{self.description} {self.limits()}" if self.limits else self.description
 
     def input_schema(self) -> Json:
         """The JSON schema of the arguments, without the noise pydantic adds (titles, the null
@@ -330,6 +336,7 @@ def tool(
     conversations: bool = False,
     feedback: bool = False,
     replay: ReplayIds | None = None,
+    limits: Callable[[], str] | None = None,
 ) -> Callable[[Handler], Handler]:
     """Register a tool. Its input schema is the JSON schema of ``arguments``."""
 
@@ -344,6 +351,7 @@ def tool(
             conversations,
             feedback,
             replay,
+            limits,
         )
         return handler
 

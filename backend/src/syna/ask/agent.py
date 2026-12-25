@@ -635,7 +635,7 @@ class AgentTurn:
         _, tools = _mcp()
         names = READ_TOOLS | proposals.WRITE_TOOLS
         definitions = [
-            llm.ToolDefinition(spec.name, spec.description, spec.input_schema())
+            llm.ToolDefinition(spec.name, spec.described(), spec.input_schema())
             for spec in tools.available(self.principal)
             if spec.name in names
         ]

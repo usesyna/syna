@@ -120,7 +120,9 @@ class UploadTarget(Arguments):
 
 
 class UploadFileArgs(UploadTarget):
-    content_base64: str | None = Field(default=None, description="The file as standard base64.")
+    content_base64: str | None = Field(
+        default=None, description="The file as standard base64, for small files only."
+    )
     filename: str | None = Field(default=None, min_length=1, description="Name for a base64 file.")
     mime_type: str | None = Field(default=None, description="Optional MIME hint for a base64 file.")
     url: str | None = Field(default=None, min_length=1, description="A public HTTP or HTTPS URL.")
@@ -257,6 +259,11 @@ async def _upload_target(call: Call, args: UploadTarget) -> pages.PageAccess:
         "Saves the file in the project's Files for text extraction, Search and Ask. Returns "
         "the page_id, attachment_id, memory_item_id, URL and either block_id or row_id and "
         "property_id."
+    ),
+    limits=lambda: (
+        f"A file can be at most {get_settings().upload_max_mb} MB. content_base64 is for small "
+        "files only, since it travels inside the call and a proxy in front of Syna may refuse "
+        "a large one: for anything larger use create_upload_link."
     ),
 )
 async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:

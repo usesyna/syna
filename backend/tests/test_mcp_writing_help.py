@@ -5,6 +5,9 @@ import json
 import re
 import time
 
+import pytest
+
+from syna.config import get_settings
 from syna.pages.markdown import directive_problems, markdown_to_page_content
 
 from .conftest import Api, World
@@ -115,3 +118,14 @@ def test_a_long_unclosed_brace_is_read_at_once() -> None:
     markdown_to_page_content(f":::callout {{{'a' * 5000}\nText\n:::")
     markdown_to_page_content(f":::callout {{{'a ' * 5000}\nText\n:::")
     assert time.perf_counter() - start < 2
+
+
+async def test_upload_file_says_the_upload_limit_of_the_instance(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "upload_max_mb", 7)
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        tools = {tool.name: tool.description for tool in (await client.list_tools()).tools}
+    assert "at most 7 MB" in tools["upload_file"]
+    assert "create_upload_link" in tools["upload_file"]
