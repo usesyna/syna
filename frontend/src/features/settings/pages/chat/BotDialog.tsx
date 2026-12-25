@@ -85,7 +85,10 @@ export function BotDialog({ bot: opened, onClose }: { bot: Bot | null; onClose: 
             ([field, value]) => start?.[field as keyof typeof who] !== value,
           ),
         )
-        if (Object.keys(changed).length) setStart(await update.mutateAsync(changed))
+        if (Object.keys(changed).length) {
+          await update.mutateAsync(changed)
+          setStart((now) => now && { ...now, ...changed })
+        }
       }
       for (const [id, wanted] of Object.entries(picked)) {
         if (wanted !== joined.has(id))
