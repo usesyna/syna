@@ -129,3 +129,31 @@ async def test_upload_file_says_the_upload_limit_of_the_instance(
         tools = {tool.name: tool.description for tool in (await client.list_tools()).tools}
     assert "at most 7 MB" in tools["upload_file"]
     assert "create_upload_link" in tools["upload_file"]
+
+
+async def test_the_page_writing_tools_say_how_blocks_nest(api: Api, world: World) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        tools = {tool.name: tool.description for tool in (await client.list_tools()).tools}
+        assert "more colons" in client.instructions
+    for name in ("create_page", "update_page"):
+        assert "more colons" in tools[name]
+
+
+async def test_a_callout_in_a_column_with_the_same_colons_is_not_saved_in_silence(
+    api: Api, world: World
+) -> None:
+    page = await create(world.editor, world.general, "Plan")
+    _, token = await api.token(world.editor)
+    wrong = "::::columns\n:::column\n:::callout\nMind this\n:::\n:::\n:::column\nOther\n:::\n::::"
+    async with connect(token["token"]) as client:
+        saved = await ok(
+            client, "update_page", id=page["id"], markdown=wrong, mode="append", title="Plan"
+        )
+        assert any("more colons" in warning for warning in saved.data["warnings"])
+        assert any("::::columns needs" in warning for warning in saved.data["warnings"])
+        right = wrong.replace("::::columns", ":::::columns").replace(":::column\n", "::::column\n")
+        right = right.replace("Mind this\n:::\n:::\n", "Mind this\n:::\n::::\n")
+        right = right.replace("Other\n:::\n::::", "Other\n::::\n:::::")
+        nested = await ok(client, "update_page", id=page["id"], markdown=right, mode="append")
+        assert "warnings" not in nested.data, nested.data

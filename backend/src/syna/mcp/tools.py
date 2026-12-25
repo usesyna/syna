@@ -90,7 +90,12 @@ from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind,
 from syna.pages import document, locking, reading
 from syna.pages import references as page_references
 from syna.pages import service as pages
-from syna.pages.markdown import CALLOUT_OPTIONS, mark_inserted_answer, take_inserted_answer
+from syna.pages.markdown import (
+    CALLOUT_OPTIONS,
+    NESTING_HELP,
+    mark_inserted_answer,
+    take_inserted_answer,
+)
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevisionAgent, written_by
 from syna.pages.realtime import (
     DocumentTooLarge,
@@ -3105,7 +3110,7 @@ def _agent_label(call: Call) -> str:
     replay={"page": PAGE_IDS},
     description=(
         "Create a page from Markdown in a project where you can write, at the root or under a "
-        "parent page. Its history records that an agent wrote it."
+        f"parent page. Its history records that an agent wrote it. {NESTING_HELP}"
     ),
 )
 async def create_page(call: Call, args: CreatePage) -> Outcome:
@@ -3292,7 +3297,9 @@ class UpdatePage(Arguments):
     target="page",
     writes=True,
     description=(
-        "Change a page you can edit, from Markdown. 'replace' needs the base_version you read "
+        "Change a page you can edit, from Markdown. "
+        + NESTING_HELP
+        + " 'replace' needs the base_version you read "
         "with get_page and fails with page.version_conflict when someone changed the page "
         "since: read it again and retry, and read the whole page first (get_page cuts long "
         "ones). 'append' adds to the end, after the current content. 'replace_block', "

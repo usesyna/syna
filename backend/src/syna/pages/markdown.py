@@ -145,6 +145,12 @@ def callout_attrs(raw: dict[str, object]) -> dict[str, str]:
     return attrs
 
 
+# How nested directives are written, as the tools that write pages say it.
+NESTING_HELP = (
+    "A block that holds others opens and closes with more colons than they do: a :::callout "
+    "in a column goes in ::::column, inside :::::columns. What does not read as a block is "
+    "saved as text, and the result lists it in warnings."
+)
 _BLOCK_ATTRIBUTES = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
 _SAFE_SCHEMES = ("http:", "https:", "mailto:")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
@@ -853,7 +859,8 @@ def _unread_directive(written: str) -> str:
     if _DIRECTIVE_OPEN.match(written):
         return (
             f"{shown!r} stays as text: its block is never closed. Close it with a line of at "
-            "least as many colons, alone on the line"
+            "least as many colons, alone on the line. A block that holds others opens and "
+            "closes with more colons than they do"
         )
     name = re.match(r":{3,}[ \t]*([\w-]*)", written)
     word = name.group(1) if name else ""
