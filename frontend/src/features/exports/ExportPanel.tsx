@@ -1,14 +1,13 @@
-import { Download, Package } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
-import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
-import { DotSeparator } from '@/components/ui/Citation'
-import { cn } from '@/lib/cn'
-import { formatBytes, formatDateTime, formatNumber } from '@/lib/format'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { formatBytes, formatDate, formatDateTime, formatNumber } from '@/lib/format'
+import { useToast } from '@/lib/toast'
 import { countParts, downloadUrl, isRunning, stageOf, useExports, useRequestExport } from './api'
 import type { Export } from './api'
 
@@ -19,62 +18,70 @@ interface ExportPanelProps {
 }
 
 /**
- * Take your knowledge with you: what an export holds and leaves out, a button to ask for one,
- * its progress while it is prepared, and the earlier ones to download while they last.
+ * Take your knowledge with you: a button that prepares a file, its progress, what it holds and
+ * leaves out, and the earlier ones to download while they last.
  */
 export function ExportPanel({ workspaceId, project }: ExportPanelProps) {
-  const { t } = useTranslation('exports')
+  const { t } = useTranslation('settings')
+  const { t: tExports } = useTranslation('exports')
+  const notify = useToast()
   const exports = useExports(workspaceId)
   const request = useRequestExport(workspaceId)
   const scope = project?.id ?? null
   const mine = (exports.data ?? []).filter((row) => row.project_id === scope)
-  const running = mine.filter((row) => isRunning(row.status))
+  const running = mine.find((row) => isRunning(row.status))
   const earlier = mine.filter((row) => !isRunning(row.status))
 
+  // Says so when a file that was being prepared here is done.
+  const waited = useRef<string | null>(null)
+  const { data } = exports
+  useEffect(() => {
+    const own = data?.filter((row) => row.project_id === scope) ?? []
+    const before = own.find((row) => row.id === waited.current)
+    if (before?.status === 'ready') notify({ title: t('wsSharing.export.ready') })
+    waited.current = own.find((row) => isRunning(row.status))?.id ?? null
+  }, [data, scope, notify, t])
+
   return (
-    <div className="grid max-w-170 gap-5">
-      <div className="grid gap-2 text-fg-muted">
-        <p>{project ? t('what.project', { project: project.name }) : t('what.workspace')}</p>
-        <p>{t('what.access')}</p>
-        <p>{t('what.left')}</p>
+    <div className="grid max-w-170 grid-cols-[minmax(0,1fr)] gap-4">
+      <div className="grid gap-2.5">
+        {running ? (
+          <RunningExport row={running} />
+        ) : (
+          <div>
+            <Button
+              className="max-[760px]:h-11"
+              loading={request.isPending}
+              disabled={exports.isPending}
+              onClick={() => request.mutate(scope)}
+            >
+              {t('wsSharing.export.prepare')}
+            </Button>
+          </div>
+        )}
+        {request.isError ? <FormAlert>{requestError(request.error, tExports)}</FormAlert> : null}
+        <p className="max-w-(--measure) text-sm text-pretty text-fg-muted">
+          {t('wsSharing.export.help')}
+        </p>
       </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" loading={request.isPending} onClick={() => request.mutate(scope)}>
-          <Package aria-hidden />
-          {project ? t('request.project') : t('request.workspace')}
-        </Button>
-        <span className="text-sm text-fg-subtle">{t('request.background')}</span>
-      </div>
-      {request.isError ? <FormAlert>{requestError(request.error, t)}</FormAlert> : null}
-
       {exports.isPending ? (
-        <ListLoading rows={2} />
+        <Skeleton className="w-1/2" />
       ) : exports.isError ? (
         <LoadError
           error={exports.error}
           onRetry={() => void exports.refetch()}
           className="p-0 sm:p-0"
         />
-      ) : (
-        <>
-          {running.map((row) => (
-            <RunningExport key={row.id} row={row} />
-          ))}
-          {earlier.length > 0 ? (
-            <div>
-              <h3 className="mb-1 text-sm font-semibold text-fg">{t('earlier.title')}</h3>
-              <ul aria-label={t('earlier.title')} className="border-t border-border">
-                {earlier.map((row) => (
-                  <EarlierExport key={row.id} row={row} />
-                ))}
-              </ul>
-            </div>
-          ) : running.length === 0 ? (
-            <p className="text-sm text-fg-subtle">{t('earlier.none')}</p>
-          ) : null}
-        </>
-      )}
+      ) : earlier.length > 0 ? (
+        <div>
+          <h3 className="text-sm font-semibold text-fg">{t('wsSharing.export.made')}</h3>
+          <ul aria-label={t('wsSharing.export.made')} className="divide-y divide-border">
+            {earlier.map((row) => (
+              <EarlierExport key={row.id} row={row} />
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -90,26 +97,22 @@ function requestError(error: unknown, t: (key: 'request.tooMany') => string): st
 }
 
 function RunningExport({ row }: { row: Export }) {
-  const { t } = useTranslation('exports')
+  const { t } = useTranslation('settings')
+  const { t: tExports } = useTranslation('exports')
   const stage = stageOf(row)
   const percent = row.status === 'queued' ? 0 : Math.max(0, Math.min(100, Math.round(row.progress)))
-  const label =
+  const step =
     row.status === 'queued'
-      ? t('running.queued')
+      ? tExports('running.queued')
       : stage
-        ? t(`stage.${stage}`)
-        : t('running.working')
+        ? tExports(`stage.${stage}`)
+        : tExports('running.working')
   return (
-    <div className="grid gap-2 rounded-lg bg-glass-control px-4 py-3 shadow-[inset_0_0_0_1px_var(--glass-divider)]">
-      <div className="flex items-baseline justify-between gap-3 text-sm">
-        <span className="font-semibold text-fg">{t('running.title')}</span>
-        <span aria-live="polite" className="text-fg-muted tabular-nums">
-          {label} · {percent}%
-        </span>
-      </div>
+    <div className="grid max-w-110 gap-2">
+      <p className="font-semibold text-fg">{t('wsSharing.export.preparing')}</p>
       <div
         role="progressbar"
-        aria-label={t('running.title')}
+        aria-label={t('wsSharing.export.preparing')}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
@@ -120,79 +123,54 @@ function RunningExport({ row }: { row: Export }) {
           style={{ width: `${percent}%` }}
         />
       </div>
-      <p className="text-xs text-fg-subtle">{t('running.hint')}</p>
+      <p aria-live="polite" className="text-sm text-fg-muted tabular-nums">
+        {step}, {percent}%
+      </p>
     </div>
   )
 }
 
 function EarlierExport({ row }: { row: Export }) {
-  const { t, i18n } = useTranslation('exports')
+  const { t, i18n } = useTranslation('settings')
+  const { t: tExports } = useTranslation('exports')
   const url = downloadUrl(row)
-  const counts = countParts(row.counts)
+  const holds = [
+    ...countParts(row.counts).map(([key, value]) =>
+      tExports(`counts.${key as 'pages'}`, {
+        count: value,
+        formatted: formatNumber(value, i18n.language),
+      }),
+    ),
+    ...(row.size_bytes !== null ? [formatBytes(row.size_bytes, i18n.language)] : []),
+  ].join(', ')
+  const until =
+    row.status === 'ready' && row.expires_at
+      ? t('wsSharing.export.until', { date: formatDate(row.expires_at, i18n.language) })
+      : ''
   return (
-    <li className="grid gap-x-4 gap-y-1 border-b border-border py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-      <div className="min-w-0">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-fg">
-          {formatDateTime(row.created_at, i18n.language)}
-          <StatusWord row={row} />
-        </p>
+    <li className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-2">
+      <div className="min-w-0 flex-[1_1_11rem] leading-snug">
+        <p className="text-md text-fg">{formatDateTime(row.created_at, i18n.language)}</p>
         {row.status === 'failed' ? (
-          <p role="alert" className={cn('mt-1 text-sm text-danger-text')}>
-            <span className="font-semibold">{t(`failed.${failureKind(row)}`)}</span>{' '}
-            {row.error?.message ?? ''}
+          <p role="alert" className="text-sm wrap-anywhere text-danger-text">
+            {tExports(`failed.${failureKind(row)}`)} {row.error?.message ?? ''}
           </p>
         ) : (
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-subtle">
-            {row.size_bytes !== null ? (
-              <span>{formatBytes(row.size_bytes, i18n.language)}</span>
-            ) : null}
-            {row.status === 'ready' && row.expires_at ? (
-              <>
-                {row.size_bytes !== null ? <DotSeparator /> : null}
-                <span>
-                  {t('earlier.until', { date: formatDateTime(row.expires_at, i18n.language) })}
-                </span>
-              </>
-            ) : null}
-            {counts.length > 0 ? (
-              <>
-                <DotSeparator />
-                <span>
-                  {counts
-                    .map(([key, value]) =>
-                      t(`counts.${key as 'pages'}`, {
-                        count: value,
-                        formatted: formatNumber(value, i18n.language),
-                      }),
-                    )
-                    .join(', ')}
-                </span>
-              </>
-            ) : null}
+          <p className="text-sm text-fg-muted">
+            {row.status === 'ready'
+              ? [holds, until].filter(Boolean).join('. ')
+              : tExports('status.expired')}
           </p>
         )}
       </div>
       {row.status === 'ready' && url ? (
-        <div className="flex items-start">
-          <Button asChild size="sm">
-            <a href={url} download>
-              <Download aria-hidden />
-              {t('earlier.download')}
-            </a>
-          </Button>
-        </div>
+        <Button asChild size="sm" className="max-[760px]:h-11">
+          <a href={url} download>
+            {t('wsSharing.export.download')}
+          </a>
+        </Button>
       ) : null}
     </li>
-  )
-}
-
-function StatusWord({ row }: { row: Export }) {
-  const { t } = useTranslation('exports')
-  if (row.status === 'ready') return null
-  return (
-    <span className="rounded-xs bg-muted px-1.5 py-0.5 text-2xs font-semibold text-fg-muted">
-      {t(`status.${row.status === 'failed' ? 'failed' : 'expired'}`)}
-    </span>
   )
 }
 

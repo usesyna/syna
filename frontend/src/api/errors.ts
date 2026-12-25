@@ -75,7 +75,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'invite.not_found': 'inviteInvalid',
   'invite.email_mismatch': 'inviteWrongAccount',
   'invite.already_member': 'alreadyMember',
+  'invite.no_project': 'inviteNoProject',
   'invite.unknown_project': 'inviteProjects',
+  'member.unknown_project': 'inviteProjects',
   'invite.duplicate_project': 'inviteProjects',
   'member.already_member': 'inviteeAlreadyMember',
   'member.last_owner': 'lastOwner',
@@ -241,6 +243,7 @@ type ErrorKey =
   | 'tokenReadOnly'
   | 'wrongPassword'
   | 'inviteProjects'
+  | 'inviteNoProject'
   | 'instanceAdminRequired'
   | 'tooLarge'
   | 'endpointBlocked'

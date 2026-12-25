@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
@@ -26,6 +26,7 @@ import {
 import { FormField } from '@/components/ui/FormField'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { LineBodyContext } from '@/features/settings/lines/context'
 import { useToast } from '@/lib/toast'
 
 type SavedTemplate = Schemas['SavedProjectTemplateOut']
@@ -37,28 +38,35 @@ export const projectTemplateKeys = {
     ['project-templates', 'saved', 'workspace', workspaceId] as const,
 }
 
+/** The templates saved from a project, deleted ones included: for workspace admins. */
+export function useProjectTemplates(projectId: string) {
+  return useQuery({
+    queryKey: projectTemplateKeys.ofProject(projectId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/projects/{project_id}/project-templates', {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+  })
+}
+
 /** Saving the project as a template, and the templates saved from it: for workspace admins. */
 export function ProjectTemplatesSection({ project }: { project: Project }) {
   const { t } = useTranslation('projects')
   const [saving, setSaving] = useState(false)
-  const saved = useQuery({
-    queryKey: projectTemplateKeys.ofProject(project.id),
-    queryFn: () =>
-      unwrap(
-        api.GET('/api/v1/projects/{project_id}/project-templates', {
-          params: { path: { project_id: project.id } },
-        }),
-      ),
-  })
+  const saved = useProjectTemplates(project.id)
+  // Inside an open line of Settings, the line already names it.
+  const named = useContext(LineBodyContext)
 
   return (
     <section
       aria-labelledby="project-templates-title"
-      className="mt-8 grid gap-3 border-t border-border pt-6"
+      className={named ? 'grid gap-3' : 'mt-8 grid gap-3 border-t border-border pt-6'}
     >
       <h2
         id="project-templates-title"
-        className="font-display text-xl font-semibold tracking-heading"
+        className={named ? 'sr-only' : 'font-display text-xl font-semibold tracking-heading'}
       >
         {t('templates.title')}
       </h2>

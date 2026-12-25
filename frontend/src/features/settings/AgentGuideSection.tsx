@@ -25,8 +25,9 @@ import {
   withParagraphs,
 } from './AgentGuideParts'
 import type { PreviewPart } from './AgentGuideParts'
+import { GuideBody } from './GuideBody'
 
-type AgentGuide = Schemas['AgentGuideOut']
+export type AgentGuide = Schemas['AgentGuideOut']
 type GuideText = Schemas['AgentGuideText']
 type Content = Record<string, unknown>
 
@@ -48,17 +49,42 @@ function readGuide(scope: GuideScope): Promise<AgentGuide> {
       )
 }
 
+/** The guide of the server or of a project, for who may read it. */
+export function useAgentGuide(scope: GuideScope) {
+  return useQuery({ queryKey: agentGuideKeys.guide(scope), queryFn: () => readGuide(scope) })
+}
+
 /** A guide as agents would read it, without keeping it: a draft's Markdown, or some Markdown's
  * document for the editor. */
 function previewGuide(body: { content: Content } | { markdown: string }): Promise<GuideText> {
   return unwrap(api.POST('/api/v1/instance/agent-guide/preview', { body }))
 }
 
+/** What was typed and not saved yet: closing the line it is written in does not lose it. */
+function useDraft(scope: GuideScope) {
+  const queryClient = useQueryClient()
+  const id = scope.kind === 'instance' ? 'instance' : scope.projectId
+  const [draft, setDraft] = useState<Content | null>(
+    () => queryClient.getQueryData<Content>(['agent-guide', 'draft', id]) ?? null,
+  )
+  const change = useCallback(
+    (next: Content | null) => {
+      setDraft(next)
+      const queryKey = ['agent-guide', 'draft', id]
+      // Kept until it is saved or discarded, however long the line stays closed.
+      queryClient.setQueryDefaults(queryKey, { gcTime: Infinity })
+      queryClient.setQueryData<Content | null>(queryKey, next)
+    },
+    [queryClient, id],
+  )
+  return [draft, change] as const
+}
+
 // How long the text rests before its Markdown is counted again.
 const COUNT_DELAY_MS = 400
 
 /** A draft as agents would read it: its Markdown once counted, or why it could not be. */
-interface DraftCount {
+export interface DraftCount {
   /** Null while there is no draft, or it is still being counted. */
   markdown: string | null
   /** Why it could not be counted this time, to be tried again. */
@@ -138,7 +164,7 @@ export function AgentGuideSection({
 }: {
   scope: GuideScope
   editable: boolean
-  /** The only content of its page, which names it already. */
+  /** Inside a line of the settings, which names it already: only the text and its buttons. */
   standalone?: boolean
   /** Where a reader who may change the guide does so. */
   editTo?: string
@@ -147,11 +173,11 @@ export function AgentGuideSection({
   const titleId = useId()
   const queryClient = useQueryClient()
   const notify = useToast()
-  const guide = useQuery({ queryKey: agentGuideKeys.guide(scope), queryFn: () => readGuide(scope) })
-  const [draft, setDraft] = useState<Content | null>(null)
-  // A text the editor opens with instead of the saved one (the outline), and a new editor for
-  // it, or for the saved text again once a draft is discarded.
-  const [seed, setSeed] = useState<Content | null>(null)
+  const guide = useAgentGuide(scope)
+  const [draft, setDraft] = useDraft(scope)
+  // A text the editor opens with instead of the saved one (the outline, a draft left before),
+  // and a new editor for it, or for the saved text again once a draft is discarded.
+  const [seed, setSeed] = useState<Content | null>(draft)
   const [editorKey, setEditorKey] = useState(0)
   const save = useMutation({
     mutationFn: (content: Content) => writeGuide(scope, content),
@@ -159,7 +185,7 @@ export function AgentGuideSection({
       queryClient.setQueryData(agentGuideKeys.guide(scope), saved)
       setDraft(null)
       setSeed(null)
-      notify({ title: t('agentGuide.saved') })
+      notify({ title: t(standalone ? 'serverAgents.guide.saved' : 'agentGuide.saved') })
     },
   })
   const outline = useOutline()
@@ -173,7 +199,7 @@ export function AgentGuideSection({
       setEditorKey((key) => key + 1)
     },
   })
-  const change = useCallback((content: Content) => setDraft(content), [])
+  const change = useCallback((content: Content) => setDraft(content), [setDraft])
   const discard = () => {
     setDraft(null)
     setSeed(null)
@@ -198,21 +224,52 @@ export function AgentGuideSection({
   const tooLong = over !== null || (length !== null && length > maxLength)
   const state = save.isPending ? 'saving' : draft !== null ? 'unsaved' : 'saved'
 
+  if (standalone) {
+    if (guide.isPending) return <ListLoading rows={3} />
+    if (guide.isError) return <LoadError error={guide.error} onRetry={() => void guide.refetch()} />
+    return (
+      <GuideBody
+        scope={scope}
+        guide={guide.data}
+        justSaved={save.isSuccess}
+        unsaved={draft !== null}
+        editor={
+          <Suspense fallback={<ListLoading rows={3} />}>
+            <GuideEditor
+              key={editorKey}
+              content={seed ?? guide.data.content}
+              editable={editable && !save.isPending && !start.isPending}
+              dirty={draft !== null}
+              onChange={editable ? change : undefined}
+              labelledBy={titleId}
+            />
+          </Suspense>
+        }
+        titleId={titleId}
+        length={length}
+        tooLong={tooLong}
+        counted={counted}
+        own={editable ? current : saved}
+        error={save.error ?? start.error}
+        saving={save.isPending}
+        starting={start.isPending}
+        onSave={() => draft && save.mutate(draft)}
+        onDiscard={discard}
+        onOutline={editable && !saved && draft === null ? () => start.mutate() : undefined}
+      />
+    )
+  }
+
   return (
     <section
       ref={section}
       id="agent-guide"
       aria-labelledby={titleId}
-      className={cn('grid scroll-mt-4 gap-4', !standalone && 'mt-12')}
+      className="mt-12 grid scroll-mt-4 gap-4"
     >
       <div className="grid gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2
-            id={titleId}
-            className={
-              standalone ? 'sr-only' : 'font-display text-xl font-semibold tracking-heading'
-            }
-          >
+          <h2 id={titleId} className="font-display text-xl font-semibold tracking-heading">
             {t('agentGuide.title')}
           </h2>
           {!editable && editTo && (

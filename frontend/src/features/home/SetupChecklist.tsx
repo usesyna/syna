@@ -291,7 +291,7 @@ function Checklist({
     source: working
       ? sourcePaths.catalogue(workspace.slug, working.slug)
       : paths.sources(workspace.slug),
-    invite: paths.people(workspace.slug),
+    invite: `${paths.people(workspace.slug)}?invite=1`,
     agent: paths.connectAgent(workspace.slug),
   }
   const importFrom = working ? importPaths.start(workspace.slug, working.slug) : where.content

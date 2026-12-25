@@ -302,7 +302,7 @@ function ProjectOverride({ workspace, project }: { workspace: Workspace; project
   )
 }
 
-function PageOverrideList({ workspace, project }: { workspace: Workspace; project?: Project }) {
+export function PageOverrideList({ workspace, project }: { workspace: Workspace; project?: Project }) {
   const { t } = useTranslation('settings')
   const { t: tPages } = useTranslation('pages')
   const [expanded, setExpanded] = useState(false)

@@ -128,8 +128,9 @@ export function useBotDeliveries(botId: string, enabled: boolean) {
   })
 }
 
-export function useBotConversations(botId: string) {
+export function useBotConversations(botId: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: botDetailKeys.conversations(botId),
     queryFn: () =>
       unwrap(

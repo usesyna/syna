@@ -154,6 +154,7 @@ function IndexGroups({
       locked={locked}
       faded={Boolean(search?.query) && !search!.found.has(page)}
       phone={phone}
+      workspace={workspace}
     />
   )
   const gap = phone ? 'mt-7' : 'mt-4'
@@ -220,6 +221,7 @@ function Entry({
   locked,
   faded,
   phone,
+  workspace,
 }: {
   page: PageId
   to: string
@@ -227,6 +229,7 @@ function Entry({
   locked: boolean
   faded: boolean
   phone: boolean
+  workspace: Workspace
 }) {
   const { t } = useTranslation('settings')
   const name = usePageName()
@@ -249,7 +252,7 @@ function Entry({
         <PageIcon page={page} className="size-4.5 shrink-0 text-fg-muted" />
         <span className="grid min-w-0 flex-1 leading-snug">
           <span className="truncate text-lg font-medium">{name(page)}</span>
-          <PageSummary page={page} closed={locked} />
+          <PageSummary page={page} workspace={workspace} closed={locked} />
         </span>
         {mark}
         <ChevronRight aria-hidden className="size-4 shrink-0 text-fg-subtle" />

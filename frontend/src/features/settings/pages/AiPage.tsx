@@ -1,5 +1,27 @@
+import { useViewer } from '../lines/context'
+import { Advanced, Section } from '../lines/Line'
+import { pageEditable } from '../lines/registry'
 import { SettingsPage } from '../lines/SettingsPage'
+import { CostLine } from './ai/CostLine'
+import { DirectMessagesLine, LimitLine } from './ai/LimitLine'
+import { ModelLine } from './ai/ModelLine'
+import { SearchIndexLine } from './ai/SearchIndexLine'
 
 export default function AiPage() {
-  return <SettingsPage page="ws.models">{null}</SettingsPage>
+  const manages = pageEditable('ws.models', useViewer())
+  return (
+    <SettingsPage page="ws.models" start={manages ? 'ws.cost' : undefined}>
+      <Section>
+        <LimitLine />
+        <DirectMessagesLine />
+        <CostLine />
+      </Section>
+      <Advanced>
+        <ModelLine id="ws.modelAnswers" />
+        <ModelLine id="ws.modelJobs" />
+        <ModelLine id="ws.modelSearch" />
+        <SearchIndexLine />
+      </Advanced>
+    </SettingsPage>
+  )
 }

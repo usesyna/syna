@@ -225,6 +225,7 @@
     "jobNotFailed": "Questa attività non è più in errore: nel frattempo è stata riprovata o rimossa. Ricarica la pagina.",
     "tokenReadOnly": "Questo token di accesso può solo leggere. Per fare modifiche usa un token di lettura e scrittura.",
     "wrongPassword": "La password attuale non è corretta. Scrivila di nuovo.",
+    "inviteNoProject": "Scegli almeno un progetto, oppure apri tutti quelli aperti a tutti.",
     "inviteProjects": "Uno dei progetti scelti non esiste più. Ricarica la pagina e scegli di nuovo i progetti.",
     "instanceAdminRequired": "Solo un amministratore dell'istanza può farlo.",
     "tooLarge": "Questo file è troppo grande per essere caricato.",

@@ -21,7 +21,6 @@ import type { PausePreset } from '@/features/notifications/preferences'
 import { useWorkspaceRules, useWorkspaceSettings } from '@/features/settings/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
-import { formatDate } from '@/lib/format'
 import { useSaveLine } from '../lines/context'
 import { Choices, Help } from '../lines/controls'
 import { Advanced, Line, LineError, OutsideSearch, Section } from '../lines/Line'
@@ -32,6 +31,7 @@ import { BriefingLine } from './notifications/BriefingLine'
 import { CalendarLine } from './notifications/CalendarLine'
 import { ConversationsLine } from './notifications/ConversationsLine'
 import { PushLine } from './notifications/PushLine'
+import { useDelayName, usePauseText } from './notifications/words'
 import { touch } from './pieces'
 
 export default function NotificationsPage() {
@@ -83,18 +83,11 @@ function useSaveSettings(id: LineId, { optimistic = true } = {}) {
 function EmailLine({ settings }: { settings: Settings }) {
   const { t } = useTranslation('settings')
   const label = useLineName()('you.emailDelay')
+  const nameOf = useDelayName()
   const { change, saving } = useSaveSettings('you.emailDelay')
   if (!settings.email_available)
     return <Line id="you.emailDelay" fixed value={t('youNotifications.email.unavailable')} />
   const { email_enabled, email_delay_minutes } = settings
-  const nameOf = (minutes: number) =>
-    minutes === 30
-      ? t('youNotifications.email.halfHour')
-      : minutes === 60
-        ? t('youNotifications.email.hour')
-        : minutes === 180
-          ? t('youNotifications.email.threeHours')
-          : t('youNotifications.email.minutes', { count: minutes })
   return (
     <Line
       id="you.emailDelay"
@@ -254,23 +247,13 @@ function QuietHours({
 }
 
 function PauseLine({ settings }: { settings: Settings }) {
-  const { t, i18n } = useTranslation('settings')
+  const { t } = useTranslation('settings')
   const label = useLineName()('you.pause')
   const { change, saving } = useSaveSettings('you.pause', { optimistic: false })
+  const pauseText = usePauseText()
   const [now] = useState(() => new Date())
   const until = activePause(settings, now)
-  let value = t('youNotifications.pause.none')
-  if (until) {
-    const time = new Intl.DateTimeFormat(i18n.language, { timeStyle: 'short' }).format(until)
-    const tomorrow = new Date(now)
-    tomorrow.setDate(now.getDate() + 1)
-    value =
-      until.toDateString() === now.toDateString()
-        ? t('youNotifications.pause.untilToday', { time })
-        : until.toDateString() === tomorrow.toDateString()
-          ? t('youNotifications.pause.untilTomorrow', { time })
-          : t('youNotifications.pause.untilDay', { day: formatDate(until, i18n.language), time })
-  }
+  const value = until ? pauseText(until, now) : t('youNotifications.pause.none')
   return (
     <Line id="you.pause" value={value}>
       <div className="grid gap-2.5">

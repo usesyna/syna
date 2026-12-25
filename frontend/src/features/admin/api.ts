@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
 import { api, ApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { queryKeys } from '@/api/hooks'
@@ -40,13 +41,9 @@ function isAuthorizationError(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.status === 403)
 }
 
-/**
- * The status keeps its last good snapshot across failures. A refusal is remembered in the cache
- * too, so it outlives the page: the snapshot stays hidden until a request succeeds.
- */
-export function useInstanceStatus() {
-  const queryClient = useQueryClient()
-  const status = useQuery({
+/** The status of the server; whoever asks for it shares one answer. */
+export function statusQuery(queryClient: QueryClient) {
+  return {
     queryKey: adminKeys.status,
     queryFn: async () => {
       try {
@@ -58,6 +55,17 @@ export function useInstanceStatus() {
         throw error
       }
     },
+  }
+}
+
+/**
+ * The status keeps its last good snapshot across failures. A refusal is remembered in the cache
+ * too, so it outlives the page: the snapshot stays hidden until a request succeeds.
+ */
+export function useInstanceStatus() {
+  const queryClient = useQueryClient()
+  const status = useQuery({
+    ...statusQuery(queryClient),
     // An operator keeps this page open: keep it current.
     refetchInterval: 60_000,
   })

@@ -225,6 +225,7 @@
     "jobNotFailed": "This job is no longer failed: it was retried or removed in the meantime. Reload the page.",
     "tokenReadOnly": "This access token can only read. Use a read-write token to make changes.",
     "wrongPassword": "Your current password isn't right. Type it again.",
+    "inviteNoProject": "Choose at least one project, or give access to every open project.",
     "inviteProjects": "One of the chosen projects no longer exists. Reload the page and pick the projects again.",
     "instanceAdminRequired": "Only an instance admin can do this.",
     "tooLarge": "This file is too large to upload.",

@@ -1,0 +1,79 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import i18n from '@/i18n'
+import AccountsPage from './AccountsPage'
+import { showPage } from './testPage'
+
+const account = (id: string, name: string, more: object = {}) => ({
+  id,
+  name,
+  email: `${id}@acme.com`,
+  is_active: true,
+  is_instance_admin: false,
+  two_step_enabled: false,
+  created_at: '2026-01-01T00:00:00Z',
+  ...more,
+})
+const provider = (id: string, name: string) => ({
+  id,
+  name,
+  issuer: 'https://login.example.com',
+  client_id: 'syna',
+  scopes: ['openid', 'email'],
+  allowed_domains: [],
+  enabled: true,
+  redirect_uri: 'https://syna.example.com/callback',
+})
+const people = [
+  account('u1', 'Maya', { is_instance_admin: true }),
+  account('u2', 'Omar', { two_step_enabled: true }),
+  ...Array.from({ length: 8 }, (_, index) => account(`x${index}`, `Person ${index}`)),
+]
+
+beforeEach(() => i18n.changeLanguage('en'))
+afterEach(() => vi.unstubAllGlobals())
+
+function show(providers: object[] = []) {
+  return showPage(AccountsPage, {
+    'GET instance/users': people,
+    'GET instance/identity-providers': providers,
+  })
+}
+
+it('asks before blocking an account', async () => {
+  const { sent } = show()
+  await userEvent.click(await screen.findByRole('button', { name: /^Omar/ }))
+  expect(screen.getByRole('button', { name: 'Lost their phone' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Block access' }))
+  const dialog = await screen.findByRole('dialog', { name: "Block Omar's access?" })
+  expect(sent).toEqual([])
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Block' }))
+  await waitFor(() =>
+    expect(sent).toEqual([
+      { method: 'PATCH', path: 'instance/users/u2', body: { is_active: false } },
+    ]),
+  )
+})
+
+it('offers nothing on the own account, and finds the ones not shown', async () => {
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: /^Maya/ }))
+  expect(screen.queryByRole('button', { name: 'Block access' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /^Person 7/ })).toBeNull()
+  await userEvent.type(screen.getByRole('searchbox'), 'person 7')
+  expect(await screen.findByRole('button', { name: /^Person 7/ })).toBeInTheDocument()
+})
+
+it('has one switch for each company sign-in and asks before turning one off', async () => {
+  const { sent } = show([provider('p1', 'Okta'), provider('p2', 'Google')])
+  await userEvent.click(await screen.findByRole('switch', { name: 'With Google' }))
+  await userEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }),
+  )
+  await waitFor(() =>
+    expect(sent).toEqual([
+      { method: 'PATCH', path: 'instance/identity-providers/p2', body: { enabled: false } },
+    ]),
+  )
+})

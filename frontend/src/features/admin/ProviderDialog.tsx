@@ -5,11 +5,11 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import { ChoiceList } from '@/components/ChoiceList'
+import { CopyField } from '@/components/CopyField'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FormAlert } from '@/components/FormAlert'
 import { PasswordInput } from '@/components/PasswordInput'
 import { Button } from '@/components/ui/Button'
-import { Switch } from '@/components/ui/Checkbox'
 import {
   Dialog,
   DialogBody,
@@ -27,14 +27,11 @@ import { adminKeys } from './api'
 import type { IdentityProvider } from './api'
 import {
   DEFAULT_SCOPES,
-  firstInvalidDomain,
+  defaultRedirectUri,
   hasRequiredScopes,
   isIssuer,
-  parseDomains,
   parseScopes,
 } from './providers'
-
-type Who = 'invited' | 'domains'
 
 interface ProviderDialogProps {
   /** The provider to change, or null to add one. */
@@ -43,6 +40,10 @@ interface ProviderDialogProps {
   onOpenChange: (open: boolean) => void
 }
 
+/**
+ * The technical side of signing in with the company account. Whether it is on and who gets in
+ * that way are lines of the page; a new one starts on, for the people who have an invite.
+ */
 export function ProviderDialog({ provider, open, onOpenChange }: ProviderDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -61,6 +62,7 @@ function ProviderForm({
   onDone: () => void
 }) {
   const { t } = useTranslation('admin')
+  const { t: tSettings } = useTranslation('settings')
   const queryClient = useQueryClient()
   const notify = useToast()
   const editing = provider !== null
@@ -70,16 +72,10 @@ function ProviderForm({
   const [clientId, setClientId] = useState(provider?.client_id ?? '')
   const [secret, setSecret] = useState('')
   const [replacingSecret, setReplacingSecret] = useState(!editing)
-  const [who, setWho] = useState<Who>(
-    provider && provider.allowed_domains.length === 0 ? 'invited' : 'domains',
-  )
-  const [domains, setDomains] = useState(provider?.allowed_domains.join(', ') ?? '')
   const [scopes, setScopes] = useState((provider?.scopes ?? DEFAULT_SCOPES).join(' '))
-  const [enabled, setEnabled] = useState(provider?.enabled ?? true)
+  const [removing, setRemoving] = useState(false)
   const [showErrors, setShowErrors] = useState(false)
 
-  const parsedDomains = who === 'domains' ? parseDomains(domains) : []
-  const badDomain = firstInvalidDomain(parsedDomains)
   const parsedScopes = parseScopes(scopes)
 
   const errors = {
@@ -91,27 +87,26 @@ function ProviderForm({
         : undefined,
     clientId: !clientId.trim() ? t('providers.form.clientIdRequired') : undefined,
     secret: replacingSecret && !secret ? t('providers.form.secretRequired') : undefined,
-    domains:
-      who === 'domains' && parsedDomains.length === 0
-        ? t('providers.form.domainsRequired')
-        : badDomain
-          ? t('providers.form.domainInvalid', { domain: badDomain })
-          : undefined,
     scopes: !hasRequiredScopes(parsedScopes) ? t('providers.form.scopesInvalid') : undefined,
   }
   const valid = Object.values(errors).every((error) => !error)
 
   function send() {
-    const body: Schemas['IdentityProviderCreate'] = {
+    const body = {
       name: name.trim(),
       issuer: issuer.trim(),
       client_id: clientId.trim(),
-      client_secret: secret,
       scopes: parsedScopes,
-      allowed_domains: parsedDomains,
-      enabled,
     }
-    if (!provider) return unwrap(api.POST('/api/v1/instance/identity-providers', { body }))
+    if (!provider) {
+      const created: Schemas['IdentityProviderCreate'] = {
+        ...body,
+        client_secret: secret,
+        allowed_domains: [],
+        enabled: true,
+      }
+      return unwrap(api.POST('/api/v1/instance/identity-providers', { body: created }))
+    }
     return unwrap(
       api.PATCH('/api/v1/instance/identity-providers/{provider_id}', {
         params: { path: { provider_id: provider.id } },
@@ -121,15 +116,26 @@ function ProviderForm({
     )
   }
 
+  async function done(title: string) {
+    await queryClient.invalidateQueries({ queryKey: adminKeys.providers })
+    void queryClient.invalidateQueries({ queryKey: ['auth', 'status'] })
+    notify({ title })
+    onDone()
+  }
+
   const save = useMutation({
     // A provider can sign people in, so saving one may ask for a fresh code and then goes on.
     mutationFn: () => confirmed(send),
-    onSuccess: async (saved) => {
-      await queryClient.invalidateQueries({ queryKey: adminKeys.providers })
-      await queryClient.invalidateQueries({ queryKey: ['auth', 'status'] })
-      notify({ title: t(editing ? 'providers.saved' : 'providers.added', { name: saved.name }) })
-      onDone()
-    },
+    onSuccess: () => done(tSettings('serverAccounts.provider.saved')),
+  })
+  const remove = useMutation({
+    mutationFn: (id: string) =>
+      unwrap(
+        api.DELETE('/api/v1/instance/identity-providers/{provider_id}', {
+          params: { path: { provider_id: id } },
+        }),
+      ),
+    onSuccess: () => done(t('providers.removed', { name: provider?.name ?? '' })),
   })
 
   function submit(event: FormEvent) {
@@ -143,15 +149,16 @@ function ProviderForm({
   return (
     <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
       <DialogHeader
-        title={editing ? t('providers.form.editTitle') : t('providers.form.addTitle')}
+        title={editing ? provider.name : tSettings('serverAccounts.provider.addTitle')}
       />
       <DialogBody className="min-h-0 space-y-5 overflow-y-auto">
         <DialogDescription className="sr-only">{t('providers.lead')}</DialogDescription>
+        {editing ? null : <Guide />}
         {save.isError && !isCancelled(save.error) ? (
           <FormAlert>{errorMessage(save.error)}</FormAlert>
         ) : null}
         <FormField
-          label={t('providers.form.name')}
+          label={tSettings('serverAccounts.provider.name')}
           help={t('providers.form.nameHelp')}
           error={shown('name')}
         >
@@ -159,12 +166,12 @@ function ProviderForm({
             autoFocus
             value={name}
             maxLength={120}
-            placeholder={t('providers.form.namePlaceholder')}
+            placeholder={tSettings('serverAccounts.provider.namePlaceholder')}
             onChange={(event) => setName(event.target.value)}
           />
         </FormField>
         <FormField
-          label={t('providers.form.issuer')}
+          label={tSettings('serverAccounts.ssoDetails.issuer')}
           help={t('providers.form.issuerHelp')}
           error={shown('issuer')}
         >
@@ -216,38 +223,6 @@ function ProviderForm({
             <p className="text-xs leading-snug text-fg-subtle">{t('providers.form.secretKept')}</p>
           </div>
         )}
-        <ChoiceList<Who>
-          legend={t('providers.form.who')}
-          value={who}
-          onValueChange={setWho}
-          choices={[
-            {
-              value: 'invited',
-              label: t('providers.form.whoInvited'),
-              description: t('providers.form.whoInvitedHelp'),
-            },
-            {
-              value: 'domains',
-              label: t('providers.form.whoDomains'),
-              description: t('providers.form.whoDomainsHelp'),
-            },
-          ]}
-        />
-        {who === 'domains' ? (
-          <FormField
-            label={t('providers.form.domains')}
-            help={t('providers.form.domainsHelp')}
-            error={shown('domains')}
-          >
-            <Input
-              spellCheck={false}
-              autoCapitalize="none"
-              value={domains}
-              placeholder="example.com, example.org"
-              onChange={(event) => setDomains(event.target.value)}
-            />
-          </FormField>
-        ) : null}
         <details open={showErrors && Boolean(errors.scopes)} className="group -mt-1">
           <summary className="cursor-pointer text-sm font-semibold text-fg-muted hover:text-fg">
             {t('providers.form.advanced')}
@@ -265,23 +240,76 @@ function ProviderForm({
             />
           </FormField>
         </details>
-        <div className="grid gap-1">
-          <Switch
-            label={<span className="font-semibold">{t('providers.form.enabled')}</span>}
-            checked={enabled}
-            onCheckedChange={setEnabled}
-          />
-          <p className="text-xs leading-snug text-fg-subtle">{t('providers.form.enabledHelp')}</p>
-        </div>
       </DialogBody>
       <DialogFooter>
+        {provider ? (
+          <Button
+            variant="ghost"
+            className="mr-auto text-danger-text max-[760px]:h-11"
+            onClick={() => setRemoving(true)}
+          >
+            {tSettings('serverAccounts.provider.remove')}
+          </Button>
+        ) : null}
         <DialogClose asChild>
-          <Button>{t('providers.cancel')}</Button>
+          <Button variant="ghost" className="max-[760px]:h-11">
+            {tSettings('page.cancel')}
+          </Button>
         </DialogClose>
-        <Button type="submit" variant="primary" loading={save.isPending}>
-          {editing ? t('providers.form.save') : t('providers.form.add')}
+        <Button
+          type="submit"
+          variant="primary"
+          className="max-[760px]:h-11"
+          loading={save.isPending}
+        >
+          {tSettings('page.save')}
         </Button>
       </DialogFooter>
+      {provider ? (
+        <ConfirmDialog
+          open={removing}
+          onOpenChange={setRemoving}
+          title={tSettings('serverAccounts.provider.removeTitle', { name: provider.name })}
+          confirmLabel={tSettings('serverAccounts.provider.removeConfirm')}
+          cancelLabel={tSettings('page.keep')}
+          destructive
+          pending={remove.isPending}
+          error={remove.error}
+          onConfirm={() => remove.mutate(provider.id)}
+        >
+          <p>{t('providers.removeBody', { name: provider.name })}</p>
+          <p>{tSettings('serverAccounts.provider.removeKeep')}</p>
+        </ConfirmDialog>
+      ) : null}
     </form>
+  )
+}
+
+/** What to do at the company's provider first, with the address it needs to be told. */
+function Guide() {
+  const { t } = useTranslation('settings')
+  const { t: tAdmin } = useTranslation('admin')
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer font-semibold text-secondary-text">
+        {t('serverAccounts.provider.guide')}
+      </summary>
+      <div className="mt-3 grid gap-4">
+        <ol className="grid list-decimal gap-2 pl-5 text-fg-muted marker:text-fg-subtle">
+          <li>{tAdmin('providers.guide.create')}</li>
+          <li>{tAdmin('providers.guide.redirect')}</li>
+          <li>{t('serverAccounts.provider.guideCopy')}</li>
+          <li>{t('serverAccounts.provider.guideWho')}</li>
+          <li>{t('serverAccounts.provider.guideTest')}</li>
+        </ol>
+        <div className="grid gap-1.5">
+          <CopyField
+            value={defaultRedirectUri(window.location.origin)}
+            label={t('serverAccounts.ssoDetails.redirect')}
+          />
+          <p className="text-xs text-fg-subtle">{tAdmin('providers.guide.redirectHelp')}</p>
+        </div>
+      </div>
+    </details>
   )
 }

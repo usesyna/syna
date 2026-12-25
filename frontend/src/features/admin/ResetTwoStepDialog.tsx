@@ -44,6 +44,7 @@ export function ResetTwoStepDialog({ user, onClose }: ResetTwoStepDialogProps) {
 
 function ResetForm({ user, onClose }: { user: InstanceUser; onClose: () => void }) {
   const { t } = useTranslation('admin')
+  const { t: tSettings } = useTranslation('settings')
   const me = useMe().data?.user
   const queryClient = useQueryClient()
   const notify = useToast()
@@ -62,7 +63,7 @@ function ResetForm({ user, onClose }: { user: InstanceUser; onClose: () => void 
       ),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: adminKeys.allUsers })
-      notify({ title: t('users.resetTwoStep.done', { name: user.name }) })
+      notify({ title: tSettings('serverAccounts.lostPhone.done', { name: user.name }) })
       onClose()
     },
   })
@@ -92,26 +93,21 @@ function ResetForm({ user, onClose }: { user: InstanceUser; onClose: () => void 
 
   return (
     <>
-      <DialogHeader title={t('users.resetTwoStep.title', { name: user.name })} />
+      <DialogHeader title={tSettings('serverAccounts.lostPhone.title', { name: user.name })} />
       <DialogBody className="space-y-3">
-        <DialogDescription asChild>
-          <div className="space-y-2">
-            <p>{t('users.resetTwoStep.body', { name: user.name })}</p>
-            <p>{t('users.resetTwoStep.after', { name: user.name })}</p>
-          </div>
-        </DialogDescription>
+        <DialogDescription>{tSettings('serverAccounts.lostPhone.body')}</DialogDescription>
         {needsCode ? (
           <CodeEntry
             allowRecovery
             destructive
             autoFocus={false}
-            submitLabel={t('users.resetTwoStep.confirm')}
+            submitLabel={tSettings('serverAccounts.lostPhone.confirm')}
             pending={reset.isPending}
             error={reset.error}
             before={passwordField}
             help={t('users.resetTwoStep.codeHelp')}
             onSubmit={attempt}
-            secondary={<Button onClick={onClose}>{t('providers.cancel')}</Button>}
+            secondary={<Button onClick={onClose}>{tSettings('page.keep')}</Button>}
           />
         ) : (
           <form
@@ -126,10 +122,10 @@ function ResetForm({ user, onClose }: { user: InstanceUser; onClose: () => void 
             {passwordField}
             <DialogFooter className="-mx-5 -mb-5 mt-1">
               <DialogClose asChild>
-                <Button>{t('providers.cancel')}</Button>
+                <Button>{tSettings('page.keep')}</Button>
               </DialogClose>
               <Button type="submit" variant="destructive" loading={reset.isPending}>
-                {t('users.resetTwoStep.confirm')}
+                {tSettings('serverAccounts.lostPhone.confirm')}
               </Button>
             </DialogFooter>
           </form>

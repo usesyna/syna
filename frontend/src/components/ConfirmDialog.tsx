@@ -20,6 +20,8 @@ interface ConfirmDialogProps {
   /** What happens once confirmed, in plain words. */
   children: ReactNode
   confirmLabel: ReactNode
+  /** The way out, when "Cancel" is not the right word. */
+  cancelLabel?: ReactNode
   onConfirm: () => void
   /** Red confirm button, for what cannot be undone or cuts someone's access. */
   destructive?: boolean
@@ -35,6 +37,7 @@ export function ConfirmDialog({
   title,
   children,
   confirmLabel,
+  cancelLabel,
   onConfirm,
   destructive = false,
   pending = false,
@@ -53,7 +56,7 @@ export function ConfirmDialog({
         </DialogBody>
         <DialogFooter>
           <DialogClose asChild>
-            <Button>{t('ui.cancel')}</Button>
+            <Button>{cancelLabel ?? t('ui.cancel')}</Button>
           </DialogClose>
           <Button
             variant={destructive ? 'destructive' : 'primary'}

@@ -1014,7 +1014,11 @@
       "export": "Export",
       "move": "Move",
       "archive": "Archive",
-      "delete": "Delete"
+      "delete": "Delete",
+      "width": "Width of pages",
+      "subpages": "Subpages at the bottom",
+      "backlinks": "Linked pages at the bottom",
+      "rowFields": "Where the fields of a row go"
     }
   },
   "short": {
@@ -1197,6 +1201,1898 @@
       "value": "{{palette}}, {{font}} font",
       "why": "Whoever runs the server chooses them, for everyone.",
       "open": "Go to Appearance"
+    }
+  },
+  "projectPage": {
+    "sections": {
+      "project": "The project",
+      "access": "Who can get in"
+    },
+    "groups": {
+      "syna": "What Syna does here",
+      "verify": "Pages to check again",
+      "display": "How pages open",
+      "close": "Copy or close the project"
+    },
+    "nameRequired": "Give the project a name.",
+    "icon": {
+      "none": "None",
+      "change": "Change icon",
+      "add": "Choose an icon",
+      "help": "It shows next to the name, in the menu and in the lists."
+    },
+    "visibility": {
+      "everyone": "Everyone in {{workspace}}",
+      "except": "Everyone in {{workspace}}, except {{names}}",
+      "exceptCount_one": "Everyone in {{workspace}}, except {{count}} person",
+      "exceptCount_other": "Everyone in {{workspace}}, except {{count}} people",
+      "only_one": "Only {{count}} person",
+      "only_other": "Only {{count}} people",
+      "onlyAdded": "Only the people added",
+      "workspace": "Everyone in the workspace",
+      "workspaceHint_one": "Except {{names}}, who only sees the projects chosen by name.",
+      "workspaceHint_other": "Except {{names}}, who only see the projects chosen by name.",
+      "workspaceHintCount_one": "Except {{count}} person, who only sees the projects chosen by name.",
+      "workspaceHintCount_other": "Except {{count}} people, who only see the projects chosen by name.",
+      "private": "Only who you add",
+      "privateHint": "Plus whoever manages the workspace, who always opens everything.",
+      "openTitle": "Open “{{name}}” to everyone?",
+      "closeTitle": "Make “{{name}}” private?",
+      "openDo": "Open to everyone",
+      "closeDo": "Make it private",
+      "gain_zero": "Nobody else will get in: whoever can open it already does.",
+      "gain_one": "{{count}} more person will be able to get in and read, as far as they can see.",
+      "gain_other": "{{count}} more people will be able to get in and read, each as far as they can see.",
+      "lose_zero": "Nobody stops opening it.",
+      "lose_one": "{{count}} person will no longer be able to open it. What they wrote stays.",
+      "lose_other": "{{count}} people will no longer be able to open it. What they wrote stays.",
+      "loseUnknown": "Only the people added and whoever manages the workspace will open it. What the others wrote stays.",
+      "andMore_one": "{{names}} and {{count}} more person",
+      "andMore_other": "{{names}} and {{count}} more people"
+    },
+    "people": {
+      "same": "Everyone does what they do in the workspace",
+      "different_one": "{{count}} person does something different here",
+      "different_other": "{{count}} people do something different here",
+      "both": "{{workspace}} in the workspace, {{here}} here",
+      "asWorkspace": "{{role}}, as in the workspace",
+      "can": "What {{name}} can do here",
+      "role": "What they can do here",
+      "roles": {
+        "same": "As in the workspace",
+        "viewer": "Reads",
+        "editor": "Writes",
+        "admin": "Manages"
+      },
+      "add": "Add someone",
+      "who": "Who do you add?",
+      "addDo": "Add",
+      "remove": "Remove",
+      "removeLabel": "Remove {{name}} from the project",
+      "removeTitle": "Remove {{name}} from “{{project}}”?",
+      "removePrivate": "The project is private: they will no longer be able to open it. What they wrote stays.",
+      "removeLimited": "They only see the projects chosen by name: they will no longer be able to open it. What they wrote stays.",
+      "helpOpen": "The others get in anyway, and do what they do in the workspace.",
+      "helpPrivate": "Only they get in, plus whoever manages the workspace."
+    },
+    "startLevel": {
+      "read_one": "One person reads them.",
+      "read_other": "{{count}} people read them.",
+      "help": "What is already there stays as it is."
+    },
+    "facts": {
+      "auto": "It uses it right away",
+      "autoHint": "Marked as not checked until someone looks at it.",
+      "queue": "Someone checks it first",
+      "queueHint": "It stays aside until you say yes."
+    },
+    "guide": {
+      "lines_one": "{{count}} line",
+      "lines_other": "{{count}} lines",
+      "none": "None, the server's apply"
+    },
+    "default": {
+      "yes": "Yes, this one",
+      "no": "No, {{project}} does",
+      "nobody": "No",
+      "how": "To change it, turn it on in another project."
+    },
+    "verify": {
+      "days_one": "Every day",
+      "days_other": "Every {{count}} days",
+      "never": "Never",
+      "help": "It applies from the next check of each page.",
+      "again": "It has to be checked again",
+      "stays": "It stays checked"
+    },
+    "display": {
+      "inherit": "Like the workspace",
+      "now": "Now: {{choice}}.",
+      "full_width": {
+        "true": "Wide",
+        "false": "Narrow"
+      },
+      "show_subpages": {
+        "true": "Shown",
+        "false": "Hidden"
+      },
+      "show_backlinks": {
+        "true": "Shown",
+        "false": "Hidden"
+      },
+      "page_layout": {
+        "stacked": "Above the text",
+        "panel": "In a panel beside it",
+        "tabs": "In a tab of their own"
+      }
+    },
+    "template": {
+      "none": "To start other projects ready to go",
+      "yes": "Yes, {{names}}"
+    },
+    "export": "A zip file of this project",
+    "move": "Into another project or workspace",
+    "archive": {
+      "value": "It leaves the menu, but you can still find it",
+      "do": "Archive",
+      "no": "Not possible",
+      "why": "What has no project ends up here. First let another one gather it.",
+      "title": "Archive “{{name}}”?",
+      "body": "It leaves everyone's menu but can still be read and found by searching. You can go back whenever you want.",
+      "archived": "Archived",
+      "back": "Bring it back to the menu"
+    },
+    "delete": {
+      "value": "It can be recovered for 30 days",
+      "do": "Delete"
+    },
+    "advanced": "What Syna does here, pages to check again, how pages open, copy or close the project"
+  },
+  "wsAi": {
+    "limit": {
+      "all": "Everything",
+      "upTo": "Up to {{level}}",
+      "only": "Only what is {{level}}",
+      "out_one": "{{limit}}, one item stays out",
+      "out_other": "{{limit}}, {{formatted}} items stay out",
+      "allHint": "No limit.",
+      "outHint_one": "One item stays out.",
+      "outHint_other": "{{formatted}} items stay out.",
+      "noneOut": "Nothing stays out for now.",
+      "someOut": "The more confidential things stay out.",
+      "beyond": "You can't go beyond what you see yourself.",
+      "help": "What stays out never leaves the server: you find it by searching the exact words, but AI doesn't use it.",
+      "askTitle": "Let AI read more?",
+      "askBody_one": "One more item will be able to leave the server for the AI provider.",
+      "askBody_other": "{{formatted}} more items will be able to leave the server for the AI provider.",
+      "askBodySome": "More items, more confidential ones, will be able to leave the server for the AI provider.",
+      "askConfirm": "Yes, let it read them"
+    },
+    "direct": {
+      "on": "Syna remembers them, but only for who was there",
+      "off": "Syna doesn't remember them"
+    },
+    "cost": {
+      "value": "About {{cost}} in the last {{days}} days",
+      "valueRequests_one": "{{formatted}} request in the last {{days}} days",
+      "valueRequests_other": "{{formatted}} requests in the last {{days}} days",
+      "nothing": "No requests in these days.",
+      "period": "Period",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "view": "How to divide it",
+      "byWhat": "By what",
+      "byPerson": "By person",
+      "asTable": "As a table",
+      "chart": "Requests by day",
+      "all_one": "{{formatted}} request in all",
+      "all_other": "{{formatted}} requests in all",
+      "day_one": "{{day}}: {{formatted}} request, about {{cost}}",
+      "day_other": "{{day}}: {{formatted}} requests, about {{cost}}",
+      "dayRequests_one": "{{day}}: {{formatted}} request",
+      "dayRequests_other": "{{day}}: {{formatted}} requests",
+      "requests_one": "{{formatted}} request",
+      "requests_other": "{{formatted}} requests",
+      "today": "today",
+      "columns": {
+        "day": "Day",
+        "requests": "Requests",
+        "cost": "Cost"
+      },
+      "unknown": "Not known",
+      "what": {
+        "answers": "Answers from Ask Syna",
+        "jobs": "Summaries and other automatic jobs",
+        "search": "Search",
+        "fields": "Fields filled in tables",
+        "other": "Other"
+      },
+      "automatic": "Automatic jobs",
+      "deleted": "A deleted account",
+      "morePeople_one": "One more person",
+      "morePeople_other": "{{count}} more people",
+      "estimate": "An estimate, from the provider's public prices. {{read}} tokens read, {{written}} written.",
+      "millionRead": "{{value}} million",
+      "millionWritten": "{{value}} million",
+      "unpriced_one": "One request has no known price and is not counted.",
+      "unpriced_other": "{{formatted}} requests have no known price and are not counted."
+    },
+    "model": {
+      "server": "The server's, {{model}}",
+      "own": "Your own: {{model}}",
+      "ownPersonal": "Your own: {{model}}",
+      "none": "None",
+      "noKey": "{{model}}, the key is missing",
+      "does": {
+        "chat": "Writes the answers of Ask Syna.",
+        "fast": "Makes the summaries and does the other automatic jobs. A small, cheap one is enough.",
+        "embedding": "Finds things by meaning, not only by word. If you change it, the index is made again from scratch."
+      },
+      "use": "Use a model of your own",
+      "usePersonal": "Use a model of your own",
+      "edit": "Edit",
+      "back": "Back to the server's",
+      "provider": "Provider",
+      "anthropic": "Anthropic",
+      "openai": "Compatible with OpenAI",
+      "name": "Model",
+      "nameRequired": "Write the name of the model.",
+      "address": "Address",
+      "addressHelp": "Empty: the provider's public one",
+      "addressHttps": "The address has to start with https://.",
+      "key": "Key",
+      "keyEmpty": "Empty: the server's",
+      "keyKept": "Empty: the current one stays",
+      "keyHelp": "It is stored encrypted and can't be read again.",
+      "tools": "It can propose changes, if the model is able to",
+      "test": "Test",
+      "works": "It works, it answered in {{ms}} ms"
+    },
+    "index": {
+      "fine_one": "All good, {{formatted}} item",
+      "fine_other": "All good, {{formatted}} items",
+      "making": "Making it again, it takes a few minutes",
+      "words": "It only finds exact words",
+      "waiting_one": "{{formatted}} item waiting",
+      "waiting_other": "{{formatted}} items waiting",
+      "failed_one": "{{formatted}} item failed",
+      "failed_other": "{{formatted}} items failed",
+      "wordsHelp": "To search by meaning too it needs a model for search.",
+      "failedHelp": "You still find them with the exact words. Syna tries again every hour.",
+      "above_one": "One item is above the AI limit: you find it only with the exact words.",
+      "above_other": "{{formatted}} items are above the AI limit: you find them only with the exact words.",
+      "lastError": "The last error: {{error}}",
+      "rebuild": "Rebuild",
+      "help": "Only needed if the search doesn't find things that exist.",
+      "askTitle": "Rebuild the index?",
+      "askBody": "Search keeps working, but for a few minutes it may not find everything.",
+      "askMeaning": "Prepare the search by meaning again too. It may cost something.",
+      "started": "Making the index again. Search keeps working meanwhile."
+    }
+  },
+  "wsChat": {
+    "sections": {
+      "inside": "Inside the chat",
+      "outside": "Outside Syna"
+    },
+    "calls": {
+      "off": "No calls",
+      "offHint": "The Start call button goes away.",
+      "rooms": "A new room opens",
+      "roomsHint": "Different every time, on {{host}}.",
+      "personal": "The caller's link is used",
+      "personalHint": "Each person adds their own once.",
+      "both": "The caller's link, or a room",
+      "bothHint": "If they haven't added a link, a new room opens.",
+      "google_meet": "A Google Meet meeting is created",
+      "google_meetHint": "With the Google account of the caller.",
+      "yourServer": "a server you choose",
+      "help": "Audio and video go through the service you chose, not through Syna."
+    },
+    "linkPreviews": {
+      "on": "Title and picture are shown",
+      "off": "Only the address is shown"
+    },
+    "emoji": {
+      "none": "None yet",
+      "add": "Add an emoji",
+      "remove": "Remove {{name}}",
+      "onlyManagers": "Only the people who manage it add them.",
+      "picture": "Picture",
+      "choose": "Choose a file",
+      "limits": "PNG, GIF or WebP, square, up to {{kb}} KB and {{pixels}} pixels per side.",
+      "name": "What it is called",
+      "namePlaceholder": "For example: lightbulb",
+      "example": "lightbulb",
+      "nameHelp": "Then you write :{{name}}: in a message.",
+      "submit": "Add",
+      "removeTitle": "Remove :{{name}}:?",
+      "removeBody": "Messages already written will show :{{name}}:",
+      "removeConfirm": "Remove",
+      "removed": "Emoji removed.",
+      "added": "Added. Write :{{name}}:"
+    },
+    "emojiWho": {
+      "everyone": "Everyone",
+      "admins": "Only the people who manage it"
+    },
+    "groups": {
+      "none": "None",
+      "edit": "Edit",
+      "create": "Create a group",
+      "help": "Write @{{group}} in a message and you tell them all.",
+      "reach": "It reaches only those who can already read that conversation.",
+      "example": "warehouse",
+      "title": "Group @{{group}}",
+      "name": "What you call it",
+      "namePlaceholder": "For example: warehouse",
+      "nameRequired": "Write a name.",
+      "oneWord": "Use one word, without spaces.",
+      "people": "Who is in it",
+      "delete": "Delete the group",
+      "deleteTitle": "Delete @{{group}}?",
+      "deleteBody": "Nobody loses access to anything. In messages already written the mention stays, without the name.",
+      "deleteConfirm": "Delete",
+      "created": "You can now write @{{group}}.",
+      "saved": "Group saved.",
+      "deleted": "Group deleted."
+    },
+    "outside": {
+      "summary": "Only who writes and where",
+      "summaryHint": "No text of messages leaves Syna.",
+      "full": "Also the start of the message",
+      "fullHint": "It goes through everyone's email and phone.",
+      "noEffect": "It only counts if you allow the text above."
+    },
+    "callRooms": {
+      "none": "None yet",
+      "waiting": "Rooms need an address. As soon as you save it, calls start this way.",
+      "help": "Where it says {room} Syna puts a random name.",
+      "required": "Write an address, or use the public Jitsi server.",
+      "jitsi": "Use the public Jitsi server"
+    },
+    "callHosts": {
+      "all": "All",
+      "help": "Leave it empty to allow them all.",
+      "tooMany": "At most {{max}} services."
+    },
+    "callLog": {
+      "nowhere": "Nowhere",
+      "table": "Table “{{name}}”",
+      "help": "One row for each call in a channel. Never the private ones."
+    },
+    "botPreviews": {
+      "on": "Yes",
+      "off": "No",
+      "without": "It only counts if link previews are on."
+    },
+    "bots": {
+      "none": "None",
+      "create": "Create a bot",
+      "edit": "Edit",
+      "editNamed": "Edit {{name}}",
+      "onNamed": "On: {{name}}",
+      "channels_one": "In {{count}} channel",
+      "channels_other": "In {{count}} channels",
+      "nowhere": "Not in any channel yet",
+      "isOn": "{{name}} is on.",
+      "isOff": "{{name}} is off.",
+      "saved": "Bot saved.",
+      "title": "Bot {{name}}",
+      "name": "Name",
+      "namePlaceholder": "For example: Deliveries",
+      "emoji": "Emoji",
+      "purpose": "What it is for",
+      "purposePlaceholder": "For example: tells you when a parcel arrives",
+      "submit": "Create the bot",
+      "where": "Where it reads and writes",
+      "whereHelp": "In these channels it reads everything, also what was there before it. It sees nothing else: no pages, no people.",
+      "off": "It is off: switch it on from its line to add it to a channel.",
+      "neverDeleted": "A bot can't be deleted: if you no longer need it, switch it off from its line.",
+      "ready": "{{name}} is ready",
+      "readyBody": "Give this key to the program that writes for it. Copy it now: you won't see it again.",
+      "keys": {
+        "title": "Keys",
+        "first": "Production",
+        "of": "Key of {{name}}",
+        "none": "None",
+        "one": "One, {{used}}",
+        "many": "{{count}} keys",
+        "used": "used {{when}}",
+        "neverUsed": "never used",
+        "ends": "expires on {{when}}",
+        "endless": "never expires",
+        "again": "Make it again",
+        "againTitle": "Make the key “{{name}}” again?",
+        "againBody": "The current one stops working at once: the program that uses it needs the new one.",
+        "remove": "Remove",
+        "removeTitle": "Remove the key “{{name}}”?",
+        "removeBody": "It stops working at once. The program that uses it can no longer read or write.",
+        "another": "Create another",
+        "make": "Create a key",
+        "name": "Name of the key",
+        "until": "Expires on",
+        "once": "You only see it now.",
+        "onceAgain": "You only see it now. The previous one no longer works.",
+        "off": "Switch the bot on to create a key."
+      },
+      "events": {
+        "title": "Alerts to another program",
+        "off": "Off",
+        "paused": "Paused",
+        "address": "Address",
+        "help": "We tell it everything that happens in those channels. Every alert is signed with a secret, which you see only once.",
+        "rotate": "Change the secret",
+        "rotateTitle": "Change the secret?",
+        "changeTitle": "Change the address?",
+        "offTitle": "Stop sending alerts?"
+      }
+    }
+  },
+  "wsPeople": {
+    "sections": {
+      "here": "Who is here",
+      "waiting": "Still to join",
+      "outside": "People from outside"
+    },
+    "invite": {
+      "button": "Invite someone",
+      "title": "Invite someone to {{workspace}}",
+      "email": "Email",
+      "placeholder": "name@company.com",
+      "emailHelp": "Several people at once? Separate the addresses with a comma.",
+      "emailRequired": "Write the email of the person you want to invite.",
+      "emailWrong": "“{{word}}” does not look like an email address.",
+      "tooMany": "You can invite at most {{count}} people at a time.",
+      "allHere_one": "{{names}} is already in {{workspace}}.",
+      "allHere_other": "{{names}} are already in {{workspace}}.",
+      "someHere_one": "{{names}} is already here, so they get nothing.",
+      "someHere_other": "{{names}} are already here, so they get nothing.",
+      "role": "What they will be able to do",
+      "advanced": "Advanced",
+      "send_one": "Send the invite",
+      "send_other": "Send the invites",
+      "sent": "Invite sent to {{email}}.",
+      "sentMany": "{{count}} invites sent.",
+      "copy_one": "Copy the link",
+      "copy_other": "Copy the links",
+      "copied": "Link copied. It works for {{days}} days and only once.",
+      "copiedMany": "Links copied. Each works for {{days}} days and only once.",
+      "copyFailed": "The link was not copied. Make a new one from the line of the invite.",
+      "ready_one": "Invite ready",
+      "ready_other": "Invites ready",
+      "byHand_one": "This server doesn't send email: copy the link and give it to them yourself. It works for {{days}} days and only once.",
+      "byHand_other": "This server doesn't send email: copy the links and hand them out yourself. Each works for {{days}} days and only once.",
+      "linkFor": "Link for {{email}}"
+    },
+    "people": {
+      "view": "How to read the list",
+      "byPerson": "By person",
+      "total_one": "{{count}} person",
+      "total_other": "{{count}} people",
+      "byProject": "By project",
+      "more_one": "Show one more person",
+      "more_other": "Show the other {{count}} people",
+      "search": "Search a person",
+      "none": "Nobody with this name.",
+      "you": "(you)",
+      "count_one": "{{total}}, of which {{count}} manages",
+      "count_other": "{{total}}, of which {{count}} manage"
+    },
+    "does": {
+      "owner": "Owns it",
+      "admin": "Manages",
+      "editor": "Writes",
+      "viewer": "Reads"
+    },
+    "can": {
+      "viewer": "Read",
+      "editor": "Write",
+      "admin": "Manage"
+    },
+    "able": {
+      "viewer": "read",
+      "editor": "write",
+      "admin": "manage it"
+    },
+    "help": {
+      "viewer": "Reads, searches, comments and asks Syna questions.",
+      "editor": "Reads, creates and edits pages, tables and whiteboards.",
+      "admin": "Invites people, opens every project, changes the settings.",
+      "owner": "Can do everything, even delete the workspace."
+    },
+    "reach": {
+      "owner": "sees everything",
+      "admin": "opens every project",
+      "allOpen": "all open projects",
+      "all": "all projects",
+      "plus_one": "the open projects and {{count}} private one",
+      "plus_other": "the open projects and {{count}} private ones",
+      "only_one": "only {{count}} project",
+      "only_other": "only {{count}} projects",
+      "none": "no projects",
+      "suspended": "Suspended, can't get in",
+      "blocked": "Account blocked, can't get in"
+    },
+    "projects": {
+      "title": {
+        "will": "Which projects they will see",
+        "sees": "Which projects they see",
+        "you": "Which projects you see"
+      },
+      "all": "All the ones open to everyone",
+      "allPlain": "All",
+      "allHint": "{{names}}. New ones too, as they are created.",
+      "plus": "Plus these, which are private:",
+      "some": "Only the ones I choose",
+      "someHint": {
+        "will": "They won't see new ones until you add them.",
+        "sees": "They don't see new ones until you add them."
+      },
+      "search": "Search a project",
+      "count": "{{count}} of {{total}}",
+      "clear": "Clear all",
+      "private": "Private",
+      "noMatch": "No project with this name.",
+      "pick": "Pick at least one project, otherwise they won't see anything.",
+      "pickFor": "Pick at least one project, otherwise {{name}} sees nothing.",
+      "manages": "All of them, private ones too.",
+      "managesWhy": "Whoever manages it opens every project.",
+      "suspended": "Nothing, while suspended.",
+      "blocked": "Nothing: whoever runs the server has blocked their account.",
+      "none": "None, for now.",
+      "archived": "{{name}} (archived)",
+      "others": "{{count}} more"
+    },
+    "peopleOthers": "{{count}} more",
+    "limit": {
+      "title": "Confidential things",
+      "will": {
+        "but": "they will read everything, except what is marked {{levels}}",
+        "even": "they will read everything, even what is marked {{levels}}",
+        "only": "they will read only what is marked {{levels}}"
+      },
+      "sees": {
+        "but": "they read everything, except what is marked {{levels}}",
+        "even": "they read everything, even what is marked {{levels}}",
+        "only": "they read only what is marked {{levels}}"
+      },
+      "you": {
+        "but": "you read everything, except what is marked {{levels}}",
+        "even": "you read everything, even what is marked {{levels}}",
+        "only": "you read only what is marked {{levels}}"
+      },
+      "closed": "Confidential things: {{sentence}}.",
+      "usual": "This is usually fine.",
+      "help": "It is one more limit, inside the projects they open: {{sentence}}.",
+      "insideThose": "Inside those projects {{sentence}}.",
+      "inside": "Inside the projects {{sentence}}.",
+      "most": "You can give at most {{level}}, which is your own limit.",
+      "above": "You can't give more than you read yourself",
+      "clash": {
+        "will": "In {{projects}} things start at {{level}}: with this limit they won't read them.",
+        "sees": "In {{projects}} things start at {{level}}: with this limit they don't read them."
+      },
+      "clashMany": {
+        "will": "In {{projects}} things start more confidential: with this limit they won't read them.",
+        "sees": "In {{projects}} things start more confidential: with this limit they don't read them."
+      },
+      "raise": "Raise the limit to {{level}}"
+    },
+    "answer": {
+      "title": "What they will see",
+      "many": "Each of them",
+      "nobody": "The person you invite",
+      "open": "the {{count}} projects open to everyone",
+      "openGli": "the {{count}} projects open to everyone",
+      "all": "{{who}} will open {{open}}, and will be able to {{able}}.",
+      "allPlus": "{{who}} will open {{open}}, plus {{private}}, and will be able to {{able}}.",
+      "only": "{{who}} will open only {{projects}}, and will be able to {{able}}.",
+      "onlyMany": "{{who}} will open only {{count}} projects: {{projects}}, and will be able to {{able}}.",
+      "none": "{{who}} won't see any project for now.",
+      "manages": "{{who}} will open every project, private ones too, and will be able to manage it.",
+      "hidden": "They won't see {{project}}, not even in search, in chat or in Syna's answers.",
+      "hiddenTwo": "They won't see {{first}} or {{second}}, not even in search, in chat or in Syna's answers.",
+      "hiddenMany": "They won't see the other {{count}} projects, not even in search, in chat or in Syna's answers."
+    },
+    "invites": {
+      "can": {
+        "viewer": "Will be able to read",
+        "editor": "Will be able to write",
+        "admin": "Will be able to manage",
+        "owner": "Will own it"
+      },
+      "guest_one": "Will join as a guest, in {{count}} channel",
+      "guest_other": "Will join as a guest, in {{count}} channels",
+      "today": "expires today",
+      "tomorrow": "expires tomorrow",
+      "days": "expires in {{count}} days",
+      "count_one": "{{count}} invite",
+      "count_other": "{{count}} invites",
+      "soon": "one expires tomorrow",
+      "none": "Everyone has answered",
+      "opensEvery": "Will open every project, private ones too.",
+      "opensOnly": "Will open only {{projects}}.",
+      "opensNone": "Won't open any project for now: the chosen ones are gone.",
+      "opens": "Will open {{projects}}. New ones too, as they are created.",
+      "opensPlus": "Will open {{projects}}, plus {{private}}. New ones too, as they are created.",
+      "sentBy": "Invite sent by {{name}} on {{date}}.",
+      "sentOn": "Invite sent on {{date}}.",
+      "newLink": "Make a new link",
+      "withdraw": "Withdraw the invite",
+      "question": "Withdraw the invite?",
+      "questionBody": "The link sent to {{email}} stops working.",
+      "confirm": "Withdraw",
+      "withdrawn": "Invite withdrawn.",
+      "linkCopied": "New link copied. It works for {{days}} days."
+    },
+    "guests": {
+      "off": "Nobody",
+      "offHint": "Open invites stop working.",
+      "admins": "Only the people who manage it",
+      "managers": "Whoever manages a channel too",
+      "managersHint": "They can only invite into their own channel.",
+      "help": "A guest only enters the channels you add them to. They see no pages and no projects.",
+      "now": "The guests there are now",
+      "channels_one": "{{company}}, in the channel {{channels}}",
+      "channels_other": "{{company}}, in the channels {{channels}}"
+    },
+    "grid": {
+      "value": "A table with people and projects",
+      "person": "Person",
+      "upTo": "Reads up to",
+      "everything": "Everything",
+      "opens": "Opens it",
+      "closed": "Doesn't open it",
+      "job": {
+        "admin": "Manages it",
+        "editor": "Writes in it",
+        "viewer": "Only reads it"
+      },
+      "suspended": "suspended",
+      "blocked": "blocked",
+      "legend": {
+        "admin": "manages it",
+        "editor": "writes in it",
+        "viewer": "only reads it"
+      },
+      "instead": "even if they do something else in the workspace"
+    },
+    "levels": {
+      "upTo": "You read up to {{level}}.",
+      "everyone": "Everyone reads it",
+      "nobody": "Nobody reads it",
+      "readers_one": "One person reads it",
+      "readers_other": "{{count}} people read it",
+      "edit": "Edit",
+      "editLabel": "Edit {{level}}",
+      "name": "Name of the level",
+      "colour": "Colour",
+      "required": "Write the name of the level.",
+      "help": "Every item has a level. Each person sees up to their own.",
+      "add": "Add a level",
+      "called": "What it is called",
+      "example": "For example: Management only",
+      "where": "Where it goes",
+      "whereHelp": "The further down it is, the fewer people read it.",
+      "forever": "A level can't be removed later: you can only change its name and colour.",
+      "confirm": "Add",
+      "added": "Level “{{name}}” added.",
+      "top": "After {{level}}, the most confidential",
+      "between": "Between {{below}} and {{above}}",
+      "bottom": "Before {{level}}, the most open"
+    },
+    "twoStep": {
+      "optional": "Optional",
+      "required": "Required",
+      "question": "Make the code required?",
+      "body": "Whoever hasn't turned it on yet stays out of {{workspace}} until they do: it takes a minute. Nothing is deleted.",
+      "confirm": "Make it required",
+      "first": "Turn it on for yourself first, in Security."
+    },
+    "person": {
+      "role": "What they can do",
+      "roleYou": "What you can do",
+      "apart": {
+        "admin": "In {{projects}}, instead, they manage.",
+        "editor": "In {{projects}}, instead, they write.",
+        "viewer": "In {{projects}}, instead, they read."
+      },
+      "lose": "{{name}} will no longer see {{lost}}.",
+      "gain": "{{name}} will also see {{gained}}.",
+      "both": "{{name}} will also see {{gained}}, and will no longer see {{lost}}.",
+      "sameNow": "For now they see the same projects as before, but not the ones created later.",
+      "newToo": "They will also see the projects created later.",
+      "savedOnly": "Saved: {{name}} sees only {{projects}}.",
+      "savedAll": "Saved: {{name}} sees all open projects.",
+      "savedPlus": "Saved: {{name}} sees all open projects, plus {{private}}.",
+      "suspend": "Suspend",
+      "reactivate": "Reactivate",
+      "remove": "Remove from the workspace",
+      "leave": "Leave the workspace",
+      "onlyOwner": "You are the only owner. To give it up, first give it to someone else."
+    },
+    "ask": {
+      "manage": {
+        "title": "Let {{name}} manage {{workspace}}?",
+        "body": "They will be able to invite and remove people, change these settings and open {{projects}} too.",
+        "every": "They will be able to invite and remove people, change these settings and open every project, even the ones created later.",
+        "ok": "Yes, they manage it"
+      },
+      "give": {
+        "title": "Give {{name}} ownership of {{workspace}}?",
+        "body": "They will be able to do everything you can: delete the workspace, remove people, even remove you. You keep yours: more than one person can have it.",
+        "ok": "Yes, give ownership"
+      },
+      "take": {
+        "title": "Take ownership away from {{name}}?",
+        "admin": "{{name}} will still manage it, but will no longer be able to delete the workspace.",
+        "editor": "{{name}} will only be able to write.",
+        "viewer": "{{name}} will only be able to read.",
+        "ok": "Take ownership away"
+      },
+      "drop": {
+        "title": "Give up ownership of {{workspace}}?",
+        "ok": "Give up ownership"
+      },
+      "stop": {
+        "title": "Stop managing {{workspace}}?",
+        "ok": "Yes, stop"
+      },
+      "self": {
+        "admin": "You will still manage it, but you will no longer be able to delete the workspace.",
+        "editor": "From now on you will only be able to write.",
+        "viewer": "From now on you will only be able to read."
+      },
+      "back": "To go back you will have to ask {{names}}.",
+      "lower": {
+        "title": "Read only up to {{level}}?",
+        "body": "You will no longer see what is marked {{levels}}, and you won't be able to raise the limit from here: you will have to ask {{names}}.",
+        "ok": "Lower my limit"
+      },
+      "suspend": {
+        "title": "Suspend {{name}}?",
+        "body": "They won't be able to get into this workspace until you change your mind. Their apps are disconnected and will have to be connected again. What they wrote stays."
+      },
+      "remove": {
+        "title": "Remove {{name}} from the workspace?",
+        "body": "They lose access right away. What they wrote stays, with their name. Their private pages go to the trash after 30 days. To come back they need a new invite.",
+        "done": "{{name}} is no longer in {{workspace}}."
+      },
+      "leave": {
+        "title": "Leave {{workspace}}?",
+        "body": "You lose access right away. What you wrote stays, your private pages go to the trash after 30 days. To come back you need a new invite.",
+        "done": "You left {{workspace}}."
+      },
+      "owner": {
+        "title": "Hand over ownership first",
+        "body": "You are the only owner of this workspace. To leave it, first give ownership to someone else.",
+        "ok": "Got it"
+      }
+    },
+    "project": {
+      "everyone": "Everyone opens it",
+      "except": "Everyone opens it, except {{names}}",
+      "exceptMany": "Everyone opens it, except {{count}} people",
+      "private_one": "Private, one person opens it",
+      "private_other": "Private, {{count}} people open it",
+      "opens": "Who opens it",
+      "closed_one": "Who doesn't",
+      "closed_other": "Who doesn't",
+      "job": {
+        "admin": "Here, instead, they manage",
+        "editor": "Here, instead, they write",
+        "viewer": "Here, instead, they read"
+      },
+      "why": {
+        "manages": "Manages, opens every project",
+        "all": "Sees all open projects",
+        "last": "It is their only project"
+      },
+      "choose": "Choose their projects",
+      "chooseFor": "Choose the projects of {{name}}",
+      "remove": "Remove",
+      "removeFor": "Remove {{name}} from {{project}}",
+      "add": "Add",
+      "addFor": "Add {{name}} to {{project}}",
+      "settings": "Project settings"
+    }
+  },
+  "youNotifications": {
+    "sections": {
+      "where": "Where they reach you",
+      "quiet": "When we leave you alone",
+      "what": "What we tell you about"
+    },
+    "which": "Of which workspace",
+    "bell": {
+      "value": "Always. Mentions, replies, direct messages and due dates."
+    },
+    "push": {
+      "here": "Right away",
+      "hereAndOn": "Right away, and also on {{devices}}",
+      "onlyOn": "No, only on {{devices}}",
+      "no": "No",
+      "unavailable": "Not available on this server",
+      "blocked": "No, the browser blocks them",
+      "homeScreen": "First add Syna to your Home Screen",
+      "unsupported": "This browser can't receive them",
+      "onHelp": "It arrives even when Syna is closed.",
+      "offHelp": "The browser will ask for permission.",
+      "test": "Send a test",
+      "tested": "Test sent",
+      "testOn": "Send a test to {{device}}",
+      "others": "Your other devices",
+      "remove": "Remove",
+      "removeNamed": "Remove {{device}}",
+      "removed": "Nothing reaches {{device}} any more. To get them back, turn them on from there."
+    },
+    "email": {
+      "never": "Never",
+      "minutes_one": "After a minute",
+      "minutes_other": "After {{count}} minutes",
+      "halfHour": "After half an hour",
+      "hour": "After an hour",
+      "threeHours": "After 3 hours",
+      "value": "{{choice}}, if you haven't read them",
+      "help": "The email leaves only if you haven't read the notification by then.",
+      "unavailable": "Not available, this server doesn't send email"
+    },
+    "quiet": {
+      "value": "Every day from {{from}} to {{to}}",
+      "none": "No hours set",
+      "on": "Every day, at these hours",
+      "off": "Never, always tell me",
+      "from": "From",
+      "to": "to",
+      "nextDay": "the next day",
+      "help": "During those hours no email leaves and your phone stays silent. The bell collects everything."
+    },
+    "pause": {
+      "none": "None",
+      "hour": "For an hour",
+      "tomorrow": "Until tomorrow morning",
+      "week": "For a week",
+      "untilToday": "Until {{time}}",
+      "untilTomorrow": "Until tomorrow at {{time}}",
+      "untilDay": "Until {{day}} at {{time}}",
+      "help": "Email and phone stop. The bell keeps collecting."
+    },
+    "conversations": {
+      "value": "Direct messages always, channels when you are mentioned",
+      "chosen_one": "Direct messages always, channels when you are mentioned. You chose yourself in one",
+      "chosen_other": "Direct messages always, channels when you are mentioned. You chose yourself in {{count}}",
+      "all": "Every message",
+      "mentions": "When you are mentioned",
+      "nothing": "Nothing",
+      "yours": "Your choice",
+      "search": "Search a conversation",
+      "noMatch": "No conversation with this name.",
+      "for": "Tell me about {{conversation}}"
+    },
+    "briefing": {
+      "all": "Yes, with all your projects",
+      "some": "Yes, with {{projects}}",
+      "many_one": "Yes, with {{count}} project",
+      "many_other": "Yes, with {{count}} projects",
+      "messages": "Yes, only with messages for you",
+      "no": "No",
+      "yes": "Yes, every day",
+      "yesHint": "Due dates, pages others changed and messages for you.",
+      "label": "Daily summary",
+      "projects": "Projects you follow",
+      "projectsHelp": "New ones are added by themselves."
+    },
+    "text": {
+      "space": "As the workspace decided",
+      "spaceSummary": "In {{workspace}}, only who writes and where.",
+      "spaceFull": "In {{workspace}}, also the start of the message.",
+      "summary": "Only who writes and where",
+      "summaryHint": "No text leaves Syna.",
+      "full": "Also the start of the message",
+      "fullHint": "If the workspace allows it."
+    },
+    "timeZone": {
+      "help": "For do not disturb and for scheduled messages.",
+      "here": "Use the one of this device, {{zone}}"
+    },
+    "calendar": {
+      "none": "Not connected yet",
+      "active": "The link is active",
+      "text": "A link to add to the calendar you use: it shows the due dates of the things assigned to you.",
+      "create": "Create the link",
+      "renew": "Make a new one",
+      "off": "Turn the link off",
+      "link": "Calendar link",
+      "once": "Copy it now: you won't see it again. Add it to your calendar app. Anyone with this link sees titles and dates.",
+      "later": "Your calendar is using it. If you lost the link, make a new one.",
+      "renewTitle": "Make a new link?",
+      "renewText": "The one you have stops working: you will have to add the new one to your calendar.",
+      "renewed": "The new link is ready.",
+      "offTitle": "Turn the link off?",
+      "offText": "Your calendar will no longer receive the due dates. To get them back you will need a new link."
+    }
+  },
+  "wsGeneral": {
+    "sections": {
+      "workspace": "The workspace",
+      "pages": "How a page opens"
+    },
+    "name": {
+      "help": "It shows in the menu and in invites.",
+      "required": "Give the workspace a name."
+    },
+    "icon": {
+      "initial": "Your initial",
+      "useInitial": "Use the initial",
+      "more": "More emoji"
+    },
+    "timeZone": {
+      "help": "For things that are scheduled."
+    },
+    "width": {
+      "narrow": "Narrow",
+      "narrowHint": "Easier to read.",
+      "wide": "Wide",
+      "wideHint": "Room for more columns."
+    },
+    "shown": "Shown",
+    "hidden": "Hidden",
+    "rowFields": {
+      "server": "As the server decided",
+      "now": "Now: {{choice}}.",
+      "stacked": "Above the text",
+      "panel": "In a side panel",
+      "tabs": "In a separate tab"
+    },
+    "different": {
+      "none": "No project",
+      "more_one": "{{names}} and one more",
+      "more_other": "{{names}} and {{count}} more",
+      "pages_one": "{{count}} page",
+      "pages_other": "{{count}} pages",
+      "open": "Open",
+      "openNamed": "Open {{name}}",
+      "allFollow": "All projects follow the workspace.",
+      "wide": "wide pages",
+      "narrow": "narrow pages",
+      "subpages": "with subpages",
+      "noSubpages": "without subpages",
+      "linked": "with linked pages",
+      "noLinked": "without linked pages",
+      "stacked": "fields above the text",
+      "panel": "fields in the side panel",
+      "tabs": "fields in a separate tab"
+    },
+    "templates": {
+      "none": "None",
+      "quoted": "“{{name}}”",
+      "empty": "You make one from the settings of a project, with “Save as template”.",
+      "everywhere": "In all workspaces.",
+      "from": "From {{project}}.",
+      "sourceGone": "Its project is gone.",
+      "otherProject": "a project you can't open",
+      "edit": "Edit",
+      "editNamed": "Edit {{name}}",
+      "name": "Name of the template",
+      "refresh": "Update from {{project}}",
+      "offer": "Offer to all workspaces",
+      "keep": "Keep only in this workspace",
+      "delete": "Delete",
+      "offerTitle": "Offer “{{name}}” to all workspaces?",
+      "offerBody": "Every workspace on this server will be able to start from it. The others get only the structure: pages without text, tables without rows, no files.",
+      "offerConfirm": "Offer to all",
+      "deletedOn": "Deleted on {{date}}",
+      "restore": "Restore",
+      "done": {
+        "edit": "Name saved.",
+        "refresh": "“{{name}}” is up to date: it now starts from {{project}} as it is today.",
+        "offer": "All workspaces can find it now.",
+        "keep": "It now stays in this workspace.",
+        "delete": "Template “{{name}}” deleted.",
+        "restore": "Template “{{name}}” is back."
+      }
+    },
+    "delete": {
+      "value": "It can be recovered for 30 days",
+      "action": "Delete",
+      "title": "Delete {{workspace}}?",
+      "body_one": "It disappears right away: pages, chats, tables and files. Public pages stop. You can bring it back for 30 days, then there is no going back.",
+      "body_other": "It disappears right away for all {{count}} people: pages, chats, tables and files. Public pages stop. You can bring it back for 30 days, then there is no going back.",
+      "also": "Sources stop too. The entries of the activity log stay.",
+      "copy": "Want to keep a copy?",
+      "prepare": "Prepare the zip file",
+      "confirm": "Delete the workspace",
+      "done": "{{workspace}} is in the trash for 30 days.",
+      "restore": "Restore"
+    }
+  },
+  "wsSharing": {
+    "sections": {
+      "web": "Pages on the web",
+      "data": "Your data",
+      "dataPersonal": "Your data"
+    },
+    "publish": {
+      "off": "Nobody",
+      "offPersonal": "Nobody, not even you",
+      "offHint": "Today's links stop right away.",
+      "admins": "Only the people who manage it",
+      "editors": "Whoever can edit the page",
+      "editorsPersonal": "Only you",
+      "editorsHint": "Never beyond what they can see.",
+      "serverOff": "Public pages are off on this server: nobody can publish, whatever you choose here.",
+      "askTitle": "Stop the public pages?",
+      "askBody_one": "One page is on the web now. Its link stops working right away and doesn't start again by itself.",
+      "askBody_other": "{{count}} pages are on the web now. Their links stop working right away and don't start again by themselves.",
+      "askConfirm": "Stop the links"
+    },
+    "pages": {
+      "now": "Public pages now",
+      "title": "Public pages",
+      "none": "None",
+      "pages_one": "{{count}} page",
+      "pages_other": "{{count}} pages",
+      "visits_one": "{{count}} visit",
+      "visits_other": "{{count}} visits",
+      "stopped": "{{count}}, all stopped",
+      "forever": "no expiry",
+      "until": "until {{date}}",
+      "still": "Stopped, the link doesn't work",
+      "expired": "Expired on {{date}}",
+      "hidden": "A page you can't open",
+      "by": "Published by {{name}} on {{date}}.",
+      "on": "Published on {{date}}.",
+      "confirmed": "{{name}} confirmed it.",
+      "last": "Last visit {{when}}.",
+      "never": "Nobody has opened it yet.",
+      "subpages": "Its subpages show too.",
+      "level": "Confidentiality level: {{level}}.",
+      "reason": {
+        "setting_off": "Stopped: who can publish has changed",
+        "cannot_publish": "Stopped: whoever published it can no longer read or publish it",
+        "left": "Stopped: whoever published it is no longer here",
+        "level_raised": "Stopped: the page became more confidential",
+        "trashed": "Stopped: the page is in the trash",
+        "moved": "Stopped: the page was moved",
+        "server": "Stopped: public pages are off on this server"
+      },
+      "look": "Look at the page",
+      "openHere": "Open in Syna",
+      "remove": "Take it off the web",
+      "askTitle": "Take “{{title}}” off the web?",
+      "askTitleHidden": "Take this page off the web?",
+      "askBody": "Whoever has the link no longer sees it. The page stays in Syna.",
+      "removed": "The page is no longer public.",
+      "scope": "You find here only the pages you can open."
+    },
+    "export": {
+      "value": "A zip file with everything you can read",
+      "prepare": "Prepare the file",
+      "preparing": "Preparing the file, you can leave",
+      "made": "Already made",
+      "download": "Download",
+      "until": "You can download it until {{date}}",
+      "help": "Pages, tables, whiteboards, notes, things from the sources and attachments. Comments, your questions to Syna, automations and keys stay out.",
+      "ready": "The file is ready."
+    },
+    "trash": {
+      "one_one": "{{name}}, one more day to bring it back",
+      "one_other": "{{name}}, {{count}} more days to bring it back",
+      "many": "{{count}} projects",
+      "empty": "Empty",
+      "line_one": "Project deleted on {{date}}. It is gone for good in one day",
+      "line_other": "Project deleted on {{date}}. It is gone for good in {{count}} days",
+      "restore": "Restore",
+      "restoreNamed": "Restore {{name}}",
+      "nothing": "There is nothing to bring back.",
+      "back": "{{name}} is back where it was."
+    },
+    "publicName": {
+      "on": "Readers see “{{workspace}}” above the title",
+      "off": "Not shown"
+    },
+    "stale": {
+      "value_one": "After {{count}} day without anyone touching it",
+      "value_other": "After {{count}} days without anyone touching it",
+      "days": "days",
+      "help": "Syna puts it among the ones to check again.",
+      "invalid": "Write a number from {{min}} to {{max}}."
+    }
+  },
+  "serverAccounts": {
+    "sections": {
+      "accounts": "Who has an account",
+      "signIn": "How people sign in"
+    },
+    "accounts": {
+      "value_one": "{{total}}, {{count}} blocked",
+      "value_other": "{{total}}, {{count}} blocked",
+      "runs": "Runs the server",
+      "blocked": "Blocked, can't sign in",
+      "search": "Search a name or an email",
+      "more_one": "Show the other one",
+      "more_other": "Show the other {{count}}",
+      "noMatch": "No account with this name.",
+      "since": "Has had an account since {{date}}.",
+      "twoStep": "Also signs in with a code from their phone.",
+      "self": "This is you. Before you step down, someone else has to run the server.",
+      "ownCode": "You change the code from your phone in Security.",
+      "openSecurity": "Go to Security"
+    },
+    "block": {
+      "button": "Block access",
+      "title": "Block {{name}}'s access?",
+      "body": "They are signed out of every browser at once, in every workspace. Their apps are disconnected: if you unblock them later, they will have to connect them again. What they wrote stays.",
+      "confirm": "Block",
+      "done": "{{name}} can no longer sign in."
+    },
+    "unblock": {
+      "button": "Unblock",
+      "done": "{{name}} can sign in again."
+    },
+    "grant": {
+      "button": "Let them run the server",
+      "title": "Let {{name}} run the server?",
+      "body": "They will see accounts, usage and the state of the server. They don't see what is inside workspaces they are not in.",
+      "confirm": "Yes, they run the server",
+      "done": "{{name}} now runs the server."
+    },
+    "revoke": {
+      "button": "They no longer run the server",
+      "title": "Should {{name}} no longer run the server?",
+      "body": "They stay in their workspaces, as before.",
+      "confirm": "Remove",
+      "done": "Done."
+    },
+    "lostPhone": {
+      "button": "Lost their phone",
+      "title": "Did {{name}} lose their phone?",
+      "body": "We remove the code from their account: they can sign in with the password and turn on a new one. Before you do it, make sure it is really them.",
+      "confirm": "Remove the code",
+      "done": "{{name}} now signs in with the password."
+    },
+    "sso": {
+      "on": "Yes, with {{provider}}",
+      "off": "No, only with email and password",
+      "yes": "Yes",
+      "no": "No",
+      "with": "With {{provider}}",
+      "offTitle": "Remove sign-in with {{provider}}?",
+      "offBody": "Whoever signs in only this way will first need a password. People already signed in stay signed in.",
+      "offConfirm": "Remove"
+    },
+    "ssoWho": {
+      "invited": "Only who has an invite",
+      "domains": "Anyone with an email {{domains}}",
+      "anyDomain": "Anyone with a company email",
+      "domainsHint": "The account is created by itself the first time.",
+      "required": "Write at least one domain, or choose only who has an invite.",
+      "noEffect": "It only counts if people can sign in with the company account."
+    },
+    "ssoDetails": {
+      "value_one": "{{provider}}, set up",
+      "value_other": "{{provider}}, set up",
+      "none": "Nothing set up yet",
+      "help": "Google Workspace, Microsoft, Okta or another service that uses OpenID Connect.",
+      "provider": "Provider",
+      "issuer": "Address (issuer)",
+      "clientId": "Client ID",
+      "secret": "Client secret",
+      "secretSaved": "Saved, hidden",
+      "scopes": "Scopes",
+      "redirect": "Address to come back to",
+      "test": "Test the sign-in",
+      "edit": "Edit",
+      "another": "Add another"
+    },
+    "provider": {
+      "addTitle": "Add a company sign-in",
+      "name": "Name on the button",
+      "namePlaceholder": "For example: Microsoft",
+      "saved": "Saved. Test it before you tell everyone.",
+      "remove": "Remove this sign-in",
+      "removeTitle": "Remove {{name}}?",
+      "removeConfirm": "Remove",
+      "removeKeep": "Accounts and people already signed in stay as they are. Whoever signs in only this way will first need a password.",
+      "guide": "How to connect it, in five steps",
+      "guideCopy": "Copy the address (issuer), the client ID and the client secret below.",
+      "guideWho": "Save. At first only people with an invite get in: change it in “Who can get in this way”.",
+      "guideTest": "Open it with “Test the sign-in”, in the technical details, before you tell everyone."
+    }
+  },
+  "youSecurity": {
+    "sections": {
+      "signIn": "How you sign in",
+      "where": "Where you are signed in"
+    },
+    "password": {
+      "set": "Set",
+      "none": "None, you sign in with your company account",
+      "noneHelp": "Set one if you also want to sign in with email and password.",
+      "current": "Current one",
+      "new": "New one",
+      "help": "At least {{count}} characters.",
+      "change": "Change password",
+      "create": "Set the password",
+      "effect": "You are signed out of every other browser.",
+      "currentMissing": "Write the current one too.",
+      "tooShort": "The new one is too short: it needs at least {{count}} characters.",
+      "changed": "Password changed. The other browsers are signed out.",
+      "created": "Password set. The other browsers are signed out."
+    },
+    "twoStep": {
+      "off": "We don't ask for it",
+      "on_zero": "We ask for it after the password. You have no backup codes left",
+      "on_one": "We ask for it after the password. You have one backup code left",
+      "on_other": "We ask for it after the password. You have {{count}} backup codes left",
+      "about": "After the password you also write a code you read in an app on your phone. Whoever steals your password stays out.",
+      "turnOn": "Turn on the code",
+      "codes_zero": "No backup codes",
+      "codes_one": "{{count}} backup code out of 10",
+      "codes_other": "{{count}} backup codes out of 10",
+      "codesHelp": "You need them if you lose your phone. Each one works once.",
+      "low": "Few are left: if you lose your phone you could be locked out. Make new ones while you can.",
+      "renew": "Make new ones",
+      "turnOff": "Stop asking for it"
+    },
+    "passkeys": {
+      "none": "Not yet",
+      "value": "From {{names}}",
+      "addComputer": "Add this computer",
+      "addPhone": "Add this phone",
+      "addHelp": "You sign in without typing your password.",
+      "rename": "Rename",
+      "remove": "Remove",
+      "removeNamed": "Remove {{name}}",
+      "addedNow": "Added just now",
+      "added": "Added on {{date}}",
+      "lastUsed": "used {{when}}",
+      "neverUsed": "never used so far",
+      "synced": "also works on your other devices"
+    },
+    "sessions": {
+      "this": "This browser",
+      "other": "Another browser",
+      "here": "You are here",
+      "count_one": "Only in this browser",
+      "count_other": "In {{count}} browsers",
+      "value": "{{start}}, ends {{end}}",
+      "valuePasskey": "{{start}}, ends {{end}}, with the fingerprint",
+      "today": "Since today at {{time}}",
+      "yesterday": "Since yesterday at {{time}}",
+      "day": "Since {{day}}",
+      "end": "Sign out",
+      "endThis": "Sign out of this browser",
+      "endOther": "Sign out of the browser signed in {{when}}",
+      "endOthers": "Sign out of all the others",
+      "ended": "Done, you are out of that browser.",
+      "othersEnded": "Done, you are signed in only here."
+    }
+  },
+  "youApps": {
+    "sections": {
+      "connected": "Connected assistants",
+      "capture": "Saving on the fly"
+    },
+    "reach": {
+      "read": "Reads {{where}}",
+      "write": "Reads and writes {{where}}",
+      "willRead": "It will read {{where}}. Never more than you can do yourself.",
+      "willWrite": "It will read and write {{where}}. Never more than you can do yourself.",
+      "everywhere": "in all your workspaces",
+      "personal": "in your personal workspace",
+      "in": "in {{workspace}}",
+      "gone": "in a workspace you no longer open",
+      "only": "only in {{projects}}",
+      "onlySome_one": "only in one project",
+      "onlySome_other": "only in {{count}} projects",
+      "upTo": "{{where}}, up to {{level}}"
+    },
+    "connect": {
+      "value": "Claude, ChatGPT, Cursor and others",
+      "action": "Connect",
+      "off": "Whoever runs the server turned the connection for assistants off.",
+      "goServer": "Go to AI and agents",
+      "title": "Connect an assistant",
+      "lead": "It sees at most what you see, and you can disconnect it whenever you want.",
+      "which": "Which assistant",
+      "names": {
+        "claude": "Claude",
+        "chatgpt": "ChatGPT",
+        "claude-code": "Claude Code",
+        "cursor": "Cursor",
+        "other": "Something else",
+        "claude-desktop": "Claude on your computer"
+      },
+      "hints": {
+        "claude": "On the web, your phone and your computer",
+        "chatgpt": "On the web and your phone",
+        "claude-code": "In the terminal, for programmers",
+        "cursor": "In the editor, for programmers",
+        "other": "Any program that speaks MCP"
+      },
+      "copyAddress": "Copy this address",
+      "address": "Address",
+      "pasteClaude": "Paste it into Claude",
+      "pasteClaudeHow": "Open Claude's settings, then Connectors, and add a custom connector.",
+      "pasteChatgpt": "Paste it into ChatGPT",
+      "pasteChatgptHow": "Open ChatGPT's settings, then Connectors, and create a new one.",
+      "clientId": "If it asks for a Client ID and Client Secret, leave them empty.",
+      "closed": "Does your Syna only open from the office network?",
+      "useDesktop": "Use Claude on your computer",
+      "useWeb": "Use Claude on the web and your phone",
+      "allow": "Choose what it can see",
+      "allowHow": "It brings you back here by itself. Decide which workspace to open and how far, then press Allow.",
+      "decide": "Decide what it can see",
+      "for": {
+        "30": "{{sentence}}, for 30 days.",
+        "90": "{{sentence}}, for 90 days.",
+        "365": "{{sentence}}, for a year.",
+        "never": "{{sentence}}, with no expiry."
+      },
+      "change": "Change",
+      "changeWhat": "Workspace, projects, expiry",
+      "makeKey": "Make the key",
+      "keyMade": "The key is already written below. You only see it now.",
+      "haveKey": "Use a key you already have",
+      "newKey": "Make a new key",
+      "whichKey": "Which key",
+      "haveKeyHow": "Syna shows a key only once: in place of “{{placeholder}}” write the one you kept.",
+      "yourKey": "your-key",
+      "yourProgram": "your program",
+      "add": {
+        "cursor": "Add it to Cursor",
+        "claude-desktop": "Add it to Claude on your computer",
+        "other": "Put it in your program"
+      },
+      "where": {
+        "cursor": "In the file ~/.cursor/mcp.json.",
+        "claude-desktop": "In the file claude_desktop_config.json: open it from Claude, in Settings, Developer, Edit Config. It needs Node.js. Then restart Claude.",
+        "other": "Any program that speaks MCP over HTTP will do."
+      },
+      "check": "Done, check it",
+      "waiting": "Waiting for the first call",
+      "connected": "{{app}} is connected. To try it, write: “List my Syna workspaces.”",
+      "connectedOnly": "{{app}} is connected."
+    },
+    "code": {
+      "where": "Where it should work",
+      "repository": "Only in this repository",
+      "global": "On the whole computer",
+      "workspace": "Workspace",
+      "project": "Project",
+      "level": "Up to",
+      "levelLabel": "Up to which level",
+      "advanced": "Advanced",
+      "advancedWhat": "What it does by itself in every session",
+      "hooks": {
+        "context": "Tells it about the project at the start",
+        "skills": "Keeps the skills up to date",
+        "save": "Saves what it learned at the end",
+        "diary": "Keeps a diary of every session",
+        "tasks": "Brings your tasks and notifications"
+      },
+      "channel": "Personal alerts to readers of",
+      "noChannel": "no channel",
+      "paste": "Paste this command into the terminal",
+      "good": "Good for 15 minutes, and it needs Python 3.",
+      "noCommand": "Would you rather not use the command?",
+      "sameFiles": "Download the same files",
+      "backToCommand": "Back to the command",
+      "approve": "Approve it in the browser",
+      "approveHow": "A Syna page opens: check it and press Allow.",
+      "changeTitle": "Change what it does by itself"
+    },
+    "apps": {
+      "title": "Connected apps",
+      "none": "None yet",
+      "where": "Where",
+      "web": "On the web and your phone",
+      "computer": "On your computer",
+      "editor": "In the editor",
+      "global": "On the whole computer",
+      "repository": "Only in one repository",
+      "last": "Last time",
+      "neverUsed": "Never used",
+      "week": "This week",
+      "changes_zero": "No changes",
+      "changes_one": "{{count}} change",
+      "changes_other": "{{count}} changes",
+      "conversations": "Your conversations",
+      "readsThem": "It reads them",
+      "readsNot": "It doesn't read them",
+      "until": "Until when",
+      "stops": "It stops on {{date}}",
+      "stopped": "It stopped working on {{date}}",
+      "forever": "Until you disconnect it",
+      "byItself": "What it does by itself",
+      "key": "Key",
+      "made": "made on {{date}}",
+      "help": "To give it more access, disconnect it and connect it again.",
+      "changeHooks": "Change what it does by itself",
+      "seeLog": "See what it did",
+      "disconnect": "Disconnect"
+    },
+    "disconnect": {
+      "title": "Disconnect {{app}}?",
+      "text": "It stops reading and writing right away. What it already wrote stays.",
+      "automations_one": "It set up one automation, which goes on within the same limits.",
+      "automations_other": "It set up {{count}} automations, which go on within the same limits.",
+      "stop_one": "Stop that too",
+      "stop_other": "Stop those too",
+      "stopAny": "Stop the automations it set up too",
+      "stopHelp": "Do this if you think the access is in the wrong hands.",
+      "done": "{{app}} is disconnected.",
+      "stopped": "Its automations are stopped too."
+    },
+    "log": {
+      "value_one": "{{count}} change this week",
+      "value_other": "{{count}} changes this week",
+      "quiet": "No changes this week",
+      "none": "Nothing yet",
+      "which": "Which assistant",
+      "all": "All assistants",
+      "gone": "{{app}}, disconnected",
+      "what": "What",
+      "any": "Anything",
+      "write": "Changes",
+      "feedback": "Reports",
+      "revoke": "Disconnected apps",
+      "empty": "Here you find everything an assistant changes on your behalf.",
+      "noMatch": "Nothing like that.",
+      "newer": "Newer",
+      "older": "Older",
+      "seeAll": "See everything in Activity"
+    },
+    "bookmarklet": {
+      "value": "With a button in your bookmarks bar",
+      "name": "Save to Syna",
+      "drag": "Drag it to the bookmarks bar.",
+      "help": "Then, on any page, one click saves it among the things to sort out. If you selected some text, it saves that.",
+      "pressed": "Drag it to the bookmarks bar, no need to press it."
+    },
+    "forward": {
+      "value": "By forwarding to {{address}}",
+      "none": "You don't have an address yet",
+      "off": "Not available, this server doesn't receive email",
+      "label": "Your address",
+      "help": "Forward an email here and you find it in Syna. It works only from your own address.",
+      "about": "An address of your own: what you forward there, you find in Syna.",
+      "last": "Last email on {{date}}.",
+      "create": "Create my address",
+      "change": "Change address",
+      "created": "Here is your address.",
+      "changed": "Address changed, the old one no longer works.",
+      "changeTitle": "Change address?",
+      "changeText": "The one you have stops working right away. Emails already received stay."
+    },
+    "key": {
+      "value": "For programs that can't connect by themselves",
+      "action": "Make",
+      "title": "Make a key",
+      "name": "Where you will use it",
+      "nameExample": "For example: price list script",
+      "nameMissing": "Write where you will use it, so you can recognise it later.",
+      "can": "What it can do",
+      "read": "Read",
+      "write": "Read and write",
+      "workspace": "In which workspace",
+      "everywhere": "All your workspaces",
+      "personal": "Your personal workspace",
+      "projects": "Which projects",
+      "allProjects": "All of yours",
+      "someProjects": "Only some",
+      "level": "How far",
+      "conversations": "It can also read your conversations",
+      "end": "When it stops working",
+      "ends": {
+        "30": "In 30 days",
+        "90": "In 90 days",
+        "365": "In a year",
+        "never": "Never"
+      },
+      "nothing": "For now it will read nothing.",
+      "pickProject": "Pick at least one project, or leave them all.",
+      "notBoth": "It won't be able to write, or to read your conversations.",
+      "notWrite": "It won't be able to write.",
+      "notConversations": "It won't be able to read your conversations.",
+      "stops": "It stops working on {{date}}.",
+      "never": "It never expires: it works until you disconnect it.",
+      "make": "Make the key",
+      "ready": "“{{name}}” is ready",
+      "copyNow": "Copy it now: you won't see it again.",
+      "secret": "The key",
+      "usage": "It goes in the Authorization header, after the word Bearer. You find it among the connected apps, and you can disconnect it from there whenever you want."
+    },
+    "captureKeys": {
+      "none": "None",
+      "create": "Make a key",
+      "new": "New key",
+      "neverUsed": "Never used",
+      "used": "Used {{when}}",
+      "help": "It can only add things, never read. Good for a shortcut on your phone.",
+      "example": "For example: iPhone shortcut",
+      "copied": "Key made and copied.",
+      "usage": "Send it as a Bearer in the Authorization header of a POST to /api/v1/capture, with a JSON body like {\"url\": \"https://…\"}.",
+      "off": "Turn off",
+      "offNamed": "Turn off {{name}}",
+      "offTitle": "Turn off “{{name}}”?",
+      "offText": "The shortcut that uses it stops saving.",
+      "turnedOff": "Turned off."
+    },
+    "disconnected": {
+      "none": "None",
+      "on": "Disconnected on {{date}}",
+      "now": "Disconnected just now"
+    },
+    "skill": {
+      "value": "A file that teaches Claude how to use Syna",
+      "why": "Upload it in Claude's skill settings. It holds no keys and none of your content.",
+      "action": "Download",
+      "done": "File downloaded."
+    },
+    "serverGuide": {
+      "value": "The instructions of whoever runs the server"
+    }
+  },
+  "serverAgents": {
+    "ask": {
+      "proposes": "Answers and proposes changes",
+      "proposesHint": "Every change waits for a yes from who asked for it.",
+      "answers": "Only answers",
+      "answersHint": "It searches and answers, without proposing anything."
+    },
+    "mcp": {
+      "on": "On",
+      "off": "Off",
+      "title": "Turn the connection off?",
+      "body": "Claude, ChatGPT and the other assistants stop reaching Syna right away, for everyone. When you turn it on again, they start by themselves.",
+      "confirm": "Turn off"
+    },
+    "guide": {
+      "value_one": "{{count}} line, they read it before they start",
+      "value_other": "{{count}} lines, they read them before they start",
+      "none": "None",
+      "label": "Instructions",
+      "unsaved": "Not saved yet",
+      "changedByYou": "Changed by you, just now",
+      "changedBy": "Changed by {{name}} on {{date}}",
+      "changedOn": "Changed on {{date}}",
+      "count": "{{length}} of {{max}} characters",
+      "over": "More than {{max}} characters",
+      "shorten": ", make them shorter to save",
+      "counting": "Counting the characters…",
+      "countFailed": "The characters could not be counted.",
+      "countAgain": "Count again",
+      "help": "Every assistant reads them before it starts. A project can have its own.",
+      "projectHelp": "They are added to the server's, only for this project. Anyone who opens the project can read them.",
+      "discard": "Discard the changes",
+      "outline": "Start from an outline",
+      "look": "See what they receive",
+      "saved": "Instructions saved.",
+      "places": "Where things are",
+      "placesHint": "which projects, tables and pages hold what",
+      "naming": "What they are called",
+      "namingHint": "the names you use for pages, rows and files",
+      "untouchable": "What not to touch",
+      "untouchableHint": "what an assistant must leave as it is",
+      "people": "Who to ask",
+      "peopleHint": "who decides, when something is unclear",
+      "dialog": "What an assistant receives",
+      "dialogHelp": "It reads all this before it starts, in this order.",
+      "base": "The basic guide",
+      "baseHelp": "It comes with Syna and updates by itself. It can't be changed and doesn't count in your characters.",
+      "server": "The instructions of this server",
+      "project": "The instructions of the project",
+      "projectOnly": "Only when it works in a project that has its own.",
+      "nothing": "Nothing yet.",
+      "tooLong": "Too long to show: make them shorter.",
+      "projects": "Projects with instructions of their own",
+      "noProjects": "None yet.",
+      "open": "Open",
+      "openNamed": "Open the instructions of {{name}}",
+      "changed": "changed {{when}}"
+    },
+    "reports": {
+      "value_one": "{{formatted}} to read",
+      "value_other": "{{formatted}} to read",
+      "none": "All read",
+      "which": "Which",
+      "kind": "Which kind",
+      "anyKind": "Of any kind",
+      "states": {
+        "open": "To read",
+        "done": "Already closed",
+        "all": "All"
+      },
+      "kinds": {
+        "missing_tool": "A tool is missing",
+        "bug": "Error",
+        "unclear_instructions": "Unclear instructions",
+        "other": "Other"
+      },
+      "attempt": "What it was trying to do: {{attempt}}.",
+      "from": "{{app}}, for {{name}}, {{when}}.",
+      "fromRemoved": "{{app}}, for a deleted account, {{when}}.",
+      "unknownApp": "An unknown app",
+      "closedAt": "Closed {{when}}.",
+      "key": "key {{key}}",
+      "done": "Done",
+      "doneNamed": "Done: {{text}}",
+      "reopen": "Reopen",
+      "reopenNamed": "Reopen: {{text}}",
+      "closed": "Report closed.",
+      "reopened": "Report reopened.",
+      "more": "Show more",
+      "empty": "Nothing to read. An assistant sends one when a tool is missing or something goes wrong.",
+      "noMatch": "No reports like that."
+    }
+  },
+  "serverAppearance": {
+    "palettes": {
+      "pine": "Pine",
+      "indigo": "Indigo",
+      "slate": "Slate",
+      "plum": "Plum",
+      "ochre": "Ochre",
+      "brick": "Brick"
+    },
+    "fonts": {
+      "syna": "Syna",
+      "synaHint": "Lively, with character",
+      "inter": "Inter",
+      "interHint": "Neutral, very readable",
+      "editorial": "Editorial",
+      "editorialHint": "Titles with serifs",
+      "system": "System",
+      "systemHint": "The one of the computer"
+    },
+    "rowFields": {
+      "stacked": "Above the text",
+      "panel": "In a side panel",
+      "tabs": "In a separate tab",
+      "help": "Every workspace, project and page can choose differently."
+    }
+  },
+  "serverSources": {
+    "sections": {
+      "sources": "Where things come from",
+      "workspaces": "Workspaces"
+    },
+    "sources": {
+      "count_one": "{{count}} source",
+      "count_other": "{{count}} sources",
+      "noneShort": "None",
+      "none": "No sources. Connect Google Drive, Gmail, Slack and others: things arrive by themselves in the right projects.",
+      "rules_one": "{{count}} rule",
+      "rules_other": "{{count}} rules",
+      "noRules": "No rules yet.",
+      "rest": "Whatever fits no rule goes to {{workspace}}.",
+      "restHidden": "Whatever fits no rule goes to a workspace you are not in.",
+      "changeRules": "Change the rules",
+      "finish": "Finish the setup"
+    },
+    "state": {
+      "ok": "last run {{when}}",
+      "draft": "setup not finished",
+      "running": "importing",
+      "paused": "paused",
+      "failing": "the last run failed",
+      "failingSince": "failing, last good run {{when}}",
+      "stopped": "stopped, it needs someone",
+      "stoppedSince": "stopped, last good run {{when}}",
+      "removing": "being removed",
+      "waiting": "waiting for the first run",
+      "live": "listening"
+    },
+    "unsorted": {
+      "value_one": "One thing without a project",
+      "value_other": "{{formatted}} things without a project",
+      "none": "Nothing",
+      "things_one": "one thing",
+      "things_other": "{{formatted}} things",
+      "why": "No rule says where to put them.",
+      "empty": "Everything is in its place.",
+      "put": "Put them in a project",
+      "oneByOne": "One by one",
+      "dialog": "Where should they go?",
+      "project": "Project",
+      "again": "Do the same next time",
+      "confirm": "Put them there",
+      "done_one": "One thing sorted.",
+      "done_other": "{{count}} things sorted.",
+      "others_one": "and one more",
+      "others_other": "and {{count}} more",
+      "left_one": "One stays to sort: it is private, or waits for what it belongs to.",
+      "left_other": "{{count}} stay to sort: they are private, or wait for what they belong to.",
+      "noProject": "You manage no project in this workspace."
+    },
+    "deleted": {
+      "value_one": "{{name}}, one more day to bring it back",
+      "value_other": "{{name}}, {{count}} more days to bring it back",
+      "several_one": "{{count}} workspace, the first is gone on {{date}}",
+      "several_other": "{{count}} workspaces, the first is gone on {{date}}",
+      "none": "None",
+      "empty": "No workspaces in the trash.",
+      "of": "It belonged to {{name}}, {{size}}.",
+      "ofNobody": "It belonged to nobody, {{size}}.",
+      "left_one": "It is gone for good in one day.",
+      "left_other": "It is gone for good in {{count}} days.",
+      "expired": "The time to bring it back is over.",
+      "when": "Deleted on {{date}}.",
+      "restore": "Restore",
+      "restoreNamed": "Restore {{name}}",
+      "restored": "{{name}} is back, with its people."
+    }
+  },
+  "serverStatus": {
+    "check": {
+      "at": "Checked {{when}}, then it updates by itself.",
+      "now": "Checked just now, then it updates by itself.",
+      "checking": "Checking…",
+      "again": "Check now",
+      "failed": "The last check failed: these are the numbers of the one before."
+    },
+    "tasks": {
+      "imports": "Imports",
+      "index": "Search index",
+      "ai": "Answers and summaries",
+      "automations": "Automations",
+      "messages": "Messages and notifications",
+      "exports": "Exports",
+      "cleaning": "Cleaning",
+      "other": "Other jobs"
+    },
+    "failed": {
+      "value_one": "{{count}}, to try again",
+      "value_other": "{{count}}, to try again",
+      "none": "None",
+      "empty": "Everything went well.",
+      "attempts_one": "{{count}} attempt, the last one {{when}}",
+      "attempts_other": "{{count}} attempts, the last one {{when}}",
+      "attemptsOnly_one": "{{count}} attempt",
+      "attemptsOnly_other": "{{count}} attempts",
+      "retry": "Try again",
+      "retryNamed": "Try again: {{name}}",
+      "retried": "Back in the queue."
+    },
+    "worker": {
+      "running": "Running, last signal {{when}}",
+      "what": "Imports, summaries and search index.",
+      "several_one": "{{count}} process takes care of them.",
+      "several_other": "{{count}} processes take care of them.",
+      "stopped": "Stopped: nothing is imported and nothing updates",
+      "help": "What there is to do waits and starts again by itself. Start them on the server with this command."
+    },
+    "queue": {
+      "value_one": "{{formatted}} job",
+      "value_other": "{{formatted}} jobs",
+      "none": "Nothing, all caught up",
+      "label": "Jobs by kind",
+      "job": "Job",
+      "waiting": "Waiting",
+      "running": "Running",
+      "failed": "Failed",
+      "help": "After a big import it is normal to have many. Worry only if the number keeps going up."
+    },
+    "database": {
+      "ok": "Up to date",
+      "behind": "To be updated",
+      "unknown": "Not answering",
+      "current": "Version in use",
+      "expected": "Version needed",
+      "noVersion": "Not known",
+      "help": "When you install a new Syna the two codes must match again. If they don't, here you find the command to run.",
+      "command": "Run this on the server, then restart Syna.",
+      "unknownHelp": "This server doesn't know which version is needed. If you have just installed a new Syna, run this."
+    },
+    "disk": {
+      "value": "{{free}} free of {{total}}",
+      "low": "Almost full: {{free}} free of {{total}}",
+      "lowHelp": "Free some space or make the disk bigger before it fills up.",
+      "unknown": "{{size}} of files, free space not known",
+      "used": "Space used",
+      "label": "Files by workspace",
+      "workspace": "Workspace",
+      "files": "Files",
+      "size": "Size",
+      "trash": "In the trash",
+      "nothing": "none",
+      "personal": "personal",
+      "all": "In all",
+      "help": "The trash empties by itself, 30 days after each deletion."
+    },
+    "cost": {
+      "byWorkspace": "By workspace",
+      "deleted": "A deleted workspace",
+      "instance": "Model tests of the server"
+    },
+    "log": {
+      "value": "Sign-ins and changes of the server"
+    },
+    "checks": {
+      "ok": "Answering",
+      "failed": "Not answering",
+      "failedHelp": "This check failed. The reason is in the technical log of the server.",
+      "names": {
+        "connections": "Connected sources",
+        "search_index": "Search index"
+      },
+      "numbers": {
+        "running": "Running",
+        "overdue": "Late",
+        "failed_runs_24h": "Failed runs in one day",
+        "pending_deliveries": "Deliveries to read",
+        "pending": "Waiting",
+        "failed": "Failed",
+        "embedded": "Ready",
+        "above_ceiling": "Too private for the model",
+        "not_configured": "Without a model",
+        "oldest_pending_at": "The oldest waiting"
+      }
+    }
+  },
+  "wsActivity": {
+    "sentence": "Who changed what in {{workspace}}, assistants included."
+  },
+  "summary": {
+    "profile": {
+      "light": "{{name}}, light theme",
+      "dark": "{{name}}, dark theme",
+      "system": "{{name}}, theme like the phone"
+    },
+    "notifications": {
+      "paused": "Paused, {{until}}",
+      "emailAfter": "Email {{delay}}",
+      "emailNever": "No email",
+      "quiet": "quiet from {{from}}",
+      "noQuiet": "no quiet hours"
+    },
+    "security": {
+      "both": "Password and a code from your phone",
+      "password": "Password only",
+      "account": "You sign in with your company account"
+    },
+    "apps": {
+      "none": "None yet"
+    },
+    "general": {
+      "narrow": "Narrow pages, {{city}} time",
+      "wide": "Wide pages, {{city}} time"
+    },
+    "people": {
+      "count_one": "{{count}} person",
+      "count_other": "{{count}} people",
+      "invites_one": "{{count}} invite waiting",
+      "invites_other": "{{count}} invites waiting"
+    },
+    "ai": {
+      "all": "Reads everything",
+      "reads": "Reads {{what}}"
+    },
+    "sharing": {
+      "pages_zero": "No pages on the web",
+      "pages_one": "{{count}} page on the web",
+      "pages_other": "{{count}} pages on the web"
+    },
+    "closed": {
+      "sharing": "Only for the people who manage it",
+      "activity": "Only for the people who manage it"
+    },
+    "activity": {
+      "latest": "Latest {{when}}",
+      "none": "Nothing yet"
+    },
+    "agents": {
+      "none": "No reports to read",
+      "reports": "Reports: {{count}} to read"
+    },
+    "appearance": "{{palette}}, {{font}} font",
+    "status": {
+      "look_one": "One thing to look at",
+      "look_other": "{{count}} things to look at",
+      "good": "All good"
     }
   }
 }

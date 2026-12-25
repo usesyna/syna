@@ -20,8 +20,10 @@ export const settingsKeys = {
   projectMembers: (projectId: string) => ['projects', projectId, 'members'] as const,
 }
 
-export function useWorkspaceSettings(workspaceId: string) {
+/** Only who manages the workspace reads its settings; see `useWorkspaceRules` for the others. */
+export function useWorkspaceSettings(workspaceId: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: settingsKeys.settings(workspaceId),
     queryFn: () =>
       unwrap(

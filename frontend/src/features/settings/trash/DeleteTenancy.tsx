@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import type { Project } from '@/api/hooks'
+import type { Project, Workspace } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
@@ -36,7 +36,13 @@ import { formatBytes, formatDate } from '@/lib/format'
 import { settingsPaths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { SettingsPage } from '../SettingsPage'
-import { RETENTION_DAYS, useArchiveProject, useMoveToTrash, useTrashSummary } from './api'
+import {
+  RETENTION_DAYS,
+  useArchiveProject,
+  useMoveToTrash,
+  useRestore,
+  useTrashSummary,
+} from './api'
 import type { TrashKind, TrashSummary } from './api'
 
 const summaryKeys = [
@@ -128,18 +134,34 @@ function useDeleteForm(kind: TrashKind, id: string, enabled = true) {
   const navigate = useNavigate()
   const notify = useToast()
   const summary = useTrashSummary(kind, id, enabled)
+  const restore = useRestore(false, (item) =>
+    notify({ title: t('trash.restored', { name: item.name }) }),
+  )
   const mutation = useMoveToTrash(
     kind,
     id,
     (item) => {
       navigate(settingsPaths.trash, { replace: true })
       void queryClient.invalidateQueries()
-      notify({
-        title: t('trash.moved', {
-          name: item.name,
-          date: formatDate(item.purge_at, i18n.language),
-        }),
-      })
+      notify(
+        kind === 'workspace'
+          ? {
+              title: t('wsGeneral.delete.done', { workspace: item.name }),
+              action: {
+                label: t('wsGeneral.delete.restore'),
+                onClick: () =>
+                  restore.mutate(item, {
+                    onError: (error) => notify({ tone: 'error', title: errorMessage(error) }),
+                  }),
+              },
+            }
+          : {
+              title: t('trash.moved', {
+                name: item.name,
+                date: formatDate(item.purge_at, i18n.language),
+              }),
+            },
+      )
     },
     () => void summary.refetch(),
   )
@@ -315,7 +337,7 @@ export function ProjectMenu({ project, canDelete }: { project: Project; canDelet
   )
 }
 
-function ProjectTrashDialog({
+export function ProjectTrashDialog({
   project,
   close,
   focusTrigger,
@@ -370,6 +392,81 @@ function ProjectTrashDialog({
               disabled={!form.valid || form.summary.isError}
             >
               {t('trash.move')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Asks before a workspace goes to the trash: what is lost, a copy first, its name typed. */
+export function WorkspaceTrashDialog({
+  workspace,
+  close,
+  focusTrigger,
+}: {
+  workspace: Workspace
+  close: () => void
+  focusTrigger: () => void
+}) {
+  const { t } = useTranslation('settings')
+  const form = useDeleteForm('workspace', workspace.id)
+  const [copying, setCopying] = useState(false)
+  const summary = form.summary.data
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !form.pending) close()
+      }}
+    >
+      <DialogContent
+        className="w-148"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          focusTrigger()
+        }}
+      >
+        <form onSubmit={form.submit} className="flex max-h-[calc(100dvh-2rem)] flex-col">
+          <DialogHeader
+            title={t('wsGeneral.delete.title', { workspace: workspace.name })}
+            closable={!form.pending}
+          />
+          <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
+            <DialogDescription>
+              {t('wsGeneral.delete.body', { count: summary?.members ?? 1 })}{' '}
+              {t('wsGeneral.delete.also')}
+            </DialogDescription>
+            <SummaryState query={form.summary} />
+            <div className="grid gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span>{t('wsGeneral.delete.copy')}</span>
+                {copying ? null : (
+                  <Button size="sm" className="max-sm:h-11" onClick={() => setCopying(true)}>
+                    {t('wsGeneral.delete.prepare')}
+                  </Button>
+                )}
+              </div>
+              {copying ? <ExportPanel workspaceId={workspace.id} /> : null}
+            </div>
+            <p className="text-sm">{t('trash.ownerNotice')}</p>
+            <Confirmation form={form} />
+          </DialogBody>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button className="max-sm:h-11" disabled={form.pending}>
+                {t('page.keep')}
+              </Button>
+            </DialogClose>
+            <Button
+              type="submit"
+              variant="destructive"
+              className="max-sm:h-11"
+              loading={form.pending}
+              disabled={!form.valid || form.summary.isError}
+            >
+              {t('wsGeneral.delete.confirm')}
             </Button>
           </DialogFooter>
         </form>
