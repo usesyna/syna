@@ -19,7 +19,7 @@ From top to bottom:
 | **Captures** | Your private inbox of links and notes. See [Captures](captures.md). |
 | **Favourites** | Your shortcuts, once you have any. |
 | **Projects** | **All projects** first, then each project with its tree of pages, databases and whiteboards. A small red dot after a project's name means one of its sources needs attention: select it to open the project's **Sources** tab. |
-| **Conversations** | Threads, saved messages, drafts and scheduled messages, your own sections, channels by project, direct messages. See [Conversations](conversations.md). |
+| **Conversations** | Threads, saved messages, drafts and scheduled messages, your own sections, channels by project, direct messages. When the sidebar shows all your workspaces it is called **Messages** and lists your channels by name, then your direct messages: your favourites, what you have not read and what was written in the last 30 days. **All messages** has the rest. See [Conversations](conversations.md). |
 | **More** | What you hid, with its counts. |
 | Your name | The account menu: status, away, pause notifications, profile, notification settings, settings (owners and admins) or people and connecting an agent (other members), administration, sign out. |
 
