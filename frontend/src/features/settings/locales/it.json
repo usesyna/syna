@@ -2235,7 +2235,9 @@
       "askTitle": "Fermare le pagine pubbliche?",
       "askBody_one": "Una pagina è sul web adesso. Il suo link smette subito di funzionare e non riparte da solo.",
       "askBody_other": "{{count}} pagine sono sul web adesso. I loro link smettono subito di funzionare e non ripartono da soli.",
-      "askConfirm": "Ferma i link"
+      "askConfirm": "Ferma i link",
+      "askMore": "Lo stesso vale per i siti e per le pagine che tu non apri.",
+      "askAll": "Ogni pagina e ogni sito che sono sul web smettono subito di vedersi, anche quelli che tu non apri. Non ripartono da soli."
     },
     "pages": {
       "now": "Pagine pubbliche adesso",

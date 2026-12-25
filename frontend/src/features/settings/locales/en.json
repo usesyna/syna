@@ -2235,7 +2235,9 @@
       "askTitle": "Stop the public pages?",
       "askBody_one": "One page is on the web now. Its link stops working right away and doesn't start again by itself.",
       "askBody_other": "{{count}} pages are on the web now. Their links stop working right away and don't start again by themselves.",
-      "askConfirm": "Stop the links"
+      "askConfirm": "Stop the links",
+      "askMore": "The same goes for sites and for pages you can't open.",
+      "askAll": "Every page and site that is on the web stops being visible right away, even the ones you can't open. They don't start again by themselves."
     },
     "pages": {
       "now": "Public pages now",

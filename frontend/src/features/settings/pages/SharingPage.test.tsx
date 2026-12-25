@@ -61,6 +61,17 @@ it('asks before the pages on the web stop', async () => {
   expect(sent).toEqual([])
   await user.click(within(question).getByRole('button', { name: 'Stop the links' }))
   await waitFor(() => expect(sent[0]?.body).toEqual({ public_links: 'off' }))
+  // Links that stopped do not start again with the setting.
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+})
+
+it('asks also when no page of the reader is on the web', async () => {
+  const user = userEvent.setup()
+  const { sent } = showPage(SharingPage, { ...answers, 'GET workspaces/w1/public-links': [] })
+  await user.click(await screen.findByRole('button', { name: /^Who can publish/ }))
+  await user.click(await screen.findByRole('radio', { name: /^Nobody/ }))
+  expect(await screen.findByRole('dialog')).toHaveTextContent("even the ones you can't open")
+  expect(sent).toEqual([])
 })
 
 it('says why a page is stopped, whoever published it included', async () => {

@@ -24,7 +24,8 @@ export function PublishLine() {
   const [stopping, setStopping] = useState(false)
   if (settings.isError) return <LineFailed id="ws.publish" query={settings} />
 
-  const live = links.data?.filter((link) => link.status === 'active').length ?? 0
+  // Only what the reader opens is counted: sites and other people's pages stop as well.
+  const live = links.isSuccess ? links.data.filter((link) => link.status === 'active').length : 0
   const mode = settings.data?.public_links
   const nameOf = (value: PublicLinksMode) => {
     if (!personal) return t(`wsSharing.publish.${value}`)
@@ -36,7 +37,7 @@ export function PublishLine() {
   function apply(next: PublicLinksMode) {
     void save(() => change(next), {
       // Links that stopped do not start again with the setting.
-      undo: mode && !(next === 'off' && live > 0) ? () => change(mode) : undefined,
+      undo: mode && next !== 'off' ? () => change(mode) : undefined,
     })
   }
   // Alone in a workspace, whoever manages it and whoever edits are the same person.
@@ -57,7 +58,7 @@ export function PublishLine() {
             label={label}
             value={personal && mode === 'admins' ? 'editors' : mode}
             disabled={saving}
-            onChoose={(next) => (next === 'off' && live > 0 ? setStopping(true) : apply(next))}
+            onChoose={(next) => (next === 'off' ? setStopping(true) : apply(next))}
             options={modes.map((value) => ({
               value,
               label: nameOf(value),
@@ -82,7 +83,8 @@ export function PublishLine() {
           apply('off')
         }}
       >
-        <p>{t('wsSharing.publish.askBody', { count: live })}</p>
+        {live > 0 ? <p>{t('wsSharing.publish.askBody', { count: live })}</p> : null}
+        <p>{t(live > 0 ? 'wsSharing.publish.askMore' : 'wsSharing.publish.askAll')}</p>
       </Ask>
     </>
   )
