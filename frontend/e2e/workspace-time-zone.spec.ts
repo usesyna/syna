@@ -12,7 +12,8 @@ test('an admin sets the time zone of the workspace', async ({ page }) => {
   const zone = page.getByLabel('Time zone')
   await expect(zone).toHaveValue('UTC')
   await page.getByRole('button', { name: 'Use Europe/Rome, the one of this device' }).click()
-  await expect(page.getByText('Time zone set to Europe/Rome')).toBeVisible()
+  // The toast, and the same words for screen readers.
+  await expect(page.getByText('Time zone set to Europe/Rome').first()).toBeVisible()
   await expect(zone).toHaveValue('Europe/Rome')
   await page.reload()
   await expect(zone).toHaveValue('Europe/Rome')
