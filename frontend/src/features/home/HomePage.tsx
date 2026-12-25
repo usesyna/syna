@@ -1,10 +1,11 @@
-import { Plus } from 'lucide-react'
+import { FoldHorizontal, Plus, UnfoldHorizontal } from 'lucide-react'
 import { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isAdminRole, useDefaultProject, useMe } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/Button'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { useHasPages } from '@/features/pages/ProjectPages'
 import {
   ShellPageContext,
@@ -13,6 +14,8 @@ import {
   usePageTitle,
 } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { cn } from '@/lib/cn'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { useConnections } from '@/features/sources/api'
 import { SortNotice } from '@/features/sources/SortNotice'
 import { audienceOf } from './checklist'
@@ -23,6 +26,7 @@ import { HomeFeed } from './HomeFeed'
 import { WorkspaceMark } from './WorkspaceMark'
 import { SampleBanner } from './SampleBanner'
 import { SetupChecklist } from './SetupChecklist'
+import { useHomeWide } from './width'
 
 function WorkspaceSetup({ workspace, userId }: { workspace: Workspace; userId: string }) {
   const { t } = useTranslation('home')
@@ -67,6 +71,7 @@ export function HomePage() {
 
 function Home() {
   const { t, i18n } = useTranslation('home')
+  const { t: tPages } = useTranslation('pages')
   const workspace = useCurrentWorkspace()
   const shell = useContext(ShellPageContext)
   const me = useMe().data
@@ -77,13 +82,19 @@ function Home() {
   const selected = all ? spaces.find((w) => w.id === filter) : workspace
   const setup = selected ?? workspace
   const [more, setMore] = useState(false)
+  const phone = useMediaQuery(PHONE)
+  const [wide, setWide] = useHomeWide(
+    me?.user.id ?? '',
+    all ? 'all' : workspace.id,
+    workspace.page_display.full_width,
+  )
   usePageTitle(t('title'))
   if (!me) return null
   const chips = more ? spaces : spaces.slice(0, 5)
   if (all && selected && !chips.includes(selected)) chips.push(selected)
   return (
     <Page
-      className="max-w-190 sm:px-12"
+      className={cn('sm:px-12', wide ? 'max-w-none' : 'max-w-190')}
       title={t(`welcome.${partOfDay(new Date())}`, { name: me.user.name.split(/\s+/)[0] })}
       eyebrow={new Intl.DateTimeFormat(i18n.language, {
         weekday: 'long',
@@ -145,6 +156,27 @@ function Home() {
         </div>
       }
     >
+      {phone ? null : (
+        <TopBarSlot slot="actions">
+          <SegmentedControl
+            label={tPages('display.full_width.label')}
+            value={wide ? 'wide' : 'narrow'}
+            onValueChange={(value) => setWide(value === 'wide')}
+            options={[
+              {
+                value: 'narrow',
+                label: tPages('display.full_width.false'),
+                icon: <FoldHorizontal aria-hidden className="size-3.5" />,
+              },
+              {
+                value: 'wide',
+                label: tPages('display.full_width.true'),
+                icon: <UnfoldHorizontal aria-hidden className="size-3.5" />,
+              },
+            ]}
+          />
+        </TopBarSlot>
+      )}
       {shell?.firstCreateKind && (
         <TopBarSlot slot="actions">
           <Button
