@@ -27,7 +27,7 @@ export function useMentionGroups() {
 export function useSaveMentionGroup(workspaceId: string, groupId: string | null) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body: Schemas['MentionGroupIn']) =>
+    mutationFn: (body: Schemas['MentionGroupUpdate']) =>
       unwrap(
         groupId
           ? api.PUT('/api/v1/workspaces/{workspace_id}/mention-groups/{group_id}', {
@@ -39,7 +39,8 @@ export function useSaveMentionGroup(workspaceId: string, groupId: string | null)
               body,
             }),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: groupsKey(workspaceId) }),
+    // Refused too: the group may have changed meanwhile.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: groupsKey(workspaceId) }),
   })
 }
 

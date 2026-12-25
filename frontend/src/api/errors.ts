@@ -34,6 +34,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'mention_group.invalid_name': 'mentionGroupInvalidName',
   'database_row.merge_confidential': 'mergeConfidential',
   'mention_group.name_taken': 'mentionGroupNameTaken',
+  'mention_group.changed': 'mentionGroupChanged',
   'poll.not_editable': 'pollNotEditable',
   'poll.closed': 'pollClosed',
   'button.answered': 'buttonAnswered',
@@ -81,8 +82,8 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'invite.duplicate_project': 'inviteProjects',
   'member.already_member': 'inviteeAlreadyMember',
   'member.last_owner': 'lastOwner',
-  'workspace.personal': 'personalNoMembers',
   'member.projects_changed': 'memberProjectsChanged',
+  'workspace.personal': 'personalNoMembers',
   'workspace.slug_taken': 'slugTaken',
   'workspace.creation_restricted': 'workspaceCreationRestricted',
   'permission.level_above_clearance': 'levelAboveClearance',
@@ -190,6 +191,7 @@ type ErrorKey =
   | 'mentionGroupInvalidName'
   | 'mergeConfidential'
   | 'mentionGroupNameTaken'
+  | 'mentionGroupChanged'
   | 'pollNotEditable'
   | 'pollClosed'
   | 'buttonAnswered'
@@ -229,9 +231,9 @@ type ErrorKey =
   | 'browserOnly'
   | 'crossSite'
   | 'lastOwner'
+  | 'memberProjectsChanged'
   | 'levelRankTaken'
   | 'levelNameTaken'
-  | 'memberProjectsChanged'
   | 'alreadyProjectMember'
   | 'notWorkspaceMember'
   | 'projectTemplatePart'

@@ -108,6 +108,9 @@ export function GroupsLine() {
   )
 }
 
+/** A group as a save sends it, or says it was. */
+const membersOf = ({ name, member_ids }: MentionGroup) => ({ name, member_ids })
+
 function GroupDialog({ group, onClose }: { group: MentionGroup | null; onClose: () => void }) {
   const { t } = useTranslation('settings')
   const { t: tChat } = useTranslation('conversations')
@@ -133,7 +136,7 @@ function GroupDialog({ group, onClose }: { group: MentionGroup | null; onClose: 
     setTouched(true)
     if (problem || save.isPending) return
     save.mutate(
-      { name: word, member_ids: chosen },
+      { name: word, member_ids: chosen, before: group && membersOf(group) },
       {
         onSuccess: (saved) => {
           onClose()
@@ -145,7 +148,7 @@ function GroupDialog({ group, onClose }: { group: MentionGroup | null; onClose: 
                     label: t('page.undo'),
                     onClick: () =>
                       void save
-                        .mutateAsync({ name: group.name, member_ids: group.member_ids })
+                        .mutateAsync({ ...membersOf(group), before: membersOf(saved) })
                         .catch((error: unknown) =>
                           notify({ tone: 'error', title: errorMessage(error) }),
                         ),
