@@ -64,6 +64,7 @@ from syna.sharing.models import PublicLink, PublicLinkStatus, SuspendReason
 from syna.sites.models import PublicSite
 from syna.skills.models import Skill
 from syna.storage.models import Attachment
+from syna.synced_blocks.models import SyncedBlock, SyncedBlockRevision
 from syna.templates.models import PageTemplate
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import (
@@ -209,6 +210,13 @@ async def _level_plan(session, principal, source, source_access, destination, sc
         .where(Page.project_id == source.id)
     )
     required.update(await session.scalars(contributors.distinct()))
+    synced = (
+        select(SyncedBlockRevision.level_rank)
+        .join(SyncedBlock, SyncedBlock.id == SyncedBlockRevision.block_id)
+        .join(Page, Page.id == SyncedBlock.source_page_id)
+        .where(Page.project_id == source.id)
+    )
+    required.update(await session.scalars(synced.distinct()))
     # Writer identities keep the level of their edit across workspaces.
     for model in (Page, Whiteboard):
         written_at = func.coalesce(
@@ -708,6 +716,22 @@ async def move_content(session, source, target, ranks, container_id):
         update(PageContributor)
         .where(PageContributor.page_id.in_(page_ids))
         .values(level_rank=mapped_rank(PageContributor, ranks))
+    )
+    # Synced blocks belong to the workspace of their original page, and so do the levels
+    # their revisions were written at.
+    await session.execute(
+        update(SyncedBlockRevision)
+        .where(
+            SyncedBlockRevision.block_id.in_(
+                select(SyncedBlock.id).where(SyncedBlock.source_page_id.in_(page_ids))
+            )
+        )
+        .values(level_rank=mapped_rank(SyncedBlockRevision, ranks))
+    )
+    await session.execute(
+        update(SyncedBlock)
+        .where(SyncedBlock.source_page_id.in_(page_ids))
+        .values(workspace_id=workspace_id, updated_at=SyncedBlock.updated_at)
     )
     await session.execute(
         update(PurgedTarget)

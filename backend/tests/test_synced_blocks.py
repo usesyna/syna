@@ -19,7 +19,7 @@ from syna.pages.markdown import page_content_to_markdown
 from syna.pages.models import ContentDependency, Page, PageReference, ReferenceTarget
 from syna.pages.realtime import rooms
 from syna.sharing.limits import public_limiter
-from syna.synced_blocks.models import SyncedBlock
+from syna.synced_blocks.models import SyncedBlock, SyncedBlockRevision
 from syna.workspaces.models import Project
 
 from .conftest import Actor, Api, World
@@ -1008,3 +1008,39 @@ async def test_text_unsynced_from_another_page_never_becomes_a_synced_block(
         url, json={"title": "", "lines": ["Outro"], "replace_ids": ["outro"]}
     )
     assert made.status_code == 201, made.text
+
+
+async def test_a_project_moved_to_another_workspace_takes_its_synced_blocks(
+    world: World, enabled: None, db: AsyncSession
+) -> None:
+    owner = world.owner
+    added = await owner.client.post(
+        f"/workspaces/{world.acme}/levels",
+        json={"rank": 15, "name": "Team only", "color": "#135790"},
+    )
+    assert added.is_success, added.text
+    project = await owner.client.post(
+        f"/workspaces/{world.acme}/projects",
+        json={"name": "Field notes", "default_level_rank": 10},
+    )
+    assert project.is_success, project.text
+    project_id = project.json()["id"]
+    page = await create(owner, project_id, "Origin", level_rank=15)
+    block = await make(owner, page["id"])
+
+    move = f"/projects/{project_id}/merge-into"
+    body = {"target_workspace_id": world.other, "confirm_name": "Field notes"}
+    moved = await owner.client.post(move, json=body)
+    assert moved.is_success, moved.text
+
+    stored = await db.get_one(SyncedBlock, uuid.UUID(block["id"]))
+    assert stored.workspace_id == uuid.UUID(world.other)
+    # The other workspace has no level 15: what was written at it is read at the next one.
+    ranks = await db.scalars(
+        select(SyncedBlockRevision.level_rank).where(SyncedBlockRevision.block_id == stored.id)
+    )
+    assert list(ranks) == [20]
+    for workspace_id, found in ((world.other, [block["id"]]), (world.acme, [])):
+        listed = await owner.client.get(f"/workspaces/{workspace_id}/synced-blocks")
+        assert listed.is_success, listed.text
+        assert [item["id"] for item in listed.json()] == found, listed.text
