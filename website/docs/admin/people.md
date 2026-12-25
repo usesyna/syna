@@ -41,6 +41,7 @@ Through the API, create an invitation with `POST /api/v1/workspaces/{workspace_i
 | `role` | `owner`, `admin`, `editor` or `viewer`. |
 | `clearance_rank` | The rank of an existing level. The person reads up to it. |
 | `projects` | Optional list of `{project_id, role}`. The person joins these projects when accepting. A `role` of `admin`, `editor` or `viewer` replaces their workspace role inside that project. Leave it empty to keep the workspace role there. |
+| `all_projects` | `true` by default. `false` limits the person to `projects`: they do not reach the other projects open to the workspace, nor those created later. At least one project is needed then. |
 
 To invite several people with the same role, clearance and projects, use `POST /api/v1/workspaces/{workspace_id}/invites/bulk` with a list of 1 to 100 emails. Addresses that already belong to a member are skipped and listed in the answer.
 
@@ -71,13 +72,13 @@ These rules hold for invitations and for changes to existing members.
 - Only an owner grants the owner role, and only an owner can change, suspend or remove an owner.
 - Making someone an admin or owner, or raising their clearance, needs a browser session.
 - The clearance must be the rank of an existing level.
-- Changing a role or clearance is recorded in the audit log (`member.change_role`, `member.change_clearance`).
+- Changing a role or clearance is recorded in the audit log (`member.change_role`, `member.change_clearance`), and so is limiting someone to some projects (`member.change_projects`).
 
 A sensible default is the lowest clearance that lets the person do their job. Clearance gates everything the person can read, including answers and agent access, and a person with a high clearance who joins a project can read all of it up to that level.
 
 ## Change a role or clearance
 
-On **People**, open a member: **Role and clearance of** the person sets both, and changes apply at once. Through the API, `PATCH /api/v1/workspaces/{workspace_id}/members/{user_id}` takes any of `role`, `clearance_rank` and `status`. Access is computed on every request, so the change takes effect immediately.
+On **People**, open a member: **Role and clearance of** the person sets both, and changes apply at once. Through the API, `PATCH /api/v1/workspaces/{workspace_id}/members/{user_id}` takes any of `role`, `clearance_rank`, `status`, `all_projects` and `projects`, which replaces the projects the person is added to. Access is computed on every request, so the change takes effect immediately.
 
 An owner shows a clearance of 2147483647 in the member list. That number means unlimited.
 
