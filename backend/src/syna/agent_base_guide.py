@@ -111,8 +111,9 @@ skill: a person proposes it in the project's Skills and an admin of the project 
 - `create_automation`, `update_automation`, `run_automation` and `get_automation` (its \
 latest runs). A rule you write or change becomes yours and runs only within your token's \
 limits; it pauses when the token is revoked or expires. A rule that writes back to an \
-external system through a connection (as its action or a step of a database rule), and \
-living blocks on pages, are set up by people.
+external system through a connection (as its action or a step of a database rule) is set up \
+by people. A person adds a living block to a page; then `update_automation` changes what it \
+answers and its shape, and `run_automation` refreshes it.
 
 ## Rules
 

@@ -173,6 +173,36 @@ async def test_an_invalid_rule_and_a_living_block_are_refused(api: Api, world: W
     assert living.error["code"] == "automation_rule.living_block_page"
 
 
+async def test_an_agent_changes_the_shape_of_a_living_block_on_its_page(
+    api: Api, world: World
+) -> None:
+    page = await create(world.editor, world.general, "Weekly")
+    other = await create(world.editor, world.general, "Other")
+    block = await add_block(world.editor, page)
+    async with connect((await token(api, world.editor))["token"]) as client:
+        read = await ok(client, "get_automation", id=block["id"])
+        action = read.data["automation"]["action"]
+        changed = await ok(
+            client, "update_automation", id=block["id"], action={**action, "shape": "table"}
+        )
+        unknown = await call(
+            client, "update_automation", id=block["id"], action={**action, "shape": "iframe"}
+        )
+        moved = await call(
+            client, "update_automation", id=block["id"], action={**action, "page_id": other["id"]}
+        )
+    assert action["shape"] == "auto"
+    assert changed.data["automation"]["action"] == {**action, "shape": "table"}
+    assert '"shape":"table"' in changed.text
+    # What an agent changed runs within the limits of its token.
+    assert changed.data["automation"]["agent_limits"] is not None
+    assert unknown.error["code"] == "automation_rule.invalid"
+    assert "auto|list|headings|callouts|table|todos|columns|numbers" in unknown.error["message"]
+    assert moved.error["code"] == "automation_rule.living_block_page"
+    [listed] = (await world.editor.client.get(f"/pages/{page['id']}/living-blocks")).json()
+    assert listed["shape"] == "table"
+
+
 async def test_rules_writing_back_to_an_external_system_stay_with_a_person(
     api: Api, world: World
 ) -> None:

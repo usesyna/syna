@@ -17,7 +17,7 @@ only: external systems are never modified through MCP.
 """
 
 import uuid
-from typing import Any
+from typing import Any, get_args
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, ValidationError
@@ -28,6 +28,7 @@ from syna.automations.schemas import (
     AutomationRuleCreate,
     AutomationRuleOut,
     AutomationRuleUpdate,
+    BlockShape,
     Name,
 )
 from syna.databases import rows
@@ -66,7 +67,10 @@ SHAPES = (
     "Hours are in the workspace's time zone, daylight saving included. "
     "Example: {trigger: {type: schedule, every: weekly, weekday: monday, time: '08:00'}, "
     "action: {type: digest, target: page, page_id: ...}}. A living block is added to its "
-    "page by a person in Syna."
+    "page by a person in Syna; update_automation then changes its action, living_block "
+    "{page_id (the page it is on), instruction, project_ids, max_statements, shape: "
+    f"{'|'.join(get_args(BlockShape))}}}, where shape is how the answer is laid out "
+    "(auto: each refresh picks what serves the instruction), and run_automation refreshes it."
 )
 LIMITS = (
     "The rule then runs only within the limits of this token (its workspace, projects, level "
@@ -243,7 +247,7 @@ def _valid[M: BaseModel](model: type[M], values: dict[str, Any]) -> M:
             "automation_rule.invalid", f"The rule is not valid ({reasons}). " + SHAPES
         ) from None
     action = getattr(parsed, "action", None)
-    if action is not None and action.type == "living_block":
+    if model is AutomationRuleCreate and action.type == "living_block":
         raise ToolError(
             "automation_rule.living_block_page",
             "A living block is added to its page by a person in Syna; once it is there, "
