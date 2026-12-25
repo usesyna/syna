@@ -12,7 +12,7 @@ import {
 import type { TemplateProblem } from '@/features/calls/links'
 import { useWorkspaceDatabases } from '@/features/databases/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
-import { useSaveLine } from '../../lines/context'
+import { usePageState, useSaveLine } from '../../lines/context'
 import { Choices, Help, SaveField } from '../../lines/controls'
 import { Line } from '../../lines/Line'
 import { useLineName } from '../../lines/names'
@@ -94,6 +94,8 @@ export function CallRoomsLine({
   const change = useChangeSettings()
   const [refused, setRefused] = useState<TemplateProblem | null>(null)
   const [typed, setTyped] = useState<string | null>(null)
+  const { open } = usePageState()
+  if (typed !== null && open !== 'ws.callRooms') setTyped(null)
   if (!settings) return <Line id="ws.callRooms" />
   const saved = settings.call_link_template ?? ''
   const mode = settings.calls
