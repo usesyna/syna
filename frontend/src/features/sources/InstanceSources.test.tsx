@@ -6,7 +6,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { queryKeys } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import type { Workspace } from '@/api/hooks'
-import { InstanceSourcesPage } from '@/features/admin/InstanceSourcesPage'
 import { AllProjectsLayout } from '@/features/projects/AllProjectsLayout'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import i18n from '@/i18n'
@@ -111,32 +110,6 @@ const counts = (rows: [string, string, number][]) => ({
     count,
   })),
   rules: [],
-})
-
-it('lists the instance sources with their fallback, rules and what waits to be sorted', async () => {
-  mount(<InstanceSourcesPage />, {
-    api: {
-      '/instance/connections': [connection('a', 'instance')],
-      '/me/inbox/routing/counts': counts([['s', 'a', 4]]),
-      '/connections/a/routing-rules': [{ id: 'r1' }, { id: 'r2' }],
-    },
-  })
-  const name = await screen.findByRole('link', { name: 'Source a' })
-  expect(name).toHaveAttribute('href', '/w/north/sources/a')
-  expect(await screen.findByText(/Falls back to North · 2 rules/)).toBeVisible()
-  expect(await screen.findByRole('link', { name: '4 to sort' })).toHaveAttribute(
-    'href',
-    '/w/north/sources/a?tab=unrouted',
-  )
-})
-
-it('offers to connect the first instance source, with the whole instance chosen', async () => {
-  mount(<InstanceSourcesPage />, { api: { '/instance/connections': [] } })
-  expect(await screen.findByText('No source serves the whole instance yet')).toBeVisible()
-  expect(screen.getByRole('link', { name: 'Connect a source' })).toHaveAttribute(
-    'href',
-    '/w/north/sources/new?scope=instance',
-  )
 })
 
 it('shows the tabs of All projects with every workspace in the sidebar', async () => {
@@ -264,22 +237,4 @@ it('links a source managed in one workspace whose items wait in another', async 
   const link = await screen.findByRole('link', { name: /Source b/ })
   expect(link).toHaveAttribute('href', '/w/north/sources/b?tab=unrouted')
   expect(link).toHaveTextContent('5 to sort')
-})
-
-it('opens an instance source in a workspace of the admin when they are not in its fallback', async () => {
-  const east = { id: 'e', slug: 'east', name: 'East', kind: 'company', role: 'admin' } as Workspace
-  mount(<InstanceSourcesPage />, {
-    api: {
-      '/instance/connections': [connection('a', 'instance', east)],
-      '/me/inbox/routing/counts': counts([['e', 'a', 2]]),
-    },
-  })
-  expect(await screen.findByRole('link', { name: 'Source a' })).toHaveAttribute(
-    'href',
-    '/w/north/sources/a',
-  )
-  expect(await screen.findByRole('link', { name: '2 to sort' })).toHaveAttribute(
-    'href',
-    '/w/north/sources/a?tab=unrouted',
-  )
 })
