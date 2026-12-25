@@ -3,7 +3,7 @@
 # proxies the API. Build from the repository root: docker build -f docker/web.Dockerfile .
 
 # The bundle is the same on every platform: it is built on the builder's own.
-FROM --platform=$BUILDPLATFORM node:26.13.1-alpine AS build
+FROM --platform=$BUILDPLATFORM node:26.15.0-alpine AS build
 ARG PNPM_VERSION=12.18.0
 RUN npm install --global --no-audit --no-fund pnpm@${PNPM_VERSION}
 WORKDIR /frontend
@@ -15,7 +15,7 @@ COPY frontend ./
 RUN pnpm exec vite build \
     && mkdir -p /caddy/data/caddy /caddy/config/caddy
 
-FROM caddy:2.11.7-alpine
+FROM caddy:2.11.9-alpine
 # Caddy runs as an unprivileged user: its binary may bind ports 80 and 443, and it
 # writes certificates and state only under /data/caddy and /config/caddy.
 COPY --from=build --chown=10001:10001 /caddy/data/caddy /data/caddy

@@ -2,7 +2,7 @@
 # Image of the API, the worker and the migrations: same code, different command.
 # Build from the repository root: docker build -f docker/backend.Dockerfile .
 
-FROM ghcr.io/astral-sh/uv:0.12.1 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.16 AS uv
 
 FROM python:3.12.16-slim-trixie AS build
 COPY --from=uv /uv /usr/local/bin/uv
