@@ -118,7 +118,7 @@ async def test_request_task_cancellation_releases_search(
 
 @pytest.mark.parametrize("path", ["/search", "/search/suggest"])
 @pytest.mark.parametrize("disconnect", [False, True], ids=["complete", "disconnect"])
-async def test_http_search_eventually_releases_connection(
+async def test_a_search_whose_client_leaves_releases_its_connection(
     path: str,
     disconnect: bool,
     api: Api,
@@ -147,17 +147,19 @@ async def test_http_search_eventually_releases_connection(
                 await request
             print(f"{path} client disconnected {time.monotonic() - started:.3f}s into statement")
         ended, freed = await released
-        # Observed: the server does not cancel the statement when the socket closes, so the
-        # connection stays held for the full ~2 s sleep and is freed right after it. Stopping
-        # earlier would need a disconnect watcher on every search request; the hold is
-        # bounded by the statement itself, so no server change was made. The polls may see
-        # the two events in either order, so only a late release is bounded.
-        assert 2 <= ended - started < 3.5
-        assert freed - started >= 2
-        assert freed - ended < 1
-        if not disconnect:
+        if disconnect:
+            # The statement is cancelled, not left to run its two seconds.
+            assert ended - started < 1.5
+            assert freed - started < 1.5
+            monkeypatch.undo()
+        else:
+            assert 2 <= ended - started < 3.5
+            assert freed - started >= 2
+            assert freed - ended < 1
             assert (await request).status_code == 200
         print(
             f"{path} disconnect={disconnect}, statement {ended - started:.3f}s, "
             f"pool free {freed - started:.3f}s from statement start"
         )
+        # The pool hands out a working connection afterwards.
+        assert (await client.get(path, params={"q": "probe"})).status_code == 200

@@ -4,11 +4,13 @@ Results, facets and status counts are computed under the caller's access
 scope; nothing tells how much is hidden.
 """
 
+import asyncio
 import uuid
+from collections.abc import Coroutine
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +18,7 @@ from syna import events, permissions
 from syna import status as status_sections
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
+from syna.errors import ApiError
 from syna.memory import access
 from syna.memory.models import MemoryItem
 from syna.permissions import Role, WorkspaceAccess, require_workspace_role
@@ -39,8 +42,31 @@ WorkspaceMember = Annotated[WorkspaceAccess, Depends(require_workspace_role())]
 WorkspaceAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))]
 
 
+async def _unless_abandoned[T](request: Request, work: Coroutine[Any, Any, T]) -> T:
+    """What ``work`` returns, stopped when the client goes away first: the statement of a
+    search nobody waits for would otherwise run to its end, holding its connection."""
+
+    async def gone() -> None:
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
+    running, leaving = asyncio.create_task(work), asyncio.create_task(gone())
+    try:
+        await asyncio.wait((running, leaving), return_when=asyncio.FIRST_COMPLETED)
+        if not running.done():
+            # Nobody receives this: it only ends the request.
+            raise ApiError(499, "request.abandoned", "The client closed the request")
+        return running.result()
+    finally:
+        running.cancel()
+        leaving.cancel()
+        # Cancelling a query takes a round trip: the session closes after it.
+        await asyncio.wait((running, leaving))
+
+
 @router.get("/search")
 async def search_memory(
+    request: Request,
     params: Annotated[AllWorkspacesSearchParams, Query()],
     principal: PrincipalDep,
     session: SessionDep,
@@ -50,43 +76,53 @@ async def search_memory(
     `mode` is `text` when no embedding model could be used: results then match
     words only. Results depend on the caller's access.
     """
-    results = await service.search(
-        session,
-        principal,
-        params.q,
-        workspace_ids=params.workspace_id,
-        project_ids=params.project_id,
-        filters=params.filters(),
-        limit=params.limit,
-        cursor=params.cursor,
-        contradictions=True,
+    results = await _unless_abandoned(
+        request,
+        service.search(
+            session,
+            principal,
+            params.q,
+            workspace_ids=params.workspace_id,
+            project_ids=params.project_id,
+            filters=params.filters(),
+            limit=params.limit,
+            cursor=params.cursor,
+            contradictions=True,
+        ),
     )
     return SearchPage.of(results)
 
 
 @router.get("/search/suggest")
 async def suggest_memory(
-    params: Annotated[SuggestParams, Query()], principal: PrincipalDep, session: SessionDep
+    request: Request,
+    params: Annotated[SuggestParams, Query()],
+    principal: PrincipalDep,
+    session: SessionDep,
 ) -> Suggestions:
     """Items whose title matches what is being typed, for pickers and the command palette.
 
     Fast and without a model: every typed word is matched as the beginning of a
     title word. Results depend on the caller's access.
     """
-    suggestions = await service.suggest(
-        session,
-        principal,
-        params.q,
-        workspace_ids=params.workspace_id,
-        project_ids=params.project_id,
-        kinds=params.kind,
-        limit=params.limit,
+    suggestions = await _unless_abandoned(
+        request,
+        service.suggest(
+            session,
+            principal,
+            params.q,
+            workspace_ids=params.workspace_id,
+            project_ids=params.project_id,
+            kinds=params.kind,
+            limit=params.limit,
+        ),
     )
     return Suggestions(items=[SuggestionOut.of(suggestion) for suggestion in suggestions])
 
 
 @router.get("/workspaces/{workspace_id}/search")
 async def search_workspace(
+    request: Request,
     workspace_id: uuid.UUID,
     _: WorkspaceMember,
     params: Annotated[SearchParams, Query()],
@@ -94,16 +130,19 @@ async def search_workspace(
     session: SessionDep,
 ) -> SearchPage:
     """Search one workspace. Results depend on the caller's access."""
-    results = await service.search(
-        session,
-        principal,
-        params.q,
-        workspace_ids=[workspace_id],
-        project_ids=params.project_id,
-        filters=params.filters(),
-        limit=params.limit,
-        cursor=params.cursor,
-        contradictions=True,
+    results = await _unless_abandoned(
+        request,
+        service.search(
+            session,
+            principal,
+            params.q,
+            workspace_ids=[workspace_id],
+            project_ids=params.project_id,
+            filters=params.filters(),
+            limit=params.limit,
+            cursor=params.cursor,
+            contradictions=True,
+        ),
     )
     return SearchPage.of(results)
 
