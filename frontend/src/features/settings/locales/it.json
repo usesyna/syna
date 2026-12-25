@@ -2360,7 +2360,7 @@
     "lostPhone": {
       "button": "Ha perso il telefono",
       "title": "{{name}} ha perso il telefono?",
-      "body": "Togliamo il codice dal suo account: potrà entrare con la password e attivarne uno nuovo. Prima di farlo, accertati che sia davvero la persona giusta.",
+      "body": "Togliamo il codice dal suo account e chiudiamo tutte le sue sessioni: la persona potrà entrare con la password e attivarne uno nuovo. Prima di farlo, accertati che sia davvero la persona giusta.",
       "confirm": "Togli il codice",
       "done": "Ora {{name}} entra con la password."
     },
