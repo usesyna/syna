@@ -182,11 +182,13 @@ export function AuditLog({ scope, actions, people, context }: AuditLogProps) {
                 {t(`log.families.${item.id}`)}
               </option>
             ))}
-            {exact ? (
-              <option value={exact}>
-                {t(`actions.${actionKey(exact)}` as 'actions.job_retry')}
-              </option>
-            ) : null}
+            <optgroup label={t('log.single')}>
+              {actions.map((action) => (
+                <option key={action} value={action}>
+                  {t(`actions.${actionKey(action)}` as 'actions.job_retry')}
+                </option>
+              ))}
+            </optgroup>
           </Select>
         </FormField>
         <FormField label={t('log.person')}>

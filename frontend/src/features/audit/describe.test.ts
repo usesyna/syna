@@ -115,7 +115,9 @@ describe('describeEvent', () => {
   it('says whether somebody gets every project or only some', () => {
     const said = (from: string, to: string, language = 'en') =>
       sentence(event('member.change_projects', { email: 'bob@x.com', from, to }), language)
-    expect(said('some', 'all')).toBe('Ada Lovelace opened all projects to bob@x.com')
+    expect(said('some', 'all')).toBe(
+      'Ada Lovelace gave bob@x.com every project open to the workspace',
+    )
     expect(said('all', 'some')).toBe('Ada Lovelace limited bob@x.com to some projects')
     expect(said('some', 'some')).toBe('Ada Lovelace changed the projects of bob@x.com')
     expect(said('all', 'some', 'it')).toBe('Ada Lovelace ha limitato bob@x.com ad alcuni progetti')
