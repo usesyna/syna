@@ -12361,6 +12361,11 @@ export interface components {
       /** Account Active */
       account_active: boolean
       /**
+       * All Projects
+       * @description False when the member reaches only the projects they were added to.
+       */
+      all_projects: boolean
+      /**
        * Clearance Rank
        * @description 2147483647 for owners, whose clearance is unlimited.
        */
@@ -25355,6 +25360,11 @@ export interface components {
     }
     /** ProjectMemberOut */
     ProjectMemberOut: {
+      /**
+       * All Projects
+       * @description False when they reach this project only because they were added to it.
+       */
+      all_projects: boolean
       /** Email */
       email: string
       /** Name */

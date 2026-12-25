@@ -14,7 +14,7 @@ from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 
 from fastapi import status
-from sqlalchemy import ColumnElement, Select, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
@@ -801,6 +801,7 @@ async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> Acc
                 clearance_rank=_effective_clearance(member),
                 status=member.status,
                 account_active=user.is_active,
+                all_projects=member.all_projects,
                 projects=grants.get(user.id, []),
             )
             for member, user in members
@@ -1184,16 +1185,39 @@ async def list_project_members(
     session: AsyncSession, project_id: uuid.UUID
 ) -> list[ProjectMemberOut]:
     rows = await session.execute(
-        select(ProjectMember, User)
+        select(ProjectMember, User, WorkspaceMember.all_projects)
         .join(User, User.id == ProjectMember.user_id)
+        .join(
+            WorkspaceMember,
+            and_(
+                WorkspaceMember.workspace_id == ProjectMember.workspace_id,
+                WorkspaceMember.user_id == ProjectMember.user_id,
+            ),
+        )
         .where(ProjectMember.project_id == project_id)
         .order_by(User.name, User.id)
     )
-    return [_project_member_out(member, user) for member, user in rows]
+    return [_project_member_out(member, user, everywhere) for member, user, everywhere in rows]
 
 
-def _project_member_out(member: ProjectMember, user: User) -> ProjectMemberOut:
-    return ProjectMemberOut(user_id=user.id, email=user.email, name=user.name, role=member.role)
+def _project_member_out(member: ProjectMember, user: User, all_projects: bool) -> ProjectMemberOut:
+    return ProjectMemberOut(
+        user_id=user.id,
+        email=user.email,
+        name=user.name,
+        role=member.role,
+        all_projects=all_projects,
+    )
+
+
+async def _all_projects(session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    return bool(
+        await session.scalar(
+            select(WorkspaceMember.all_projects).where(
+                WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == user_id
+            )
+        )
+    )
 
 
 async def _lock_membership(session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID) -> None:
@@ -1278,7 +1302,8 @@ async def add_project_member(
     with raise_on_unique({"uq_project_members_project_id_user_id": _project_member_exists}):
         await session.flush()
     await _record_project_member(session, "project_member.add", actor, user, role=role)
-    return _project_member_out(member, user)
+    everywhere = await _all_projects(session, actor.workspace_id, user_id)
+    return _project_member_out(member, user, everywhere)
 
 
 async def update_project_member(
@@ -1308,7 +1333,8 @@ async def update_project_member(
         await _record_project_member(
             session, "project_member.change_role", actor, user, **{"from": previous, "to": role}
         )
-    return _project_member_out(member, user)
+    everywhere = await _all_projects(session, actor.workspace_id, user_id)
+    return _project_member_out(member, user, everywhere)
 
 
 async def remove_project_member(

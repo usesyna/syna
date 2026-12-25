@@ -2,7 +2,8 @@
 
 Each entry is a note of the person (a source item of type ``note`` with the source type
 :data:`SOURCE_TYPE`) in the default project of a workspace, restricted to an audience of
-one: only they read it, whatever anyone else's role (``permissions.audience_visible``), so
+one (someone who does not reach that project keeps theirs in one they reach, see
+:func:`home`): only they read it, whatever anyone else's role (``permissions.audience_visible``), so
 it never reaches anyone else's search, answers, exports or agent tools. Like the rest of
 what is restricted to them (their direct conversations), it is read by their own tokens
 only when those reach their audiences; managing it needs their browser session. It takes
@@ -23,7 +24,7 @@ from fastapi import status
 from sqlalchemy import Select, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
+from syna import events, permissions
 from syna.audiences import service as audiences
 from syna.audiences.models import AudienceMember
 from syna.auth.principal import Principal
@@ -109,20 +110,16 @@ async def _entry(session: AsyncSession, principal: Principal, item_id: uuid.UUID
 
 
 async def home(session: AsyncSession, principal: Principal, workspace_id: uuid.UUID) -> Project:
-    """The default project of the workspace, where the person's entries are kept."""
+    """Where the person's entries are kept: the default project of the workspace, or for
+    someone who does not reach it the first project they do."""
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
     project = await session.scalar(
-        select(Project).where(
-            Project.workspace_id == workspace_id,
-            Project.is_default.is_(True),
-            Project.trashed_at.is_(None),
-        )
+        select(Project)
+        .join(scope, scope.c.project_id == Project.id)
+        .order_by(Project.is_default.desc(), Project.created_at, Project.id)
+        .limit(1)
     )
-    access = (
-        None
-        if project is None
-        else await permissions.get_project_access(session, principal, project.id)
-    )
-    if project is None or access is None:
+    if project is None:
         raise ApiError(
             status.HTTP_409_CONFLICT,
             "memory.personal_unavailable",
@@ -220,3 +217,54 @@ async def delete(session: AsyncSession, principal: Principal, item_id: uuid.UUID
     await service.purge_item(session, item.id, reason="manual")
     if audience_id is not None:
         await audiences.delete_audience(session, audience_id)
+
+
+async def _follow(session: AsyncSession, event: events.Event) -> None:
+    """Move the entries left in a project their person no longer reaches to one they do, so
+    that what they asked Syna to remember is not lost when their projects change."""
+    if event.workspace_id is None:
+        return
+    reached = permissions.workspace_access_overview(event.workspace_id).cte("reached")
+    there = (
+        select(reached.c.user_id)
+        .where(
+            reached.c.user_id == MemoryItem.created_by_user_id,
+            reached.c.project_id == MemoryItem.project_id,
+        )
+        .exists()
+    )
+    target = (
+        select(Project.id)
+        .join(reached, reached.c.project_id == Project.id)
+        .where(reached.c.user_id == MemoryItem.created_by_user_id)
+        .order_by(Project.is_default.desc(), Project.created_at, Project.id)
+        .limit(1)
+        .correlate(MemoryItem)
+        .scalar_subquery()
+    )
+    moves: dict[tuple[uuid.UUID, uuid.UUID], dict[uuid.UUID, int]] = {}
+    for item_id, source, destination, rank in await session.execute(
+        select(MemoryItem.id, MemoryItem.project_id, target, MemoryItem.level_rank).where(
+            MemoryItem.workspace_id == event.workspace_id,
+            MemoryItem.kind == MemoryKind.SOURCE,
+            MemoryItem.source_type == SOURCE_TYPE,
+            MemoryItem.audience_id.is_not(None),
+            ~there,
+        )
+    ):
+        if destination is not None:
+            moves.setdefault((source, destination), {})[item_id] = rank
+    for (source, destination), levels in moves.items():
+        moved = await service.move_project_items(session, source, destination, item_levels=levels)
+        await service.publish_project_move(session, moved, source)
+
+
+events.subscribe(
+    _follow,
+    actions=[
+        "member.change_projects",
+        "member.change_role",
+        "project_member.add",
+        "project_member.remove",
+    ],
+)

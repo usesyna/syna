@@ -10,6 +10,7 @@ from syna.workspaces.models import Project
 from .conftest import Actor, Api, World
 from .messaging import create_channel, post
 from .test_pages import create as create_page
+from .test_personal_memory import remember, remembered
 
 
 async def new_project(world: World, name: str) -> str:
@@ -132,3 +133,31 @@ async def test_only_admins_change_who_is_limited(world: World, who: str) -> None
         f"/workspaces/{world.acme}/members/{actor.id}", json={"all_projects": True}
     )
     assert response.status_code == 403
+
+
+async def test_what_a_person_asked_to_remember_follows_their_projects(world: World) -> None:
+    alpha, beta = await new_project(world, "Alpha"), await new_project(world, "Beta")
+    first = await remember(world.editor, world.acme, "Short answers please")
+    other = await remember(world.viewer, world.acme, "I read on the train")
+    await limit(world, world.editor, alpha)
+    assert [item["id"] for item in await remembered(world.editor)] == [first["id"]]
+    second = await remember(world.editor, world.acme, "I work on Alpha")
+    both = {first["id"], second["id"]}
+    await limit(world, world.editor, beta)
+    assert {item["id"] for item in await remembered(world.editor)} == both
+    # They stay theirs alone wherever they are kept.
+    assert [item["id"] for item in await remembered(world.viewer)] == [other["id"]]
+    assert await remembered(world.owner) == []
+
+
+async def test_who_is_limited_shows_in_the_access_overview_and_in_the_project(
+    world: World,
+) -> None:
+    alpha = await new_project(world, "Alpha")
+    await limit(world, world.editor, alpha)
+    overview = (await world.owner.client.get(f"/workspaces/{world.acme}/access")).json()
+    limited = {member["user_id"]: member["all_projects"] for member in overview["members"]}
+    assert limited[str(world.editor.id)] is False
+    assert limited[str(world.viewer.id)] is True
+    [member] = (await world.owner.client.get(f"/projects/{alpha}/members")).json()
+    assert (member["user_id"], member["all_projects"]) == (str(world.editor.id), False)

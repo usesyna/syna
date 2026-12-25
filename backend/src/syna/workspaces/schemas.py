@@ -415,6 +415,9 @@ class ProjectMemberOut(BaseModel):
     email: str
     name: str
     role: Role | None = Field(description="Null when the member keeps their workspace role.")
+    all_projects: bool = Field(
+        description="False when they reach this project only because they were added to it."
+    )
 
 
 class ProjectMemberAdd(BaseModel):
@@ -458,6 +461,9 @@ class AccessMember(BaseModel):
     clearance_rank: ClearanceRank
     status: MembershipStatus
     account_active: bool
+    all_projects: bool = Field(
+        description="False when the member reaches only the projects they were added to."
+    )
     projects: list[AccessGrant] = Field(
         description="Projects the member reaches, up to their clearance. Empty without access."
     )

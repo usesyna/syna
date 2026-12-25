@@ -45,6 +45,11 @@
             "title": "Account Active",
             "type": "boolean"
           },
+          "all_projects": {
+            "description": "False when the member reaches only the projects they were added to.",
+            "title": "All Projects",
+            "type": "boolean"
+          },
           "clearance_rank": {
             "description": "2147483647 for owners, whose clearance is unlimited.",
             "title": "Clearance Rank",
@@ -86,6 +91,7 @@
           "clearance_rank",
           "status",
           "account_active",
+          "all_projects",
           "projects"
         ],
         "title": "AccessMember",
@@ -31807,6 +31813,11 @@
       },
       "ProjectMemberOut": {
         "properties": {
+          "all_projects": {
+            "description": "False when they reach this project only because they were added to it.",
+            "title": "All Projects",
+            "type": "boolean"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -31836,7 +31847,8 @@
           "user_id",
           "email",
           "name",
-          "role"
+          "role",
+          "all_projects"
         ],
         "title": "ProjectMemberOut",
         "type": "object"
