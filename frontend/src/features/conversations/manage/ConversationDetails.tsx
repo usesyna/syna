@@ -118,7 +118,12 @@ export function ConversationDetails({
               <Members conversation={conversation} people={people} />
             </TabsContent>
             <TabsContent value="files">
-              <ConversationFiles conversation={conversation} people={people} onClose={onClose} />
+              <ConversationFiles
+                anchor={conversation.id}
+                sourceIds={[conversation.id]}
+                people={people}
+                onClose={onClose}
+              />
             </TabsContent>
             {channel && manage ? (
               <TabsContent value="access">

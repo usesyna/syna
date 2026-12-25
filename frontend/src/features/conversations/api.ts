@@ -678,22 +678,39 @@ export function usePins(conversationId: string, enabled: boolean) {
 
 const FILES_AT_ONCE = 50
 
-/** The files posted in a conversation, newest first. */
-export function useConversationFiles(conversationId: string) {
+/** The files posted in a conversation, newest first, from every workspace a direct one spans. */
+export function useConversationFiles(conversationIds: string[]) {
   return useInfiniteQuery({
-    queryKey: conversationKeys.files(conversationId),
-    initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) =>
-      unwrap(
-        api.GET('/api/v1/conversations/{conversation_id}/files', {
-          params: {
-            path: { conversation_id: conversationId },
-            query: { limit: FILES_AT_ONCE, offset: pageParam },
-          },
-          signal,
+    queryKey: conversationKeys.files(conversationIds.join(',')),
+    // Where each source goes on; a source read to its end is left out.
+    initialPageParam: Object.fromEntries(conversationIds.map((id) => [id, 0])),
+    queryFn: async ({ pageParam, signal }) => {
+      const pages = await Promise.all(
+        Object.entries(pageParam).map(async ([id, offset]) => {
+          const page = await unwrap(
+            api.GET('/api/v1/conversations/{conversation_id}/files', {
+              params: {
+                path: { conversation_id: id },
+                query: { limit: FILES_AT_ONCE, offset },
+              },
+              signal,
+            }),
+          )
+          return { id, offset, page }
         }),
-      ),
-    getNextPageParam: (last, pages) => (last.has_more ? pages.length * FILES_AT_ONCE : undefined),
+      )
+      return {
+        items: pages.flatMap(({ id, page }) =>
+          page.items.map((item) => ({ ...item, conversation_id: id })),
+        ),
+        next: Object.fromEntries(
+          pages
+            .filter(({ page }) => page.has_more)
+            .map(({ id, offset }) => [id, offset + FILES_AT_ONCE]),
+        ),
+      }
+    },
+    getNextPageParam: (last) => (Object.keys(last.next).length ? last.next : undefined),
     refetchOnMount: 'always',
   })
 }

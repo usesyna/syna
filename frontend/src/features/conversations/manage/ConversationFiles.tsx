@@ -11,25 +11,31 @@ import { kindOfName } from '@/features/files/limits'
 import { formatBytes } from '@/lib/format'
 import { paths } from '@/lib/paths'
 import { attachmentUrl, useConversationFiles } from '../api'
-import type { Attachment, Conversation } from '../api'
+import type { Attachment } from '../api'
 import { isInlineImage, Lightbox } from '../message/Attachments'
 import type { PeopleDirectory } from '../people'
 import { formatMoment } from '../time'
 
 /** Everything posted in the conversation, pictures first, with the way back to its message. */
 export function ConversationFiles({
-  conversation,
+  anchor,
+  sourceIds,
+  split,
   people,
   onClose,
 }: {
-  conversation: Conversation
+  /** The conversation the page is open at. */
+  anchor: string
+  /** Every conversation it shows: a direct one has one in each workspace in common. */
+  sourceIds: string[]
+  split?: boolean
   people: PeopleDirectory
   onClose: () => void
 }) {
   const { t, i18n } = useTranslation('conversations')
   const navigate = useNavigate()
-  const [picture, setPicture] = useState<Attachment | null>(null)
-  const files = useConversationFiles(conversation.id)
+  const [picture, setPicture] = useState<{ file: Attachment; from: string } | null>(null)
+  const files = useConversationFiles(sourceIds)
   if (files.isPending)
     return (
       <div aria-hidden className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3">
@@ -39,7 +45,9 @@ export function ConversationFiles({
       </div>
     )
   if (files.isError) return <LoadError error={files.error} onRetry={() => void files.refetch()} />
-  const items = files.data.pages.flatMap((page) => page.items)
+  const items = files.data.pages
+    .flatMap((page) => page.items)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
   if (!items.length)
     return <EmptyState titleAs="h2" title={t('files.none')} description={t('files.noneHelp')} />
   type Item = (typeof items)[number]
@@ -48,7 +56,8 @@ export function ConversationFiles({
   const from = (item: Item) => (item.author_id && people.name(item.author_id)) || ''
   const when = (item: Item) => formatMoment(item.created_at, i18n.language, t)
   const message = (item: Item) =>
-    paths.messageThread(conversation.id, {
+    paths.messageThread(anchor, {
+      split,
       reply: item.thread_root_id ?? undefined,
       message: item.message_id,
     })
@@ -65,11 +74,11 @@ export function ConversationFiles({
                 <button
                   type="button"
                   aria-label={t('attachments.openImage', { name: item.file.file_name })}
-                  onClick={() => setPicture(item.file)}
+                  onClick={() => setPicture({ file: item.file, from: item.conversation_id })}
                   className="block aspect-[4/3] w-full cursor-zoom-in overflow-hidden rounded-md border border-border bg-muted focus-visible:shadow-focus focus-visible:outline-none"
                 >
                   <img
-                    src={attachmentUrl(conversation.id, item.file.id)}
+                    src={attachmentUrl(item.conversation_id, item.file.id)}
                     alt=""
                     loading="lazy"
                     className="size-full object-cover"
@@ -104,7 +113,7 @@ export function ConversationFiles({
                 </span>
                 <span className="min-w-0 flex-1 leading-snug">
                   <a
-                    href={attachmentUrl(conversation.id, item.file.id)}
+                    href={attachmentUrl(item.conversation_id, item.file.id)}
                     target="_blank"
                     rel="noreferrer"
                     className="block truncate text-sm font-medium text-fg hover:underline"
@@ -134,7 +143,7 @@ export function ConversationFiles({
                   icon={<Download aria-hidden />}
                   onClick={() => {
                     const link = document.createElement('a')
-                    link.href = attachmentUrl(conversation.id, item.file.id)
+                    link.href = attachmentUrl(item.conversation_id, item.file.id)
                     link.download = item.file.file_name
                     link.click()
                   }}
@@ -155,7 +164,11 @@ export function ConversationFiles({
           {t('files.more')}
         </Button>
       ) : null}
-      <Lightbox conversationId={conversation.id} image={picture} onClose={() => setPicture(null)} />
+      <Lightbox
+        conversationId={picture?.from ?? anchor}
+        image={picture?.file ?? null}
+        onClose={() => setPicture(null)}
+      />
     </div>
   )
 }
