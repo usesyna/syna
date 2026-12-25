@@ -289,6 +289,28 @@ def _insert(doc: Doc, rule_id: uuid.UUID, after: str | None, at_start: bool) -> 
         document.append_nodes(element, node["content"])
 
 
+def _in_column(node: XmlElement | XmlFragment | None) -> bool:
+    while node is not None and node.parent is not None:
+        if isinstance(node, XmlElement) and node.tag == document.COLUMN:
+            return True
+        node = node.parent
+    return False
+
+
+def _without_columns(nodes: list[Json]) -> list[Json]:
+    """``nodes`` with the blocks of their columns one after the other, in reading order.
+
+    Columns are layout only, and a column of a page holds no columns of its own.
+    """
+    flat: list[Json] = []
+    for node in nodes:
+        if node["type"] == document.COLUMN_LIST:
+            flat += [block for column in node["content"] for block in column.get("content", [])]
+        else:
+            flat.append(node)
+    return flat
+
+
 def _replace(
     doc: Doc,
     block: XmlElement,
@@ -308,7 +330,7 @@ def _replace(
         block.attributes["state"] = status
         block.attributes["contentHash"] = digest
         del group.children[:]
-        document.append_nodes(group, blocks)
+        document.append_nodes(group, _without_columns(blocks) if _in_column(block) else blocks)
 
 
 def _detach(doc: Doc, rule_id: uuid.UUID) -> bool:
@@ -318,6 +340,9 @@ def _detach(doc: Doc, rule_id: uuid.UUID) -> bool:
     parent, index, container, _ = found
     group = next((child for _, child in _children(container) if child.tag == GROUP), None)
     nodes = [document.node_json(child) for _, child in _children(group)] if group else []
+    if _in_column(container):
+        # It may have been moved into the column since it was written.
+        nodes = _without_columns(nodes)
     with doc.transaction():
         for offset, node in enumerate(nodes):
             element = parent.children.insert(index + offset, XmlElement(node["type"]))
