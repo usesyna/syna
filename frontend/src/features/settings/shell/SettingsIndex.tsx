@@ -360,29 +360,42 @@ function SpaceSwitcher({ workspace }: { workspace: Workspace }) {
 }
 
 /** The index as a page of its own, on a phone: each entry says how things are now. */
-export function SettingsHome({ appWorkspace }: { appWorkspace: Workspace }) {
+export function SettingsHome({
+  appWorkspace,
+  workspace,
+  results,
+}: {
+  appWorkspace: Workspace
+  /** The one on screen. */
+  workspace: Workspace
+  /** What the search found, in place of the index. */
+  results?: ReactNode
+}) {
   const { t } = useTranslation('settings')
-  const workspaces = useWorkspaces()
-  const { search } = useLocation()
-  const asked = new URLSearchParams(search).get('w')
-  const workspace = workspaces.find((item) => item.slug === asked) ?? appWorkspace
   const back = useBack(appWorkspace)
   return (
-    <div className="mx-auto w-full max-w-200 px-4 pt-3 pb-16">
-      <Link
-        to={back.to}
-        className="mb-3 inline-flex h-8 max-w-full items-center gap-1 rounded-sm pr-2 text-sm font-medium text-fg-muted hover:text-fg"
-      >
-        <ChevronLeft aria-hidden className="shrink-0" />
-        <span className="truncate">{t('shell.back', { name: back.name })}</span>
-      </Link>
-      <h1 className="font-display text-3xl leading-tight font-bold tracking-display">
-        {t('shell.title')}
-      </h1>
-      <SettingsSearchField className="mt-4" />
-      <nav aria-label={t('shell.index')}>
-        <IndexGroups workspace={workspace} phone />
-      </nav>
+    <div className={results ? undefined : 'mx-auto w-full max-w-200 px-4 pt-3 pb-16'}>
+      {results ? null : (
+        <>
+          <Link
+            to={back.to}
+            className="mb-3 inline-flex h-8 max-w-full items-center gap-1 rounded-sm pr-2 text-sm font-medium text-fg-muted hover:text-fg"
+          >
+            <ChevronLeft aria-hidden className="shrink-0" />
+            <span className="truncate">{t('shell.back', { name: back.name })}</span>
+          </Link>
+          <h1 className="font-display text-3xl leading-tight font-bold tracking-display">
+            {t('shell.title')}
+          </h1>
+        </>
+      )}
+      {/* The same field before and while searching: the cursor stays in it. */}
+      <SettingsSearchField className={results ? 'px-5 pt-6 sm:px-10' : 'mt-4'} />
+      {results ?? (
+        <nav aria-label={t('shell.index')}>
+          <IndexGroups workspace={workspace} phone />
+        </nav>
+      )}
     </div>
   )
 }

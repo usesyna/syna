@@ -1,5 +1,5 @@
 import { ChevronLeft, Lock } from 'lucide-react'
-import { Suspense, useContext, useEffect } from 'react'
+import { Suspense, useContext, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { useMe, useProjects, useWorkspaces } from '@/api/hooks'
@@ -113,12 +113,24 @@ export function SettingsShell() {
   const place = settingsPlace(pathname)
   const slug = placeWorkspace(place)
   const target = slug ? workspaces.find((workspace) => workspace.slug === slug) : undefined
-  const workspace = target ?? outer.workspace
+  const index = place?.scope === 'root' || place?.scope === 'spaces'
+  // On a phone the index says in the address which workspace it shows.
+  const shown = index ? new URLSearchParams(query).get('w') : null
+  const workspace = target ?? workspaces.find((item) => item.slug === shown) ?? outer.workspace
   const projectSlug = place?.scope === 'page' ? place.project : undefined
   const projects = useProjects(
     projectSlug && target && target.role !== 'guest' ? target.id : undefined,
   )
-  const project = projects.data?.find((item) => item.slug === projectSlug)
+  const found = projects.data?.find((item) => item.slug === projectSlug)
+  // A change of who opens it reads the list again from nothing: the page stays meanwhile.
+  const [last, setLast] = useState<{ project: Project; workspaceId: string } | null>(null)
+  if (found && target && found !== last?.project)
+    setLast({ project: found, workspaceId: target.id })
+  const project =
+    found ??
+    (projects.isPending && last?.workspaceId === target?.id && last?.project.slug === projectSlug
+      ? last?.project
+      : undefined)
   const back = returnAddress() ?? `/w/${outer.workspace.slug}`
   const search = useSettingsSearch(workspace, project)
 
@@ -142,7 +154,13 @@ export function SettingsShell() {
   if (moved) return <Navigate to={withQuery(moved, query)} replace />
   if (slug && !target) return <WorkspaceUnavailable slug={slug} />
 
-  const index = place?.scope === 'root' || place?.scope === 'spaces'
+  const results = search.query ? (
+    <SearchResults
+      search={search}
+      workspace={workspace}
+      field={phone ? index ? null : <SettingsSearchField className="mb-5" /> : <LooseField />}
+    />
+  ) : null
   return (
     <WorkspaceScope workspace={workspace} keepTitle>
       <ProjectScopeContext.Provider value={project ?? null}>
@@ -157,25 +175,19 @@ export function SettingsShell() {
             </Link>
           </div>
         ) : null}
-        {search.query ? (
-          <SearchResults
-            search={search}
-            workspace={workspace}
-            field={phone ? <SettingsSearchField className="mb-5" /> : <LooseField />}
-          />
+        {index && phone ? (
+          <SettingsHome appWorkspace={outer.workspace} workspace={workspace} results={results} />
+        ) : results ? (
+          results
         ) : index ? (
-          phone ? (
-            <SettingsHome appWorkspace={outer.workspace} />
-          ) : (
-            <Navigate to={lastSettingsPage() ?? settingsPaths.you('profile')} replace />
-          )
+          <Navigate to={lastSettingsPage() ?? settingsPaths.you('profile')} replace />
         ) : place?.scope === 'trash' ? (
           <TenancyTrashPage />
         ) : place?.scope === 'page' && !place.project ? (
           <PlacePage page={place.page} workspace={workspace} />
         ) : place?.scope === 'page' && projects.isError ? (
           <LoadError error={projects.error} onRetry={() => void projects.refetch()} />
-        ) : place?.scope === 'page' && projects.isPending && projects.isEnabled ? (
+        ) : place?.scope === 'page' && projects.isPending && projects.isEnabled && !project ? (
           <ListLoading rows={6} />
         ) : place?.scope === 'page' && project ? (
           <PlacePage key={project.id} page={place.page} workspace={workspace} />
