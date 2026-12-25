@@ -24,6 +24,7 @@ import {
   callCreateToken,
   callRemoveFromConversation,
   useBotConversations,
+  useBotTokens,
   useCreateBot,
   useUpdateBot,
 } from '@/features/bots/api'
@@ -53,6 +54,8 @@ export function BotDialog({ bot: opened, onClose }: { bot: Bot | null; onClose: 
   const [name, setName] = useState(bot?.name ?? '')
   const [avatar, setAvatar] = useState(bot ? bot.avatar : '🤖')
   const [purpose, setPurpose] = useState(bot?.description ?? '')
+  // What the server had when it was read: only what the person changed is sent.
+  const [start, setStart] = useState(bot)
   const [picked, setPicked] = useState<Record<string, boolean>>({})
   const [touched, setTouched] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -60,6 +63,7 @@ export function BotDialog({ bot: opened, onClose }: { bot: Bot | null; onClose: 
   const create = useCreateBot(workspace.id)
   const update = useUpdateBot(workspace.id, bot?.id ?? '')
   const inside = useBotConversations(bot?.id ?? '', bot !== null)
+  const keys = useBotTokens(bot?.id ?? '', made !== null)
   const joined = new Set(inside.data?.map((conversation) => conversation.id))
 
   async function save(event: FormEvent) {
@@ -74,20 +78,25 @@ export function BotDialog({ bot: opened, onClose }: { bot: Bot | null; onClose: 
       if (!saved) {
         saved = await create.mutateAsync(who)
         setMade(saved)
-      } else if (
-        who.name !== saved.name ||
-        who.avatar !== saved.avatar ||
-        who.description !== saved.description
-      ) {
-        await update.mutateAsync(who)
+        setStart(saved)
+      } else {
+        const changed = Object.fromEntries(
+          Object.entries(who).filter(
+            ([field, value]) => start?.[field as keyof typeof who] !== value,
+          ),
+        )
+        if (Object.keys(changed).length) setStart(await update.mutateAsync(changed))
       }
       for (const [id, wanted] of Object.entries(picked)) {
-        if (wanted === joined.has(id)) continue
-        await (wanted
-          ? callAddToConversation(saved.id, id)
-          : callRemoveFromConversation(saved.id, id))
+        if (wanted !== joined.has(id))
+          await (wanted
+            ? callAddToConversation(saved.id, id)
+            : callRemoveFromConversation(saved.id, id))
+        // One that fails leaves the others to do: they stay chosen for the next try.
+        setPicked((now) => Object.fromEntries(Object.entries(now).filter(([one]) => one !== id)))
       }
-      if (opened || made) {
+      // A new bot is ready with its first key, unless one was made by hand meanwhile.
+      if (opened || (made && keys.data?.length)) {
         notify({ title: t('wsChat.bots.saved') })
         onClose()
       } else {
@@ -105,7 +114,6 @@ export function BotDialog({ bot: opened, onClose }: { bot: Bot | null; onClose: 
         // What went through before a failure is true too.
         await queryClient.invalidateQueries({ queryKey: botDetailKeys.conversations(saved.id) })
         void queryClient.invalidateQueries({ queryKey: botDetailKeys.tokens(saved.id) })
-        setPicked({})
       }
     }
   }

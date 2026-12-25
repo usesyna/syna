@@ -103,8 +103,9 @@ export function useSetBotActive(workspaceId: string, botId: string) {
   })
 }
 
-export function useBotTokens(botId: string) {
+export function useBotTokens(botId: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: botDetailKeys.tokens(botId),
     queryFn: () =>
       unwrap(api.GET('/api/v1/bots/{bot_id}/tokens', { params: { path: { bot_id: botId } } })),
