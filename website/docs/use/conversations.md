@@ -7,6 +7,19 @@ Conversations are where a team talks: a channel for a project, a direct conversa
 
 Everything here is in the **Conversations** section of the sidebar: **Threads**, **Saved** and **Drafts & scheduled** at the top, then the channels grouped by project, then **Direct messages**. The **+** next to the section title starts a new channel or a new message, and **Browse channels** lists the channels you can join.
 
+## Read a conversation
+
+A conversation has three tabs: **Messages**, **Files** and **Pinned**. It opens at the first message you have not read, under a line that says **New messages**, and a button at the bottom says how many more there are.
+
+- **Jump to a day**: select the day at the top of the messages for the latest ones, last week, last month, the very beginning, or a date.
+- **Move with the keyboard**: Option+Up and Option+Down (Alt on Windows and Linux) open the conversation above or below in the sidebar; add Shift for the next one with something to read.
+
+### What did I miss?
+
+When there is more than a little to read, **What did I miss?** appears where the new messages start. Syna reads them and tells you in up to five sentences what was asked of you, what was decided and what is still open. Each sentence opens the message it comes from. Only you see the answer, and nothing of it is kept.
+
+It uses the model of the workspace, within its [external processing limit](../admin/models-and-usage.md#the-external-processing-ceiling): a conversation above that limit is not sent. The answers of the assistant and the titles of linked pages are left out. Guests are not offered it, and you can ask 60 times an hour.
+
 ## Who can read a conversation
 
 | Kind | Who reads it |
@@ -36,6 +49,7 @@ A database row, such as a client or a job, has its own chat. Open the row and se
 
 Type in the box at the bottom and press Enter to send; Shift+Enter starts a new line. A message holds up to 40,000 characters and up to 10 files, each within the upload limit of the instance (25 MB unless the operator changed `SYNA_UPLOAD_MAX_MB`).
 
+- **Formatting**: a row of buttons over the box makes text bold, italic or struck through, and adds links, lists, quotes and code. Hide or show it with **Aa**; Syna remembers your choice on this device.
 - **Mentions**: type `@` to pick a person, a channel, a page or a memory. `@here` reaches everyone in the conversation who is online, `@everyone` everyone in it. If you mention someone who cannot read the conversation, the box tells you before you send: the mention will not reach them.
 - **Pages and memories** you mention appear as chips. Each reader sees them with their own access: a page they cannot open shows as restricted, without its title.
 - **Links** to public web pages get a preview with the title, description and site name; no image is fetched. Remove a preview from its own **×**. An admin can turn previews off for the workspace; links posted by bots and webhooks get none unless the admin allowed it (see [Notifications](notifications.md#what-a-workspace-allows)).
@@ -69,8 +83,8 @@ Hover a message, or use its **More actions** button, for what you can do with it
 
 - **Reply in thread** opens the thread beside the conversation. A reply can also be sent to the channel with **Also send to channel**.
 - **Edit** your own message; it shows "(edited)" and keeps its earlier versions. **Delete** removes it for everyone, here and in search; a deleted message that had replies leaves a placeholder so the thread stays readable.
-- **Add reaction** with any emoji; select a reaction to add or remove yours.
-- **Pin to conversation** keeps a message in the pinned list of the conversation, for everyone.
+- **Add reaction** with any emoji, or with one of the three you used last; select a reaction to add or remove yours.
+- **Pin to conversation** keeps a message in the **Pinned** tab of the conversation, for everyone.
 - **Save for later** puts it in your **Saved** list, which only you see. The S key does the same on a selected message.
 - **Forward…** posts the message, quoted, in another conversation of the same workspace, with a note of yours if you want one. The files stay where they are. A message of a channel goes only to a channel at its level or above, or to a direct or group conversation.
 - **Create a task or decision…** makes a row of a database you can edit: choose the database and a title. The page of the row quotes the message and links back to it, and the row takes at least the level of the conversation. The message then shows the row with its status, which you can change there. Those who can read the database see the quote.
@@ -80,7 +94,7 @@ Answers of the assistant, posts of rules and system lines cannot be forwarded or
 
 ## Files of a conversation
 
-**Details**, **Files** lists the files posted in the conversation, threads included, newest first, each with **Go to the message**.
+The **Files** tab shows what was posted in the conversation, threads included, newest first: the pictures in a grid, then the documents. Each leads back to its message.
 
 ## Threads
 
