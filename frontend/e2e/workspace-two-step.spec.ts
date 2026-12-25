@@ -130,8 +130,8 @@ test('turning the requirement off asks the admin for a fresh code', async () => 
   const confirm = olgaPage.getByRole('dialog', { name: "Confirm it's you" })
   await codeField(confirm).fill('000000')
   await expect(confirm.getByText("That code isn't right")).toBeVisible()
-  await confirm.getByRole('button', { name: 'Use a recovery code instead' }).click()
-  await confirm.getByRole('textbox', { name: 'Recovery code' }).fill(olgaRecovery[0]!)
+  await confirm.getByRole('button', { name: 'Use a backup code instead' }).click()
+  await confirm.getByRole('textbox', { name: 'Backup code' }).fill(olgaRecovery[0]!)
   await confirm.getByRole('button', { name: 'Confirm and continue' }).click()
 
   // The very same change went through.

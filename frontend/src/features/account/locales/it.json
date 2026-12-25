@@ -92,13 +92,13 @@
     "on": "La verifica in due passaggi è attiva",
     "onBody": "Quando accedi, ti viene chiesto un codice della tua app di autenticazione.",
     "since": "Attivata il {{date}}. Quando accedi, ti viene chiesto un codice della tua app di autenticazione.",
-    "noCodes": "Nessun codice di recupero rimasto",
-    "codesLeft_one": "{{count}} codice di recupero rimasto",
-    "codesLeft_other": "{{count}} codici di recupero rimasti",
+    "noCodes": "Nessun codice di riserva rimasto",
+    "codesLeft_one": "{{count}} codice di riserva rimasto",
+    "codesLeft_other": "{{count}} codici di riserva rimasti",
     "lowLabel": "Ne restano pochi.",
-    "lowHelp": "Se perdi il telefono, i codici di recupero sono la strada per rientrare. Genera una nuova serie finché puoi.",
-    "noCodesHelp": "Se perdi il telefono potresti restare chiuso fuori dal tuo account. Genera subito una nuova serie di codici di recupero.",
-    "regenerate": "Genera nuovi codici di recupero",
+    "lowHelp": "Se perdi il telefono, i codici di riserva sono la strada per rientrare. Genera una nuova serie finché puoi.",
+    "noCodesHelp": "Se perdi il telefono potresti restare chiuso fuori dal tuo account. Genera subito una nuova serie di codici di riserva.",
+    "regenerate": "Genera nuovi codici di riserva",
     "turnOff": "Disattiva",
     "offBody": "Con la verifica in due passaggi attiva, per accedere servono la password e un codice di sei cifre generato da un'app di autenticazione sul telefono. Attivarla richiede circa un minuto.",
     "heldLabel": "Per ora è chiuso per te.",
@@ -397,7 +397,7 @@
     "steps": {
       "install": "Tieni pronta sul telefono un'app di autenticazione.",
       "scan": "Inquadra un codice con l'app e inserisci il primo codice che mostra.",
-      "save": "Conserva i codici di recupero in un posto sicuro."
+      "save": "Conserva i codici di riserva in un posto sicuro."
     },
     "start": "Attiva la verifica in due passaggi",
     "elsewhere": "Vai al mio spazio di lavoro",

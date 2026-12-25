@@ -160,7 +160,7 @@ export const nextCode = (secret: string) => totp(secret, 1)
 
 /**
  * Turns two-step verification on through the screens, from the enrolment dialog (opened, or
- * opened here from the Security page) to the end of the recovery codes. Returns what it showed.
+ * opened here from the Security page) to the end of the backup codes. Returns what it showed.
  */
 export async function enrolThroughScreens(page: Page, password: string) {
   const first = page.getByRole('dialog', { name: 'Turn on the code from your phone' })

@@ -33,7 +33,7 @@ Start with `docker compose logs -f --tail 100` in the folder of the installation
 
 **Too many attempts.** After 5 failed attempts for one email, or 20 from one address, within 15 minutes, sign-in is refused for a while, without checking the password. Resetting the password does not lift the block: wait until the earlier failures are older than 15 minutes, or restart the API, which clears the counters (they live in the API process).
 
-**Lost two-step device.** Use a recovery code. Without one, an instance admin turns two-step verification off for that person, or the operator runs `syna admin reset-two-step <email>`.
+**Lost two-step device.** Use a backup code. Without one, an instance admin turns two-step verification off for that person, or the operator runs `syna admin reset-two-step <email>`.
 
 **Single sign-on fails.** The sign-in page shows a code; see [Single sign-on](single-sign-on.md#when-sign-in-fails).
 

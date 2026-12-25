@@ -15,14 +15,14 @@ describe('groupSecret', () => {
 describe('recoveryFileText', () => {
   it('lists the codes under what they are for', () => {
     const text = recoveryFileText({
-      title: 'Syna recovery codes',
+      title: 'Syna backup codes',
       account: 'Account: ada@example.com',
       created: 'Created: 1 Jan 2026',
       note: 'Each code works once.',
       codes: ['aaaa-bbbb-cccc-dddd', 'eeee-ffff-gggg-hhhh'],
     })
     expect(text.split('\n')).toEqual([
-      'Syna recovery codes',
+      'Syna backup codes',
       '',
       'Account: ada@example.com',
       'Created: 1 Jan 2026',

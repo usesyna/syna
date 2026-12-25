@@ -34,7 +34,7 @@ export function RecoveryCodes({ codes, email, doneLabel, onDone }: RecoveryCodes
 
   function download() {
     downloadText(
-      'syna-recovery-codes.txt',
+      'syna-backup-codes.txt',
       recoveryFileText({
         title: t('recovery.fileTitle'),
         account: t('recovery.fileAccount', { email }),

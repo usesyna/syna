@@ -22,7 +22,7 @@ import type { Person } from './support'
 import { totp } from './totp'
 
 // Two-step verification of one person, told in order: enrol, sign out, sign in with a code and with
-// a recovery code, sensitive changes asking for a code again, and turning it off.
+// a backup code, sensitive changes asking for a code again, and turning it off.
 test.describe.configure({ mode: 'serial' })
 
 const mia: Person = { name: 'Mia Rossi', email: 'mia@example.com', password: 'first-password-1' }
@@ -49,7 +49,7 @@ test.afterAll(async () => {
   await context?.close()
 })
 
-test('enrol: password, QR code, first code, recovery codes that cannot be skipped', async () => {
+test('enrol: password, QR code, first code, backup codes that cannot be skipped', async () => {
   await page.goto('/settings/you/security')
   const line = await openLine(page, 'you.twoStep')
   await line.getByRole('button', { name: 'Turn on the code' }).click()
@@ -92,7 +92,7 @@ test('enrol: password, QR code, first code, recovery codes that cannot be skippe
   const download = page.waitForEvent('download')
   await codes.getByRole('button', { name: 'Download as text file' }).click()
   const file = await download
-  expect(file.suggestedFilename()).toBe('syna-recovery-codes.txt')
+  expect(file.suggestedFilename()).toBe('syna-backup-codes.txt')
   const text = await readFile((await file.path())!, 'utf8')
   for (const code of recoveryCodes) expect(text).toContain(code)
 
@@ -120,11 +120,11 @@ test('sign in asks for the code: a wrong one is explained, the right one signs i
   await expect(page.getByRole('button', { name: /Switch workspace/ })).toBeVisible()
 })
 
-test('sign in with a recovery code, which cannot be used twice', async () => {
+test('sign in with a backup code, which cannot be used twice', async () => {
   await signOut(page)
   await fillSignIn(page, mia)
-  await page.getByRole('button', { name: 'Use a recovery code instead' }).click()
-  await page.getByRole('textbox', { name: 'Recovery code' }).fill(recoveryCodes[0]!)
+  await page.getByRole('button', { name: 'Use a backup code instead' }).click()
+  await page.getByRole('textbox', { name: 'Backup code' }).fill(recoveryCodes[0]!)
   await page.getByRole('button', { name: 'Verify and sign in' }).click()
   await expect(page).not.toHaveURL(/\/login/)
 
@@ -133,8 +133,8 @@ test('sign in with a recovery code, which cannot be used twice', async () => {
 
   await signOut(page)
   await fillSignIn(page, mia)
-  await page.getByRole('button', { name: 'Use a recovery code instead' }).click()
-  await page.getByRole('textbox', { name: 'Recovery code' }).fill(recoveryCodes[0]!)
+  await page.getByRole('button', { name: 'Use a backup code instead' }).click()
+  await page.getByRole('textbox', { name: 'Backup code' }).fill(recoveryCodes[0]!)
   await page.getByRole('button', { name: 'Verify and sign in' }).click()
   await expect(page.getByText("That code isn't right")).toBeVisible()
   await expect(page).toHaveURL(/\/login/)
@@ -143,8 +143,8 @@ test('sign in with a recovery code, which cannot be used twice', async () => {
   await page.getByRole('button', { name: 'Use a different account' }).click()
   await expect(page.getByRole('heading', { name: 'Sign in to Syna' })).toBeVisible()
   await fillSignIn(page, mia)
-  await page.getByRole('button', { name: 'Use a recovery code instead' }).click()
-  await page.getByRole('textbox', { name: 'Recovery code' }).fill(recoveryCodes[1]!)
+  await page.getByRole('button', { name: 'Use a backup code instead' }).click()
+  await page.getByRole('textbox', { name: 'Backup code' }).fill(recoveryCodes[1]!)
   await page.getByRole('button', { name: 'Verify and sign in' }).click()
   await expect(page).not.toHaveURL(/\/login/)
 })
@@ -163,8 +163,8 @@ test('making a key asks for a fresh code, then goes on by itself', async () => {
 
   const confirm = page.getByRole('dialog', { name: "Confirm it's you" })
   await expect(confirm).toBeVisible()
-  await confirm.getByRole('button', { name: 'Use a recovery code instead' }).click()
-  await confirm.getByRole('textbox', { name: 'Recovery code' }).fill(recoveryCodes[2]!)
+  await confirm.getByRole('button', { name: 'Use a backup code instead' }).click()
+  await confirm.getByRole('textbox', { name: 'Backup code' }).fill(recoveryCodes[2]!)
   await confirm.getByRole('button', { name: 'Confirm and continue' }).click()
 
   // The very same request went through: the key is shown once, with a copy button.
@@ -201,8 +201,8 @@ test('changing the password asks for a code too', async () => {
   await line.getByRole('button', { name: 'Change password' }).click()
 
   const confirm = page.getByRole('dialog', { name: "Confirm it's you" })
-  await confirm.getByRole('button', { name: 'Use a recovery code instead' }).click()
-  await confirm.getByRole('textbox', { name: 'Recovery code' }).fill(recoveryCodes[3]!)
+  await confirm.getByRole('button', { name: 'Use a backup code instead' }).click()
+  await confirm.getByRole('textbox', { name: 'Backup code' }).fill(recoveryCodes[3]!)
   await confirm.getByRole('button', { name: 'Confirm and continue' }).click()
   await expect(
     page.getByText('Password changed. The other browsers are signed out.', { exact: true }),
@@ -210,14 +210,14 @@ test('changing the password asks for a code too', async () => {
   mia.password = 'second-password-2'
 })
 
-test('new recovery codes replace the old ones, and are shown once', async () => {
+test('new backup codes replace the old ones, and are shown once', async () => {
   await page.goto('/settings/you/security')
   const line = await openLine(page, 'you.twoStep')
   await line.getByRole('button', { name: 'Make new ones' }).click()
   const dialog = page.getByRole('dialog', { name: 'Make new backup codes?' })
   await dialog.getByLabel('Current password').fill(mia.password)
-  await dialog.getByRole('button', { name: 'Use a recovery code instead' }).click()
-  await dialog.getByRole('textbox', { name: 'Recovery code' }).fill(recoveryCodes[4]!)
+  await dialog.getByRole('button', { name: 'Use a backup code instead' }).click()
+  await dialog.getByRole('textbox', { name: 'Backup code' }).fill(recoveryCodes[4]!)
   await dialog.getByRole('button', { name: 'Make new ones' }).click()
   const fresh = page.getByRole('dialog', { name: 'Your backup codes' })
   await expect(fresh).toBeVisible()
@@ -238,8 +238,8 @@ test('turn it off: password and a code are needed', async () => {
   const dialog = page.getByRole('dialog', { name: 'Stop asking for the code?' })
   await expect(dialog).toContainText('the workspaces that want the code will stay closed to you')
   await dialog.getByLabel('Current password').fill(mia.password)
-  await dialog.getByRole('button', { name: 'Use a recovery code instead' }).click()
-  await dialog.getByRole('textbox', { name: 'Recovery code' }).fill(recoveryCodes[0]!)
+  await dialog.getByRole('button', { name: 'Use a backup code instead' }).click()
+  await dialog.getByRole('textbox', { name: 'Backup code' }).fill(recoveryCodes[0]!)
   await dialog.getByRole('button', { name: 'Stop asking' }).click()
   await expect(line).toContainText("We don't ask for it")
   await expect(line.getByRole('button', { name: 'Turn on the code' })).toBeVisible()
@@ -340,8 +340,8 @@ test('an administrator with two-step verification adds a code to a reset and to 
   await dialog.getByLabel('Your password').fill(mia.password)
   await codeField(dialog).fill('000000')
   await expect(dialog.getByText("That code isn't right")).toBeVisible()
-  await dialog.getByRole('button', { name: 'Use a recovery code instead' }).click()
-  await dialog.getByRole('textbox', { name: 'Recovery code' }).fill(codes[0]!)
+  await dialog.getByRole('button', { name: 'Use a backup code instead' }).click()
+  await dialog.getByRole('textbox', { name: 'Backup code' }).fill(codes[0]!)
   await dialog.getByRole('button', { name: 'Remove the code' }).click()
   await expect(
     adminPage.getByText('Pia Costa now signs in with the password.', { exact: true }),
@@ -359,8 +359,8 @@ test('an administrator with two-step verification adds a code to a reset and to 
   await form.getByLabel('Client secret').fill('guarded-secret')
   await form.getByRole('button', { name: 'Save' }).click()
   const confirm = adminPage.getByRole('dialog', { name: "Confirm it's you" })
-  await confirm.getByRole('button', { name: 'Use a recovery code instead' }).click()
-  await confirm.getByRole('textbox', { name: 'Recovery code' }).fill(codes[1]!)
+  await confirm.getByRole('button', { name: 'Use a backup code instead' }).click()
+  await confirm.getByRole('textbox', { name: 'Backup code' }).fill(codes[1]!)
   await confirm.getByRole('button', { name: 'Confirm and continue' }).click()
   await expect(details.getByText('Guarded IdP').first()).toBeVisible()
 
@@ -372,8 +372,8 @@ test('an administrator with two-step verification adds a code to a reset and to 
   const grant = adminPage.getByRole('dialog', { name: 'Let Pia Costa run the server?' })
   await grant.getByRole('button', { name: 'Yes, they run the server' }).click()
   const second = adminPage.getByRole('dialog', { name: "Confirm it's you" })
-  await second.getByRole('button', { name: 'Use a recovery code instead' }).click()
-  await second.getByRole('textbox', { name: 'Recovery code' }).fill(codes[2]!)
+  await second.getByRole('button', { name: 'Use a backup code instead' }).click()
+  await second.getByRole('textbox', { name: 'Backup code' }).fill(codes[2]!)
   await second.getByRole('button', { name: 'Confirm and continue' }).click()
   await expect(adminPage.getByText('Pia Costa now runs the server.', { exact: true })).toBeVisible()
   const piaUser = (await (await adminContext.request.get('/api/v1/instance/users')).json()) as {

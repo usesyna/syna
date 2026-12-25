@@ -92,13 +92,13 @@
     "on": "Two-step verification is on",
     "onBody": "Signing in asks for a code from your authenticator app.",
     "since": "Turned on {{date}}. Signing in asks for a code from your authenticator app.",
-    "noCodes": "No recovery codes left",
-    "codesLeft_one": "{{count}} recovery code left",
-    "codesLeft_other": "{{count}} recovery codes left",
+    "noCodes": "No backup codes left",
+    "codesLeft_one": "{{count}} backup code left",
+    "codesLeft_other": "{{count}} backup codes left",
     "lowLabel": "Running low.",
-    "lowHelp": "If you lose your phone, recovery codes are the way back in. Get a new set while you still can.",
-    "noCodesHelp": "If you lose your phone you could be locked out of your account. Get a new set of recovery codes now.",
-    "regenerate": "Get new recovery codes",
+    "lowHelp": "If you lose your phone, backup codes are the way back in. Get a new set while you still can.",
+    "noCodesHelp": "If you lose your phone you could be locked out of your account. Get a new set of backup codes now.",
+    "regenerate": "Get new backup codes",
     "turnOff": "Turn off",
     "offBody": "With two-step verification on, signing in asks for a six-digit code from an authenticator app on your phone as well as your password. Turning it on takes about a minute.",
     "heldLabel": "Closed to you for now.",
@@ -396,7 +396,7 @@
     "steps": {
       "install": "Have an authenticator app ready on your phone.",
       "scan": "Scan a code with it and enter the first code it shows.",
-      "save": "Keep the recovery codes somewhere safe."
+      "save": "Keep the backup codes somewhere safe."
     },
     "start": "Turn on two-step verification",
     "elsewhere": "Go to my workspace",

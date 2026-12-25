@@ -65,7 +65,7 @@
     "twoStep": "Two-step on",
     "resetTwoStep": {
       "title": "Reset two-step verification for {{name}}?",
-      "body": "{{name}} will be signed out on all devices and asked to set up two-step verification again. Their authenticator app and recovery codes stop working, and until they turn it on again they can sign in with the password alone.",
+      "body": "{{name}} will be signed out on all devices and asked to set up two-step verification again. Their authenticator app and backup codes stop working, and until they turn it on again they can sign in with the password alone.",
       "after": "Use this only when they're locked out, after making sure it really is them. Workspaces that require two-step verification stay closed to {{name}} until they set it up. The reset is recorded in the audit log.",
       "password": "Your password",
       "passwordHelp": "To confirm that it's you who asks, not someone using your open browser.",
