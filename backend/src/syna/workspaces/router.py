@@ -183,7 +183,8 @@ async def update_member(
 ) -> MemberOut:
     """Change the role, the clearance or the status (active or suspended) of a member.
 
-    Making someone an admin or owner, or raising their clearance, needs a browser session.
+    Making someone an admin or owner, raising their clearance or changing their
+    projects needs a browser session.
     """
     return await _retried(
         session,
@@ -197,6 +198,8 @@ async def update_member(
             role=payload.role,
             clearance_rank=payload.clearance_rank,
             status=payload.status,
+            all_projects=payload.all_projects,
+            projects=payload.projects,
             principal=principal,
         ),
     )

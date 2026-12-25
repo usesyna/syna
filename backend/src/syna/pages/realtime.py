@@ -1310,6 +1310,7 @@ ACCESS_EVENTS = frozenset(
         "page.unlock",
         "member.change_clearance",
         "member.change_role",
+        "member.change_projects",
         "member.change_status",
         "member.remove",
         "project_member.add",

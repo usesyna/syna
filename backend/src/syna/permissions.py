@@ -157,6 +157,7 @@ from dataclasses import dataclass
 from fastapi import status
 from sqlalchemy import CTE, ColumnElement, Select, and_, case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna.audiences.models import Audience, AudienceMember
 from syna.auth.models import User
@@ -206,6 +207,7 @@ __all__ = [
     "private_project_grant",
     "reaches_conversations",
     "readers_of",
+    "readership",
     "require_instance_admin",
     "require_project_access",
     "require_project_role",
@@ -345,6 +347,36 @@ def private_project_grant() -> ColumnElement[bool]:
     return or_(_IS_MANAGER, ProjectMember.id.is_not(None))
 
 
+def readership() -> ColumnElement[ProjectVisibility]:
+    """The visibility of the joined ``Project`` for what its content may be used for elsewhere.
+
+    A project open to the workspace counts as private while someone limited to some projects
+    does not reach it: "everyone in the workspace may read it" is not true then.
+    """
+    member, grant, person = aliased(WorkspaceMember), aliased(ProjectMember), aliased(User)
+    left_out = (
+        select(member.id)
+        .join(person, person.id == member.user_id)
+        .where(
+            member.workspace_id == Project.workspace_id,
+            ~member.all_projects,
+            member.role.not_in((Role.OWNER, Role.ADMIN, Role.GUEST)),
+            member.status == MembershipStatus.ACTIVE,
+            person.is_active,
+            ~select(grant.id)
+            .where(grant.project_id == Project.id, grant.user_id == member.user_id)
+            .correlate(Project, member)
+            .exists(),
+        )
+        .correlate(Project)
+        .exists()
+    )
+    return case(
+        (left_out, literal(ProjectVisibility.PRIVATE, type_=Project.visibility.type)),
+        else_=Project.visibility,
+    )
+
+
 def _reachable_projects(stmt: Select, *, include_trashed_projects: bool = False) -> Select:
     """Join every membership that gives access to the projects it reaches."""
     stmt = (
@@ -363,7 +395,10 @@ def _reachable_projects(stmt: Select, *, include_trashed_projects: bool = False)
             # A guest reaches no project, whatever the project memberships say.
             _NOT_GUEST,
             or_(
-                Project.visibility == ProjectVisibility.WORKSPACE,
+                and_(
+                    Project.visibility == ProjectVisibility.WORKSPACE,
+                    WorkspaceMember.all_projects,
+                ),
                 private_project_grant(),
             ),
         )

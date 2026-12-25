@@ -45,6 +45,7 @@ from syna.workspaces.schemas import (
     AccessProject,
     AudienceGain,
     ContentMoveChange,
+    InviteProject,
     MemberOut,
     ProjectMemberOut,
     ProjectOut,
@@ -486,6 +487,7 @@ def _member_out(member: WorkspaceMember, user: User) -> MemberOut:
         clearance_rank=_effective_clearance(member),
         status=member.status,
         account_active=user.is_active,
+        all_projects=member.all_projects,
         joined_at=member.created_at,
     )
 
@@ -586,17 +588,23 @@ async def update_member(
     role: Role | None,
     clearance_rank: int | None,
     status: MembershipStatus | None,
+    all_projects: bool | None = None,
+    projects: list[InviteProject] | None = None,
     principal: Principal | None = None,
 ) -> MemberOut:
     """``principal``: the caller, who needs a browser session to make someone an admin or
-    owner, to raise their clearance or to reactivate them (None from the command line)."""
+    owner, to raise their clearance, to reactivate them or to
+    change their projects (None from the command line)."""
     member, is_last_owner = await _lock_member(session, actor.workspace_id, user_id)
     permissions.ensure_can_modify_member(actor, member.role)
     permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
     promoting = role in (Role.ADMIN, Role.OWNER) and role is not member.role
     raising = clearance_rank is not None and clearance_rank > member.clearance_rank
     reactivating = status is MembershipStatus.ACTIVE and member.status is not status
-    if principal is not None and (promoting or raising or reactivating):
+    opening = all_projects is True and not member.all_projects
+    if principal is not None and (
+        promoting or raising or reactivating or opening or projects is not None
+    ):
         permissions.ensure_browser_session(principal)
     if role is not None and role is not member.role and Role.GUEST in (role, member.role):
         # Becoming a guest goes through an invitation to conversations, and a guest becomes
@@ -645,8 +653,89 @@ async def update_member(
             )
         await record("member.change_status", member.status, status, **extra)
         member.status = status
+    if projects is not None:
+        await _replace_projects(session, actor, user, projects)
+    if all_projects is not None and all_projects is not member.all_projects:
+        # Changed before it is announced: who hears of it reads the access as it is now.
+        previous, member.all_projects = member.all_projects, all_projects
+        await session.flush()
+        await record(
+            "member.change_projects",
+            "all" if previous else "some",
+            "all" if all_projects else "some",
+        )
     await session.flush()
     return _member_out(member, user)
+
+
+async def _replace_projects(
+    session: AsyncSession, actor: WorkspaceAccess, user: User, projects: list[InviteProject]
+) -> None:
+    """Leave the person added to exactly these projects, each change recorded as its own."""
+    wanted = {entry.project_id: entry.role for entry in projects}
+    known = set(
+        await session.scalars(
+            select(Project.id)
+            .where(
+                Project.workspace_id == actor.workspace_id,
+                Project.id.in_(wanted),
+                Project.trashed_at.is_(None),
+            )
+            .with_for_update(read=True, key_share=True)
+        )
+    )
+    if known != set(wanted) or len(wanted) != len(projects):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "member.unknown_project",
+            "A project is listed twice or does not belong to this workspace",
+        )
+    # A project in the trash keeps its people for when it comes back.
+    current = {
+        row.project_id: row
+        for row in await session.scalars(
+            select(ProjectMember)
+            .join(Project, Project.id == ProjectMember.project_id)
+            .where(
+                ProjectMember.workspace_id == actor.workspace_id,
+                ProjectMember.user_id == user.id,
+                Project.trashed_at.is_(None),
+            )
+            .with_for_update(of=ProjectMember)
+        )
+    }
+    for project_id in sorted(wanted.keys() | current.keys()):
+        there = ProjectAccess(
+            actor.user_id, actor.workspace_id, project_id, actor.role, actor.clearance_rank
+        )
+        row = current.get(project_id)
+        if row is None:
+            role = wanted[project_id]
+            session.add(
+                ProjectMember(
+                    workspace_id=actor.workspace_id,
+                    project_id=project_id,
+                    user_id=user.id,
+                    role=role,
+                )
+            )
+            await session.flush()
+            await _record_project_member(session, "project_member.add", there, user, role=role)
+        elif project_id not in wanted:
+            role = row.role
+            await session.delete(row)
+            await session.flush()
+            await _record_project_member(session, "project_member.remove", there, user, role=role)
+        elif row.role is not wanted[project_id]:
+            previous, row.role = row.role, wanted[project_id]
+            await session.flush()
+            await _record_project_member(
+                session,
+                "project_member.change_role",
+                there,
+                user,
+                **{"from": previous, "to": row.role},
+            )
 
 
 async def remove_member(session: AsyncSession, actor: WorkspaceAccess, user_id: uuid.UUID) -> None:
@@ -840,6 +929,8 @@ async def _visibility_gain(session: AsyncSession, project: Project) -> list[Audi
             WorkspaceMember.workspace_id == project.workspace_id,
             WorkspaceMember.status == MembershipStatus.ACTIVE,
             User.is_active,
+            # Limited to the projects they are added to: opening one changes nothing for them.
+            WorkspaceMember.all_projects,
             WorkspaceMember.user_id.not_in(reaching),
         )
         .group_by(WorkspaceMember.role, WorkspaceMember.clearance_rank)

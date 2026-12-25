@@ -400,7 +400,7 @@ async def approve(
     private = list(
         await session.scalars(
             select(Project.id).where(
-                Project.id == item.project_id, Project.visibility == ProjectVisibility.PRIVATE
+                Project.id == item.project_id, permissions.readership() == ProjectVisibility.PRIVATE
             )
         )
     )

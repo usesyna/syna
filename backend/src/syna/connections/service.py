@@ -1853,6 +1853,7 @@ events.subscribe(
     _check_owners,
     actions=(
         "member.change_role",
+        "member.change_projects",
         "member.change_clearance",
         "member.change_status",
         "member.remove",

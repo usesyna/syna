@@ -424,6 +424,7 @@ events.subscribe(
     actions=[
         "invite.accept",
         "member.change_role",
+        "member.change_projects",
         "member.convert_guest",
         "member.remove",
         "project_member.add",

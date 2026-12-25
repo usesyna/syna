@@ -359,7 +359,8 @@ async def test_entries_naming_a_page_purged_since_say_nothing_to_who_could_not_r
 # saved project template is listed to who may use it, like a project, and what it carries
 # is checked when it is used).
 NAMES_NO_CONTENT = {
-    "action", "added", "agent_token_id", "allowed_domains", "api_key", "approver_id", "archive",
+    "action", "added", "agent_token_id", "all_projects", "allowed_domains", "api_key",
+    "approver_id", "archive",
     "attachments", "attempts",
     "audience_after", "audience_before", "audience_id", "auth", "bot_id", "bot_user_id",
     "cause", "changed", "changes", "chosen", "decision", "channels", "clearance_rank",

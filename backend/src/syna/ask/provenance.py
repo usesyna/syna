@@ -284,7 +284,7 @@ def private_projects_of(user_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
         Project.workspace_id.in_(
             select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == user_id)
         ),
-        Project.visibility == ProjectVisibility.PRIVATE,
+        permissions.readership() == ProjectVisibility.PRIVATE,
     )
 
 
@@ -435,7 +435,7 @@ async def _opened(session: AsyncSession, provenance: Provenance) -> list[Source]
         await session.scalars(
             select(Project.id).where(
                 Project.id.in_({s.project_id for s in marked_private}),
-                Project.visibility == ProjectVisibility.PRIVATE,
+                permissions.readership() == ProjectVisibility.PRIVATE,
             )
         )
     )

@@ -134,13 +134,34 @@ class MemberOut(BaseModel):
     clearance_rank: ClearanceRank
     status: MembershipStatus = Field(description="A suspended member has no access.")
     account_active: bool = Field(description="False when an instance admin deactivated the user.")
+    all_projects: bool = Field(
+        default=True,
+        description="False: of the projects open to the workspace, the person reaches only "
+        "those they were added to. It says nothing for owners and admins, who reach them all.",
+    )
     joined_at: datetime
+
+
+class InviteProject(BaseModel):
+    """A project the invited person joins when accepting."""
+
+    project_id: uuid.UUID
+    role: ProjectRole | None = Field(
+        default=None, description="Null keeps the workspace role inside the project."
+    )
 
 
 class MemberUpdate(BaseModel):
     role: Role | None = None
     clearance_rank: int | None = Field(default=None, description="Rank of an existing level.")
     status: MembershipStatus | None = None
+    all_projects: bool | None = Field(
+        default=None, description="False limits the person to the projects they are added to."
+    )
+    projects: list[InviteProject] | None = Field(
+        default=None,
+        description="Replaces the projects the person is added to, with their role in each.",
+    )
 
 
 # --- Levels -----------------------------------------------------------------
@@ -169,20 +190,16 @@ class LevelUpdate(BaseModel):
 # --- Invites ----------------------------------------------------------------
 
 
-class InviteProject(BaseModel):
-    """A project the invited person joins when accepting."""
-
-    project_id: uuid.UUID
-    role: ProjectRole | None = Field(
-        default=None, description="Null keeps the workspace role inside the project."
-    )
-
-
 class InviteCreate(BaseModel):
     email: Email
     role: Role
     clearance_rank: int = Field(description="Rank of an existing level.")
     projects: list[InviteProject] = []
+    all_projects: bool = Field(
+        default=True,
+        description="False: the person reaches only `projects`, not every project open to the "
+        "workspace. Owners and admins always reach them all.",
+    )
 
 
 class InviteBulkCreate(BaseModel):
@@ -190,6 +207,11 @@ class InviteBulkCreate(BaseModel):
     role: Role
     clearance_rank: int = Field(description="Rank of an existing level.")
     projects: list[InviteProject] = []
+    all_projects: bool = Field(
+        default=True,
+        description="False: the person reaches only `projects`, not every project open to the "
+        "workspace. Owners and admins always reach them all.",
+    )
 
 
 class InviteOut(BaseModel):
@@ -198,6 +220,7 @@ class InviteOut(BaseModel):
     role: Role
     clearance_rank: int
     projects: list[InviteProject]
+    all_projects: bool = True
     conversation_ids: list[uuid.UUID] = Field(
         default_factory=list, description="Guests: the conversations they join on acceptance."
     )

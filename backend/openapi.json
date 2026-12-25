@@ -22550,6 +22550,11 @@
       },
       "InviteBulkCreate": {
         "properties": {
+          "all_projects": {
+            "description": "False: the person reaches only `projects`, not every project open to the workspace. Owners and admins always reach them all.",
+            "title": "All Projects",
+            "type": "boolean"
+          },
           "clearance_rank": {
             "description": "Rank of an existing level.",
             "title": "Clearance Rank",
@@ -22610,6 +22615,11 @@
       },
       "InviteCreate": {
         "properties": {
+          "all_projects": {
+            "description": "False: the person reaches only `projects`, not every project open to the workspace. Owners and admins always reach them all.",
+            "title": "All Projects",
+            "type": "boolean"
+          },
           "clearance_rank": {
             "description": "Rank of an existing level.",
             "title": "Clearance Rank",
@@ -22641,6 +22651,11 @@
       },
       "InviteCreated": {
         "properties": {
+          "all_projects": {
+            "default": true,
+            "title": "All Projects",
+            "type": "boolean"
+          },
           "clearance_rank": {
             "title": "Clearance Rank",
             "type": "integer"
@@ -22717,6 +22732,7 @@
           "role",
           "clearance_rank",
           "projects",
+          "all_projects",
           "conversation_ids",
           "invited_by_name",
           "created_at",
@@ -22834,6 +22850,11 @@
       },
       "InviteOut": {
         "properties": {
+          "all_projects": {
+            "default": true,
+            "title": "All Projects",
+            "type": "boolean"
+          },
           "clearance_rank": {
             "title": "Clearance Rank",
             "type": "integer"
@@ -22894,6 +22915,7 @@
           "role",
           "clearance_rank",
           "projects",
+          "all_projects",
           "conversation_ids",
           "invited_by_name",
           "created_at",
@@ -24019,6 +24041,12 @@
             "title": "Account Active",
             "type": "boolean"
           },
+          "all_projects": {
+            "default": true,
+            "description": "False: of the projects open to the workspace, the person reaches only those they were added to. It says nothing for owners and admins, who reach them all.",
+            "title": "All Projects",
+            "type": "boolean"
+          },
           "avatar_url": {
             "anyOf": [
               {
@@ -24071,6 +24099,7 @@
           "clearance_rank",
           "status",
           "account_active",
+          "all_projects",
           "joined_at"
         ],
         "title": "MemberOut",
@@ -24078,6 +24107,18 @@
       },
       "MemberUpdate": {
         "properties": {
+          "all_projects": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "False limits the person to the projects they are added to.",
+            "title": "All Projects"
+          },
           "clearance_rank": {
             "anyOf": [
               {
@@ -24089,6 +24130,21 @@
             ],
             "description": "Rank of an existing level.",
             "title": "Clearance Rank"
+          },
+          "projects": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/InviteProjectInput"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces the projects the person is added to, with their role in each.",
+            "title": "Projects"
           },
           "role": {
             "anyOf": [
@@ -109637,7 +109693,7 @@
         ]
       },
       "patch": {
-        "description": "Change the role, the clearance or the status (active or suspended) of a member.\n\nMaking someone an admin or owner, or raising their clearance, needs a browser session.",
+        "description": "Change the role, the clearance or the status (active or suspended) of a member.\n\nMaking someone an admin or owner, raising their clearance or changing their\nprojects needs a browser session.",
         "operationId": "update_member",
         "parameters": [
           {

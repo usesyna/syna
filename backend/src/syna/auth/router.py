@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import func, select, text
+from sqlalchemy import false, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -777,6 +777,8 @@ async def inspect_invite(token: str, session: SessionDep) -> InviteInfo:
     )
     if invite.role not in (Role.OWNER, Role.ADMIN):
         others = others.where(Project.visibility == ProjectVisibility.WORKSPACE)
+        if not invite.all_projects:
+            others = others.where(false())
     return InviteInfo(
         open_projects=0 if invite.role is Role.GUEST else await session.scalar(others) or 0,
         workspace_id=workspace.id,

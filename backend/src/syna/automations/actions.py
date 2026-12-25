@@ -909,7 +909,9 @@ async def within_connection_audience(
     """
     if project_id == connection_project_id:
         return True
-    visibility = await session.scalar(select(Project.visibility).where(Project.id == project_id))
+    visibility = await session.scalar(
+        select(permissions.readership()).where(Project.id == project_id)
+    )
     return visibility is ProjectVisibility.WORKSPACE
 
 
@@ -1192,7 +1194,7 @@ async def page_scope(
     """
     stmt = select(Project.id).where(
         Project.workspace_id == workspace_id,
-        or_(Project.id == project_id, Project.visibility == ProjectVisibility.WORKSPACE),
+        or_(Project.id == project_id, permissions.readership() == ProjectVisibility.WORKSPACE),
     )
     if not include_trashed_projects:
         stmt = stmt.where(

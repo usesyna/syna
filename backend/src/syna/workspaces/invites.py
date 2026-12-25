@@ -294,6 +294,7 @@ def _invite_out(invite: Invite, invited_by_name: str | None) -> InviteOut:
         role=invite.role,
         clearance_rank=invite.clearance_rank,
         projects=[InviteProject.model_validate(entry) for entry in invite.project_memberships],
+        all_projects=invite.all_projects,
         conversation_ids=[uuid.UUID(value) for value in invite.conversation_ids],
         invited_by_name=invited_by_name,
         created_at=invite.created_at,
@@ -309,6 +310,7 @@ async def create_invites(
     role: Role,
     clearance_rank: int,
     projects: list[InviteProject],
+    all_projects: bool = True,
     conversation_ids: list[uuid.UUID] | None = None,
     private_conversation_ids: Sequence[uuid.UUID] = (),
 ) -> InviteBulkResult:
@@ -351,6 +353,12 @@ async def create_invites(
             Project.workspace_id == actor.workspace_id, Project.id.in_(project_ids)
         )
     )
+    if not all_projects and not projects and role not in (Role.OWNER, Role.ADMIN):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "invite.no_project",
+            "Choose at least one project, or give access to every open project",
+        )
     if set(known) != project_ids:
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -386,6 +394,7 @@ async def create_invites(
             email=email,
             role=role,
             clearance_rank=clearance_rank,
+            all_projects=all_projects,
             project_memberships=[entry.model_dump(mode="json") for entry in projects],
             conversation_ids=[str(value) for value in conversation_ids or ()],
             private_conversation_ids=[str(value) for value in private_conversation_ids],
@@ -406,6 +415,7 @@ async def create_invites(
                 "role": role,
                 "clearance_rank": clearance_rank,
                 "project_ids": sorted(str(project_id) for project_id in project_ids),
+                "all_projects": all_projects,
                 # Guests: how many channels they join, never which.
                 **({"channels": len(conversation_ids)} if conversation_ids is not None else {}),
             },
@@ -563,6 +573,7 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
             user_id=user.id,
             role=invite.role,
             clearance_rank=invite.clearance_rank,
+            all_projects=invite.all_projects,
         )
     )
     # Two invites of the same person can be accepted at the same time.
@@ -633,6 +644,7 @@ async def create_invite(
         role=payload.role,
         clearance_rank=payload.clearance_rank,
         projects=payload.projects,
+        all_projects=payload.all_projects,
     )
     if result.skipped:
         raise ApiError(
@@ -655,6 +667,7 @@ async def create_invites_in_bulk(
         role=payload.role,
         clearance_rank=payload.clearance_rank,
         projects=payload.projects,
+        all_projects=payload.all_projects,
     )
     await session.commit()
     return result

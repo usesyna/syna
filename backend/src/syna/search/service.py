@@ -74,7 +74,6 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import TSQUERY
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from syna import derived, llm, permissions
 from syna.contradictions.service import (
@@ -1415,11 +1414,10 @@ async def _readable_now(
     if not item_ids:
         return {}
     # Columns, not entities: an item loaded earlier in the session would keep its old level.
-    project = aliased(Project)
-    private = (
-        select(project.id)
-        .where(project.id == MemoryItem.project_id, project.visibility == ProjectVisibility.PRIVATE)
-        .exists()
+    private = MemoryItem.project_id.in_(
+        select(Project.id)
+        .where(permissions.readership() == ProjectVisibility.PRIVATE)
+        .correlate(None)
     )
     stmt = (
         select(

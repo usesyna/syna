@@ -127,6 +127,8 @@ class WorkspaceMember(Base):
     status: Mapped[MembershipStatus] = mapped_column(
         string_enum(MembershipStatus, "status"), server_default=MembershipStatus.ACTIVE.value
     )
+    # False: of the projects open to the workspace, only those the person was added to.
+    all_projects: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
 
 class Project(UpdatedAtMixin, Base):
@@ -248,6 +250,8 @@ class Invite(Base):
     project_memberships: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, server_default=text("'[]'::jsonb")
     )
+    # False: of the projects open to the workspace, only those the person was added to.
+    all_projects: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     # Guests only: the conversations they join on acceptance, as id strings.
     conversation_ids: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     # Guests only: those of ``conversation_ids`` that were private when the invitation was made

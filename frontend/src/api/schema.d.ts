@@ -11732,7 +11732,8 @@ export interface paths {
      * Update Member
      * @description Change the role, the clearance or the status (active or suspended) of a member.
      *
-     *     Making someone an admin or owner, or raising their clearance, needs a browser session.
+     *     Making someone an admin or owner, raising their clearance or changing their
+     *     projects needs a browser session.
      */
     patch: operations['update_member']
     trace?: never
@@ -21527,6 +21528,11 @@ export interface components {
     /** InviteBulkCreate */
     InviteBulkCreate: {
       /**
+       * All Projects
+       * @description False: the person reaches only `projects`, not every project open to the workspace. Owners and admins always reach them all.
+       */
+      all_projects?: boolean
+      /**
        * Clearance Rank
        * @description Rank of an existing level.
        */
@@ -21547,6 +21553,11 @@ export interface components {
     /** InviteCreate */
     InviteCreate: {
       /**
+       * All Projects
+       * @description False: the person reaches only `projects`, not every project open to the workspace. Owners and admins always reach them all.
+       */
+      all_projects?: boolean
+      /**
        * Clearance Rank
        * @description Rank of an existing level.
        */
@@ -21562,6 +21573,11 @@ export interface components {
     }
     /** InviteCreated */
     InviteCreated: {
+      /**
+       * All Projects
+       * @default true
+       */
+      all_projects: boolean
       /** Clearance Rank */
       clearance_rank: number
       /**
@@ -21660,6 +21676,11 @@ export interface components {
     }
     /** InviteOut */
     InviteOut: {
+      /**
+       * All Projects
+       * @default true
+       */
+      all_projects: boolean
       /** Clearance Rank */
       clearance_rank: number
       /**
@@ -22158,6 +22179,12 @@ export interface components {
        */
       account_active: boolean
       /**
+       * All Projects
+       * @description False: of the projects open to the workspace, the person reaches only those they were added to. It says nothing for owners and admins, who reach them all.
+       * @default true
+       */
+      all_projects: boolean
+      /**
        * Avatar Url
        * @description The person's profile photo, or null for their initials.
        */
@@ -22188,10 +22215,20 @@ export interface components {
     /** MemberUpdate */
     MemberUpdate: {
       /**
+       * All Projects
+       * @description False limits the person to the projects they are added to.
+       */
+      all_projects?: boolean | null
+      /**
        * Clearance Rank
        * @description Rank of an existing level.
        */
       clearance_rank?: number | null
+      /**
+       * Projects
+       * @description Replaces the projects the person is added to, with their role in each.
+       */
+      projects?: components['schemas']['InviteProjectInput'][] | null
       role?: components['schemas']['Role'] | null
       status?: components['schemas']['MembershipStatus'] | null
     }

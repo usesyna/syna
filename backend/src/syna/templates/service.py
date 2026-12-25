@@ -524,6 +524,6 @@ async def _restricted(session: AsyncSession, source: Page) -> bool:
     if await session.scalar(select(dependencies.has_inputs(source.id))):
         return True
     visibility = await session.scalar(
-        select(Project.visibility).where(Project.id == source.project_id)
+        select(permissions.readership()).where(Project.id == source.project_id)
     )
     return visibility == ProjectVisibility.PRIVATE
