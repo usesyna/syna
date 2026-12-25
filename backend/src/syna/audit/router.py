@@ -108,7 +108,11 @@ class AgentActivity(AuditPage):
 
 
 class AuditFilters(BaseModel):
-    action: str | None = Field(default=None, description="Exact action, e.g. member.change_role.")
+    action: list[str] = Field(
+        default_factory=list,
+        max_length=100,
+        description="Exact action, e.g. member.change_role. Repeat it for any of several.",
+    )
     actor: uuid.UUID | None = Field(default=None, description="User who performed the action.")
     since: AwareDatetime | None = Field(default=None, description="Events at or after this time.")
     until: AwareDatetime | None = Field(default=None, description="Events before this time.")
@@ -180,8 +184,8 @@ async def _event_page(
         )
     )
     stmt = stmt.where(in_log)
-    if filters.action is not None:
-        stmt = stmt.where(AuditEvent.action == filters.action)
+    if filters.action:
+        stmt = stmt.where(AuditEvent.action.in_(filters.action))
     if filters.actor is not None:
         stmt = stmt.where(AuditEvent.actor_user_id == filters.actor)
     if filters.since is not None:

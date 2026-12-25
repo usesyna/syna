@@ -421,6 +421,9 @@ async def test_pending_invite_gets_a_new_link(
     assert (await anonymous.get(f"/auth/invites/{body['token']}")).status_code == 200
     [event] = await api.audit(world.owner, world.acme, action="invite.regenerate")
     assert (event["target_id"], event["metadata"]) == (pending["id"], {"email": "new@example.com"})
+    several = ["invite.regenerate", "invite.create"]
+    both = await api.audit(world.owner, world.acme, action=several)
+    assert {entry["action"] for entry in both} == set(several)
 
     accepted = await anonymous.post(
         f"/auth/invites/{body['token']}/accept", json={"name": "New", "password": PASSWORD}

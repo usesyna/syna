@@ -49945,8 +49945,8 @@ export interface operations {
   list_instance_audit_events: {
     parameters: {
       query?: {
-        /** @description Exact action, e.g. member.change_role. */
-        action?: string | null
+        /** @description Exact action, e.g. member.change_role. Repeat it for any of several. */
+        action?: string[]
         /** @description User who performed the action. */
         actor?: string | null
         /** @description Events at or after this time. */
@@ -69273,8 +69273,8 @@ export interface operations {
   list_workspace_audit_events: {
     parameters: {
       query?: {
-        /** @description Exact action, e.g. member.change_role. */
-        action?: string | null
+        /** @description Exact action, e.g. member.change_role. Repeat it for any of several. */
+        action?: string[]
         /** @description User who performed the action. */
         actor?: string | null
         /** @description Events at or after this time. */
