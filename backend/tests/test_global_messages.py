@@ -1023,6 +1023,12 @@ async def test_a_preview_names_to_a_guest_only_who_they_share_a_conversation_wit
     assert await last_preview(guest, channel) == (f"Ask @someone, @group or @{owner}", "text")
 
 
+async def test_a_preview_never_names_someone_outside_its_workspace(world: World):
+    channel = await create_channel(world.owner, world.general, "ids")
+    await post(world.owner, channel, f"See [[user:{world.outsider.id}]]")
+    assert await last_preview(world.owner, channel) == ("See @someone", "text")
+
+
 async def test_a_preview_survives_a_body_that_spells_its_own_markers(world):
     channel = await create_channel(world.owner, world.general, "markers")
     await post(world.owner, channel, f"a &#xE000;7&#xE001; b &#xE000;{'9' * 5000}&#xE001; c")

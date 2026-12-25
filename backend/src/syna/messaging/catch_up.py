@@ -28,7 +28,7 @@ from syna.messaging.references import mentioned_users, one_line, without_pages
 from syna.messaging.throttle import admit
 from syna.permissions import Principal
 from syna.ratelimit import RateLimiter
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
 State = Literal["ready", "empty", "no_model", "limited", "failed"]
@@ -204,10 +204,19 @@ async def _write(
     names = dict(
         (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
     )
+    # A body can refer to anyone by id: only people of this workspace are named.
+    known = set(
+        await session.scalars(
+            select(WorkspaceMember.user_id).where(
+                WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id.in_(people)
+            )
+        )
+    )
+    mentioned = {id: name for id, name in names.items() if id in known}
     numbered: dict[int, Message] = {}
     lines: list[dict[str, Any]] = []
     for message in messages:
-        called = names | await groups.names(session, workspace_id, message.mentions)
+        called = mentioned | await groups.names(session, workspace_id, message.mentions)
         text = one_line(without_pages(message.body), called, {})
         if not text:
             continue

@@ -921,16 +921,26 @@ async def _previews(
         workspace_id: await conversations.shared_with(session, workspace_id, principal.user_id)
         for workspace_id in guest_spaces.intersection(spaces.values())
     }
-    everyone = names
+    # A body can refer to anyone by id: only people of its own workspace are named.
+    members: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for workspace_id, user_id in await session.execute(
+        select(WorkspaceMember.workspace_id, WorkspaceMember.user_id).where(
+            WorkspaceMember.workspace_id.in_(set(spaces.values())),
+            WorkspaceMember.user_id.in_(people),
+        )
+    ):
+        members.setdefault(workspace_id, set()).add(user_id)
     previews = {}
     for item in shown:
         workspace_id = spaces[item.conversation_id]
+        known = members.get(workspace_id, set())
+        author_name = names.get(item.author_id)
         if workspace_id in contacts:
-            names = {id: name for id, name in everyone.items() if id in contacts[workspace_id]}
-            called = names
-        else:
-            names = everyone
-            called = names | await groups.names(session, workspace_id, item.mentions)
+            known = known & contacts[workspace_id]
+            author_name = author_name if item.author_id in known else None
+        called = {id: name for id, name in names.items() if id in known}
+        if workspace_id not in contacts:
+            called |= await groups.names(session, workspace_id, item.mentions)
         text = one_line(without_pages(item.body, hidden_pages), called, titles)
         if (item.system_event or {}).get("url"):
             # The body of a call is a fixed English text: the client says it in its language.
@@ -946,7 +956,7 @@ async def _previews(
             if item.author_kind is AuthorKind.ASSISTANT
             else (item.integration or {}).get("name")
             if item.author_kind is AuthorKind.INTEGRATION
-            else names.get(item.author_id)
+            else author_name
         )
         previews[item.conversation_id] = Preview(
             item.created_at, text[:PREVIEW_LENGTH] or None, kind, item.author_id, author
