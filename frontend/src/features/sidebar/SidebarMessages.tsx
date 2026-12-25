@@ -45,7 +45,7 @@ export function AllMessagesLink({ unread }: { unread: number }) {
  * ⌥↑ and ⌥↓ open the conversation above or below in the sidebar, with ⇧ the next one to read.
  * Only among conversations: elsewhere the same keys belong to the editor or the view.
  */
-function useNeighbours(list: React.RefObject<HTMLElement | null>, active: boolean) {
+function useNeighbours(list: React.RefObject<HTMLElement | null>, active: boolean, split: boolean) {
   const navigate = useNavigate()
   useEffect(() => {
     if (!active) return
@@ -58,20 +58,20 @@ function useNeighbours(list: React.RefObject<HTMLElement | null>, active: boolea
         if (!target.closest('.syna-composer')) return
       }
       const links = [...(list.current?.querySelectorAll<HTMLElement>('[data-conversation]') ?? [])]
-      const at = links.findIndex((link) => link.getAttribute('aria-current') === 'page')
+      const at = links.findIndex((link) => link.dataset.selected)
       const from = at < 0 && step < 0 ? links.length : at
       const ahead = step > 0 ? links.slice(from + 1) : links.slice(0, Math.max(from, 0)).reverse()
       const next = event.shiftKey ? ahead.find((link) => link.dataset.unread) : ahead[0]
       if (!links.length) return
       event.preventDefault()
-      const href = next?.getAttribute('href')
-      if (!href) return
+      const id = next?.dataset.conversation
+      if (!id) return
       next!.scrollIntoView({ block: 'nearest' })
-      void navigate(href)
+      void navigate(paths.messageThread(id, { split }))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, list, navigate])
+  }, [active, list, navigate, split])
 }
 
 export function SidebarMessages({
@@ -93,7 +93,7 @@ export function SidebarMessages({
   const selected = pathname.startsWith('/messages/') ? pathname.split('/')[2] : undefined
   const slot = useArrangeSlot()
   const nav = useRef<HTMLElement>(null)
-  useNeighbours(nav, pathname.startsWith(allMessages))
+  useNeighbours(nav, pathname.startsWith(allMessages), split)
   const [collapsed, toggle] = useSectionCollapsed(scope, 'conversations')
   const [composing, setComposing] = useState(false)
   const list = useGlobalConversations({
@@ -142,6 +142,7 @@ export function SidebarMessages({
         to={paths.messageThread(c.id)}
         data-conversation={c.id}
         data-unread={unread_count > 0 || undefined}
+        data-selected={(selected && source_ids.includes(selected)) || undefined}
         title={c.kind === 'channel' ? workspace_name : undefined}
         aria-label={[
           name,

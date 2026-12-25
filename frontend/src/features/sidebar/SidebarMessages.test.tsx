@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Workspace } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
@@ -78,4 +78,40 @@ it('retries the global sidebar list and gives favourite and unread items full-wi
     unmount()
     client.clear()
   }
+})
+
+it('moves on from the open conversation beside the list of all messages', async () => {
+  await i18n.changeLanguage('en')
+  const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const row = (id: string) => ({
+    conversation: { id, name: id, kind: 'channel', workspace_id: workspace.id },
+    unread_count: 0,
+    source_ids: [id],
+    workspace_name: workspace.name,
+    favourite: true,
+  })
+  vi.stubGlobal('fetch', () =>
+    Promise.resolve(
+      Response.json({ items: ['a', 'b', 'c'].map(row), next_cursor: null, unread_total: 0 }),
+    ),
+  )
+  const Address = () => {
+    const { pathname, search } = useLocation()
+    return <output>{pathname + search}</output>
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/messages/b?list=1']}>
+        <TooltipProvider>
+          <SidebarMessages workspace={workspace} me="bob" scope="all" />
+          <Address />
+        </TooltipProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('link', { name: 'c' })
+  fireEvent.keyDown(window, { key: 'ArrowDown', altKey: true })
+  expect(screen.getByText('/messages/c?list=1')).toBeInTheDocument()
+  client.clear()
 })

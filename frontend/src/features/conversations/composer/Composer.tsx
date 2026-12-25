@@ -553,7 +553,15 @@ function ComposerEditor({
       editing.onCancel()
       return
     }
-    if (event.key === 'ArrowUp' && empty && !menuOpen && onEditLast && !attachments.files.length) {
+    if (
+      event.key === 'ArrowUp' &&
+      // ⌥↑ opens the conversation above.
+      !event.altKey &&
+      empty &&
+      !menuOpen &&
+      onEditLast &&
+      !attachments.files.length
+    ) {
       event.preventDefault()
       event.stopPropagation()
       onEditLast()
