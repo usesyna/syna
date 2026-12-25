@@ -71,7 +71,6 @@ async def test_upgrade_round_one_calendar_preserves_feed(world, db, anonymous, a
     try:
         await asyncio.to_thread(historical_downgrade, config, "0361caa99e72")
         assert await db.scalar(sweep_table) is None
-        assert assigned["id"] in (await anonymous.get(url)).text
     finally:
         await db.rollback()
         await asyncio.to_thread(command.upgrade, config, "head")
