@@ -156,6 +156,27 @@ async def test_the_items_of_a_source_become_rows(db: AsyncSession, world: World)
     assert values[_prop(database, "Updated in the source")["id"]]["start"] == "2026-12-20T09:00:00Z"
 
 
+async def test_a_merged_pull_request_is_shown_as_merged(db: AsyncSession, world: World) -> None:
+    connection = await _connection(db, world)
+    for number, merged in ((1, True), (2, False)):
+        await _import(
+            db,
+            world,
+            connection,
+            number,
+            f"Change {number}",
+            type="pull_request",
+            metadata={"state": "closed", "merged": merged},
+        )
+    database = await _follow(world.editor, world, connection, "pull_request")
+    state = _prop(database, "State")
+    rows = (await run_query(world.editor, database))["rows"]
+    assert {row["title"]: row["values"][state["id"]] for row in rows} == {
+        "Change 1": option_id(state, "merged"),
+        "Change 2": option_id(state, "closed"),
+    }
+
+
 async def test_rows_follow_what_happens_in_the_source(db: AsyncSession, world: World) -> None:
     connection = await _connection(db, world)
     await _import(db, world, connection, 1, "Fix the pump")

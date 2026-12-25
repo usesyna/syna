@@ -393,7 +393,8 @@ def _values(item: MemoryItem) -> dict[str, Any]:
     if start := _text(meta.get("start")):
         when = {"start": start, "end": _text(meta.get("end"))}
     return {
-        "state": _option_name(_first(meta, "status", "state")),
+        # A pull request that was merged is "closed" to its source: say which of the two.
+        "state": "merged" if meta.get("merged") else _option_name(_first(meta, "status", "state")),
         "kind": _option_name(_first(meta, "type") or item.item_type.replace("_", " ").capitalize()),
         "priority": _option_name(_first(meta, "priority")),
         "container": _option_name(_first(meta, "repository", "project", "team", "calendar")),
