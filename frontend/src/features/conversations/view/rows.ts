@@ -132,8 +132,12 @@ export function buildRows(items: TimelineMessage[], options: RowOptions): Row[] 
   const start = rows.findIndex((row) => row.kind === 'new')
   const line = rows[start]
   if (line?.kind === 'new') {
+    const roots = new Set<string>()
     for (const row of rows.slice(start)) {
       if (row.kind !== 'message' || row.message.system) continue
+      roots.add(row.message.id)
+      // A reply also sent to the channel is already among the replies of its message.
+      if (row.message.thread_root_id && roots.has(row.message.thread_root_id)) continue
       // Replies to a new message are new as well.
       line.count += (row.message.author_id === options.me ? 0 : 1) + row.message.reply_count
     }

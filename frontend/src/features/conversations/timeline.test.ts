@@ -238,6 +238,18 @@ describe('rows', () => {
   const shape = (rows: ReturnType<typeof buildRows>) =>
     rows.map((row) => (row.kind === 'message' ? `${row.key}${row.grouped ? '+' : ''}` : row.kind))
 
+  it('counts a reply also sent to the channel once among what is new', () => {
+    const items = [
+      message(1, { author_id: 'bob' }),
+      message(2, { author_id: 'bob', reply_count: 2 }),
+      message(3, { author_id: 'bob', thread_root_id: 'm2', broadcast: true }),
+      message(4, { author_id: 'bob', thread_root_id: 'm1', broadcast: true }),
+    ]
+    const line = buildRows(items, { ...options, unreadAfter: 1 }).find((row) => row.kind === 'new')
+    // The message, its two replies, and the reply to a message read before.
+    expect(line).toMatchObject({ since: 'm2', count: 4 })
+  })
+
   it('shows the author again on the first message after a system line', () => {
     expect(shape(buildRows([message(1), system(2), message(3)], options))).toEqual([
       'start',
