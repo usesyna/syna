@@ -19,6 +19,7 @@ function member(
     clearance_rank: clearance,
     status: 'active',
     account_active: true,
+    all_projects: true,
     projects,
     ...extra,
   }

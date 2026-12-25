@@ -891,5 +891,312 @@
     "doneHelp": "It is out of the sidebar and the lists. You find it in All projects, under Archived, and in search.",
     "undone": "“{{name}}” is back among the projects",
     "failed": "The project could not be changed"
+  },
+  "lines": {
+    "you": {
+      "photo": "Photo",
+      "name": "Name",
+      "address": "Email",
+      "meetingLink": "Your meeting link",
+      "theme": "Theme",
+      "textSize": "Text size",
+      "language": "Language",
+      "memories": "Memories",
+      "google": "Google account",
+      "transparency": "Transparency",
+      "firstSteps": "First steps guide",
+      "colours": "Colours and font",
+      "bell": "In the bell",
+      "push": "On this computer",
+      "emailDelay": "By email",
+      "quiet": "Do not disturb",
+      "pause": "Pause",
+      "conversations": "Conversations",
+      "briefing": "Daily summary on Home",
+      "notificationText": "How much notifications show",
+      "timeZone": "Time zone",
+      "calendar": "Due dates in your calendar",
+      "password": "Password",
+      "twoStep": "Code from your phone",
+      "passkeys": "Fingerprint or face",
+      "sessions": "Where you are signed in",
+      "connect": "Connect an assistant",
+      "apps": "Connected apps",
+      "agentLog": "What they did",
+      "bookmarklet": "From the browser",
+      "forward": "By email",
+      "newKey": "Make a key by hand",
+      "captureKeys": "Keys for saving on the fly",
+      "disconnected": "Disconnected apps",
+      "skill": "Syna skill for Claude",
+      "serverGuide": "What assistants read",
+      "pushPhone": "On this phone"
+    },
+    "ws": {
+      "name": "Name",
+      "icon": "Icon",
+      "timeZone": "Time zone",
+      "width": "Width",
+      "subpages": "Subpages at the bottom",
+      "backlinks": "Linked pages at the bottom",
+      "rowFields": "Where the fields of a row go",
+      "different": "Who chose differently",
+      "templates": "Project templates",
+      "delete": "Delete the workspace",
+      "invite": "Invite someone",
+      "people": "People",
+      "invites": "Invites",
+      "guests": "Who can invite guests",
+      "grid": "Who sees what",
+      "levels": "Confidentiality levels",
+      "requireTwoStep": "Code from the phone for everyone",
+      "aiLimit": "What AI can read",
+      "directMessages": "Direct messages",
+      "cost": "What it costs",
+      "modelAnswers": "Model for answers",
+      "modelJobs": "Model for automatic jobs",
+      "modelSearch": "Model for search",
+      "searchIndex": "Search index",
+      "calls": "When someone calls",
+      "linkPreviews": "Link previews",
+      "emoji": "Workspace emoji",
+      "emojiWho": "Who adds emoji",
+      "groups": "Groups to mention",
+      "outsideText": "Email and phone can show",
+      "outsideDefault": "For who doesn't choose",
+      "callRooms": "Address of the rooms",
+      "callHosts": "Services allowed for links",
+      "callLog": "Record calls in",
+      "bots": "Bots",
+      "botPreviews": "Previews for bots too",
+      "publish": "Who can publish",
+      "publicPages": "Pages on the web",
+      "export": "Take a copy away",
+      "trash": "Trash",
+      "publicName": "Name of the workspace on the pages",
+      "stale": "When a page is old"
+    },
+    "server": {
+      "accounts": "Accounts",
+      "sso": "With the company account",
+      "ssoWho": "Who can get in this way",
+      "ssoDetails": "Technical details",
+      "ask": "What Ask Syna can do",
+      "guide": "Instructions for assistants",
+      "reports": "Reports from assistants",
+      "mcp": "Connection for assistants",
+      "palette": "Colours",
+      "font": "Font",
+      "rowFields": "Where the fields of a row go",
+      "sources": "Sources of the server",
+      "unsorted": "To sort",
+      "deletedWorkspaces": "Deleted workspaces",
+      "failedJobs": "Failed jobs",
+      "worker": "Background jobs",
+      "queue": "Waiting",
+      "database": "Database",
+      "disk": "Disk space",
+      "cost": "What AI costs",
+      "log": "Server log"
+    },
+    "project": {
+      "name": "Name",
+      "icon": "Icon",
+      "visibility": "Who can open it",
+      "people": "People of the project",
+      "startLevel": "New things start as",
+      "facts": "What Syna learns by itself",
+      "guide": "Instructions for assistants",
+      "default": "Gathers what has no project",
+      "verifyEvery": "How often to check pages again",
+      "verifyReset": "If someone else edits it",
+      "template": "Save as template",
+      "export": "Export",
+      "move": "Move",
+      "archive": "Archive",
+      "delete": "Delete"
+    }
+  },
+  "short": {
+    "you": {
+      "google": "Google account",
+      "colours": "server colours",
+      "skill": "skill for Claude"
+    },
+    "ws": {
+      "delete": "deleting the workspace",
+      "callLog": "record of calls",
+      "botPreviews": "previews for bots"
+    },
+    "project": {
+      "verifyReset": "who edits it"
+    }
+  },
+  "pages": {
+    "you": {
+      "profile": "Profile and appearance",
+      "notifications": "Notifications",
+      "security": "Security",
+      "tokens": "Agents and apps"
+    },
+    "ws": {
+      "general": "General",
+      "people": "People and access",
+      "models": "AI and usage",
+      "calls": "Chat and calls",
+      "sharing": "Sharing and data",
+      "activity": "Activity"
+    },
+    "server": {
+      "users": "Accounts and sign-in",
+      "agents": "AI and agents",
+      "appearance": "Appearance",
+      "sources": "Sources and workspaces",
+      "status": "Status and usage"
+    },
+    "project": {
+      "project": "Project settings"
+    }
+  },
+  "page": {
+    "forYou": "Only for you, in all your workspaces.",
+    "forPeople_one": "For the one person of {{workspace}}.",
+    "forPeople_other": "For the {{count}} people of {{workspace}}.",
+    "forAll": "For everyone in {{workspace}}.",
+    "forPersonal": "Your personal workspace: it is only you here.",
+    "forServer": "For the whole server, for anyone with an account.",
+    "forProject": "For whoever opens this project.",
+    "theyDecide_one": "{{names}} decides.",
+    "theyDecide_other": "{{names}} decide.",
+    "managersDecide": "The people who manage it decide.",
+    "decide_one": "Decided by {{names}}",
+    "decide_other": "Decided by {{names}}",
+    "byManagers": "Decided by the people who manage it",
+    "more_one": "One more setting is only for the people who manage it.",
+    "more_other": "{{count}} more settings are only for the people who manage it.",
+    "moreInProject_one": "One more setting is only for the people who manage the project.",
+    "moreInProject_other": "{{count}} more settings are only for the people who manage the project.",
+    "closedNamed_one": "Only {{names}}, who manages {{workspace}}, can open this page.",
+    "closedNamed_other": "Only {{names}}, who manage {{workspace}}, can open this page.",
+    "closed": "Only the people who manage {{workspace}} can open this page.",
+    "advanced": "Advanced",
+    "andMore_one": "{{names}} and {{count}} more",
+    "andMore_other": "{{names}} and {{count}} more",
+    "saved": "Saved",
+    "undo": "Undo",
+    "notSaved": "Not saved: {{reason}}",
+    "retry": "Try again",
+    "save": "Save",
+    "cancel": "Cancel",
+    "keep": "Keep it as is",
+    "close": "Close",
+    "done": "Done",
+    "copy": "Copy",
+    "copied": "Copied"
+  },
+  "menu": {
+    "back": "Back to the index",
+    "youOnly": "only you",
+    "administration": "Administration",
+    "wholeServer": "the whole server",
+    "look": "Needs a look",
+    "lock": "Decided by the people who manage it",
+    "switch": "Switch workspace",
+    "which": "Which workspace?",
+    "owner_one": "All yours, {{count}} person",
+    "owner_other": "All yours, {{count}} people",
+    "admin_one": "You manage it, {{count}} person",
+    "admin_other": "You manage it, {{count}} people",
+    "editor_one": "You write, {{count}} person",
+    "editor_other": "You write, {{count}} people",
+    "viewer_one": "You read, {{count}} person",
+    "viewer_other": "You read, {{count}} people",
+    "guest": "You are a guest",
+    "only": "Only you",
+    "ownerPlain": "All yours",
+    "adminPlain": "You manage it",
+    "editorPlain": "You write",
+    "viewerPlain": "You read",
+    "deleted": "Deleted workspaces and projects",
+    "deletedHint": "You can bring them back within 30 days"
+  },
+  "find": {
+    "field": "Search settings",
+    "clear": "Clear",
+    "title_one": "{{count}} setting with “{{query}}”",
+    "title_other": "{{count}} settings with “{{query}}”",
+    "change": "You can change them right here.",
+    "projectsFound_one": "{{count}} project with “{{query}}”",
+    "projectsFound_other": "{{count}} projects with “{{query}}”",
+    "spacesFound_one": "{{count}} workspace with “{{query}}”",
+    "spacesFound_other": "{{count}} workspaces with “{{query}}”",
+    "openOne": "Open the one you want to find its settings.",
+    "nothing": "Nothing with “{{query}}”.",
+    "simpler": "Try a simpler word.",
+    "words": ["email", "password", "dark theme", "invite", "what AI costs"],
+    "projects": "Projects",
+    "spaces": "Other workspaces"
+  },
+  "youProfile": {
+    "sections": {
+      "others": "How others see you",
+      "syna": "How you see Syna",
+      "knows": "What Syna knows about you"
+    },
+    "photo": {
+      "initials": "Your initials",
+      "own": "Your photo"
+    },
+    "name": {
+      "help": "Everyone sees it, next to your messages.",
+      "required": "Write your name."
+    },
+    "address": {
+      "fixed": "Only whoever runs the server can change it.",
+      "runs": "You run the server with this account."
+    },
+    "meetingLink": {
+      "none": "Not added yet",
+      "help": "Zoom, Meet, Teams or whatever you use. Syna sends it to the people you call."
+    },
+    "theme": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "Like the computer",
+      "phone": "Like the phone",
+      "help": "It applies to this browser."
+    },
+    "textSize": {
+      "90": "Smaller",
+      "100": "Normal",
+      "110": "Large",
+      "125": "Very large"
+    },
+    "memories": {
+      "value_one": "{{count}} thing, only you can read it",
+      "value_other": "{{count}} things, only you can read them",
+      "none": "Nothing yet",
+      "help": "It uses them only when you ask a question. Nobody else reads them, not even the people who manage the workspace."
+    },
+    "google": {
+      "none": "Not connected",
+      "connected": "Connected",
+      "calendar": "Connected, with the calendar"
+    },
+    "transparency": {
+      "system": "Like the computer",
+      "reduced": "Reduced",
+      "reducedHint": "Solid panels, easier to read."
+    },
+    "firstSteps": {
+      "hidden": "Hidden in {{workspaces}}",
+      "shown": "It shows on Home",
+      "again": "Shown again on Home"
+    },
+    "colours": {
+      "value": "{{palette}}, {{font}} font",
+      "why": "Whoever runs the server chooses them, for everyone.",
+      "open": "Go to Appearance"
+    }
   }
 }

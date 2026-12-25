@@ -891,5 +891,312 @@
     "doneHelp": "Non è più nella barra laterale e negli elenchi. Lo ritrovi in Tutti i progetti, sotto Archiviati, e nella ricerca.",
     "undone": "«{{name}}» è di nuovo tra i progetti",
     "failed": "Impossibile modificare il progetto"
+  },
+  "lines": {
+    "you": {
+      "photo": "Foto",
+      "name": "Nome",
+      "address": "Email",
+      "meetingLink": "Il tuo link per le riunioni",
+      "theme": "Tema",
+      "textSize": "Dimensione del testo",
+      "language": "Lingua",
+      "memories": "Ricordi",
+      "google": "Account Google",
+      "transparency": "Trasparenza",
+      "firstSteps": "Guida dei primi passi",
+      "colours": "Colori e carattere",
+      "bell": "Nella campanella",
+      "push": "Su questo computer",
+      "emailDelay": "Per email",
+      "quiet": "Non disturbare",
+      "pause": "Pausa",
+      "conversations": "Conversazioni",
+      "briefing": "Riassunto del giorno in Home",
+      "notificationText": "Quanto si legge negli avvisi",
+      "timeZone": "Fuso orario",
+      "calendar": "Scadenze nel tuo calendario",
+      "password": "Password",
+      "twoStep": "Codice dal telefono",
+      "passkeys": "Impronta o volto",
+      "sessions": "Dove hai fatto l'accesso",
+      "connect": "Collega un assistente",
+      "apps": "App collegate",
+      "agentLog": "Cosa hanno fatto",
+      "bookmarklet": "Dal browser",
+      "forward": "Dalla posta",
+      "newKey": "Crea una chiave a mano",
+      "captureKeys": "Chiavi per salvare al volo",
+      "disconnected": "App scollegate",
+      "skill": "Skill Syna per Claude",
+      "serverGuide": "Cosa leggono gli assistenti",
+      "pushPhone": "Su questo telefono"
+    },
+    "ws": {
+      "name": "Nome",
+      "icon": "Icona",
+      "timeZone": "Fuso orario",
+      "width": "Larghezza",
+      "subpages": "Sottopagine in fondo",
+      "backlinks": "Pagine collegate in fondo",
+      "rowFields": "Dove stanno i campi di una riga",
+      "different": "Chi ha scelto diversamente",
+      "templates": "Modelli di progetto",
+      "delete": "Elimina lo spazio",
+      "invite": "Invita qualcuno",
+      "people": "Persone",
+      "invites": "Inviti",
+      "guests": "Chi può invitare ospiti",
+      "grid": "Chi vede cosa",
+      "levels": "Livelli di riservatezza",
+      "requireTwoStep": "Codice dal telefono per tutti",
+      "aiLimit": "Cosa può leggere l'AI",
+      "directMessages": "Messaggi diretti",
+      "cost": "Quanto costa",
+      "modelAnswers": "Modello per rispondere",
+      "modelJobs": "Modello per i lavori automatici",
+      "modelSearch": "Modello per la ricerca",
+      "searchIndex": "Indice di ricerca",
+      "calls": "Quando qualcuno chiama",
+      "linkPreviews": "Anteprime dei link",
+      "emoji": "Emoji dello spazio",
+      "emojiWho": "Chi aggiunge le emoji",
+      "groups": "Gruppi da menzionare",
+      "outsideText": "Email e telefono possono mostrare",
+      "outsideDefault": "Per chi non sceglie",
+      "callRooms": "Indirizzo delle stanze",
+      "callHosts": "Servizi ammessi per i link",
+      "callLog": "Segna le chiamate in",
+      "bots": "Bot",
+      "botPreviews": "Anteprime anche per i bot",
+      "publish": "Chi può pubblicare",
+      "publicPages": "Pagine sul web",
+      "export": "Porta via una copia",
+      "trash": "Cestino",
+      "publicName": "Nome dello spazio sulle pagine",
+      "stale": "Quando una pagina è vecchia"
+    },
+    "server": {
+      "accounts": "Account",
+      "sso": "Con l'account aziendale",
+      "ssoWho": "Chi può entrare così",
+      "ssoDetails": "Dati tecnici",
+      "ask": "Cosa può fare Chiedi a Syna",
+      "guide": "Istruzioni per gli assistenti",
+      "reports": "Segnalazioni degli assistenti",
+      "mcp": "Collegamento degli assistenti",
+      "palette": "Colori",
+      "font": "Carattere",
+      "rowFields": "Dove stanno i campi di una riga",
+      "sources": "Fonti del server",
+      "unsorted": "Da smistare",
+      "deletedWorkspaces": "Spazi eliminati",
+      "failedJobs": "Lavori non riusciti",
+      "worker": "Lavori in background",
+      "queue": "In attesa",
+      "database": "Banca dati",
+      "disk": "Spazio su disco",
+      "cost": "Quanto costa l'AI",
+      "log": "Registro del server"
+    },
+    "project": {
+      "name": "Nome",
+      "icon": "Icona",
+      "visibility": "Chi può aprirlo",
+      "people": "Persone del progetto",
+      "startLevel": "Le cose nuove nascono",
+      "facts": "Cosa impara Syna da sola",
+      "guide": "Istruzioni per gli assistenti",
+      "default": "Raccoglie ciò che non ha un progetto",
+      "verifyEvery": "Ogni quanto ricontrollare le pagine",
+      "verifyReset": "Se la modifica un'altra persona",
+      "template": "Salva come modello",
+      "export": "Esporta",
+      "move": "Sposta",
+      "archive": "Archivia",
+      "delete": "Elimina"
+    }
+  },
+  "short": {
+    "you": {
+      "google": "account Google",
+      "colours": "colori del server",
+      "skill": "skill per Claude"
+    },
+    "ws": {
+      "delete": "eliminazione dello spazio",
+      "callLog": "registro delle chiamate",
+      "botPreviews": "anteprime per i bot"
+    },
+    "project": {
+      "verifyReset": "chi la modifica"
+    }
+  },
+  "pages": {
+    "you": {
+      "profile": "Profilo e aspetto",
+      "notifications": "Notifiche",
+      "security": "Sicurezza",
+      "tokens": "Agenti e app"
+    },
+    "ws": {
+      "general": "Generali",
+      "people": "Persone e accessi",
+      "models": "AI e consumi",
+      "calls": "Chat e chiamate",
+      "sharing": "Condivisione e dati",
+      "activity": "Registro"
+    },
+    "server": {
+      "users": "Account e accesso",
+      "agents": "AI e agenti",
+      "appearance": "Aspetto",
+      "sources": "Fonti e spazi",
+      "status": "Stato e consumi"
+    },
+    "project": {
+      "project": "Impostazioni del progetto"
+    }
+  },
+  "page": {
+    "forYou": "Vale solo per te, in tutti i tuoi spazi.",
+    "forPeople_one": "Vale per l'unica persona di {{workspace}}.",
+    "forPeople_other": "Vale per le {{count}} persone di {{workspace}}.",
+    "forAll": "Vale per tutti in {{workspace}}.",
+    "forPersonal": "Il tuo spazio personale: ci sei solo tu.",
+    "forServer": "Vale per tutto il server, per chiunque abbia un account.",
+    "forProject": "Vale per chi apre questo progetto.",
+    "theyDecide_one": "Decide {{names}}.",
+    "theyDecide_other": "Decidono {{names}}.",
+    "managersDecide": "Decide chi amministra.",
+    "decide_one": "Decide {{names}}",
+    "decide_other": "Decidono {{names}}",
+    "byManagers": "Decide chi amministra",
+    "more_one": "Un'altra impostazione la vede solo chi amministra.",
+    "more_other": "Altre {{count}} impostazioni le vede solo chi amministra.",
+    "moreInProject_one": "Un'altra impostazione la vede solo chi amministra il progetto.",
+    "moreInProject_other": "Altre {{count}} impostazioni le vede solo chi amministra il progetto.",
+    "closedNamed_one": "Questa pagina la apre solo {{names}}, che amministra {{workspace}}.",
+    "closedNamed_other": "Questa pagina la aprono solo {{names}}, che amministrano {{workspace}}.",
+    "closed": "Questa pagina la apre solo chi amministra {{workspace}}.",
+    "advanced": "Avanzate",
+    "andMore_one": "{{names}} e un'altra",
+    "andMore_other": "{{names}} e altre {{count}}",
+    "saved": "Salvato",
+    "undo": "Annulla",
+    "notSaved": "Non salvato: {{reason}}",
+    "retry": "Riprova",
+    "save": "Salva",
+    "cancel": "Annulla",
+    "keep": "Lascia com'è",
+    "close": "Chiudi",
+    "done": "Fine",
+    "copy": "Copia",
+    "copied": "Copiato"
+  },
+  "menu": {
+    "back": "Torna all'indice",
+    "youOnly": "solo per te",
+    "administration": "Amministrazione",
+    "wholeServer": "tutto il server",
+    "look": "Da guardare",
+    "lock": "Decide chi amministra",
+    "switch": "Cambia spazio",
+    "which": "Di quale spazio?",
+    "owner_one": "Tutto in mano tua, {{count}} persona",
+    "owner_other": "Tutto in mano tua, {{count}} persone",
+    "admin_one": "Amministri, {{count}} persona",
+    "admin_other": "Amministri, {{count}} persone",
+    "editor_one": "Scrivi, {{count}} persona",
+    "editor_other": "Scrivi, {{count}} persone",
+    "viewer_one": "Leggi, {{count}} persona",
+    "viewer_other": "Leggi, {{count}} persone",
+    "guest": "Sei ospite",
+    "only": "Solo tu",
+    "ownerPlain": "Tutto in mano tua",
+    "adminPlain": "Amministri",
+    "editorPlain": "Scrivi",
+    "viewerPlain": "Leggi",
+    "deleted": "Spazi e progetti eliminati",
+    "deletedHint": "Si recuperano entro 30 giorni"
+  },
+  "find": {
+    "field": "Cerca un'impostazione",
+    "clear": "Cancella",
+    "title_one": "{{count}} impostazione con «{{query}}»",
+    "title_other": "{{count}} impostazioni con «{{query}}»",
+    "change": "Puoi cambiarle da qui.",
+    "projectsFound_one": "{{count}} progetto con «{{query}}»",
+    "projectsFound_other": "{{count}} progetti con «{{query}}»",
+    "spacesFound_one": "{{count}} spazio con «{{query}}»",
+    "spacesFound_other": "{{count}} spazi con «{{query}}»",
+    "openOne": "Apri quello che cerchi e trovi le sue impostazioni.",
+    "nothing": "Niente con «{{query}}».",
+    "simpler": "Prova con una parola più semplice.",
+    "words": ["email", "password", "tema scuro", "invitare", "quanto costa l'AI"],
+    "projects": "Progetti",
+    "spaces": "Altri spazi"
+  },
+  "youProfile": {
+    "sections": {
+      "others": "Come ti vedono gli altri",
+      "syna": "Come vedi Syna",
+      "knows": "Cosa sa Syna di te"
+    },
+    "photo": {
+      "initials": "Le tue iniziali",
+      "own": "La tua foto"
+    },
+    "name": {
+      "help": "Lo vedono tutti, accanto ai tuoi messaggi.",
+      "required": "Scrivi il tuo nome."
+    },
+    "address": {
+      "fixed": "La cambia solo chi gestisce il server.",
+      "runs": "Con questo account gestisci il server."
+    },
+    "meetingLink": {
+      "none": "Non l'hai ancora messo",
+      "help": "Zoom, Meet, Teams o quello che usi. Syna lo manda a chi chiami."
+    },
+    "theme": {
+      "light": "Chiaro",
+      "dark": "Scuro",
+      "system": "Come il computer",
+      "phone": "Come il telefono",
+      "help": "Vale su questo browser."
+    },
+    "textSize": {
+      "90": "Più piccolo",
+      "100": "Normale",
+      "110": "Grande",
+      "125": "Molto grande"
+    },
+    "memories": {
+      "value_one": "{{count}} cosa, che leggi solo tu",
+      "value_other": "{{count}} cose, che leggi solo tu",
+      "none": "Ancora niente",
+      "help": "Le usa solo quando fai una domanda tu. Non le legge nessun altro, nemmeno chi amministra."
+    },
+    "google": {
+      "none": "Non collegato",
+      "connected": "Collegato",
+      "calendar": "Collegato, con il calendario"
+    },
+    "transparency": {
+      "system": "Come il computer",
+      "reduced": "Ridotta",
+      "reducedHint": "Pannelli pieni, più facili da leggere."
+    },
+    "firstSteps": {
+      "hidden": "Nascosta in {{workspaces}}",
+      "shown": "Si vede nella Home",
+      "again": "Si vede di nuovo nella Home"
+    },
+    "colours": {
+      "value": "{{palette}}, carattere {{font}}",
+      "why": "Li sceglie chi gestisce il server, per tutti.",
+      "open": "Vai ad Aspetto"
+    }
   }
 }

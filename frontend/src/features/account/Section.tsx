@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { useId } from 'react'
+import { useContext, useId } from 'react'
+import { LineBodyContext } from '@/features/settings/lines/context'
 
 interface SectionProps {
   title: ReactNode
@@ -10,6 +11,8 @@ interface SectionProps {
 /** One topic of the account: its name and what it is for on the left, its controls on the right. */
 export function AccountSection({ title, lead, children }: SectionProps) {
   const id = useId()
+  // Inside an open line of Settings, the line already names it.
+  if (useContext(LineBodyContext)) return <div className="min-w-0">{children}</div>
   return (
     <section
       aria-labelledby={id}

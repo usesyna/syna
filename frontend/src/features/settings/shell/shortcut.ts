@@ -2,12 +2,7 @@ import { useCallback, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { settingsPaths } from '@/lib/paths'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
-import {
-  lastSettingsPage,
-  rememberReturnAddress,
-  setSettingsSearchOpen,
-  useSettingsSearchOpen,
-} from './memory'
+import { focusSettingsSearch, lastSettingsPage, rememberReturnAddress } from './memory'
 import { shortcutTarget } from './registry'
 
 function isSettingsShortcut(event: KeyboardEvent): boolean {
@@ -21,14 +16,13 @@ function inSettings(pathname: string): boolean {
 /**
  * ⌘, (Ctrl+, elsewhere) opens the settings of where the person is: a project's own from inside
  * it, otherwise the page of Settings seen last (the grouped list on a phone). Inside Settings
- * it searches every setting. Returns the same opening, for the account menu. Every address
+ * it goes to the search. Returns the same opening, for the account menu. Every address
  * outside Settings is remembered, so that "Back" returns there.
  */
 export function useSettingsShortcut(): () => void {
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
   const phone = useMediaQuery(PHONE)
-  const searching = useSettingsSearchOpen()
   const here = inSettings(pathname)
 
   useEffect(() => {
@@ -48,12 +42,12 @@ export function useSettingsShortcut(): () => void {
       event.preventDefault()
       // Where the person is now, not when the listener was set: a second press may come
       // before the page of Settings has rendered.
-      if (inSettings(window.location.pathname)) setSettingsSearchOpen(!searching)
+      if (inSettings(window.location.pathname)) focusSettingsSearch()
       else open()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [open, searching])
+  }, [open])
 
   return open
 }

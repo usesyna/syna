@@ -59,3 +59,17 @@ export function useChecklistDismissed(userId: string, workspaceId: string) {
   const show = useCallback(() => restore(userId, workspaceId), [userId, workspaceId])
   return [hidden, hide, show] as const
 }
+
+/** The workspaces, among these, whose first steps this person hid; follows a change at once. */
+export function useHiddenChecklists(userId: string, workspaceIds: string[]): string[] {
+  const hidden = useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    () => workspaceIds.filter((id) => isDismissed(userId, id)).join(' '),
+  )
+  return hidden ? hidden.split(' ') : []
+}

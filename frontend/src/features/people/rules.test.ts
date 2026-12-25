@@ -12,6 +12,7 @@ function member(id: string, role: Member['role'], extra: Partial<Member> = {}): 
     clearance_rank: 10,
     status: 'active',
     account_active: true,
+    all_projects: true,
     joined_at: '2026-01-01T00:00:00Z',
     ...extra,
   }

@@ -84,7 +84,7 @@ export function StalePagesPage() {
                 <>
                   {' '}
                   <Link
-                    to={paths.settings(workspace.slug, 'data')}
+                    to={paths.settings(workspace.slug, 'sharing', 'ws.stale')}
                     className="font-semibold text-secondary-text underline-offset-2 hover:underline"
                   >
                     {t('pages.change')}

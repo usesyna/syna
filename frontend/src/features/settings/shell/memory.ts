@@ -72,15 +72,23 @@ export function rememberReturnAddress(path: string): void {
   write(session, RETURN_TO, path)
 }
 
-// --- The search of Settings, opened from the index, ⌘, or / -----------------------
+// --- The search of Settings: typed in the index, its results replace the page --------
 
-let searchOpen = false
+let search = { query: '', focus: 0 }
 const listeners = new Set<() => void>()
 
-export function setSettingsSearchOpen(open: boolean): void {
-  if (open === searchOpen) return
-  searchOpen = open
+function publish(next: typeof search) {
+  search = next
   for (const listener of listeners) listener()
+}
+
+export function setSettingsQuery(query: string): void {
+  if (query !== search.query) publish({ ...search, query })
+}
+
+/** Puts the cursor in the search field, wherever it is on screen. */
+export function focusSettingsSearch(): void {
+  publish({ ...search, focus: search.focus + 1 })
 }
 
 function subscribe(listener: () => void) {
@@ -90,6 +98,11 @@ function subscribe(listener: () => void) {
   }
 }
 
-export function useSettingsSearchOpen(): boolean {
-  return useSyncExternalStore(subscribe, () => searchOpen)
+export function useSettingsQuery(): string {
+  return useSyncExternalStore(subscribe, () => search.query)
+}
+
+/** Grows each time the search is asked for, with `/` or ⌘, */
+export function useSettingsSearchFocus(): number {
+  return useSyncExternalStore(subscribe, () => search.focus)
 }

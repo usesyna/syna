@@ -50,8 +50,8 @@ export const paths = {
   projectFile: (workspace: string, project: string, fileId: string) =>
     `/w/${workspace}/p/${project}/files/${fileId}`,
   /** A page of a workspace's settings; its general settings without a section. */
-  settings: (workspace: string, section?: SettingsSection) =>
-    settingsPaths.workspace(workspace, section ?? 'general'),
+  settings: (workspace: string, section?: SettingsSection, open?: string) =>
+    settingsPaths.workspace(workspace, section, open),
   projectSettings: (workspace: string, project: string) =>
     settingsPaths.project(workspace, project),
   account: '/settings/you/profile',
@@ -66,21 +66,11 @@ export const paths = {
   /** The page the one-click link of a notification e-mail opens. */
   emailUnsubscribe: (token: string) => `/email/unsubscribe?token=${encodeURIComponent(token)}`,
   /** A page of the server's settings, for instance admins: its accounts without a section. */
-  admin: (section?: AdminSection) => settingsPaths.server(section ?? 'users'),
+  admin: (section?: AdminSection) => settingsPaths.server(section),
 }
 
-export type SettingsSection =
-  | 'people'
-  | 'access'
-  | 'levels'
-  | 'models'
-  | 'activity'
-  | 'sharing'
-  | 'data'
-  | 'calls'
-  | 'emoji'
-  | 'groups'
-  | 'bots'
+/** The pages of a workspace's settings, its general settings first. */
+export type SettingsSection = 'general' | 'people' | 'models' | 'calls' | 'sharing' | 'activity'
 export type ProjectTab =
   | 'review'
   | 'memories'
@@ -92,24 +82,10 @@ export type ProjectTab =
   | 'graph'
   | 'site'
   | 'settings'
-export type AdminSection =
-  | 'users'
-  | 'sign-in'
-  | 'appearance'
-  | 'ask'
-  | 'agents'
-  | 'sources'
-  | 'status'
-  | 'usage'
-  | 'activity'
-  | 'feedback'
-  | 'workspaces'
-
-/** The sections of Settings that apply only to the person, in every workspace. */
-export type YouSection =
-  'profile' | 'appearance' | 'notifications' | 'security' | 'tokens' | 'capture'
-/** The sections of a workspace's settings, its general settings first. */
-export type WorkspaceSection = 'general' | 'pages' | SettingsSection
+/** The pages of Settings about the whole server. */
+export type AdminSection = 'users' | 'agents' | 'appearance' | 'sources' | 'status'
+/** The pages of Settings that apply only to the person, in every workspace. */
+export type YouSection = 'profile' | 'notifications' | 'security' | 'tokens'
 
 /**
  * Settings, one place grouped by who a setting applies to: the person (`you`), the people
@@ -118,20 +94,25 @@ export type WorkspaceSection = 'general' | 'pages' | SettingsSection
  */
 export const settingsPaths = {
   root: '/settings',
-  you: (section: YouSection) => `/settings/you/${section}`,
-  /** The guided setup of an agent, under the person's tokens; `workspace` is where it starts. */
+  you: (section: YouSection, open?: string) => opening(`/settings/you/${section}`, open),
+  /** The guided setup of an agent, over the person's apps; `workspace` is where it starts. */
   connectAgent: (workspace?: string) =>
     `/settings/you/tokens/connect${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`,
-  /** Every workspace of the person, to pick one (a phone's full-screen list). */
+  /** The index with the choice of the workspace open. */
   spaces: '/settings/w',
   trash: '/settings/trash',
   deleteWorkspace: (workspace: string) => `/settings/w/${workspace}/general/delete`,
-  workspace: (workspace: string, section: WorkspaceSection = 'general') =>
-    `/settings/w/${workspace}/${section}`,
-  /** Every project of a workspace whose settings the person may open. */
-  projects: (workspace: string) => `/settings/w/${workspace}/projects`,
-  project: (workspace: string, project: string) => `/settings/w/${workspace}/p/${project}`,
-  server: (section: AdminSection = 'users') => `/settings/server/${section}`,
+  workspace: (workspace: string, section: SettingsSection = 'general', open?: string) =>
+    opening(`/settings/w/${workspace}/${section}`, open),
+  project: (workspace: string, project: string, open?: string) =>
+    opening(`/settings/w/${workspace}/p/${project}`, open),
+  server: (section: AdminSection = 'users', open?: string) =>
+    opening(`/settings/server/${section}`, open),
+}
+
+/** A page of Settings with one of its lines open, such as `you.theme`. */
+function opening(path: string, line?: string): string {
+  return line ? `${path}?open=${encodeURIComponent(line)}` : path
 }
 
 /**

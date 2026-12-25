@@ -35,7 +35,7 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { normalise } from './shell/registry'
+import { normalise } from './lines/registry'
 
 const countKeys = [
   'pages',

@@ -1,43 +1,43 @@
 import { ChevronLeft, Lock } from 'lucide-react'
-import { useContext, useEffect } from 'react'
-import type { ReactNode } from 'react'
+import { Suspense, useContext, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { useMe, useProjects, useWorkspaces } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
-import { Page } from '@/components/Page'
+import { ListLoading } from '@/components/ListLoading'
+import { LoadError } from '@/components/LoadError'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { WorkspaceUnavailable } from '@/features/account/WorkspaceUnavailable'
-import { ShellPageContext } from '@/features/shell/WorkspaceContext'
+import { ProjectScopeContext } from '@/features/projects/scope'
 import type { Crumb } from '@/features/shell/TopBar'
+import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
+import { useShell } from '@/features/shell/ShellContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { settingsPaths } from '@/lib/paths'
-import type { WorkspaceSection } from '@/lib/paths'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { joinNames, useManagers, usePageName } from '../lines/names'
+import { pageClosed, workspacePages } from '../lines/registry'
+import type { PageId, WorkspacePage } from '../lines/registry'
+import { SettingsSheet, SheetHead } from '../lines/SettingsPage'
+import { PAGES } from '../pages'
+import { TenancyTrashPage } from '../trash/TrashPages'
+import { AskButton } from './frame'
 import {
-  AskButton,
-  Eyebrow,
-  LockedNotice,
-  ProjectScopeLine,
-  ScopeLine,
-  SettingsFrameContext,
-  useWorkspaceDeciders,
-  WorkspaceEyebrow,
-  WorkspaceScopeLine,
-} from './frame'
-import type { SettingsFrameValue } from './frame'
-import {
+  focusSettingsSearch,
+  lastSettingsPage,
+  rememberRecentProject,
   rememberRecentWorkspace,
   rememberSettingsPage,
   returnAddress,
-  setSettingsSearchOpen,
-  useSettingsSearchOpen,
+  setSettingsQuery,
+  useSettingsSearchFocus,
 } from './memory'
-import { CallsView, GeneralView, LevelsView, ModelsView } from './ReadOnlyViews'
-import { placeWorkspace, projectAccess, settingsPlace, workspaceAccess } from './registry'
+import { movedPage, placeWorkspace, settingsPlace, withQuery } from './registry'
 import type { SettingsPlace } from './registry'
-import { SettingsSearch } from './SettingsSearch'
+import { useSettingsSearch } from './search'
+import { SearchResults } from './SettingsSearch'
+import { SettingsHome, SettingsSearchField } from './SettingsIndex'
 
 /** Whether a key press comes from a field the person types in. */
 function typing(target: EventTarget | null): boolean {
@@ -57,17 +57,16 @@ function layerOpen(): boolean {
   )
 }
 
-/** Inside Settings, / opens the search and Escape returns to where Settings was opened from. */
+/** Inside Settings, / goes to the search and Escape returns to where Settings was opened from. */
 function useSettingsKeys(back: string) {
   const navigate = useNavigate()
-  const searching = useSettingsSearchOpen()
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
-      if (searching || typing(event.target) || layerOpen()) return
+      if (typing(event.target) || layerOpen()) return
       if (event.key === '/') {
         event.preventDefault()
-        setSettingsSearchOpen(true)
+        focusSettingsSearch()
       } else if (event.key === 'Escape') {
         event.preventDefault()
         void navigate(back)
@@ -75,7 +74,7 @@ function useSettingsKeys(back: string) {
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [back, navigate, searching])
+  }, [back, navigate])
 }
 
 /** The crumbs of the top bar: Settings, the group or the workspace, the page. */
@@ -83,322 +82,179 @@ function useCrumbs(
   place: SettingsPlace | null,
   workspace: Workspace | undefined,
   project: Project | undefined,
-  search: string,
 ): Crumb[] {
   const { t } = useTranslation('settings')
-  const { t: agents } = useTranslation('agents')
   const label = useWorkspaceLabel()
+  const name = usePageName()
   const settings: Crumb = { label: t('shell.title') }
-  if (!place || place.scope === 'root') return [settings]
-  if (place.scope === 'you') {
-    if (place.connect) {
-      const claudeCode = new URLSearchParams(search).get('client') === 'claude-code'
-      return [
-        settings,
-        { label: t('shell.groups.you') },
-        { label: t('shell.you.tokens'), href: settingsPaths.you('tokens') },
-        { label: agents(claudeCode ? 'claudeCode' : 'title') },
-      ]
-    }
-    return [settings, { label: t('shell.groups.you') }, { label: t(`shell.you.${place.section}`) }]
-  }
-  if (place.scope === 'server') {
-    return [
-      settings,
-      { label: t('shell.groups.server') },
-      { label: t(`shell.server.${place.section}`) },
-    ]
-  }
-  if (place.scope === 'spaces') return [settings, { label: t('shell.spaces.title') }]
-  if (place.scope === 'trash')
-    return [
-      settings,
-      { label: t('shell.groups.workspaces'), href: settingsPaths.spaces },
-      { label: t('trash.title') },
-    ]
+  if (place?.scope === 'trash') return [settings, { label: t('menu.deleted') }]
+  if (place?.scope !== 'page') return [settings]
+  if (place.page.startsWith('you.'))
+    return [settings, { label: t('shell.groups.you') }, { label: name(place.page) }]
+  if (place.page.startsWith('server.'))
+    return [settings, { label: t('menu.administration') }, { label: name(place.page) }]
   if (!workspace) return [settings]
   const space: Crumb = { label: label(workspace), href: settingsPaths.workspace(workspace.slug) }
-  if (place.scope === 'projects') return [settings, space, { label: t('shell.groups.projects') }]
-  if (place.scope === 'project') {
-    return [
-      settings,
-      space,
-      { label: t('shell.groups.projects'), href: settingsPaths.projects(workspace.slug) },
-      { label: project?.name ?? '' },
-    ]
-  }
-  return [
-    settings,
-    space,
-    { label: t(place.deleting ? 'trash.deleteWorkspace' : `shell.workspace.${place.section}`) },
-  ]
+  if (place.project) return [settings, space, { label: project?.name ?? '' }]
+  return [settings, space, { label: name(place.page) }]
 }
 
 /**
- * `/settings`: one place for every setting, grouped by who it applies to. The index replaces
- * the sidebar (see the shell); this frame gives each page where it lives, who it applies to
- * and who changes it, shows what the person may only read, and opens the search.
+ * `/settings`: one place for every setting. The index replaces the sidebar (see the shell);
+ * this reads the address, draws its page, and puts the results of the search in its place.
  */
 export function SettingsShell() {
   const { t } = useTranslation('settings')
-  const { pathname, search } = useLocation()
+  const { pathname, search: query } = useLocation()
   const outer = useContext(ShellPageContext)!
   const workspaces = useWorkspaces()
   const phone = useMediaQuery(PHONE)
+  const moved = movedPage(pathname)
   const place = settingsPlace(pathname)
   const slug = placeWorkspace(place)
   const target = slug ? workspaces.find((workspace) => workspace.slug === slug) : undefined
   const workspace = target ?? outer.workspace
-  const projects = useProjects(place?.scope === 'project' ? target?.id : undefined).data
-  const project =
-    place?.scope === 'project' ? projects?.find((item) => item.slug === place.project) : undefined
+  const projectSlug = place?.scope === 'page' ? place.project : undefined
+  const projects = useProjects(
+    projectSlug && target && target.role !== 'guest' ? target.id : undefined,
+  )
+  const project = projects.data?.find((item) => item.slug === projectSlug)
   const back = returnAddress() ?? `/w/${outer.workspace.slug}`
+  const search = useSettingsSearch(workspace, project)
 
-  const crumbs = useCrumbs(place, target, project, search)
+  const crumbs = useCrumbs(place, target, project)
   const setTitle = outer.setTitle
   const key = JSON.stringify(crumbs)
   useEffect(() => setTitle(JSON.parse(key) as Crumb[]), [setTitle, key])
   useEffect(() => {
-    if (place && place.scope !== 'root') rememberSettingsPage(`${pathname}${search}`)
-  }, [place, pathname, search])
+    if (place?.scope === 'page') rememberSettingsPage(pathname)
+  }, [place?.scope, pathname])
+  // Leaving the page for another, also through a result, ends the search.
+  useEffect(() => () => setSettingsQuery(''), [pathname])
   useEffect(() => {
     if (target) rememberRecentWorkspace(target.slug)
   }, [target])
+  useEffect(() => {
+    if (target && project) rememberRecentProject(target.slug, project.slug)
+  }, [target, project])
   useSettingsKeys(back)
 
-  const frame: SettingsFrameValue | null = place
-    ? {
-        place,
-        eyebrow: <FrameEyebrow place={place} workspace={workspace} project={project} />,
-        scope: <FrameScope place={place} workspace={workspace} project={project} />,
-      }
-    : null
+  if (moved) return <Navigate to={withQuery(moved, query)} replace />
+  if (slug && !target) return <WorkspaceUnavailable slug={slug} />
 
+  const index = place?.scope === 'root' || place?.scope === 'spaces'
   return (
     <WorkspaceScope workspace={workspace} keepTitle>
-      <SettingsFrameContext.Provider value={frame}>
-        {phone && place && place.scope !== 'root' ? (
+      <ProjectScopeContext.Provider value={project ?? null}>
+        {phone && !index ? (
           <div className="px-5 pt-3">
             <Link
               to={settingsPaths.root}
-              className="inline-flex h-8 items-center gap-1 rounded-sm pr-2 text-sm font-semibold text-fg-muted hover:text-fg"
+              className="inline-flex h-8 items-center gap-1 rounded-sm pr-2 text-sm font-medium text-fg-muted hover:text-fg"
             >
               <ChevronLeft aria-hidden />
-              {t('shell.toIndex')}
+              {t('menu.back')}
             </Link>
           </div>
         ) : null}
-        <Content place={place} target={target} slug={slug} />
-        <SettingsSearch current={workspace} />
-      </SettingsFrameContext.Provider>
+        {search.query ? (
+          <SearchResults
+            search={search}
+            workspace={workspace}
+            field={phone ? <SettingsSearchField className="mb-5" /> : <LooseField />}
+          />
+        ) : index ? (
+          phone ? (
+            <SettingsHome appWorkspace={outer.workspace} />
+          ) : (
+            <Navigate to={lastSettingsPage() ?? settingsPaths.you('profile')} replace />
+          )
+        ) : place?.scope === 'trash' ? (
+          <TenancyTrashPage />
+        ) : place?.scope === 'page' && !place.project ? (
+          <PlacePage page={place.page} workspace={workspace} />
+        ) : place?.scope === 'page' && projects.isError ? (
+          <LoadError error={projects.error} onRetry={() => void projects.refetch()} />
+        ) : place?.scope === 'page' && projects.isPending && projects.isEnabled ? (
+          <ListLoading rows={6} />
+        ) : place?.scope === 'page' && project ? (
+          <PlacePage key={project.id} page={place.page} workspace={workspace} />
+        ) : (
+          <NotFound />
+        )}
+      </ProjectScopeContext.Provider>
     </WorkspaceScope>
   )
 }
 
-function Content({
-  place,
-  target,
-  slug,
-}: {
-  place: SettingsPlace | null
-  target: Workspace | undefined
-  slug: string | undefined
-}) {
+/** The search field over the results while the index is collapsed. */
+function LooseField() {
+  const asked = useSettingsSearchFocus()
+  const { sidebarCollapsed } = useShell()
+  return sidebarCollapsed ? <SettingsSearchField key={asked} className="mb-5" /> : null
+}
+
+function PlacePage({ page, workspace }: { page: PageId; workspace: Workspace }) {
   const me = useMe().data!.user
-  if (!place) return <NotFound />
-  if (slug && !target) return <WorkspaceUnavailable slug={slug} />
-  if (place.scope === 'server' && !me.is_instance_admin) return <ServerOnly />
-  if (place.scope === 'workspace' && target) {
-    const access = workspaceAccess(target, place.section)
-    if (access === 'hidden') return <Navigate to={settingsPaths.workspace(target.slug)} replace />
-    if (access === 'locked') return <WorkspaceMessage workspace={target} section={place.section} />
-    if (access === 'read' && place.section !== 'pages') {
-      return (
-        <WorkspaceMessage workspace={target} section={place.section}>
-          <ReadOnly workspace={target} section={place.section} />
-        </WorkspaceMessage>
-      )
-    }
+  if (page.startsWith('server.') && !me.is_instance_admin) return <ServerOnly />
+  if (page.startsWith('ws.')) {
+    const section = page.slice(3) as WorkspacePage
+    if (!workspacePages(workspace).includes(section))
+      return <Navigate to={settingsPaths.workspace(workspace.slug)} replace />
+    if (pageClosed(workspace, section)) return <ClosedPage page={page} workspace={workspace} />
   }
-  return <Outlet />
-}
-
-function ReadOnly({ workspace, section }: { workspace: Workspace; section: WorkspaceSection }) {
-  if (section === 'general') return <GeneralView workspace={workspace} />
-  if (section === 'levels') return <LevelsView workspace={workspace} />
-  if (section === 'models') return <ModelsView workspace={workspace} />
-  if (section === 'calls') return <CallsView workspace={workspace} />
-  return null
-}
-
-/** A workspace page the person reads or may not open: what it is, who decides, whom to ask. */
-function WorkspaceMessage({
-  workspace,
-  section,
-  children,
-}: {
-  workspace: Workspace
-  section: WorkspaceSection
-  children?: ReactNode
-}) {
-  const { t } = useTranslation('settings')
-  const label = useWorkspaceLabel()
-  const frame = useContext(SettingsFrameContext)
+  const Component = PAGES[page]
   return (
-    <Page
-      eyebrow={frame?.eyebrow}
-      title={t(`shell.workspace.${section}`)}
-      lead={t(`shell.lead.workspace.${section}`, { name: label(workspace) })}
-      below={frame?.scope}
-    >
-      {children}
-    </Page>
+    <Suspense fallback={<ListLoading rows={6} />}>
+      {/* A page starts again for another workspace: no field keeps what was typed for the first. */}
+      <Component key={page.startsWith('you.') ? page : `${page}-${workspace.id}`} />
+    </Suspense>
   )
 }
 
-function FrameEyebrow({
-  place,
-  workspace,
-  project,
-}: {
-  place: SettingsPlace
-  workspace: Workspace
-  project?: Project
-}) {
-  const { t } = useTranslation('settings')
-  if (place.scope === 'trash') return null
-  if (place.scope === 'you') return <Eyebrow scope="you">{t('shell.eyebrow.you')}</Eyebrow>
-  if (place.scope === 'server') {
-    return (
-      <Eyebrow scope="server">{t('shell.eyebrow.server', { host: window.location.host })}</Eyebrow>
-    )
-  }
-  return <WorkspaceEyebrow workspace={workspace} project={project} />
-}
-
-function FrameScope({
-  place,
-  workspace,
-  project,
-}: {
-  place: SettingsPlace
-  workspace: Workspace
-  project?: Project
-}) {
-  const { t } = useTranslation('settings')
-  const workspaces = useWorkspaces()
-  if (place.scope === 'you') {
-    return (
-      <ScopeLine
-        scope="you"
-        who={t('shell.scope.youWho')}
-        by={
-          place.section === 'tokens'
-            ? t('shell.scope.agentBy')
-            : place.section === 'appearance'
-              ? t('shell.scope.appearanceBy')
-              : t('shell.scope.youBy', { count: workspaces.length })
+/** A page this person may not open: who can, and whom to ask. */
+function ClosedPage({ page, workspace }: { page: PageId; workspace: Workspace }) {
+  const { t, i18n } = useTranslation('settings')
+  const name = usePageName()
+  const label = useWorkspaceLabel()(workspace)
+  const managers = useManagers(workspace)
+  return (
+    <SettingsSheet>
+      <SheetHead
+        title={name(page)}
+        sentence={
+          managers.length && managers.length <= 3
+            ? t('page.closedNamed', {
+                count: managers.length,
+                names: joinNames(managers, i18n.language),
+                workspace: label,
+              })
+            : t('page.closed', { workspace: label })
         }
       />
-    )
-  }
-  if (place.scope === 'server') {
-    return (
-      <ScopeLine scope="server" who={t('shell.scope.serverWho')} by={t('shell.scope.serverBy')} />
-    )
-  }
-  if (place.scope === 'project') {
-    return project ? <ProjectFrameScope workspace={workspace} project={project} /> : null
-  }
-  if (place.scope === 'workspace') {
-    return <WorkspaceFrameScope workspace={workspace} section={place.section} />
-  }
-  return null
-}
-
-function WorkspaceFrameScope({
-  workspace,
-  section,
-}: {
-  workspace: Workspace
-  section: WorkspaceSection
-}) {
-  const { t } = useTranslation('settings')
-  const label = useWorkspaceLabel()
-  const deciders = useWorkspaceDeciders(workspace)
-  const access = workspaceAccess(workspace, section)
-  const name = label(workspace)
-  const member = access !== 'hidden' && workspace.kind !== 'personal' && workspace.role !== 'guest'
-  const peopleView = section === 'people' && member && !['owner', 'admin'].includes(workspace.role)
-  return (
-    <>
-      <WorkspaceScopeLine
-        workspace={workspace}
-        by={peopleView ? t('shell.scope.peopleBy', { name }) : undefined}
-      />
-      {peopleView ? (
-        <LockedNotice
-          title={t('shell.locked.people', { name })}
-          action={<AskButton workspace={workspace} invite />}
-        />
-      ) : access === 'read' ? (
-        <LockedNotice
-          title={t('shell.locked.read')}
-          readOnly={section === 'pages'}
-          deciders={deciders}
-          action={<AskButton workspace={workspace} />}
-        />
-      ) : access === 'locked' ? (
-        <LockedNotice
-          title={
-            workspace.role === 'guest'
-              ? t('shell.locked.guest', { name })
-              : t('shell.locked.page', { name })
-          }
-          deciders={deciders}
-          action={<AskButton workspace={workspace} />}
-        />
-      ) : null}
-    </>
-  )
-}
-
-function ProjectFrameScope({ workspace, project }: { workspace: Workspace; project: Project }) {
-  const { t } = useTranslation('settings')
-  if (workspace.kind === 'personal') return null
-  const editable = projectAccess(project) === 'edit'
-  return (
-    <>
-      <ProjectScopeLine workspace={workspace} project={project} editable={editable} />
-      {editable ? null : (
-        <LockedNotice
-          title={t('shell.locked.project', { name: project.name })}
-          readOnly
-          action={<AskButton workspace={workspace} />}
-        />
-      )}
-    </>
+      <AskButton workspace={workspace} />
+    </SettingsSheet>
   )
 }
 
 function ServerOnly() {
   const { t } = useTranslation('settings')
   return (
-    <Page title={t('shell.groups.server')}>
+    <SettingsSheet>
       <EmptyState
         icon={Lock}
         titleAs="h2"
         title={t('shell.locked.server')}
-        description={t('shell.scope.serverBy')}
+        description={t('page.forServer')}
       />
-    </Page>
+    </SettingsSheet>
   )
 }
 
 function NotFound() {
   const { t } = useTranslation('settings')
   return (
-    <Page title={t('shell.title')}>
+    <SettingsSheet>
       <EmptyState
         icon={Lock}
         titleAs="h2"
@@ -412,6 +268,6 @@ function NotFound() {
           </Link>
         }
       />
-    </Page>
+    </SettingsSheet>
   )
 }

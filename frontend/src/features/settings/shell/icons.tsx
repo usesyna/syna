@@ -1,92 +1,45 @@
 import {
   Activity,
-  BarChart3,
-  BookOpen,
   Bell,
   Bot,
-  Eye,
-  FileText,
-  FolderArchive,
+  FolderClosed,
   Globe,
-  Grid2X2,
   History,
-  Inbox,
-  KeyRound,
-  Lightbulb,
+  Layers,
   LogIn,
   MessageCircle,
-  MessageSquareText,
   Palette,
   Plug,
   Settings,
   ShieldCheck,
-  ShieldHalf,
-  Smile,
-  UsersRound,
-  Sun,
+  Sparkles,
   UserRound,
   Users,
-  Video,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { Scope } from './registry'
+import type { PageId } from '../lines/registry'
 
-const YOU: Record<string, LucideIcon> = {
-  profile: UserRound,
-  appearance: Sun,
-  notifications: Bell,
-  security: ShieldCheck,
-  tokens: KeyRound,
-  capture: Inbox,
+const ICONS: Record<PageId, LucideIcon> = {
+  'you.profile': UserRound,
+  'you.notifications': Bell,
+  'you.security': ShieldCheck,
+  'you.tokens': Plug,
+  'ws.general': Settings,
+  'ws.people': Users,
+  'ws.models': Sparkles,
+  'ws.calls': MessageCircle,
+  'ws.sharing': Globe,
+  'ws.activity': History,
+  'server.users': LogIn,
+  'server.agents': Bot,
+  'server.appearance': Palette,
+  'server.sources': Layers,
+  'server.status': Activity,
+  'project.project': FolderClosed,
 }
 
-const WORKSPACE: Record<string, LucideIcon> = {
-  general: Settings,
-  people: Users,
-  access: Eye,
-  levels: ShieldHalf,
-  models: Lightbulb,
-  pages: FileText,
-  sharing: Globe,
-  data: FolderArchive,
-  calls: Video,
-  emoji: Smile,
-  groups: UsersRound,
-  bots: Bot,
-  activity: History,
-}
-
-const SERVER: Record<string, LucideIcon> = {
-  users: Users,
-  'sign-in': LogIn,
-  appearance: Palette,
-  ask: MessageCircle,
-  agents: BookOpen,
-  sources: Plug,
-  status: Activity,
-  usage: BarChart3,
-  workspaces: Grid2X2,
-  activity: History,
-  feedback: MessageSquareText,
-}
-
-const BY_SCOPE: Record<Scope, Record<string, LucideIcon>> = {
-  you: YOU,
-  workspace: WORKSPACE,
-  project: {},
-  server: SERVER,
-}
-
-/** The icon of a page of Settings, the same in the navigation and in the search. */
-export function SectionIcon({
-  scope,
-  section,
-  className,
-}: {
-  scope: Scope
-  section?: string
-  className?: string
-}) {
-  const Icon = (section && BY_SCOPE[scope][section]) || Settings
+/** The icon of a page of Settings. */
+export function PageIcon({ page, className }: { page: PageId; className?: string }) {
+  const Icon = ICONS[page]
   return <Icon aria-hidden className={className} />
 }
