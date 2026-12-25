@@ -8,7 +8,6 @@ from collections.abc import Collection, Mapping
 from sqlalchemy import Select, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
 from syna.errors import ApiError
 from syna.pages.models import ContentDependency, Page
 
@@ -98,7 +97,7 @@ async def inherit(
     provenance.add(source)
     private = await session.scalars(
         select(Project.id).where(
-            Project.id == source.project_id, permissions.readership() == ProjectVisibility.PRIVATE
+            Project.id == source.project_id, Project.visibility == ProjectVisibility.PRIVATE
         )
     )
     await record(

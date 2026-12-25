@@ -1415,9 +1415,7 @@ async def _readable_now(
         return {}
     # Columns, not entities: an item loaded earlier in the session would keep its old level.
     private = MemoryItem.project_id.in_(
-        select(Project.id)
-        .where(permissions.readership() == ProjectVisibility.PRIVATE)
-        .correlate(None)
+        select(Project.id).where(Project.visibility == ProjectVisibility.PRIVATE).correlate(None)
     )
     stmt = (
         select(
