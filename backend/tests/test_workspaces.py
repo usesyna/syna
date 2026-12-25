@@ -509,6 +509,7 @@ async def test_project_members_are_managed_by_project_admins(world: World) -> No
         "email": "editor@example.com",
         "name": "Editor",
         "role": None,
+        "all_projects": True,
     }
     assert (await admin.post(url, json={"user_id": str(world.editor.id)})).status_code == 409
 
@@ -858,6 +859,7 @@ async def test_pending_invites_are_listed_and_revoked(
 
     [pending] = (await world.owner.client.get(url)).json()
     assert pending == {
+        "all_projects": True,
         "id": pending["id"],
         "email": "new@example.com",
         "role": "viewer",
