@@ -1,7 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
-import { OIDC_URL, ada, createWorkspace, fillSignIn, signInAdmin, watchConsole } from './support'
+import {
+  OIDC_URL,
+  ada,
+  createWorkspace,
+  fillSignIn,
+  openLine,
+  signInAdmin,
+  watchConsole,
+} from './support'
 
 // An MCP client (ChatGPT, Claude.ai) connecting with OAuth: it registers, sends the person to
 // Syna, who signs in and chooses what to allow, then it exchanges the code for its tokens.
@@ -145,19 +153,23 @@ test('the person signs in, chooses what to allow, and the client gets its tokens
   )
 })
 
-test('the connection is listed with the tokens and can be revoked', async () => {
+test('the connection is listed with the apps and can be disconnected', async () => {
   await page.goto('/settings/you/tokens')
-  const row = page
-    .getByRole('listitem')
-    .filter({ hasText: 'Lab Assistant (http://127.0.0.1:5999)' })
-  await expect(row.getByText('OAuth', { exact: true })).toBeVisible()
-  await expect(row).toContainText('Reads and writes in Connected Lab')
-  await row.getByRole('button', { name: 'Lab Assistant (http://127.0.0.1:5999)' }).click()
-  await expect(row.getByText(/^Stays connected while in use, until /)).toBeVisible()
-  await expect(row.getByText(/syna_pat_/)).toHaveCount(0)
-  await row.getByRole('button', { name: 'Revoke Lab Assistant (http://127.0.0.1:5999)' }).click()
-  await page.getByRole('button', { name: 'Revoke token' }).click()
-  await expect(row).toHaveCount(0)
+  const name = 'Lab Assistant (http://127.0.0.1:5999)'
+  const listed = page.locator('[data-line^="app:"]').filter({ hasText: name })
+  await expect(listed).toContainText('Reads and writes in Connected Lab')
+  const app = await openLine(page, (await listed.getAttribute('data-line'))!)
+  // It came back to an address of this computer, and it holds no key to show.
+  await expect(app.getByText('On your computer', { exact: true })).toBeVisible()
+  await expect(app.getByText(/^It stops on /)).toBeVisible()
+  await expect(app.getByText(/syna_pat_/)).toHaveCount(0)
+  await app.getByRole('button', { name: 'Disconnect' }).click()
+  await page
+    .getByRole('dialog', { name: `Disconnect ${name}?` })
+    .getByRole('button', { name: 'Disconnect' })
+    .click()
+  await expect(page.getByText(`${name} is disconnected.`, { exact: true })).toBeVisible()
+  await expect(listed).toHaveCount(0)
 })
 
 test('denying sends the client back with a refusal', async () => {

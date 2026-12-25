@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
-import { ada, createWorkspace, signedIn, signInAdmin } from './support'
+import { ada, createWorkspace, openLine, signedIn, signInAdmin } from './support'
 
 async function post<T>(request: APIRequestContext, url: string, data: object): Promise<T> {
   const response = await request.post(url, { data })
@@ -50,11 +50,11 @@ test('the briefing shows lists without a model and follows its preferences', asy
     await expect(brief.getByText('Summary', { exact: true })).toHaveCount(0)
 
     await brief.getByRole('link', { name: 'Briefing preferences' }).click()
-    await expect(page).toHaveURL(/\/settings\/you\/notifications$/)
-    const section = page.getByRole('region', { name: 'Morning briefing' })
-    const workspace = section.getByRole('combobox', { name: 'Workspace of the projects' })
+    await expect(page).toHaveURL(/\/settings\/you\/notifications(\?open=you\.briefing)?$/)
+    const line = await openLine(page, 'you.briefing')
+    const workspace = line.getByRole('combobox', { name: 'Of which workspace' })
     if (await workspace.isVisible()) await workspace.selectOption({ label: 'Brief Home' })
-    const general = section.getByRole('switch', { name: project.name })
+    const general = line.getByRole('checkbox', { name: project.name })
     await expect(general).toBeChecked()
     const saved = page.waitForResponse((r) => r.url().endsWith('/notifications/settings'))
     await general.click()
@@ -65,8 +65,9 @@ test('the briefing shows lists without a model and follows its preferences', asy
     await expect(brief.getByText('Call the printer')).toHaveCount(0)
 
     await page.goto('/settings/you/notifications')
+    await openLine(page, 'you.briefing')
     const off = page.waitForResponse((r) => r.url().endsWith('/notifications/settings'))
-    await section.getByRole('switch', { name: 'Show the briefing on Home' }).click()
+    await line.getByRole('radio', { name: 'No', exact: true }).click()
     expect((await off).ok()).toBeTruthy()
     await page.goto('/w/brief-home')
     await expect(page.getByRole('region', { name: 'Recently updated' })).toBeVisible()

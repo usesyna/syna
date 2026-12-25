@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { BrowserContext, Page } from '@playwright/test'
-import { createWorkspace, signInAdmin, watchConsole } from './support'
+import { createWorkspace, openLine, signInAdmin, watchConsole } from './support'
 
 const WORKSPACE = 'capture-lab'
 
@@ -99,20 +99,26 @@ test('the bookmarklet window saves a link, which waits in the inbox and can be d
   await expect(list.getByText('A better title')).toBeVisible()
 })
 
-test('a capture token is shown once and can be revoked', async () => {
+test('a key to save on the fly is shown once and can be turned off', async () => {
+  // The page that had these moved: its address leads to the new one.
   await page.goto('/settings/you/capture')
-  await expect(page.getByRole('link', { name: 'Capture to Syna' })).toHaveAttribute(
+  await expect(page).toHaveURL(/\/settings\/you\/tokens/)
+  const bookmarklet = await openLine(page, 'you.bookmarklet')
+  await expect(bookmarklet.getByRole('link', { name: 'Save to Syna' })).toHaveAttribute(
     'href',
     /^javascript:/,
   )
-  await page.getByRole('button', { name: 'New capture token' }).click()
-  const dialog = page.getByRole('dialog', { name: 'New capture token' })
-  await dialog.getByLabel('Name').fill('Phone shortcut')
-  await dialog.getByRole('button', { name: 'Create token' }).click()
-  const token = await page.getByRole('textbox', { name: 'Capture token' }).inputValue()
+  await page.goto('/settings/you/tokens?open=you.captureKeys')
+  const keys = await openLine(page, 'you.captureKeys')
+  await keys.getByRole('button', { name: 'Make a key' }).click()
+  await keys.getByLabel('Where you will use it').fill('Phone shortcut')
+  await keys.getByRole('button', { name: 'Make a key' }).click()
+  const token = await keys.getByRole('textbox', { name: 'The key' }).inputValue()
   expect(token).toMatch(/^syna_cap_/)
-  await page.getByRole('button', { name: 'Done' }).click()
-  await expect(page.getByText('Phone shortcut', { exact: true })).toBeVisible()
+  await keys.getByRole('button', { name: 'Done' }).click()
+  await expect(keys.getByRole('textbox', { name: 'The key' })).toHaveCount(0)
+  const row = keys.getByRole('listitem').filter({ hasText: 'Phone shortcut' })
+  await expect(row).toBeVisible()
 
   // The token adds to the inbox, and nothing else.
   const added = await context.request.post('/api/v1/capture', {
@@ -121,10 +127,19 @@ test('a capture token is shown once and can be revoked', async () => {
   })
   expect(added.status()).toBe(201)
 
-  await page.getByRole('button', { name: 'Revoke Phone shortcut' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Revoke token' }).click()
-  await expect(page.getByText('“Phone shortcut” revoked', { exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'No capture tokens' })).toBeVisible()
+  await row.getByRole('button', { name: 'Turn off Phone shortcut' }).click()
+  await page
+    .getByRole('dialog', { name: 'Turn off “Phone shortcut”?' })
+    .getByRole('button', { name: 'Turn off' })
+    .click()
+  await expect(page.getByText('Turned off.', { exact: true })).toBeVisible()
+  await expect(row).toHaveCount(0)
+  // And the server no longer takes it.
+  const refused = await context.request.post('/api/v1/capture', {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { title: 'From a key turned off' },
+  })
+  expect(refused.status()).toBe(401)
 })
 
 test('nothing unexpected was logged', () => {

@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 import type { BrowserContext, Page } from '@playwright/test'
-import { createWorkspace, signInAdmin, watchConsole } from './support'
+import { createWorkspace, openLine, settingLine, signInAdmin, watchConsole } from './support'
 
-// Access tokens and the guided "Connect an agent" screen, told in order.
+// The keys and the guided "Connect an assistant" dialog, told in order.
 test.describe.configure({ mode: 'serial' })
 
 let context: BrowserContext
@@ -32,57 +32,59 @@ test.afterAll(async () => {
   await context?.close()
 })
 
-test('a read-only token limited to one project is described in one sentence', async () => {
-  await page.goto('/settings/you/tokens')
-  await page.getByRole('button', { name: 'Create token' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Create an access token' })
-  await dialog.getByRole('textbox', { name: 'Name' }).fill('Docs reader')
-  await dialog.getByLabel('Workspace', { exact: true }).selectOption({ label: 'Agent Lab' })
-  await dialog.getByRole('radio', { name: 'Only some projects' }).click()
+/** Opens the line of one connected app or key. */
+async function openApp(name: string) {
+  const app = page.locator('[data-line^="app:"]').filter({ hasText: name })
+  return openLine(page, (await app.getAttribute('data-line'))!)
+}
+
+/** Opens the dialog of a key made by hand, among the advanced lines. */
+async function makeKey() {
+  await page.goto('/settings/you/tokens?open=you.newKey')
+  await settingLine(page, 'you.newKey').getByRole('button', { name: 'Make' }).click()
+  return page.getByRole('dialog', { name: 'Make a key' })
+}
+
+test('a read-only key limited to one project is described in one sentence', async () => {
+  const dialog = await makeKey()
+  await dialog.getByRole('textbox', { name: 'Where you will use it' }).fill('Docs reader')
+  await dialog.getByLabel('In which workspace').selectOption({ label: 'Agent Lab' })
+  await dialog.getByRole('radio', { name: 'Only some' }).click()
   await dialog.getByRole('checkbox', { name: 'Atlas' }).click()
-  await dialog.getByRole('button', { name: 'Review' }).click()
-  const review = page.getByRole('dialog', { name: 'Review before you create' })
 
-  // The review says it in plain words before the secret exists.
-  await expect(review.getByText('Only in the project Atlas', { exact: false })).toBeVisible()
-  await expect(review.getByText('Change, create or delete anything.')).toBeVisible()
+  // The dialog says it in plain words before the secret exists.
   await expect(
-    review.getByText('Create tokens, change membership or change security settings'),
+    dialog.getByText('It will read only in Atlas. Never more than you can do yourself.'),
   ).toBeVisible()
   await expect(
-    review.getByText('Receive conversation text of any kind', { exact: false }),
+    dialog.getByText("It won't be able to write, or to read your conversations."),
   ).toBeVisible()
-  await review.getByRole('button', { name: 'Create token' }).click()
+  await dialog.getByRole('button', { name: 'Make the key' }).click()
 
-  const shown = page.getByRole('dialog', { name: 'Your new token' })
-  await expect(shown.getByText("it won't be shown again", { exact: false })).toBeVisible()
-  await expect(shown.getByRole('textbox', { name: 'Access token' })).toHaveValue(/^syna_pat_/)
-  await shown.getByRole('button', { name: "I've copied it" }).click()
+  const shown = page.getByRole('dialog', { name: '“Docs reader” is ready' })
+  await expect(shown.getByText("you won't see it again", { exact: false })).toBeVisible()
+  await expect(shown.getByRole('textbox', { name: 'The key' })).toHaveValue(/^syna_pat_/)
+  await shown.getByRole('button', { name: 'Done' }).click()
 
-  const row = page.getByRole('listitem').filter({ hasText: 'Docs reader' })
-  await expect(row).toContainText(
-    "Reads in Agent Lab, only the project Atlas. Can't change anything. No conversations.",
-  )
-  await expect(row).toContainText('Never used')
-  await expect(page.getByRole('link', { name: 'Capture', exact: true }).last()).toHaveAttribute(
-    'href',
-    '/settings/you/capture',
-  )
+  const app = await openApp('Docs reader')
+  await expect(app).toContainText('Reads only in Atlas')
+  await expect(app).toContainText('Never used')
+  await expect(app).toContainText("It doesn't read them")
+  // Saving on the fly is on the same page.
+  await expect(settingLine(page, 'you.bookmarklet')).toBeVisible()
 })
 
-test('the conversations switch says exactly what off means', async () => {
-  await page.getByRole('button', { name: 'Create token' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Create an access token' })
+test('the choice about conversations says exactly what off means', async () => {
+  const dialog = await makeKey()
+  const conversations = dialog.getByRole('checkbox', {
+    name: 'It can also read your conversations',
+  })
+  await expect(conversations).not.toBeChecked()
   await expect(
-    dialog.getByText(
-      'Off: this token never receives conversation text, including what public channels contribute to memory',
-      { exact: true },
-    ),
+    dialog.getByText("It won't be able to write, or to read your conversations.", { exact: true }),
   ).toBeVisible()
-  await dialog.getByRole('switch', { name: 'Include conversations' }).click()
-  await expect(
-    dialog.getByText('On: the token reads the conversations you read', { exact: false }),
-  ).toBeVisible()
+  await conversations.click()
+  await expect(dialog.getByText("It won't be able to write.", { exact: true })).toBeVisible()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
 })
 
@@ -91,65 +93,55 @@ test('the connect screen builds the setup with the address of the instance', asy
 }) => {
   test.setTimeout(60_000)
   await page.goto(`/settings/you/tokens/connect?workspace=${slug}`)
-  await expect(page.getByRole('heading', { name: 'Connect an agent', level: 1 })).toBeVisible()
-  // Step 2 and 3 wait for a token.
-  await expect(page.getByRole('heading', { name: 'Add it to your assistant' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Check the connection' })).toHaveCount(0)
+  const dialog = page.getByRole('dialog', { name: 'Connect an assistant' })
+  await dialog.getByRole('radio', { name: /^Cursor/ }).click()
+  // The last step waits for a key.
+  const check = dialog.getByRole('button', { name: 'Done, check it' })
+  await expect(dialog.getByRole('heading', { name: 'Add it to Cursor' })).toBeVisible()
+  await expect(check).toHaveCount(0)
 
-  await page.getByRole('radio', { name: 'Create a new token for this agent' }).click()
-  await page.getByRole('textbox', { name: 'Name' }).fill('Claude Code laptop')
-  await page.getByRole('radio', { name: 'Read and write' }).click()
-  await page.getByRole('button', { name: 'Review' }).click()
-  await page.getByRole('button', { name: 'Create token' }).click()
-
-  await expect(page.getByText('“Claude Code laptop” is ready')).toBeVisible()
-  const secret = await page.getByRole('textbox', { name: 'Access token' }).inputValue()
-  expect(secret).toMatch(/^syna_pat_/)
-
-  // The exact command, the real address, and the token inside the copy made right now.
-  const command = page.getByLabel('Terminal')
-  await expect(command).toContainText(`claude mcp add --transport http syna ${baseURL}/mcp`)
-  await expect(command).toContainText(secret)
-
-  await page.getByRole('tab', { name: 'Cursor' }).click()
-  await expect(page.getByLabel('~/.cursor/mcp.json')).toContainText(`"url": "${baseURL}/mcp"`)
-
-  // Trying it asks the server itself which tools this token has.
-  await page.getByRole('button', { name: 'Check the connection' }).click()
-  await expect(page.getByText(/^Connected\. This token has \d+ tools\.$/)).toBeVisible()
-
-  await page.route('**/mcp', (route) => route.fulfill({ status: 502 }))
-  await page.getByRole('button', { name: 'Check the connection' }).click()
-  await expect(
-    page.getByText('The browser couldn’t reach the agent server.', { exact: false }),
-  ).toBeVisible()
-  await expect(page.getByText("Open Cursor's settings", { exact: false })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Workspace activity log' })).toHaveAttribute(
-    'href',
-    `/settings/w/${slug}/activity?action=mcp.write`,
+  // It starts from the workspace the address names.
+  await expect(dialog.getByText('Reads in Agent Lab, for 90 days.')).toBeVisible()
+  await dialog.getByRole('button', { name: /^Change/ }).click()
+  await dialog.getByRole('textbox', { name: 'Where you will use it' }).fill('Cursor laptop')
+  await dialog.getByRole('radio', { name: 'Read and write' }).click()
+  const made = page.waitForResponse(
+    (r) => r.url().endsWith('/api/v1/auth/tokens') && r.request().method() === 'POST',
   )
-  await page.unroute('**/mcp')
+  await dialog.getByRole('button', { name: 'Make the key' }).click()
+  const { token: secret } = (await (await made).json()) as { token: string }
+  expect(secret).toMatch(/^syna_pat_/)
+  await expect(dialog.getByText('You only see it now.', { exact: false })).toBeVisible()
 
-  // What it can do is said in four areas, with the token each needs, never as a list of tools.
-  const can = page.getByRole('region', { name: 'What an agent can do' })
-  for (const area of ['Knowledge', 'Databases', 'Whiteboards', 'Conversations']) {
-    await expect(can.getByRole('term').filter({ hasText: area })).toBeVisible()
-  }
-  await expect(can.getByText(/^Writes require a read-write token/)).toBeVisible()
-  await expect(page.getByText('create_page')).toHaveCount(0)
+  // The exact setup, the real address, and the key inside the copy made right now.
+  const setup = dialog.getByLabel('~/.cursor/mcp.json')
+  await expect(setup).toContainText(`"url": "${baseURL}/mcp"`)
+  await expect(setup).toContainText(secret)
 
-  const never = page.getByRole('region', { name: 'What an agent can never do' })
+  // A server that does not answer is said, with how to try from the assistant.
+  await page.route('**/mcp', (route) => route.fulfill({ status: 502 }))
+  await check.click()
   await expect(
-    never.getByText('grant access or change sharing settings.', { exact: false }),
+    dialog.getByText('The browser couldn’t reach the server for assistants.', { exact: false }),
   ).toBeVisible()
-  await expect(never.getByText('recorded in the activity log', { exact: false })).toBeVisible()
-  await expect(page.getByText('marked as untrusted content', { exact: false })).toBeVisible()
+  await expect(dialog.getByText("Open Cursor's settings", { exact: false })).toBeVisible()
+  await page.unroute('**/mcp')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toBeHidden()
 
-  // The first real call from an agent is noticed.
-  await expect(page.getByText("Waiting for your agent's first call.")).toBeVisible()
+  // Trying it asks the server itself which tools a key has.
+  await page.goto(`/settings/you/tokens/connect?workspace=${slug}&client=other`)
+  await dialog.getByRole('button', { name: 'Make the key' }).click()
+  await check.click()
+  await expect(dialog.getByText(/^The key works and opens \d+ tools\.$/)).toBeVisible()
+  await expect(dialog.getByText('create_page')).toHaveCount(0)
+
+  // The first real call from an assistant is noticed.
+  await expect(dialog.getByText('Waiting for the first call')).toBeVisible()
+  const other = await dialog.getByRole('textbox', { name: 'Authorization' }).inputValue()
   const call = await page.request.post('/mcp', {
     headers: {
-      Authorization: `Bearer ${secret}`,
+      Authorization: other,
       Accept: 'application/json, text/event-stream',
       'Content-Type': 'application/json',
     },
@@ -162,7 +154,30 @@ test('the connect screen builds the setup with the address of the instance', asy
   })
   expect(call.ok()).toBe(true)
   // The server writes the count every 15 seconds and the page asks for it every 4.
-  await expect(page.getByText('Your agent just reached Syna.')).toBeVisible({ timeout: 30_000 })
+  await expect(dialog.getByText('Your program is connected.', { exact: false })).toBeVisible({
+    timeout: 30_000,
+  })
+})
+
+test('what an assistant can and can never do is said before it is approved', async () => {
+  await page.goto(`/settings/you/tokens/connect#approve=${'a'.repeat(43)}.${'b'.repeat(64)}`)
+  const dialog = page.getByRole('dialog', { name: 'Connect Claude Code?' })
+  // In four areas, with the key each needs, never as a list of tools.
+  await dialog.getByText('What an assistant can do').click()
+  for (const area of ['Knowledge', 'Databases', 'Whiteboards', 'Conversations']) {
+    await expect(dialog.getByRole('term').filter({ hasText: area })).toBeVisible()
+  }
+  await expect(dialog.getByText(/^To write: a key that reads and writes/)).toBeVisible()
+  await expect(dialog.getByText('create_page')).toHaveCount(0)
+
+  await dialog.getByText('What it can never do').click()
+  await expect(
+    dialog.getByText('grant access or change sharing settings.', { exact: false }),
+  ).toBeVisible()
+  await expect(dialog.getByText('Make other keys', { exact: false })).toBeVisible()
+  await expect(dialog.getByText('ends up in the activity log', { exact: false })).toBeVisible()
+  await expect(dialog.getByText('marked as untrusted', { exact: false })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
 })
 
 test('the personal and workspace logs identify a write and link to its target', async () => {
@@ -193,50 +208,59 @@ test('the personal and workspace logs identify a write and link to its target', 
   expect(await write.text()).toContain('Agent field notes')
 
   await page.goto('/settings/you/tokens')
-  const row = page
-    .getByRole('listitem')
-    .filter({ has: page.getByRole('button', { name: tokenName, exact: true }) })
-  await expect(row).toContainText('1 write')
-  await row.getByRole('button', { name: tokenName, exact: true }).click()
-  await expect(row.getByRole('link', { name: 'Open Agent field notes' })).toHaveAttribute(
+  const app = await openApp(tokenName)
+  await expect(app).toContainText('1 change')
+  await app.getByRole('button', { name: 'See what it did' }).click()
+  const history = settingLine(page, 'you.agentLog')
+  await expect(history.getByLabel('Which assistant').locator('option:checked')).toHaveText(
+    tokenName,
+  )
+  const written = history.getByRole('listitem').filter({ hasText: 'Agent field notes' })
+  await expect(written).toHaveCount(1)
+  await expect(written).toContainText('Created a page')
+  await expect(written).toContainText(tokenName)
+  await expect(written.getByRole('link', { name: 'Open Agent field notes' })).toHaveAttribute(
     'href',
     /\/pages\//,
   )
-  const history = page.getByRole('region', { name: 'What my agents did' })
-  await expect(history.getByText(`Created a page “Agent field notes” · ${tokenName}`)).toBeVisible()
-  await history.getByRole('link', { name: 'Workspace activity log' }).click()
-  await expect(page.getByRole('combobox', { name: 'What happened' })).toHaveValue('mcp.write')
+  await history.getByRole('link', { name: 'See everything in Activity' }).click()
+  await expect(page).toHaveURL(new RegExp(`/settings/w/${slug}/activity\\?action=mcp\\.write`))
   await expect(page.getByRole('link', { name: 'Open Agent field notes' })).toBeVisible()
   await expect(page.getByText('mcp.write', { exact: true })).toHaveCount(0)
 })
 
-test('an existing token explains recovery and offers to create one instead', async () => {
-  await page.goto('/settings/you/tokens/connect')
-  await page.getByRole('radio', { name: 'Use a token I already have' }).click()
-  await page.getByLabel('Token', { exact: true }).selectOption({ label: 'Docs reader' })
-  await expect(
-    page.getByText('Reads in Agent Lab, only the project Atlas', { exact: false }),
-  ).toBeVisible()
-  await expect(page.getByLabel('Terminal')).toContainText('Bearer YOUR_SYNA_TOKEN')
-  await expect(page.getByRole('button', { name: 'Check the connection' })).toHaveCount(0)
-  await expect(page.getByText('Run claude mcp list', { exact: false })).toBeVisible()
-  await expect(page.getByText('Use the value you saved', { exact: false })).toBeVisible()
-  await page.getByRole('button', { name: 'Create a new token instead' }).click()
-  await expect(page.getByRole('textbox', { name: 'Name' })).toBeVisible()
+test('an existing key explains recovery and offers to make one instead', async () => {
+  await page.goto('/settings/you/tokens/connect?client=cursor')
+  const dialog = page.getByRole('dialog', { name: 'Connect an assistant' })
+  await dialog.getByRole('button', { name: 'Use a key you already have' }).click()
+  await dialog.getByLabel('Which key').selectOption({ label: 'Docs reader' })
+  await expect(dialog.getByText('Reads only in Atlas', { exact: false })).toBeVisible()
+  await expect(dialog.getByLabel('~/.cursor/mcp.json')).toContainText('Bearer your-key')
+  await expect(dialog.getByText('Syna shows a key only once', { exact: false })).toBeVisible()
+  // The page does not have the key, so it cannot try it: it says how to, and waits.
+  await dialog.getByRole('button', { name: 'Done, check it' }).click()
+  await expect(dialog.getByText('Waiting for the first call')).toBeVisible()
+  await expect(dialog.getByText("Open Cursor's settings", { exact: false })).toBeVisible()
+  await expect(dialog.getByText(/^The key works/)).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Make a new key' }).click()
+  await expect(dialog.getByRole('button', { name: 'Make the key' })).toBeVisible()
 })
 
-test('a token is revoked after a confirmation', async () => {
-  const activity = await context.request.get('/api/v1/mcp/activity')
-  expect(activity.ok()).toBe(true)
-  const { revoked_tokens } = await activity.json()
+test('a key is disconnected after a confirmation', async () => {
   await page.goto('/settings/you/tokens')
-  await page.getByRole('button', { name: 'Docs reader', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Latest writes' })).toBeVisible()
-  await page.getByRole('button', { name: 'Revoke Docs reader' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Revoke token' }).click()
-  await expect(page.getByRole('button', { name: 'Docs reader', exact: true })).toHaveCount(0)
+  const app = await openApp('Docs reader')
+  await app.getByRole('button', { name: 'Disconnect' }).click()
   await page
-    .getByRole('button', { name: `${revoked_tokens.length + 1} revoked`, exact: true })
+    .getByRole('dialog', { name: 'Disconnect Docs reader?' })
+    .getByRole('button', { name: 'Disconnect' })
     .click()
-  await expect(page.getByText('Docs reader', { exact: true })).toBeVisible()
+  await expect(page.getByText('Docs reader is disconnected.', { exact: true })).toBeVisible()
+  await expect(page.locator('[data-line^="app:"]').filter({ hasText: 'Docs reader' })).toHaveCount(
+    0,
+  )
+  await page.goto('/settings/you/tokens?open=you.disconnected')
+  const gone = await openLine(page, 'you.disconnected')
+  await expect(gone.getByRole('listitem').filter({ hasText: 'Docs reader' })).toContainText(
+    'Disconnected just now',
+  )
 })

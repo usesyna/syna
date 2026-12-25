@@ -1,6 +1,6 @@
 import { expect, request, test } from '@playwright/test'
 import type { BrowserContext, Page } from '@playwright/test'
-import { addMember, signInAdmin, signedIn, watchConsole } from './support'
+import { addMember, openLine, settingLine, signInAdmin, signedIn, watchConsole } from './support'
 import type { Person } from './support'
 
 // The second half of messaging: notifications, scheduled messages, bots and guests.
@@ -117,29 +117,43 @@ test('mark all as read and the unread view', async () => {
 
 test('notification settings: quiet hours persist, a conversation level changes, push says why not', async () => {
   await idaPage.goto('/settings/you/notifications')
-  await expect(idaPage.getByRole('heading', { name: 'Quiet hours' })).toBeVisible()
   // The e2e server has no mail or push keys: the page says so instead of offering a dead switch.
-  await expect(idaPage.getByText("This server doesn't send email")).toBeVisible()
-  await expect(idaPage.getByText("Push isn't set up on this server")).toBeVisible()
+  await expect(settingLine(idaPage, 'you.emailDelay')).toContainText(
+    "Not available, this server doesn't send email",
+  )
+  await expect(settingLine(idaPage, 'you.push')).toContainText('Not available on this server')
 
-  await idaPage.getByRole('switch', { name: 'Do not disturb every day' }).click()
-  await expect(idaPage.getByLabel('From')).toHaveValue('22:00')
-  await idaPage.getByLabel('From').fill('21:30')
-  const save = idaPage.getByRole('button', { name: 'Save hours' })
-  await save.click()
-  await expect(save).toBeHidden()
+  const quiet = await openLine(idaPage, 'you.quiet')
+  await quiet.getByRole('radio', { name: 'Every day, at these hours' }).click()
+  await expect(quiet.getByLabel('From')).toHaveValue('22:00')
+  await quiet.getByLabel('From').fill('21:30')
+  await quiet.getByRole('button', { name: 'Save' }).click()
+  await expect(quiet).toContainText('Every day from 21:30')
+  await expect(quiet.getByRole('status').first()).toContainText('Saved')
   await idaPage.reload()
-  await expect(idaPage.getByLabel('From')).toHaveValue('21:30')
-  await idaPage.getByRole('button', { name: 'For an hour' }).click()
-  await expect(idaPage.getByText(/^Paused until/)).toBeVisible()
-  await idaPage.getByRole('button', { name: 'Resume now' }).click()
-  await expect(idaPage.getByRole('button', { name: 'For an hour' })).toBeVisible()
+  await openLine(idaPage, 'you.quiet')
+  await expect(quiet.getByLabel('From')).toHaveValue('21:30')
 
-  const level = idaPage.getByRole('combobox', { name: 'Notify me about launch' })
+  const pause = await openLine(idaPage, 'you.pause')
+  await pause.getByRole('radio', { name: 'For an hour' }).click()
+  await expect(pause).toContainText(/Until .*\d/)
+  await openLine(idaPage, 'you.pause')
+  await pause.getByRole('radio', { name: 'None' }).click()
+  await expect(pause).not.toContainText(/Until \d/)
+
+  await openLine(idaPage, 'you.conversations')
+  const which = settingLine(idaPage, 'you.conversations').getByLabel('Of which workspace')
+  const chooseWorkspace = async () => {
+    await openLine(idaPage, 'you.conversations')
+    if (await which.isVisible()) await which.selectOption({ label: 'Signals Lab' })
+  }
+  await chooseWorkspace()
+  const level = idaPage.getByRole('combobox', { name: /^Tell me about .*launch/ })
   await level.selectOption('all')
   await expect(level).toBeEnabled()
   await expect(level).toHaveValue('all')
   await idaPage.reload()
+  await chooseWorkspace()
   await expect(level).toHaveValue('all')
   await level.selectOption('mentions')
   await expect(level).toHaveValue('mentions')
@@ -230,11 +244,13 @@ const PNG = Buffer.from(
 )
 
 test('an admin adds a custom emoji; it shows in messages, and a wrong file is refused first', async () => {
-  await adaPage.goto(`/settings/w/${slug}/emoji`)
-  await expect(adaPage.getByRole('heading', { name: 'Custom emoji', level: 1 })).toBeVisible()
-  await expect(adaPage.getByText('No custom emoji yet')).toBeVisible()
+  await adaPage.goto(`/settings/w/${slug}/calls?open=ws.emoji`)
+  const line = await openLine(adaPage, 'ws.emoji')
+  await expect(line).toContainText('None yet')
+  await line.getByRole('button', { name: 'Add an emoji' }).click()
 
-  const chooser = adaPage.locator('input[type="file"]')
+  const dialog = adaPage.getByRole('dialog', { name: 'Add an emoji' })
+  const chooser = dialog.locator('input[type="file"]')
   await chooser.setInputFiles({
     name: 'notes.txt',
     mimeType: 'text/plain',
@@ -245,15 +261,18 @@ test('an admin adds a custom emoji; it shows in messages, and a wrong file is re
   ).toBeVisible()
 
   await chooser.setInputFiles({ name: 'Party Blob.png', mimeType: 'image/png', buffer: PNG })
-  await expect(adaPage.getByRole('textbox', { name: 'Name' })).toHaveValue('party-blob')
-  await adaPage.getByRole('button', { name: 'Add emoji' }).click()
-  await expect(adaPage.locator('li').filter({ hasText: 'Added by Ada Lovelace' })).toHaveCount(1)
+  await expect(dialog.getByRole('textbox', { name: 'What it is called' })).toHaveValue('party-blob')
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(line.getByRole('listitem')).toHaveCount(1)
+  await expect(line.getByRole('listitem')).toHaveAttribute('title', /Added by Ada Lovelace/)
   await shot(adaPage, 'p6-emoji-admin')
 
   // The same name twice is said before anything is sent.
+  await line.getByRole('button', { name: 'Add an emoji' }).click()
   await chooser.setInputFiles({ name: 'again.png', mimeType: 'image/png', buffer: PNG })
-  await adaPage.getByRole('textbox', { name: 'Name' }).fill('party-blob')
-  await adaPage.getByRole('button', { name: 'Add emoji' }).click()
+  await dialog.getByRole('textbox', { name: 'What it is called' }).fill('party-blob')
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(adaPage.getByText('An emoji already has this name')).toBeVisible()
 
   await adaContext.request.post(`/api/v1/conversations/${channelId}/messages`, {
@@ -267,37 +286,37 @@ test('an admin adds a custom emoji; it shows in messages, and a wrong file is re
 })
 
 test('a bot is added in settings, posts through its token, and offers a command', async () => {
-  await adaPage.goto(`/settings/w/${slug}/bots`)
-  await expect(adaPage.getByRole('heading', { name: 'Bots', level: 1 })).toBeVisible()
-  await expect(adaPage.getByText('No bots yet')).toBeVisible()
-  await adaPage.getByRole('button', { name: 'Add a bot' }).first().click()
-  const create = adaPage.getByRole('dialog', { name: 'Add a bot' })
+  await adaPage.goto(`/settings/w/${slug}/calls?open=ws.bots`)
+  const line = await openLine(adaPage, 'ws.bots')
+  await expect(line).toContainText('None')
+  await line.getByRole('button', { name: 'Create a bot' }).click()
+  const create = adaPage.getByRole('dialog', { name: 'Create a bot' })
   // The creation says in one sentence what the bot will reach.
-  await expect(create).toContainText('will read and post only in the conversations you add it to')
+  await expect(create).toContainText('In these channels it reads everything')
+  await expect(create).toContainText('It sees nothing else: no pages, no people.')
   await create.getByRole('textbox', { name: 'Name' }).fill('Standup bot')
-  await create.getByRole('textbox', { name: /What it does/ }).fill('Collects standup notes')
+  await create.getByRole('textbox', { name: 'What it is for' }).fill('Collects standup notes')
   await create.getByRole('textbox', { name: /Emoji/ }).fill('🤖')
-  await create.getByRole('button', { name: 'Add bot' }).click()
+  await create.getByRole('checkbox', { name: '#launch' }).click()
+  await create.getByRole('button', { name: 'Create the bot' }).click()
 
-  // Straight on to its token, shown once.
-  const dialog = adaPage.getByRole('dialog', { name: 'Standup bot' })
-  await dialog.getByRole('textbox', { name: 'Token name' }).fill('e2e')
-  await dialog.getByRole('button', { name: 'Create token' }).click()
-  const token = await dialog.getByRole('textbox', { name: /Token of e2e/ }).inputValue()
+  // Straight on to its key, shown once.
+  const ready = adaPage.getByRole('dialog', { name: 'Standup bot is ready' })
+  await expect(ready).toContainText("you won't see it again")
+  const token = await ready.getByRole('textbox', { name: 'Key of Standup bot' }).inputValue()
   expect(token.length).toBeGreaterThan(20)
-  await expect(dialog).toContainText('shown only once')
-  await dialog.getByRole('button', { name: 'I have copied it' }).click()
-  await expect(dialog.getByRole('textbox', { name: /Token of e2e/ })).toHaveCount(0)
   await shot(adaPage, 'p7-bot-token')
+  await ready.getByRole('button', { name: 'Done' }).click()
 
-  await dialog.getByRole('tab', { name: 'Conversations' }).click()
-  await dialog
-    .getByRole('combobox', { name: 'Add to a channel' })
-    .selectOption({ label: '#launch' })
-  await dialog.getByRole('button', { name: 'Add', exact: true }).click()
-  await expect(dialog.getByText('#launch')).toBeVisible()
-  await dialog.getByRole('tab', { name: 'Events' }).click()
-  await expect(dialog).toContainText('message.created')
+  await expect(line).toContainText('In 1 channel')
+  await line.getByRole('button', { name: 'Edit Standup bot' }).click()
+  const dialog = adaPage.getByRole('dialog', { name: 'Bot Standup bot' })
+  await expect(dialog.getByRole('checkbox', { name: '#launch' })).toBeChecked()
+  await dialog.getByRole('button', { name: /^Keys/ }).click()
+  await expect(dialog.getByRole('listitem').filter({ hasText: 'Production' })).toHaveCount(1)
+  await expect(dialog.getByRole('textbox', { name: /^Key of/ })).toHaveCount(0)
+  await dialog.getByRole('button', { name: /^Alerts to another program/ }).click()
+  await expect(dialog).toContainText('everything that happens in those channels')
   await shot(adaPage, 'p7-bot-events')
   await adaPage.keyboard.press('Escape')
 
@@ -472,56 +491,60 @@ test('who may invite guests follows the workspace setting, chosen under People',
     await page.keyboard.press('Escape')
     await expect(details).toBeHidden()
   }
+  const guests = () => openLine(adaPage, 'ws.guests')
   const choose = async (name: RegExp, saved: string) => {
     await adaPage.goto(`/settings/w/${slug}/people`)
-    const who = adaPage.getByRole('group', { name: 'Who may invite guests' })
+    const who = await guests()
     await who.getByRole('radio', { name }).click()
-    // Exact: the live region also announces it, after the word for the toasts.
-    await expect(adaPage.getByText(saved, { exact: true })).toBeVisible()
+    await expect(who.getByRole('status').first()).toContainText('Saved')
+    await expect(who).toContainText(saved)
   }
 
   // By default only admins: Ida manages #launch but is not offered the invitation.
   await adaPage.goto(`/settings/w/${slug}/people`)
-  await expect(adaPage.getByRole('heading', { name: 'Guests', level: 2 })).toBeVisible()
-  await expect(adaPage.getByRole('radio', { name: /^Admins Only owners/ })).toBeChecked()
+  await expect(
+    (await guests()).getByRole('radio', { name: /^Only the people who manage it/ }),
+  ).toBeChecked()
   await expectInviteIn(idaPage, false)
   await expectInviteIn(adaPage, true)
 
-  await choose(/^Admins and channel managers/, 'Channel managers can invite guests too')
+  await choose(/^Whoever manages a channel too/, 'Whoever manages a channel too')
   await expectInviteIn(idaPage, true)
 
-  await choose(/^Nobody/, 'Guests are switched off')
+  await choose(/^Nobody/, 'Nobody')
   await expectInviteIn(adaPage, false)
   await expectInviteIn(idaPage, false)
 
-  await choose(/^Admins Only owners/, 'Only admins invite guests now')
+  await choose(/^Only the people who manage it/, 'Only the people who manage it')
 })
 
 test('an admin chooses what notifications show and whether links get previews', async () => {
-  await adaPage.goto(`/settings/w/${slug}/general`)
-  const section = adaPage.getByRole('region', { name: 'Notifications and link previews' })
-  const limit = section.getByRole('group', { name: 'What e-mails and push notifications may show' })
-  const previews = section.getByRole('switch', { name: 'Show previews of links' })
+  await adaPage.goto(`/settings/w/${slug}/calls`)
+  const text = settingLine(adaPage, 'ws.outsideText')
+  const usual = settingLine(adaPage, 'ws.outsideDefault')
+  const previews = settingLine(adaPage, 'ws.linkPreviews').getByRole('switch')
   await expect(previews).toBeChecked()
 
   // Lowering the ceiling: no text leaves by e-mail or push, and there is no default to pick.
-  await limit.getByRole('radio', { name: /^Who and where/ }).click()
-  await expect(adaPage.getByText('Settings saved', { exact: true }).first()).toBeVisible()
+  await openLine(adaPage, 'ws.outsideText')
+  await text.getByRole('radio', { name: /^Only who writes and where/ }).click()
+  await expect(text.getByRole('status').first()).toContainText('Saved')
   await previews.click()
   await expect(previews).not.toBeChecked()
+  await expect(settingLine(adaPage, 'ws.linkPreviews')).toContainText('Saved')
   await adaPage.reload()
-  await expect(limit.getByRole('radio', { name: /^Who and where/ })).toBeChecked()
-  await expect(
-    section.getByRole('group', { name: 'What they show unless someone chooses otherwise' }),
-  ).toHaveCount(0)
+  await expect(text).toContainText('Only who writes and where')
+  await expect(usual).toContainText('It only counts if you allow the text above.')
+  await expect(usual.getByRole('button')).toHaveCount(0)
   await expect(previews).not.toBeChecked()
-  await expect(section.getByRole('switch', { name: /bots and webhooks/ })).toHaveCount(0)
+  await adaPage.goto(`/settings/w/${slug}/calls?open=ws.botPreviews`)
+  await expect(settingLine(adaPage, 'ws.botPreviews').getByRole('switch')).toBeDisabled()
 
   // Back as it was, for what follows.
-  await limit.getByRole('radio', { name: /^The text too/ }).click()
-  await expect(
-    section.getByRole('group', { name: 'What they show unless someone chooses otherwise' }),
-  ).toBeVisible()
+  await openLine(adaPage, 'ws.outsideText')
+  await text.getByRole('radio', { name: /^Also the start of the message/ }).click()
+  await openLine(adaPage, 'ws.outsideDefault')
+  await expect(usual.getByRole('radio')).toHaveCount(2)
   await previews.click()
   await expect(previews).toBeChecked()
 })
@@ -602,19 +625,21 @@ test('screens in dark, on a phone and in Italian', async () => {
 
   await idaPage.setViewportSize({ width: 1280, height: 1800 })
   await idaPage.goto('/settings/you/notifications?lang=it')
-  await expect(idaPage.getByRole('heading', { name: 'Ore di silenzio' })).toBeVisible()
+  await expect(settingLine(idaPage, 'you.quiet')).toContainText('Non disturbare')
   await shot(idaPage, 'p3-settings-it')
   await idaPage.goto('/settings/you/notifications?lang=en')
 
+  const bots = settingLine(adaPage, 'ws.bots')
+  const standup = bots.getByRole('button', { name: 'Edit Standup bot' })
   await adaPage.setViewportSize({ width: 1440, height: 900 })
   await adaPage.emulateMedia({ colorScheme: 'dark' })
-  await adaPage.goto(`/settings/w/${slug}/bots`)
-  await expect(adaPage.getByText('Standup bot')).toBeVisible()
+  await adaPage.goto(`/settings/w/${slug}/calls?open=ws.bots`)
+  await expect(standup).toBeVisible()
   await shot(adaPage, 'p7-bots-dark')
   await adaPage.emulateMedia({ colorScheme: 'light' })
   await adaPage.setViewportSize({ width: 390, height: 844 })
-  await adaPage.goto(`/settings/w/${slug}/bots`)
-  await expect(adaPage.getByText('Standup bot')).toBeVisible()
+  await adaPage.goto(`/settings/w/${slug}/calls?open=ws.bots`)
+  await expect(standup).toBeVisible()
   await shot(adaPage, 'p7-bots-phone')
   await adaPage.setViewportSize({ width: 1440, height: 900 })
   await adaPage.goto(`/w/${slug}/c/${channelId}`)
@@ -625,10 +650,8 @@ test('screens in dark, on a phone and in Italian', async () => {
   await shot(adaPage, 'p7-channel-integrations')
   await adaPage.keyboard.press('Escape')
   await adaPage.goto(`/w/${slug}?lang=it`)
-  await adaPage.goto(`/settings/w/${slug}/emoji?lang=it`)
-  await expect(
-    adaPage.getByRole('heading', { name: 'Emoji personalizzate', level: 1 }),
-  ).toBeVisible()
+  await adaPage.goto(`/settings/w/${slug}/calls?open=ws.emoji&lang=it`)
+  await expect(settingLine(adaPage, 'ws.emoji')).toBeVisible()
   await shot(adaPage, 'p6-emoji-admin-it')
 })
 

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { BrowserContext, Page } from '@playwright/test'
-import { addMember, createWorkspace, signedIn, signInAdmin } from './support'
+import { addMember, createWorkspace, openLine, settingLine, signedIn, signInAdmin } from './support'
 import type { Person } from './support'
 
 // The account of one person, told in order: profile, language, appearance, password, sessions.
@@ -32,12 +32,12 @@ test.afterAll(async () => {
 
 test('the name is changed from the profile', async () => {
   await page.goto('/settings/you/profile')
-  await expect(page.getByRole('main').getByText(eva.email)).toBeVisible()
-  await page.getByRole('textbox', { name: 'Name' }).fill('Eva Brown')
-  // The meeting link below has its own Save.
-  await page.getByRole('region', { name: 'Profile' }).getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Name saved', { exact: true })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Eva Brown')
+  await expect(settingLine(page, 'you.address')).toContainText(eva.email)
+  const line = await openLine(page, 'you.name')
+  await line.getByRole('textbox', { name: 'Name' }).fill('Eva Brown')
+  await line.getByRole('button', { name: 'Save' }).click()
+  await expect(line.getByRole('status').first()).toContainText('Saved')
+  await expect(line).toContainText('Eva Brown')
   const me = await (await context.request.get('/api/v1/auth/me')).json()
   expect(me.user.name).toBe('Eva Brown')
 })
@@ -45,11 +45,13 @@ test('the name is changed from the profile', async () => {
 test('the language is applied at once, kept in the account, and follows to other browsers', async ({
   browser,
 }) => {
-  // Language and theme are in Appearance and language, apart from the profile.
+  // Language and theme had a page of their own: its address leads to the profile.
   await page.goto('/settings/you/appearance')
-  await page.getByRole('radio', { name: 'Italiano' }).click()
+  await expect(page).toHaveURL(/\/settings\/you\/profile/)
+  const line = await openLine(page, 'you.language')
+  await line.getByRole('radio', { name: 'Italiano' }).click()
   await expect(page.getByRole('link', { name: 'Sicurezza' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Lingua', exact: true })).toBeVisible()
+  await expect(line).toContainText('Lingua')
 
   // Saved in the account: a browser that has never seen the app opens it in Italian.
   await expect
@@ -62,14 +64,17 @@ test('the language is applied at once, kept in the account, and follows to other
   await elsewhere.request.post('/api/v1/auth/logout')
   await elsewhere.close()
 
-  await page.getByRole('radio', { name: 'English' }).click()
+  await openLine(page, 'you.language')
+  await line.getByRole('radio', { name: 'English' }).click()
   await expect(page.getByRole('link', { name: 'Security' })).toBeVisible()
 })
 
-test('the theme is chosen in Appearance and language', async () => {
-  await page.getByRole('radio', { name: 'Dark' }).click()
+test('the theme is chosen in the profile', async () => {
+  const line = await openLine(page, 'you.theme')
+  await line.getByRole('radio', { name: 'Dark' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await page.getByRole('radio', { name: 'Light' }).click()
+  await openLine(page, 'you.theme')
+  await line.getByRole('radio', { name: 'Light' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 })
 
@@ -83,20 +88,25 @@ test('the account is reachable from the command palette', async () => {
   await expect(page).toHaveURL(/\/settings\/you\/security$/)
 })
 
+/** The browsers signed in, one line each. */
+const sessions = () => page.locator('[data-line^="session:"]')
+
 test('the password is changed, and the other sessions end', async ({ browser }) => {
   const second = await signedIn(browser, eva)
   await page.goto('/settings/you/security')
-  await expect(page.getByRole('listitem').filter({ hasText: 'Signed in' })).toHaveCount(2)
+  await expect(sessions()).toHaveCount(2)
 
-  await page.getByLabel('Current password').fill('not-my-password')
-  await page.getByLabel('New password', { exact: true }).fill('evergreen-two-2')
-  await page.getByLabel('Repeat the new password').fill('evergreen-two-2')
-  await page.getByRole('button', { name: 'Change password' }).click()
-  await expect(page.getByRole('alert')).toContainText("current password isn't right")
+  const line = await openLine(page, 'you.password')
+  await line.getByLabel('Current one').fill('not-my-password')
+  await line.getByLabel('New one').fill('evergreen-two-2')
+  await line.getByRole('button', { name: 'Change password' }).click()
+  await expect(line.getByRole('alert')).toContainText("current password isn't right")
 
-  await page.getByLabel('Current password').fill(eva.password)
-  await page.getByRole('button', { name: 'Change password' }).click()
-  await expect(page.getByText('Password changed', { exact: true })).toBeVisible()
+  await line.getByLabel('Current one').fill(eva.password)
+  await line.getByRole('button', { name: 'Change password' }).click()
+  await expect(
+    page.getByText('Password changed. The other browsers are signed out.', { exact: true }),
+  ).toBeVisible()
   eva.password = 'evergreen-two-2'
 
   expect((await second.request.get('/api/v1/auth/me')).status()).toBe(401)
@@ -107,19 +117,23 @@ test('sessions are listed, and each one can be ended', async ({ browser }) => {
   const second = await signedIn(browser, eva)
   const third = await signedIn(browser, eva)
   await page.goto('/settings/you/security')
-  const rows = page.getByRole('listitem').filter({ hasText: 'Signed in' })
+  const rows = sessions()
   await expect(rows).toHaveCount(3)
-  await expect(rows.filter({ hasText: 'This browser' })).toHaveCount(1)
+  await expect(rows.filter({ hasText: 'You are here' })).toHaveCount(1)
 
   // One by one...
-  await rows.filter({ hasNotText: 'This browser' }).first().getByRole('button').click()
-  await expect(page.getByText('Session ended', { exact: true })).toBeVisible()
+  await rows
+    .filter({ hasNotText: 'You are here' })
+    .first()
+    .getByRole('button', { name: /^Sign out of the browser/ })
+    .click()
+  await expect(page.getByText('Done, you are out of that browser.', { exact: true })).toBeVisible()
   await expect(rows).toHaveCount(2)
 
   // ...or all the others at once.
-  await page.getByRole('button', { name: 'Sign out everywhere else' }).click()
+  await page.getByRole('button', { name: 'Sign out of all the others' }).click()
   await expect(rows).toHaveCount(1)
-  await expect(page.getByText('This is the only browser signed in.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign out of all the others' })).toHaveCount(0)
   expect((await second.request.get('/api/v1/auth/me')).status()).toBe(401)
   expect((await third.request.get('/api/v1/auth/me')).status()).toBe(401)
   await second.close()
@@ -135,14 +149,19 @@ test('a pending invitation gets a new link, and the old one stops working', asyn
 
   const adminPage = await admin.newPage()
   await adminPage.goto(`/settings/w/${slug}/people`)
-  await adminPage.getByRole('button', { name: 'Create a new link for guest@example.com' }).click()
+  const waiting = adminPage
+    .locator('[data-line^="invite:"]')
+    .filter({ hasText: 'guest@example.com' })
+  const line = await openLine(adminPage, (await waiting.getAttribute('data-line'))!)
+  await line.getByRole('button', { name: 'Make a new link' }).click()
   const dialog = adminPage.getByRole('dialog')
   await expect(dialog).toContainText('stops working at once')
+  // The link is copied, or stays on screen where the clipboard is closed: read it as it arrives.
+  const made = adminPage.waitForResponse((response) => response.url().endsWith('/regenerate'))
   await dialog.getByRole('button', { name: 'Create new link' }).click()
-  const link = await dialog.getByRole('textbox', { name: 'Invitation link' }).inputValue()
+  const { link } = (await (await made).json()) as { link: string }
   const newToken = link.split('/invite/')[1]!
   expect(newToken).not.toBe(oldToken)
-  await dialog.getByRole('button', { name: 'Done' }).click()
 
   const anonymous = await browser.newContext()
   expect((await anonymous.request.get(`/api/v1/auth/invites/${oldToken}`)).status()).toBe(404)

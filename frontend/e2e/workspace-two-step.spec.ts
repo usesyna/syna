@@ -7,6 +7,7 @@ import {
   createWorkspace,
   enrolThroughApi,
   enrolThroughScreens,
+  settingLine,
   signedIn,
   signInAdmin,
 } from './support'
@@ -19,6 +20,7 @@ test.describe.configure({ mode: 'serial' })
 const olga: Person = { name: 'Olga Gate', email: 'olga@example.com', password: 'gate-keeper-1' }
 const bob: Person = { name: 'Bob Gate', email: 'bob.gate@example.com', password: 'gate-crasher-1' }
 const WORKSPACE = 'gate-lab'
+const RULE = `/settings/w/${WORKSPACE}/people?open=ws.requireTwoStep`
 const PROJECT_PAGE = `/w/${WORKSPACE}/p/general`
 
 let olgaRecovery: string[] = []
@@ -54,10 +56,11 @@ test('an admin without two-step herself is asked to turn it on first', async ({ 
   const admin = await browser.newContext()
   await signInAdmin(admin.request)
   const page = await admin.newPage()
-  await page.goto(`/settings/w/${WORKSPACE}/general`)
-  await expect(page.getByRole('switch', { name: 'Require two-step verification' })).toBeDisabled()
-  await expect(page.getByText('Your turn first.')).toBeVisible()
-  await page.getByRole('link', { name: 'Turn it on in your account' }).click()
+  await page.goto(RULE)
+  const line = settingLine(page, 'ws.requireTwoStep')
+  await expect(line).toContainText('Optional')
+  await expect(line.getByRole('switch')).toHaveCount(0)
+  await line.getByRole('link', { name: 'Turn it on for yourself first, in Security.' }).click()
   await expect(page).toHaveURL(/\/settings\/you\/security$/)
   await admin.close()
 })
@@ -65,15 +68,12 @@ test('an admin without two-step herself is asked to turn it on first', async ({ 
 test('the admin turns the requirement on, knowing what it does', async () => {
   await expect(bobPage.getByRole('heading', { name: 'General', level: 1 })).toBeVisible()
 
-  await olgaPage.goto(`/settings/w/${WORKSPACE}/general`)
-  const requirement = olgaPage.getByRole('switch', { name: 'Require two-step verification' })
-  await expect(
-    olgaPage.getByText("Members who haven't turned on two-step verification"),
-  ).toBeVisible()
+  await olgaPage.goto(RULE)
+  const requirement = olgaPage.getByRole('switch', { name: 'Code from the phone for everyone' })
   await requirement.click()
-  const confirm = olgaPage.getByRole('dialog', { name: 'Require two-step verification?' })
-  await expect(confirm).toContainText('loses access to this workspace until they turn it on')
-  await confirm.getByRole('button', { name: 'Require it' }).click()
+  const confirm = olgaPage.getByRole('dialog', { name: 'Make the code required?' })
+  await expect(confirm).toContainText("Whoever hasn't turned it on yet stays out of Gate Lab")
+  await confirm.getByRole('button', { name: 'Make it required' }).click()
   await expect(requirement).toBeChecked()
 })
 
@@ -111,7 +111,9 @@ test('turning it on returns to the page that was wanted', async () => {
   await expect(bobPage).toHaveURL(
     /\/settings\/you\/security\?setup=1&next=%2Fw%2Fgate-lab%2Fp%2Fgeneral/,
   )
-  await expect(bobPage.getByRole('dialog', { name: 'Turn on two-step verification' })).toBeVisible()
+  await expect(
+    bobPage.getByRole('dialog', { name: 'Turn on the code from your phone' }),
+  ).toBeVisible()
 
   await enrolThroughScreens(bobPage, bob.password)
   await expect(bobPage).toHaveURL(new RegExp(`${PROJECT_PAGE}$`))
@@ -120,8 +122,8 @@ test('turning it on returns to the page that was wanted', async () => {
 
 test('turning the requirement off asks the admin for a fresh code', async () => {
   backend('age_confirmation.py', olga.email)
-  await olgaPage.goto(`/settings/w/${WORKSPACE}/general`)
-  const requirement = olgaPage.getByRole('switch', { name: 'Require two-step verification' })
+  await olgaPage.goto(RULE)
+  const requirement = olgaPage.getByRole('switch', { name: 'Code from the phone for everyone' })
   await expect(requirement).toBeChecked()
   await requirement.click()
 
@@ -135,6 +137,6 @@ test('turning the requirement off asks the admin for a fresh code', async () => 
   // The very same change went through.
   await expect(requirement).not.toBeChecked()
   await expect(
-    olgaPage.getByText('Two-step verification is no longer required', { exact: true }),
-  ).toBeVisible()
+    settingLine(olgaPage, 'ws.requireTwoStep').getByRole('status').first(),
+  ).toContainText('Saved')
 })
