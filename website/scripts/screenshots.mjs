@@ -11,7 +11,8 @@
 // slot describes and writes website/assets/screens/<slot>.png at 2x in the light theme.
 // It only reads, except that opening a conversation marks it read for that person, so it can
 // run again on the same instance. Playwright comes from the frontend's dependencies
-// (`pnpm --dir frontend install`, then `pnpm --dir frontend exec playwright install chromium`).
+// (`pnpm --dir frontend install`, then `pnpm --dir frontend exec playwright install chromium`);
+// SCREENSHOTS_BROWSER=chrome uses the installed Chrome instead.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -45,7 +46,7 @@ const PRIYA = 'reader';
 
 // --- Session and lookups ---------------------------------------------------------
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: process.env.SCREENSHOTS_BROWSER || undefined });
 
 async function signIn(persona, viewport) {
   const context = await browser.newContext({
@@ -92,7 +93,7 @@ async function signIn(persona, viewport) {
       : `/w/${workspace.slug}/p/${slug}/pages/${hit.page_id}`;
   };
   const page = await context.newPage();
-  return { context, page, api, workspace, project, pageUrl, ws: `/w/${workspace.slug}` };
+  return { context, page, api, workspace, project, pageUrl, ws: `/w/${workspace.slug}`, settings: `/settings/w/${workspace.slug}` };
 }
 
 /** Opens an address of the app and waits until it has settled. */
@@ -185,25 +186,38 @@ const slots = {
     await stack(halves, 'search-access');
   },
 
-  // Workspace settings, Levels, as the owner.
+  // Settings, People and access: the confidentiality levels open, as the owner.
   async levels() {
     const s = await signIn(MAYA, { width: 1020, height: 700 });
-    await open(s.page, `${s.ws}/settings/levels`);
+    await open(s.page, `${s.settings}/people?open=ws.levels`);
     await quiet(s.page);
     await shoot(sheet(s.page), 'levels');
     await s.context.close();
   },
 
-  // Workspace settings, Models and usage: the external processing limit, Internal chosen
-  // in the form (not saved), with the sentence that says what stays on the server.
+  // The invite of one person to some projects only, with what they will see. Nothing is sent.
+  async invite() {
+    const s = await signIn(MAYA, { width: 1020, height: 1040 });
+    await open(s.page, `${s.settings}/people?invite=1`);
+    const dialog = s.page.getByRole('dialog');
+    await dialog.getByRole('textbox').first().fill('marta.villa@demo.example');
+    await dialog.getByRole('radio', { name: /Only the ones I choose/ }).click();
+    await dialog.getByRole('checkbox', { name: /Engineering/ }).click();
+    const notice = dialog.getByRole('button', { name: /dismiss|hide/i });
+    if (await notice.isVisible()) await notice.click();
+    await s.page.evaluate(() => document.activeElement?.blur());
+    await quiet(s.page);
+    await shoot(dialog, 'invite');
+    await s.context.close();
+  },
+
+  // Settings, AI and usage: what the AI may read, open on its choices. A choice saves at
+  // once, so nothing is chosen here.
   async ceiling() {
     const s = await signIn(MAYA, { width: 1020, height: 820 });
-    await open(s.page, `${s.ws}/settings/models`);
-    const section = s.page.locator('section[aria-labelledby="ceiling-title"]');
-    await section.scrollIntoViewIfNeeded();
-    await section.getByLabel('Content sent to model providers').selectOption({ label: 'Up to Internal' });
+    await open(s.page, `${s.settings}/models?open=ws.aiLimit`);
     await quiet(s.page);
-    await shootAround(s.page, section, 'ceiling');
+    await shootAround(s.page, s.page.locator('[data-line="ws.aiLimit"]'), 'ceiling');
     await s.context.close();
   },
 
@@ -225,7 +239,7 @@ const slots = {
     await s.context.close();
   },
 
-  // Account, Security, the Passkeys section with one passkey. When the person has none yet,
+  // Settings, Security, the Passkeys line with one passkey. When the person has none yet,
   // one is added with a virtual authenticator of the browser and named after the device.
   async passkeys() {
     const s = await signIn(MAYA, { width: 1020, height: 900 });
@@ -234,10 +248,10 @@ const slots = {
     await cdp.send('WebAuthn.addVirtualAuthenticator', {
       options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true },
     });
-    await open(s.page, '/account/security');
-    const section = s.page.locator('section').filter({ has: s.page.getByRole('heading', { name: 'Passkeys' }) });
-    if (await section.getByText('No passkeys yet.').isVisible()) {
-      await section.getByRole('button', { name: 'Add a passkey' }).click();
+    await open(s.page, '/settings/you/security?open=you.passkeys');
+    const section = s.page.locator('[data-line="you.passkeys"]');
+    if (!(await section.getByText('Work laptop').first().isVisible())) {
+      await section.getByRole('button', { name: 'Add this computer' }).click();
       const dialog = s.page.getByRole('dialog');
       await dialog.getByLabel('Your password').fill(password(MAYA));
       await dialog.getByRole('button', { name: 'Continue' }).click();
@@ -246,7 +260,7 @@ const slots = {
       await name.fill('Work laptop');
       await dialog.getByRole('button', { name: 'Done' }).click();
       await dialog.waitFor({ state: 'hidden' });
-      await open(s.page, '/account/security');
+      await open(s.page, '/settings/you/security?open=you.passkeys');
     }
     await section.scrollIntoViewIfNeeded();
     await quiet(s.page);

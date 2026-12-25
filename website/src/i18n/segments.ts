@@ -52,8 +52,8 @@ const en: Record<SegmentKey, Segment> = {
       },
       {
         img: 'tokens-level-ceiling',
-        text: '<strong>Connect an agent.</strong> Each token says what it can reach and when it was last used. Claude Code connects from the same page.',
-        alt: 'Tokens and agents settings: Claude Code and a laptop agent that read and write two projects up to Internal, a release notes script that only reads, and a Connect Claude Code button.',
+        text: '<strong>Connect an agent.</strong> Claude, ChatGPT, Claude Code or Cursor. Each one says what it reads and what it can write.',
+        alt: 'The Agents and apps settings: Claude Code and a laptop agent that read and write two projects up to Internal, a release notes script that only reads, and a Connect button.',
       },
       {
         img: 'page-history',
@@ -94,13 +94,13 @@ const en: Record<SegmentKey, Segment> = {
     moments: [
       {
         img: 'confidentiality-levels',
-        text: '<strong>Levels.</strong> From Public to Confidential, plus your own. Each shows how many people can see it.',
-        alt: 'Confidentiality levels settings: five levels from Public to Leadership, each with the number of members who can see it.',
+        text: '<strong>Levels.</strong> From Public to Confidential, plus your own. Each shows how many people read it.',
+        alt: 'The confidentiality levels in Settings: five levels from Public to Leadership, each with how many people read it.',
       },
       {
         img: 'access-who-sees-what',
-        text: '<strong>Who sees what.</strong> Pick a person and get every project they can open, with their role and their ceiling.',
-        alt: 'The Access page for Daniel Okafor: five projects, admin in each, content up to Confidential.',
+        text: '<strong>Who sees what.</strong> Open every project to a person, or only the ones you choose. Before you save, Syna says what changes for them.',
+        alt: 'The People and access settings with Lena Fischer open: writes, four projects out of five, and a note that says Lena will no longer see Design System.',
       },
       {
         img: 'search-clearance-B-priya',
@@ -206,8 +206,8 @@ const it: Record<SegmentKey, Segment> = {
       },
       {
         img: 'tokens-level-ceiling',
-        text: '<strong>Collega un agente.</strong> Ogni token dice cosa può raggiungere e quando è stato usato l’ultima volta. Claude Code si collega dalla stessa pagina.',
-        alt: 'Le impostazioni Token e agenti: Claude Code e un agente sul portatile che leggono e scrivono due progetti fino a Interno, uno script per le note di rilascio che può solo leggere e il pulsante per collegare Claude Code.',
+        text: '<strong>Collega un agente.</strong> Claude, ChatGPT, Claude Code o Cursor. Di ognuno leggi cosa vede e cosa può scrivere.',
+        alt: 'Le impostazioni Agenti e app: Claude Code e un agente sul portatile che leggono e scrivono due progetti fino a Interno, uno script per le note di rilascio che può solo leggere e il pulsante Collega.',
       },
       {
         img: 'page-history',
@@ -248,13 +248,13 @@ const it: Record<SegmentKey, Segment> = {
     moments: [
       {
         img: 'confidentiality-levels',
-        text: '<strong>Livelli.</strong> Da Pubblico a Confidenziale, più quelli che aggiungi tu. Ognuno mostra quante persone lo vedono.',
-        alt: 'Le impostazioni dei livelli di riservatezza: cinque livelli da Public a Leadership, ognuno con il numero di membri che lo vedono.',
+        text: '<strong>Livelli.</strong> Da Pubblico a Confidenziale, più quelli che aggiungi tu. Ognuno mostra quante persone lo leggono.',
+        alt: 'I livelli di riservatezza nelle impostazioni: cinque livelli da Public a Leadership, ognuno con quante persone lo leggono.',
       },
       {
         img: 'access-who-sees-what',
-        text: '<strong>Chi vede cosa.</strong> Scegli una persona e vedi ogni progetto che può aprire, con il suo ruolo e il suo livello massimo.',
-        alt: 'La pagina Accesso per Daniel Okafor: cinque progetti, amministratore in ognuno, contenuti fino a Confidential.',
+        text: '<strong>Chi vede cosa.</strong> Apri a una persona tutti i progetti, o solo quelli che scegli. Prima di salvare, Syna dice cosa cambia per lei.',
+        alt: 'Le impostazioni Persone e accessi con Lena Fischer aperta: scrive, quattro progetti su cinque, e una nota dice che Lena non vedrà più Design System.',
       },
       {
         img: 'search-clearance-B-priya',

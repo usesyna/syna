@@ -36,6 +36,8 @@ The person opens the link and creates an account with a name and a password, or 
 
 ### Read the summary
 
+![The invite dialog: Marta can write, sees only the Engineering project, and a summary at the bottom says so](/assets/screens/invite.png)
+
 **What they will see** changes with every choice above it, and says in words what the person gets:
 
 - which projects they will open, by name, and whether they will read, write or manage there;
