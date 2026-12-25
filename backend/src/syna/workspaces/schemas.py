@@ -151,6 +151,13 @@ class InviteProject(BaseModel):
     )
 
 
+class MemberReach(BaseModel):
+    """The projects a person is added to, and whether they reach the open ones too."""
+
+    all_projects: bool
+    projects: list[InviteProject]
+
+
 class MemberUpdate(BaseModel):
     role: Role | None = None
     clearance_rank: int | None = Field(default=None, description="Rank of an existing level.")
@@ -161,6 +168,11 @@ class MemberUpdate(BaseModel):
     projects: list[InviteProject] | None = Field(
         default=None,
         description="Replaces the projects the person is added to, with their role in each.",
+    )
+    before: MemberReach | None = Field(
+        default=None,
+        description="With `projects`: what the person reached when it was read. "
+        "Answers 409 `member.projects_changed` when it is different now.",
     )
 
 

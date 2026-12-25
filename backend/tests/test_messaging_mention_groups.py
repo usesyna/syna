@@ -100,3 +100,17 @@ async def test_agents_keep_groups_with_the_role_of_their_person(api: Api, world:
         assert refused.error is not None
         empty = await ok(client, "list_mention_groups", workspace_id=world.acme)
         assert empty.data["groups"] == []
+
+
+async def test_a_change_made_on_an_old_group_is_refused(world: World) -> None:
+    group = await _group(world, "design", world.viewer, world.editor)
+    url = f"/workspaces/{world.acme}/mention-groups/{group['id']}"
+    read = {"name": group["name"], "member_ids": group["member_ids"]}
+    fewer = {"name": "design", "member_ids": [str(world.viewer.id)]}
+    saved = await world.admin.client.put(url, json={**fewer, "before": read})
+    assert saved.status_code == 200, saved.text
+    renamed = await world.owner.client.put(url, json={**read, "name": "ux", "before": read})
+    assert (renamed.status_code, renamed.json()["code"]) == (409, "mention_group.changed")
+    assert (await world.viewer.client.get(url.rsplit("/", 1)[0])).json() == [
+        {**fewer, "id": group["id"]}
+    ]

@@ -24118,6 +24118,28 @@
         "title": "MemberOut",
         "type": "object"
       },
+      "MemberReach": {
+        "description": "The projects a person is added to, and whether they reach the open ones too.",
+        "properties": {
+          "all_projects": {
+            "title": "All Projects",
+            "type": "boolean"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/InviteProjectInput"
+            },
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "all_projects",
+          "projects"
+        ],
+        "title": "MemberReach",
+        "type": "object"
+      },
       "MemberUpdate": {
         "properties": {
           "all_projects": {
@@ -24131,6 +24153,17 @@
             ],
             "description": "False limits the person to the projects they are added to.",
             "title": "All Projects"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemberReach"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `projects`: what the person reached when it was read. Answers 409 `member.projects_changed` when it is different now."
           },
           "clearance_rank": {
             "anyOf": [
@@ -25213,6 +25246,43 @@
           "member_ids"
         ],
         "title": "MentionGroupOut",
+        "type": "object"
+      },
+      "MentionGroupUpdate": {
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MentionGroupIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The group as it was read. Answers 409 `mention_group.changed` when it is different now."
+          },
+          "member_ids": {
+            "description": "Members of the workspace.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Member Ids",
+            "type": "array"
+          },
+          "name": {
+            "description": "Like `design`: one word.",
+            "maxLength": 64,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "member_ids"
+        ],
+        "title": "MentionGroupUpdate",
         "type": "object"
       },
       "MentionOut": {
@@ -110112,7 +110182,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MentionGroupIn"
+                "$ref": "#/components/schemas/MentionGroupUpdate"
               }
             }
           },

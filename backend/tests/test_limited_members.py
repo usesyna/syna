@@ -1,14 +1,19 @@
 """People limited to some projects: of the open ones, only those they were added to."""
 
+import uuid
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
-from syna.workspaces.models import Project
+from syna.ask.provenance import private_projects
+from syna.workspaces.invites import invitation_email
+from syna.workspaces.models import Invite, Project, Workspace
 
 from .conftest import Actor, Api, World
 from .messaging import create_channel, post
+from .test_guests import invite_guest
 from .test_pages import create as create_page
 from .test_personal_memory import remember, remembered
 
@@ -161,3 +166,85 @@ async def test_who_is_limited_shows_in_the_access_overview_and_in_the_project(
     assert limited[str(world.viewer.id)] is True
     [member] = (await world.owner.client.get(f"/projects/{alpha}/members")).json()
     assert (member["user_id"], member["all_projects"]) == (str(world.editor.id), False)
+
+
+async def test_a_choice_made_on_old_projects_is_refused(world: World) -> None:
+    alpha, beta = await new_project(world, "Alpha"), await new_project(world, "Beta")
+    await limit(world, world.editor, alpha, beta)
+    read = {
+        "all_projects": False,
+        "projects": [{"project_id": id, "role": None} for id in (alpha, beta)],
+    }
+    # Beta is taken away meanwhile: a choice that still holds it does not bring it back.
+    await limit(world, world.editor, alpha, before=read)
+    refused = await limit(world, world.editor, alpha, beta, before=read, status=409)
+    assert refused["code"] == "member.projects_changed"
+    assert await reached(world, world.editor) == {alpha}
+    # So does one made while the person reached every open project.
+    now = {"all_projects": True, "projects": [{"project_id": alpha, "role": None}]}
+    await limit(world, world.editor, beta, before=now, status=409)
+    assert await reached(world, world.editor) == {alpha}
+
+
+async def test_a_guest_is_given_no_projects(api: Api, world: World) -> None:
+    channel = await create_channel(world.editor, world.general, "partners")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    refused = await limit(world, guest, world.secret, status=409)
+    assert refused["code"] == "member.guest_role"
+    # Opening a project does not let guests in: they are not counted among who gains it.
+    preview = await world.owner.client.patch(
+        f"/projects/{world.secret}", json={"visibility": "workspace", "dry_run": True}
+    )
+    gained = preview.json()["visibility_change"]["gained_access"]
+    assert "guest" not in {entry["role"] for entry in gained}
+
+
+async def test_a_template_of_a_project_not_everyone_opens_keeps_no_text(
+    world: World, db: AsyncSession
+) -> None:
+    alpha, beta = await new_project(world, "Alpha"), await new_project(world, "Beta")
+    page = await create_page(world.owner, beta, "Plan")
+    body = {"name": "Way of working", "include_content": True}
+    template = {"name": "Plan", "shared": True}
+    saved = await world.owner.client.post(f"/pages/{page['id']}/templates", json=template)
+    assert saved.status_code == 201, saved.text
+
+    async def only_in() -> str | None:
+        listed = await world.owner.client.get(f"/workspaces/{world.acme}/page-templates")
+        [found] = [item for item in listed.json() if item["id"] == saved.json()]
+        return found["project_id"]
+
+    assert await only_in() is None
+    await limit(world, world.editor, alpha)
+    assert await only_in() == beta
+    # What an agent reads there is not marked private: the people who read it stay the same.
+    private = await private_projects(db, world.owner.id)
+    assert (uuid.UUID(world.secret) in private, uuid.UUID(beta) in private) == (True, False)
+    refused = await world.owner.client.post(f"/projects/{beta}/project-templates", json=body)
+    assert (refused.status_code, refused.json()["code"]) == (
+        409,
+        "project_template.private_content",
+    )
+
+
+@pytest.mark.parametrize(("language", "words"), [("en", "you are added to"), ("it", "a cui vieni")])
+async def test_the_invitation_by_email_says_only_some_projects(
+    world: World, db: AsyncSession, language: str, words: str
+) -> None:
+    alpha = await new_project(world, "Alpha")
+    created = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={
+            "email": "few@example.com",
+            "role": "viewer",
+            "clearance_rank": 0,
+            "all_projects": False,
+            "projects": [{"project_id": alpha}],
+        },
+    )
+    invite = await db.get_one(Invite, uuid.UUID(created.json()["id"]))
+    workspace = await db.get_one(Workspace, invite.workspace_id)
+    sent = invitation_email(invite, workspace, None, "https://x", invitee_language=language)
+    assert words in sent.text
+    assert "open to the whole" not in sent.text
+    assert "aperti a tutto" not in sent.text

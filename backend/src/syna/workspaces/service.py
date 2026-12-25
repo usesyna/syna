@@ -47,6 +47,7 @@ from syna.workspaces.schemas import (
     ContentMoveChange,
     InviteProject,
     MemberOut,
+    MemberReach,
     ProjectMemberOut,
     ProjectOut,
     ProjectPageDisplay,
@@ -590,6 +591,7 @@ async def update_member(
     status: MembershipStatus | None,
     all_projects: bool | None = None,
     projects: list[InviteProject] | None = None,
+    before: MemberReach | None = None,
     principal: Principal | None = None,
 ) -> MemberOut:
     """``principal``: the caller, who needs a browser session to make someone an admin or
@@ -613,6 +615,10 @@ async def update_member(
             "member.guest_role",
             "Guests are invited to conversations and become members through the conversion",
         )
+    if before is not None and before.all_projects is not member.all_projects:
+        raise _projects_changed()
+    if member.role is Role.GUEST and (projects is not None or all_projects is not None):
+        raise _conflict("member.guest_role", "A guest reaches no project: make them a member first")
     user = await session.get_one(User, user_id)
 
     async def record(action: str, old: object, new: object, **extra: object) -> None:
@@ -654,7 +660,7 @@ async def update_member(
         await record("member.change_status", member.status, status, **extra)
         member.status = status
     if projects is not None:
-        await _replace_projects(session, actor, user, projects)
+        await _replace_projects(session, actor, user, projects, before)
     if all_projects is not None and all_projects is not member.all_projects:
         # Changed before it is announced: who hears of it reads the access as it is now.
         previous, member.all_projects = member.all_projects, all_projects
@@ -668,10 +674,23 @@ async def update_member(
     return _member_out(member, user)
 
 
+def _projects_changed() -> ApiError:
+    return _conflict(
+        "member.projects_changed", "The projects of this person have changed: look again"
+    )
+
+
 async def _replace_projects(
-    session: AsyncSession, actor: WorkspaceAccess, user: User, projects: list[InviteProject]
+    session: AsyncSession,
+    actor: WorkspaceAccess,
+    user: User,
+    projects: list[InviteProject],
+    before: MemberReach | None,
 ) -> None:
-    """Leave the person added to exactly these projects, each change recorded as its own."""
+    """Leave the person added to exactly these projects, each change recorded as its own.
+
+    ``before``: what the caller started from; others in their place are refused, so that
+    access somebody took away meanwhile does not come back."""
     wanted = {entry.project_id: entry.role for entry in projects}
     known = set(
         await session.scalars(
@@ -704,6 +723,10 @@ async def _replace_projects(
             .with_for_update(of=ProjectMember)
         )
     }
+    if before is not None and {entry.project_id: entry.role for entry in before.projects} != {
+        project_id: row.role for project_id, row in current.items()
+    }:
+        raise _projects_changed()
     for project_id in sorted(wanted.keys() | current.keys()):
         there = ProjectAccess(
             actor.user_id, actor.workspace_id, project_id, actor.role, actor.clearance_rank
@@ -932,6 +955,7 @@ async def _visibility_gain(session: AsyncSession, project: Project) -> list[Audi
             User.is_active,
             # Limited to the projects they are added to: opening one changes nothing for them.
             WorkspaceMember.all_projects,
+            WorkspaceMember.role != Role.GUEST,
             WorkspaceMember.user_id.not_in(reaching),
         )
         .group_by(WorkspaceMember.role, WorkspaceMember.clearance_rank)

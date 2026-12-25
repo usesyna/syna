@@ -35,6 +35,14 @@ class MentionGroupIn(BaseModel):
     member_ids: GroupPeople
 
 
+class MentionGroupUpdate(MentionGroupIn):
+    before: MentionGroupIn | None = Field(
+        default=None,
+        description="The group as it was read. Answers 409 `mention_group.changed` when it "
+        "is different now.",
+    )
+
+
 class MentionGroupOut(BaseModel):
     id: uuid.UUID
     name: str
@@ -146,12 +154,26 @@ async def create(
     return group
 
 
-async def update(session: AsyncSession, group: MentionGroup, payload: MentionGroupIn) -> None:
-    group.name = _name(payload.name)
+async def update(
+    session: AsyncSession,
+    group: MentionGroup,
+    payload: MentionGroupIn,
+    *,
+    before: MentionGroupIn | None = None,
+) -> None:
     # Who left the workspace meanwhile is dropped, not refused.
     known = set(group.member_ids)
     current = await permissions.members_with_access(session, group.workspace_id, known)
     gone = known - set(current)
+    if before is not None and (
+        before.name != group.name or set(before.member_ids) - gone != known - gone
+    ):
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "mention_group.changed",
+            "The group has changed meanwhile: look again",
+        )
+    group.name = _name(payload.name)
     group.member_ids = await _people(
         session,
         group.workspace_id,

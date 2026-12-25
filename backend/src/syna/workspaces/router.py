@@ -200,6 +200,7 @@ async def update_member(
             status=payload.status,
             all_projects=payload.all_projects,
             projects=payload.projects,
+            before=payload.before,
             principal=principal,
         ),
     )

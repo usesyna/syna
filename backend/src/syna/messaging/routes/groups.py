@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, status
 from syna.db import SessionDep
 from syna.errors import responses
 from syna.messaging import groups
-from syna.messaging.groups import MentionGroupIn, MentionGroupOut
+from syna.messaging.groups import MentionGroupIn, MentionGroupOut, MentionGroupUpdate
 from syna.permissions import Role, WorkspaceAccess, require_workspace_role
 
 router = APIRouter()
@@ -40,10 +40,10 @@ async def create_mention_group(
     "/workspaces/{workspace_id}/mention-groups/{group_id}", responses=responses(403, 404, 409, 422)
 )
 async def update_mention_group(
-    group_id: uuid.UUID, payload: MentionGroupIn, access: AsAdmin, session: SessionDep
+    group_id: uuid.UUID, payload: MentionGroupUpdate, access: AsAdmin, session: SessionDep
 ) -> MentionGroupOut:
     group = await groups.get(session, access.workspace_id, group_id)
-    await groups.update(session, group, payload)
+    await groups.update(session, group, payload, before=payload.before)
     await session.commit()
     return (await groups.out(session, [group]))[0]
 

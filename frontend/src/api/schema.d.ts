@@ -22223,6 +22223,16 @@ export interface components {
        */
       user_id: string
     }
+    /**
+     * MemberReach
+     * @description The projects a person is added to, and whether they reach the open ones too.
+     */
+    MemberReach: {
+      /** All Projects */
+      all_projects: boolean
+      /** Projects */
+      projects: components['schemas']['InviteProjectInput'][]
+    }
     /** MemberUpdate */
     MemberUpdate: {
       /**
@@ -22230,6 +22240,8 @@ export interface components {
        * @description False limits the person to the projects they are added to.
        */
       all_projects?: boolean | null
+      /** @description With `projects`: what the person reached when it was read. Answers 409 `member.projects_changed` when it is different now. */
+      before?: components['schemas']['MemberReach'] | null
       /**
        * Clearance Rank
        * @description Rank of an existing level.
@@ -22643,6 +22655,21 @@ export interface components {
        */
       member_ids: string[]
       /** Name */
+      name: string
+    }
+    /** MentionGroupUpdate */
+    MentionGroupUpdate: {
+      /** @description The group as it was read. Answers 409 `mention_group.changed` when it is different now. */
+      before?: components['schemas']['MentionGroupIn'] | null
+      /**
+       * Member Ids
+       * @description Members of the workspace.
+       */
+      member_ids: string[]
+      /**
+       * Name
+       * @description Like `design`: one word.
+       */
       name: string
     }
     /**
@@ -72376,7 +72403,7 @@ export interface operations {
     }
     requestBody: {
       content: {
-        'application/json': components['schemas']['MentionGroupIn']
+        'application/json': components['schemas']['MentionGroupUpdate']
       }
     }
     responses: {
