@@ -43,7 +43,7 @@ function Name({
       className={cn(
         'col-start-1 flex min-w-0 items-center gap-2.5 text-sm text-fg-muted min-[761px]:text-base',
         'group-data-open/line:font-semibold group-data-open/line:text-fg',
-        thing && 'text-md font-semibold text-fg min-[761px]:font-normal min-[761px]:text-fg',
+        thing && 'text-md font-semibold text-fg min-[761px]:font-regular min-[761px]:text-fg',
       )}
     >
       {icon ? <span className="grid size-6 shrink-0 place-items-center">{icon}</span> : null}
@@ -67,11 +67,11 @@ function Value({
     <span
       className={cn(
         'col-start-1 min-w-0 text-[1rem] leading-snug font-[550] text-fg wrap-anywhere min-[761px]:col-start-2 min-[761px]:text-[0.9375rem]',
-        indent && 'pl-8.5 text-md font-normal text-fg-muted min-[761px]:pl-0 min-[761px]:text-fg',
+        indent && 'pl-8.5 text-md font-regular text-fg-muted min-[761px]:pl-0 min-[761px]:text-fg',
       )}
     >
       {children ?? <Skeleton className="my-1 w-36" />}
-      {why ? <span className="block text-sm font-normal text-fg-subtle">{why}</span> : null}
+      {why ? <span className="block text-sm font-regular text-fg-subtle">{why}</span> : null}
       {save?.status === 'failed' ? (
         <span className="sr-only">{errorMessage(save.error)}</span>
       ) : null}
@@ -163,6 +163,28 @@ interface RowProps {
   children?: Body
 }
 
+/** How long a line asked by a link is kept in view while the rest of the page arrives. */
+const SETTLING = 2500
+
+/**
+ * Brings a line to the top of the page, and again while the lines above it load and push it
+ * down. The first touch of the person ends it.
+ */
+function keepInView(line: HTMLElement): () => void {
+  const show = () => line.scrollIntoView?.({ block: 'start' })
+  show()
+  const again = setInterval(show, 100)
+  const hands = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+  const stop = () => {
+    clearInterval(again)
+    clearTimeout(timer)
+    for (const hand of hands) window.removeEventListener(hand, stop)
+  }
+  const timer = setTimeout(stop, SETTLING)
+  for (const hand of hands) window.addEventListener(hand, stop, { passive: true })
+  return stop
+}
+
 function Row({ id, name, value, why, icon, thing, full, end, lockedBy, children }: RowProps) {
   const state = usePageState()
   const ref = useRef<HTMLDivElement>(null)
@@ -174,9 +196,10 @@ function Row({ id, name, value, why, icon, thing, full, end, lockedBy, children 
   const close = () => state.setOpen(null)
 
   useEffect(() => {
-    if (!asked) return
-    ref.current?.scrollIntoView({ block: 'center' })
-    ref.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+    const line = ref.current
+    if (!asked || !line) return
+    line.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+    return keepInView(line)
   }, [asked])
 
   const inside = (
