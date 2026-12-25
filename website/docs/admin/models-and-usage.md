@@ -7,7 +7,14 @@ Syna uses language models to answer questions, to run rules such as summaries an
 
 Syna works without any model: pages, imports, connections and full-text search keep working, and what needs a model says so. See [what leaves the instance](../concepts/what-leaves.md).
 
-In the app, all of this is **Settings**, **Models**: the three models (**Answers model**, **Automations model** and **Search model**, the slots `chat`, `fast` and `embedding` below) with **Provider**, **Model**, **Base URL** and **API key**, a test button, the **External processing limit** and the **Usage** of the workspace. A warning at the top says what is missing while no model is set up. Every route below is under `/api/v1`, and all need the admin role of the workspace.
+In the app, all of this is **Settings, AI and usage**:
+
+- **What AI can read** is the external processing ceiling, and **Direct messages** decides whether Syna remembers them for the people who were there.
+- **What it costs** is the usage of the workspace.
+- Under **Advanced**, **Model for answers**, **Model for automatic jobs** and **Model for search** are the slots `chat`, `fast` and `embedding` below. Each says which model works now. **Use a model of your own** asks for the **Provider**, the **Model**, the **Address** and the **Key**, **Test** tries it, and **Back to the server's** returns to the default.
+- **Search index**, under **Advanced** too, says whether everything can be found by meaning, and **Rebuild** makes the index again.
+
+Members who do not manage the workspace read how these are set, without the costs and the index. Every route below is under `/api/v1`, and all need the admin role of the workspace.
 
 ## Slots and providers
 
@@ -54,7 +61,7 @@ Changes to a slot are audited as `workspace.change_models`. The event says wheth
 
 ## The external processing ceiling
 
-On screen it is the **External processing limit**, with **Content sent to model providers** set to "No limit" or "Up to" a level, and a sentence that says which levels stay on the server. The ceiling is the highest confidentiality level that may be sent to a model provider. It is the setting `external_processing_max_rank` in the workspace settings: the rank of an existing level, or null for no ceiling, which is the default.
+On screen it is **What AI can read**: **Everything**, or **Up to** a level, with how many items stay out. Letting it read more asks you to confirm first. The ceiling is the highest confidentiality level that may be sent to a model provider. It is the setting `external_processing_max_rank` in the workspace settings: the rank of an existing level, or null for no ceiling, which is the default.
 
 Content above the ceiling is never embedded, so search finds it by its words only. It is never put in a prompt: Ask Syna leaves it out and says that readable sources were left out without saying which. Rules skip it and record why. The ceiling holds whatever the endpoint is, hosted or local. Changing it, or the embedding model, makes Syna reconcile the vectors: those of content above the new ceiling are removed, and content now within it is embedded.
 
@@ -71,6 +78,8 @@ Set it with `PATCH /workspaces/{workspace_id}/settings`:
 Choose it from the answer to one question: which levels may leave this instance. If you use a model server inside your own network, you may reasonably set no ceiling. If you use a hosted provider, set the ceiling at the highest level your policy allows to be sent there. Syna uses the level of the content, not its subject, so the levels you assign are what the ceiling protects. See [trust rules](../concepts/trust-rules.md).
 
 ## Read usage
+
+In the app, **What it costs** shows the requests and the estimated cost of the last 7, 30 or 90 days, **By what**, **By person** or **As a table**.
 
 `GET /workspaces/{workspace_id}/usage?days=30` reports the usage of the workspace over the last `days` days, from 1 to 366, 30 by default. It returns the period start, the totals, and the same figures split three ways:
 

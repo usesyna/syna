@@ -31,7 +31,7 @@ Every workspace has a default project named "General", and admins add more. All 
 
 A project has:
 
-- a **visibility**: `workspace`, open to every member of the workspace with their workspace role, or `private`, open only to its own members plus the workspace's owners and admins;
+- a **visibility**: `workspace`, open to every member of the workspace with their workspace role (except people [limited to some projects](access.md#projects)), or `private`, open only to its own members plus the workspace's owners and admins;
 - **members** with an optional role of their own, which replaces their workspace role inside that project;
 - a **default level**, given to new content that does not say otherwise;
 - a **fact review mode**, `auto` or `queue`, which decides whether facts extracted automatically are used at once or wait for a person to approve them.

@@ -61,7 +61,7 @@ Plain http is accepted only for listed hosts, except for identity providers and 
 ## Features you can switch off
 
 - **Public links.** `SYNA_PUBLIC_LINKS_ENABLED=false` forbids them on the whole instance and makes every existing link unavailable. Otherwise each workspace decides, and company workspaces start with them off. See [Public links](../admin/public-links.md).
-- **The agent server.** The instance setting `mcp_enabled` turns `/mcp` off for everyone. An instance admin changes it with `PATCH /api/v1/instance/settings` (recorded as `instance.change_settings`), or turns it back on from the **Connect an agent** page, which offers it to instance admins while it is off. When it is on, each token may send `SYNA_MCP_RATE_LIMIT_PER_MINUTE` requests a minute (120 by default).
+- **The agent server.** The instance setting `mcp_enabled` turns `/mcp` off for everyone. An instance admin turns it off and on in **Settings, AI and agents**, **Connection for assistants** under **Advanced**, or with `PATCH /api/v1/instance/settings` (recorded as `instance.change_settings`). Tokens are kept while it is off, and work again once it is back on. When it is on, each token may send `SYNA_MCP_RATE_LIMIT_PER_MINUTE` requests a minute (120 by default).
 - **Sending content to a model.** Each workspace sets an external processing ceiling, or uses no model at all. See [What leaves the instance](../concepts/what-leaves.md).
 
 ## Untrusted input

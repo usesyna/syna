@@ -13,7 +13,7 @@ A site is not the same as a [public link](../admin/public-links.md). A public li
 Publishing a site uses the same two switches as public links:
 
 1. The instance. The operator turns public publishing on or off for the whole instance with `SYNA_PUBLIC_LINKS_ENABLED`. When it is off, no site is served. See [configuration](../reference/configuration.md).
-2. The workspace. The **Who can share pages on the web** setting decides whether nobody, admins or editors may publish. See [public links](../admin/public-links.md).
+2. The workspace. **Who can publish**, in **Settings, Sharing and data**, decides whether nobody, the people who manage the workspace, or whoever can edit the page may publish. See [public links](../admin/public-links.md).
 
 On top of that, a project must be visible to the whole workspace. A private project cannot be published. You can publish a site only if your role in the project is at least the role the workspace setting asks for, and your clearance covers the level you publish.
 

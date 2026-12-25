@@ -1,37 +1,58 @@
 ---
 title: People
-description: Invite people, choose their role and clearance, see who can reach what, and suspend or remove someone.
+description: Invite people, choose their role, their projects and their clearance, see who can reach what, and suspend or remove someone.
 ---
 
 This page is for the owners and admins of a company workspace. It covers how people join, how you decide what they can do and read, how you check who has access to what, and how you take access away. For the ideas behind roles and levels, read [roles, levels and projects](../concepts/access.md).
 
-Everything here is in **Settings** (account menu at the bottom of the sidebar), tab **People**, and tab **Access** for the overview. Every member can see who is in the workspace: members who are not admins open **People** from the account menu, as a plain list where they change nothing. People from outside the company who only take part in some channels are [guests](guests.md).
+Everything here is in **Settings, People and access** (**Settings** is in the account menu at the bottom of the sidebar). Every member can open the page and see who is in the workspace: people who do not manage it see what the others can do and their own access, and change nothing. People from outside the company who only take part in some channels are [guests](guests.md).
 
 ## Roles
 
-Every member of a workspace has one role.
+Every member of a workspace has one role. Settings says it in plain words; the API uses the name in code.
 
-| Role | What the person can do |
-| --- | --- |
-| `owner` | Everything an admin can do, with unlimited clearance. Only an owner can grant the owner role or change an owner. |
-| `admin` | Manage settings, members, levels, projects, connections, models, public links and read the audit log. Reaches every project, private ones included. |
-| `editor` | Create and edit content. Can add personal connections. |
-| `viewer` | Read, search, ask and use agents in read mode. |
+| Role | In Settings | What the person can do |
+| --- | --- | --- |
+| `owner` | **Owns it** | Everything an admin can do, with unlimited clearance. Only an owner can grant the owner role or change an owner. |
+| `admin` | **Manages** | Manage settings, members, levels, projects, connections, models, public links and read the audit log. Reaches every project, private ones included. |
+| `editor` | **Writes** | Create and edit content. Can add personal connections. |
+| `viewer` | **Reads** | Read, search, ask and use agents in read mode. |
 
-Alongside the role, every member has a clearance: the highest confidentiality level they can read. A person reads something only when they can reach its project and its level is within their clearance. Owners have unlimited clearance. See [projects and levels](projects-and-levels.md) for how levels work.
+Alongside the role, every member has a clearance: the highest confidentiality level they can read. In Settings it is the limit called **Confidential things**. A person reads something only when they can reach its project and its level is within their clearance. Owners have unlimited clearance. See [projects and levels](projects-and-levels.md) for how levels work.
 
 A personal workspace has one member and takes no invitations.
 
 ## Invite people
 
-1. Open **Settings**, **People**, and choose **Invite people**.
-2. Enter one or more e-mail addresses, and choose **What they can do**: **Read**, **Write** or **Manage**.
-3. Under **What they can see**, tick the private projects they join. Projects open to everyone are already ticked: every member sees them, and who manages opens them all.
-4. Read the summary at the bottom: it says which projects they will open, and what stays hidden. Their **Clearance**, the highest confidentiality level they read, is under **Advanced**.
-5. Choose **Create invitation**. Each person gets a link that works once, shown to you once.
-6. Send each link to its person. When the server sends e-mail, Syna e-mails it too; otherwise the dialog says "Syna doesn't send email on this server yet": share the link yourself.
+1. Open **Settings, People and access**, and choose **Invite someone**.
+2. Enter one or more e-mail addresses, separated by commas, and choose **What they will be able to do**: **Read**, **Write** or **Manage**.
+3. Under **Which projects they will see**, leave **All the ones open to everyone**, and tick the private ones they join too, or choose [**Only the ones I choose**](#let-someone-see-only-some-projects). Whoever manages opens every project, so there is nothing to choose.
+4. Under **Advanced**, **Confidential things** sets the highest level they read. It starts at the level new things get in the default project.
+5. Read **What they will see**, at the bottom of the dialog, then choose **Send the invite**.
+
+When the server sends e-mail, each person receives their link, and you can still choose **Copy the link**. When it does not, the links stay on the screen: copy them and hand them out yourself.
 
 The person opens the link and creates an account with a name and a password, or signs in and joins if they already have one.
+
+### Read the summary
+
+**What they will see** changes with every choice above it, and says in words what the person gets:
+
+- which projects they will open, by name, and whether they will read, write or manage there;
+- what they won't see: "not even in search, in chat or in Syna's answers";
+- a warning when the limit is too low for a project, for example "In Finance things start at Restricted: with this limit they won't read them". **Raise the limit to Restricted** fixes it on the spot.
+
+If the summary says something you did not mean, change the choice before you send the invite.
+
+### Let someone see only some projects
+
+Choose **Only the ones I choose** for a contractor, a new colleague or anyone who needs one project and not the rest. Nothing is ticked at first, and you pick at least one project. Then:
+
+- They do not see the other projects, open ones included, in the sidebar, in search, in Ask Syna or through their agents. The public channels of those projects are not there for them either.
+- A project created later stays closed to them, even when it is open to everyone, until someone adds them.
+- They still see who is in the workspace, and can write to them. To keep the names hidden too, invite a [guest](guests.md) instead.
+
+Owners and the people who manage the workspace always see everything. If someone limited starts to manage, they open every project; if they stop, the limit counts again.
 
 Through the API, create an invitation with `POST /api/v1/workspaces/{workspace_id}/invites`. The fields are:
 
@@ -47,13 +68,13 @@ To invite several people with the same role, clearance and projects, use `POST /
 
 ### Send the link
 
-The answer to a creation carries `link`, in the form `<SYNA_PUBLIC_BASE_URL>/invite/<token>`. Syna shows it once and keeps only a hash of the token. Copy it and send it to the person through any channel you trust. If you lose it, generate a new one (see below).
+The answer to a creation carries `link`, in the form `<SYNA_PUBLIC_BASE_URL>/invite/<token>`. Syna keeps only a hash of the token, so it cannot show the link again. Copy it and send it to the person through any channel you trust. If you lose it, make a new one (see below).
 
 The link is valid for `SYNA_INVITE_LIFETIME_DAYS` days, 7 by default. The person opens it, and either creates an account with a name and a password or, if they already have an account with that email, signs in and joins. A person whose address matches an existing account must sign in first, because Syna will not create a second account for the same address. Someone who signs in with a different address cannot use the invitation.
 
 ### Manage pending invitations
 
-Pending invitations are listed on **People** under the members, with **New link** (the previous link stops working at once and the expiry starts again) and withdraw. Through the API:
+Pending invitations are the **Invites** of **People and access**. Open one to read what the person will open and when the link expires, to **Make a new link** (the previous one stops working at once and the expiry starts again) or to **Withdraw the invite**. Through the API:
 
 - List them with `GET /api/v1/workspaces/{workspace_id}/invites`. Each shows the email, role, clearance, projects, who invited, and when it expires.
 - Revoke one with `DELETE /api/v1/workspaces/{workspace_id}/invites/{invite_id}`.
@@ -62,7 +83,7 @@ Pending invitations are listed on **People** under the members, with **New link*
 
 ### What needs a browser session
 
-Anything that grants privileges needs a signed-in browser session. An access token is refused with `auth.session_required`. This covers inviting an owner or admin, and inviting anyone with a clearance above the lowest level (rank 0). Inviting a viewer or editor at rank 0 works with a token.
+Inviting anyone and making a new link need a signed-in browser session, whatever the role and the clearance. An access token is refused with `auth.session_required`. The same holds for giving more privileges to someone who is already a member (see below).
 
 ## Choose a role and a clearance
 
@@ -76,9 +97,17 @@ These rules hold for invitations and for changes to existing members.
 
 A sensible default is the lowest clearance that lets the person do their job. Clearance gates everything the person can read, including answers and agent access, and a person with a high clearance who joins a project can read all of it up to that level.
 
-## Change a role or clearance
+## Change what someone can do or see
 
-On **People**, open a member: **Role and clearance of** the person sets both, and changes apply at once. Through the API, `PATCH /api/v1/workspaces/{workspace_id}/members/{user_id}` takes any of `role`, `clearance_rank`, `status`, `all_projects` and `projects`, which replaces the projects the person is added to. Access is computed on every request, so the change takes effect immediately.
+In **Settings, People and access**, open the line of the person:
+
+- **What they can do**: **Reads**, **Writes**, **Manages** or **Owns it**.
+- **Which projects they see**: the same two choices as in the invite. Switching to **Only the ones I choose** starts from the projects they see today. Before you **Save**, a sentence says what they gain and what they lose.
+- **Confidential things**: the highest level they read.
+
+Changes apply at once. You can also start from a project: choose **By project** above the list to see who opens each one and who doesn't, and **Add** or **Remove** people there. In the settings of a project, [**People of the project**](projects-and-levels.md#project-members-and-project-roles) does the same.
+
+Through the API, `PATCH /api/v1/workspaces/{workspace_id}/members/{user_id}` takes any of `role`, `clearance_rank`, `status`, `all_projects` and `projects`, which replaces the projects the person is added to. Access is computed on every request, so the change takes effect immediately.
 
 An owner shows a clearance of 2147483647 in the member list. That number means unlimited.
 
@@ -86,7 +115,7 @@ An owner shows a clearance of 2147483647 in the member list. That number means u
 
 `GET /api/v1/workspaces/{workspace_id}/members` lists every member with role, clearance, status, whether the account is active, and the date they joined.
 
-**Settings**, **Access** is the access overview: pick a person or a project. Through the API it is `GET /api/v1/workspaces/{workspace_id}/access`. It answers two questions from one answer.
+In the app, the list of **People** says what each person does and how many projects they see, **By project** turns it around, and **Who sees what**, under **Advanced**, is a table of people and projects. Through the API the access overview is `GET /api/v1/workspaces/{workspace_id}/access`. It answers two questions from one answer.
 
 - What can this person see? Find the member. It lists the projects they reach, each with their effective role in that project, and their clearance. They read those projects up to that clearance.
 - Who can see this project, and up to which level? Read down the same answer for one project: every member who has it in their projects reads it, each up to their own clearance.
@@ -97,7 +126,7 @@ The overview is computed with the same rules that every search, page and answer 
 
 ## Suspend, reactivate or remove someone
 
-On **People**, **Suspend** takes access away and keeps the membership, and **Remove from workspace** removes it. Through the API, use `PATCH .../members/{user_id}` with `status` set to `suspended` to take access away and keep the membership. The person stays in the member list, their projects and role are kept, and `status` set to `active` brings them back. A suspended member has no access to the workspace at all.
+Open the line of the person in **People**: **Suspend** takes access away and keeps the membership, **Reactivate** gives it back, and **Remove from the workspace** ends the membership. Through the API, use `PATCH .../members/{user_id}` with `status` set to `suspended` to take access away and keep the membership. The person stays in the member list, their projects and role are kept, and `status` set to `active` brings them back. A suspended member has no access to the workspace at all.
 
 Use `DELETE /api/v1/workspaces/{workspace_id}/members/{user_id}` to remove a member. Their project memberships go with it. They can be invited again later.
 
@@ -111,8 +140,8 @@ A person's other workspaces are not affected. To end someone's account on the wh
 
 ### The last owner
 
-The last active owner of a workspace cannot be demoted, suspended or removed. Syna answers 409 `member.last_owner`. Make someone else an owner first.
+The last active owner of a workspace cannot be demoted, suspended or removed. Syna answers 409 `member.last_owner`. Make someone else an owner first: a workspace can have more than one.
 
 ### Leaving a workspace
 
-Any member can remove themselves with the same `DELETE` route. A token limited to projects cannot do this.
+Anyone can leave: open your own line in **People** and choose **Leave the workspace**. Through the API, any member can remove themselves with the same `DELETE` route. A token limited to projects cannot do this.

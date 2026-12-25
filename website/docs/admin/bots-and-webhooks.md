@@ -14,14 +14,14 @@ Two ways let a system outside Syna write in conversations. Both are labelled eve
 
 ## Bots
 
-Open **Settings**, **Bots** (owners and admins), then **Add a bot** with a name, what it does and an emoji shown beside its messages. A new bot reaches nothing until it has a token and is in a conversation.
+Owners and admins open **Settings, Chat and calls**, then **Bots** under **Advanced**, and choose **Create a bot**: a name, an emoji shown beside its messages, what it is for, and the channels it reads and writes in. Syna then shows its first key, once: give it to the program that writes for the bot. A key is what the API calls a bot token.
 
-A bot's page has four tabs:
+Each bot has a switch on its line. Switching it off stops its keys and closes its event streams at once; it stays in its conversations, and the same switch brings it back. A bot can't be deleted. **Edit** opens the rest:
 
-- **About**: its name and description, and **Switch off**, which stops its tokens and closes its event streams at once. It stays in its conversations; **Switch on** brings it back.
-- **Tokens**: **Create token** with a name and an optional expiry. A token is shown once; it can be rotated and revoked. A bot has up to 10 tokens. Anyone holding one can read and post as the bot in its conversations, and nowhere else.
-- **Events**: an https address on a public host where the bot receives the events of its conversations, each request signed with a secret shown once (headers `X-Syna-Delivery`, `X-Syna-Event`, `X-Syna-Timestamp` and `X-Syna-Signature`; receivers refuse timestamps more than five minutes off). **Send a test** checks it, **Recent deliveries** shows what was sent. After repeated failures the events pause, with the reason, until you resume them. Without an address, the bot reads the realtime stream with its token instead.
-- **Conversations**: **Add to a channel**. Adding a bot to a private channel takes a manager of that channel; the people of a direct or group conversation add bots to it themselves. In a channel, the **Bots and webhooks** tab of **Details** lists the bots there.
+- **Name**, **Emoji** and **What it is for**.
+- **Keys**: **Create a key** with a name and an optional expiry. A key is shown once. **Make it again** replaces it, and the old one stops at once; **Remove** ends it. A bot has up to 10 keys. Anyone holding one can read and post as the bot in its conversations, and nowhere else.
+- **Alerts to another program**: an https address on a public host where the bot receives the events of its conversations, each request signed with a secret shown once (headers `X-Syna-Delivery`, `X-Syna-Event`, `X-Syna-Timestamp` and `X-Syna-Signature`; receivers refuse timestamps more than five minutes off). You can send a test and read the recent deliveries there, and **Change the secret** when you need to. After repeated failures the events pause, with the reason, until you resume them. Without an address, the bot reads the realtime stream with its token instead.
+- **Where it reads and writes**: the channels it is in. Adding a bot to a private channel takes a manager of that channel; the people of a direct or group conversation add bots to it themselves. In a channel, the **Bots and webhooks** tab of **Details** lists the bots there.
 
 With a browser session and two-step verification on, setting the events address and rotating its secret need a second step confirmed in the last ten minutes.
 

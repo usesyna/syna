@@ -30,15 +30,17 @@ What each conversation notifies you about is chosen in the conversation itself: 
 
 ## Notification settings
 
-Open the account menu at the bottom of the sidebar, then **Notification settings** (or your profile, **Notifications**):
+Open **Settings, Notifications** (also from **Pause notifications** in the account menu, **Notification settings**):
 
-- **In the app**: always on. Mentions, replies and direct messages always reach the bell.
-- **Email**: **Send me emails about notifications**, and **Wait before emailing**: an e-mail goes out only if the notification is still unread after that time. Every e-mail has a link that turns e-mails off. When the server does not send e-mail, this section says so.
-- **Push**: **Turn on** for the device you are on; your browser asks for permission. **Send a test** checks it, and **Other devices** lists the devices you turned it on for. On iPhone and iPad, add Syna to the Home Screen first and open it from there. A device stays subscribed while its session lasts: after you sign in again, turn push on again if you want it there.
-- **Quiet hours**: **Do not disturb every day** from one time to another, in your time zone. Nothing is e-mailed or pushed in those hours.
+- **In the bell**: always on. Mentions, replies, direct messages and due dates always reach it.
+- **By email**: **Never**, or after a time from 5 minutes to 3 hours: an e-mail goes out only if the notification is still unread by then. Every e-mail has a link that turns e-mails off. When the server does not send e-mail, this line says so.
+- **On this computer** (**On this phone** on a phone): a switch for push on the device you are on; your browser asks for permission. **Send a test** checks it, and **Your other devices** lists the devices you turned it on for. On iPhone and iPad, add Syna to the Home Screen first and open it from there. A device stays subscribed while its session lasts: after you sign in again, turn push on again if you want it there.
+- **Do not disturb**: **Every day, at these hours**, in the **Time zone** you set under **Advanced**. Nothing is e-mailed or pushed in those hours.
 - **Pause**: for an hour, until tomorrow morning or for a week.
-- **Message text**: what e-mails and push carry. **Who and where only** sends no text of messages or comments outside Syna; **Include the text** sends the start of the message; **Follow the workspace** uses what each workspace decided. A workspace can set a ceiling: where it allows "who and where" only, that wins over your choice.
 - **Conversations**: what each conversation of the workspace notifies you about, in one list.
+- **Daily summary on Home**: whether Home shows it, and the **Projects you follow** in it.
+- **How much notifications show**, under **Advanced**: what e-mails and push carry. **Only who writes and where** sends no text of messages or comments outside Syna; **Also the start of the message** sends the beginning of it; **As the workspace decided** follows each workspace. A workspace can set a ceiling: where it allows only who and where, that wins over your choice.
+- **Due dates in your calendar**, under **Advanced**: a private link that shows the due dates of what is assigned to you in the calendar you use. Anyone who has the link sees titles and dates, so keep it to yourself.
 
 ## Pause notifications
 
@@ -50,13 +52,13 @@ Pausing and resuming, like turning push on and choosing the message text, can on
 
 ## What a workspace allows
 
-Owners and admins decide, for the whole workspace, how much of its conversations reaches e-mail, phones and other sites: **Settings**, **General**, **Notifications and link previews**.
+Owners and admins decide, for the whole workspace, how much of its conversations reaches e-mail, phones and other sites, in **Settings, Chat and calls**.
 
 | Setting | Choices | Default |
 | --- | --- | --- |
-| **What e-mails and push notifications may show** | **Who and where**: no text of a message or a comment leaves the workspace that way, whatever people choose. **The text too**: people may choose to receive it. | The text too |
-| **What they show unless someone chooses otherwise** | Shown only while the text is allowed. **Who and where**, or **The text too**; each person can still change it under **Message text**. | Who and where |
-| **Show previews of links** | On: the server fetches the title and description of public pages linked in messages. Off: no previews. | On |
-| **Also for links posted by bots and webhooks** | Shown only while previews are on. Off, an integration cannot make the server fetch addresses it chooses. | Off |
+| **Email and phone can show** | **Only who writes and where**: no text of a message or a comment leaves the workspace that way, whatever people choose. **Also the start of the message**: people may choose to receive it. | Also the start of the message |
+| **For who doesn't choose** | The same two choices, for the people who left **How much notifications show** as the workspace decided. It counts only while the text is allowed above. | Only who writes and where |
+| **Link previews** | On: the server fetches the title and description of public pages linked in messages. Off: no previews. | On |
+| **Previews for bots too**, under **Advanced** | The same for links posted by bots and webhooks. It counts only while previews are on. Off, an integration cannot make the server fetch addresses it chooses. | Off |
 
-Choosing **Who and where** as the most notifications may show also brings the default down with it. Through the API these are the workspace settings `notification_text_limit`, `notification_text`, `link_previews` and `integration_link_previews` (`PATCH /api/v1/workspaces/{workspace_id}/settings`).
+Choosing **Only who writes and where** in **Email and phone can show** also brings the default down with it. Through the API these are the workspace settings `notification_text_limit`, `notification_text`, `link_previews` and `integration_link_previews` (`PATCH /api/v1/workspaces/{workspace_id}/settings`).

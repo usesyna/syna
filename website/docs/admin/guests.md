@@ -30,12 +30,12 @@ The person opens the link and creates an account with a name and a password. A l
 
 ### Who can invite guests
 
-Owners and admins choose it in **Settings**, **People**, section **Guests**, under **Who may invite guests**:
+Owners and admins choose it in **Settings, People and access**, **Who can invite guests**. The line also lists the guests there are now, with their channels.
 
 | Choice | Who brings guests in | API value |
 | --- | --- | --- |
-| **Admins** | Owners and admins. This is the default. | `admins` |
-| **Admins and channel managers** | Also the managers of a channel, into that channel. | `managers` |
+| **Only the people who manage it** | Owners and admins. This is the default. | `admins` |
+| **Whoever manages a channel too** | Also the managers of a channel, into that channel. | `managers` |
 | **Nobody** | Guests are switched off. Invitations not yet accepted stop working. | `off` |
 
 The change applies at once, and **Invite a guest** in a channel follows it: a channel manager sees it only while the workspace allows managers to invite. Through the API it is the workspace setting `guests` (`PATCH /api/v1/workspaces/{workspace_id}/settings` with `{"guests": "managers"}`).

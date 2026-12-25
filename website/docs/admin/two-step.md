@@ -9,7 +9,7 @@ Two-step verification applies to local accounts, which sign in with an email and
 
 ## Require it in a workspace
 
-In the app: turn it on for yourself under your profile (account menu, **Profile**), tab **Security**, then switch on **Require two-step verification** in **Settings**, **General**. The steps below are the same through the API.
+In the app: turn it on for yourself in **Settings, Security**, **Code from your phone**. Then open **Settings, People and access**, **Code from the phone for everyone** under **Advanced**, and choose **Make it required**. The steps below are the same through the API.
 
 1. Turn it on for your own account first. Start with `POST /api/v1/auth/two-step/setup` and your password, which returns a secret and an `otpauth://` address for the authenticator app. Then send a code from the app to `POST /api/v1/auth/two-step/enable`. The answer lists the recovery codes. They are shown once: store them somewhere safe. An account without a password cannot turn it on.
 2. Turn the requirement on in the workspace settings: `PATCH /api/v1/workspaces/{workspace_id}/settings` with `require_two_step: true`.
@@ -20,7 +20,7 @@ Requiring it is recorded in the audit log as `workspace.change_settings`.
 
 ## What members experience
 
-From that moment, a member who has not turned it on cannot reach the workspace with a session or with an access token. Their requests answer 403 `workspace.two_step_required`, which tells them to set it up in their account settings, and `GET /api/v1/auth/me` lists the workspaces that are waiting for them. They keep access to every other workspace they belong to that does not require it.
+From that moment, a member who has not turned it on cannot reach the workspace with a session or with an access token. Their requests answer 403 `workspace.two_step_required`, which tells them to set it up in **Settings, Security**, and `GET /api/v1/auth/me` lists the workspaces that are waiting for them. They keep access to every other workspace they belong to that does not require it.
 
 What satisfies the requirement:
 
@@ -54,7 +54,7 @@ Turning two-step verification off for one's own account, or replacing the recove
 
 A person who has lost their device and their recovery codes cannot sign in. A workspace admin cannot turn off the two-step verification of another person: it is an account recovery, and accounts belong to the instance. Ask an instance admin.
 
-- An instance admin resets it from the users of the instance, with `POST /api/v1/instance/users/{user_id}/two-step/reset`. The admin confirms with their own password, and their own code if they use two-step verification. The person's sessions end, nothing is revealed, and they set it up again. The reset is audited at the instance level as `user.reset_two_step`.
+- An instance admin opens **Settings, Accounts and sign-in**, the line of the person, **Lost their phone**, then **Remove the code**. Through the API it is `POST /api/v1/instance/users/{user_id}/two-step/reset`. The admin confirms with their own password, and their own code if they use two-step verification. The person's sessions end, nothing is revealed, and they set it up again. The reset is audited at the instance level as `user.reset_two_step`.
 - The operator of the server can do the same from the command line with `syna admin reset-two-step <email>`.
 
 A person who lost a device that held a passkey can still sign in with their password; the operator removes the lost passkeys with `syna admin remove-passkeys <email>`, which also ends the sessions opened with them.

@@ -254,15 +254,15 @@ In a table, select from 2 to 21 rows and choose **Merge**, then pick the row to 
 
 ### Where the properties show
 
-The properties of a row can sit **Above the text**, **In a side panel** or **In a tab**. You can choose this at five levels, and the nearest choice wins:
+The properties of a row can sit **Above the text**, **In a side panel** or **In a separate tab**. You can choose this at five levels, and the nearest choice wins:
 
 | For | Where to choose |
 | --- | --- |
 | One page | The **…** menu of the page, **Properties**. |
 | One database | **View settings**, **Properties on the page of a row**. |
-| One project | The project's **Settings** tab, **Properties of rows**. |
-| One workspace | **Settings**, **Pages**, **Properties of rows**. |
-| The whole server | The server's **Appearance** page, **Pages of rows**. |
+| One project | **Project settings**, **Where the fields of a row go** under **Advanced**. |
+| One workspace | **Settings, General**, **Where the fields of a row go** under **Advanced**. |
+| The whole server | **Settings, Appearance**, **Where the fields of a row go** under **Advanced**, for whoever runs the server. |
 
 Where there is no room for a side panel, the properties show above the text.
 
@@ -275,7 +275,7 @@ To decide how one property shows, choose its name on the page of a row. **Highli
 ## Rows from conversations
 
 - **From a message.** Choose **Create a task or decision…** on a message, then the database and the title, and fill in the offered fields. The new page quotes the message and links back to it, and the message shows the row to those who can read it. See [Conversations](conversations.md).
-- **Calls.** To keep a register of calls, pick a database under **Register calls in** in the settings for [calls](../admin/calls.md). Each call started in a public channel adds a row with its date, and links it to the row the chat belongs to when there is a matching relation. Direct conversations and private channels are never registered, and the person who starts the call must be able to edit the database.
+- **Calls.** To keep a register of calls, pick a database in **Settings, Chat and calls**, **Record calls in** under **Advanced**: see [Calls](../admin/calls.md#keep-a-register-of-calls). Each call started in a public channel adds a row with its date, and links it to the row the chat belongs to when there is a matching relation. Direct conversations and private channels are never registered, and the person who starts the call must be able to edit the database.
 
 ## Databases that follow a source
 

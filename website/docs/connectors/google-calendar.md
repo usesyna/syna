@@ -16,7 +16,7 @@ Choose one of three sign-in methods in the connection (Sign-in method, `auth`).
 
 The simplest method, for a personal connection. It uses the Google account you connected in Syna, with access to the calendar:
 
-1. Open Settings, You, Profile. If no Google account is connected, choose **Connect with calendar access**. If one is already connected without calendar access, choose **Allow calendar access**. Accept every permission Google shows. Connecting also asks for the permission to create Google Meet meetings, which is used for calls, not for the calendar.
+1. Open **Settings, Profile and appearance**, then **Google account** under **Advanced**. If no Google account is connected, choose **Connect with calendar access**. If one is already connected without calendar access, choose **Allow calendar access**. Accept every permission Google shows. Connecting also asks for the permission to create Google Meet meetings, which is used for calls, not for the calendar.
 2. Add a personal connection of type Google Calendar and keep the sign-in method `account`.
 
 Syna hands the connector the credentials of that account each time it runs. No secret is stored in the connection, and disconnecting the Google account stops the connection at once. This method needs the Google OAuth client of the instance (below). Without it, or when the account is not connected or lacks calendar access, the check says so and the sync stops until it is fixed. A shared connection cannot use this method: choose a service account.
@@ -45,7 +45,7 @@ The `account` method needs a Google OAuth client, set up once by the person who 
 3. Open Google Auth Platform (APIs & Services, OAuth consent screen) and choose **Get started**. Name the app, give a support email and choose the audience. Choose **Internal** when everyone who uses Syna has an account of your Google Workspace domain. Choose **External** otherwise: while the app is in Testing only the test users you add can connect, and Google ends their authorizations after 7 days, so add the people under Audience, Test users, and publish the app once it works. Google asks to verify an external app that reads calendars. Until then people see a warning screen they can pass.
 4. Under Data access, choose **Add or remove scopes** and add `openid`, `.../auth/userinfo.email`, `https://www.googleapis.com/auth/calendar.readonly` and, for Google Meet calls, `https://www.googleapis.com/auth/meetings.space.created`.
 5. Under Clients, create a client of type **Web application**. Under Authorized redirect URIs add `<SYNA_PUBLIC_BASE_URL>/api/v1/google/callback`, for example `https://syna.example.com/api/v1/google/callback`. Copy the client ID and the client secret.
-6. Set `SYNA_GOOGLE_CLIENT_ID` and `SYNA_GOOGLE_CLIENT_SECRET` in the environment of the server and restart it. The Google account section then appears in every profile.
+6. Set `SYNA_GOOGLE_CLIENT_ID` and `SYNA_GOOGLE_CLIENT_SECRET` in the environment of the server and restart it. **Google account** then appears in everyone's **Profile and appearance**, under **Advanced**.
 
 Changing the client later means everyone connects their Google account again: a grant works only with the client that issued it.
 

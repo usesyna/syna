@@ -3,7 +3,7 @@ title: Troubleshooting
 description: Startup errors, sign-in problems, connections, search and answers: what each symptom means and what to do.
 ---
 
-Start with `docker compose logs -f --tail 100` in the folder of the installation (`make logs` in a clone), and with the status page if you can sign in as the instance admin. Error messages in Syna say what happened and what to do; the sections below collect the common ones.
+Start with `docker compose logs -f --tail 100` in the folder of the installation (`make logs` in a clone), and with **Settings, Status and usage** if you can sign in as the instance admin. Error messages in Syna say what happened and what to do; the sections below collect the common ones.
 
 ## The stack does not start
 
@@ -53,7 +53,7 @@ The health sentence of each connection says what is wrong and how to fix it, for
 
 **Search says it matched words only.** No embedding model is configured, or the provider failed. See [Model providers](model-providers.md).
 
-**New content is not found by meaning yet.** Embeddings are computed by the worker in the background. The status page shows the backlog. Check that the worker is healthy.
+**New content is not found by meaning yet.** Embeddings are computed by the worker in the background. **Settings, Status and usage** shows the backlog. Check that the worker is healthy.
 
 **An item is never embedded.** Its level is above the workspace's external processing ceiling. That is intended: it stays searchable by its words.
 
@@ -71,4 +71,4 @@ Add `--workspace <id>` for one workspace and `--embeddings` to compute every emb
 
 ## The worker
 
-The worker runs syncs, indexing, rules and imports. If nothing happens in the background, check that the `worker` service is healthy in `docker compose ps` and on the status page, where failed jobs show their error and can be retried.
+The worker runs syncs, indexing, rules and imports. If nothing happens in the background, check that the `worker` service is healthy in `docker compose ps` and in **Settings, Status and usage**, where failed jobs show their error and can be retried.

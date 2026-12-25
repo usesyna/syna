@@ -61,12 +61,12 @@ Open `http://localhost` and sign in with one of the accounts. You land in your p
 
 | Account | Who | What to try |
 | --- | --- | --- |
-| `admin@demo.example` | Maya Lindqvist, owner of the sample company | Everything, Confidential pay data included: People and Sources screens, the review queue, access overview, removing the sample. |
+| `admin@demo.example` | Maya Lindqvist, owner of the sample company | Everything, Confidential pay data included: people, sources, the review queue, **Who sees what** in **Settings, People and access**, removing the sample. |
 | `writer@demo.example` | Daniel Okafor, editor, clearance Restricted | Write pages with citations; open the Restricted contract summary and incident review; read the private conversation with the support lead. |
 | `reader@demo.example` | Priya Raman, viewer, clearance Internal | Search and read; Restricted and Confidential items stay out of reach, the private People project is not even listed. |
 | `support@demo.example` | Tomás Ferreira, viewer, editor in Customer support only | Edit the support handbook while everything else is read-only; review the facts waiting in the support queue. |
 | `solo@demo.example` | Sam Whitaker, personal workspace only | A personal second brain: notes and pages nobody else sees. |
-| `operator@demo.example` | Instance operator, no workspace access | Instance settings, users and the status page; it cannot read the company's content. |
+| `operator@demo.example` | Instance operator, no workspace access | The server's accounts, settings and status; it cannot read the company's content. |
 
 Things worth comparing between Daniel and Priya:
 

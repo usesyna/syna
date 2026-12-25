@@ -19,7 +19,7 @@ The inbox holds two kinds of item, one at a time with **Up next** below:
 
 **Approve N safe** approves at once the facts whose sources you can all read and that have not changed since: anything else stays for a closer look. Every decision can be undone right after, and a decision can be changed later from the memory: a rejected fact can still be approved.
 
-The inbox works from the keyboard; its **Keyboard shortcuts** list shows the keys. Only approved facts are used in search, Ask Syna, rules and agents. Whether a project reviews facts first is set in its settings: see [Projects and levels](../admin/projects-and-levels.md#review-of-extracted-facts). See also [Memory](memory.md#facts).
+The inbox works from the keyboard; its **Keyboard shortcuts** list shows the keys. Only approved facts are used in search, Ask Syna, rules and agents. Whether a project reviews facts first is **What Syna learns by itself**, in its settings: see [Projects and levels](../admin/projects-and-levels.md#review-of-extracted-facts). See also [Memory](memory.md#facts).
 
 ## Knowledge health
 
@@ -27,7 +27,7 @@ Who uses it: the editors of a project for that project, and owners and admins fo
 
 ### Pages to review
 
-Pages nobody has edited or confirmed for a long time: 180 days by default, from 1 to 3650 (owners and admins change it from **Change it in settings**). Databases, rows and whiteboards are not listed. The list puts first the pages people still rely on, with how many pages link to each and how many facts come from it, counted only among what you can read. A page nothing links to says so.
+Pages nobody has edited or confirmed for a long time: 180 days by default, from 1 to 3650 (owners and admins change it from **Change it in settings**, which opens **When a page is old** in **Settings, Sharing and data**). Databases, rows and whiteboards are not listed. The list puts first the pages people still rely on, with how many pages link to each and how many facts come from it, counted only among what you can read. A page nothing links to says so.
 
 Open a page to update it, or choose **Still accurate** if it is right as it is. A page can also be confirmed from its own header, **Mark as reviewed**; readers then see "Reviewed … by …" there, and the count starts again.
 

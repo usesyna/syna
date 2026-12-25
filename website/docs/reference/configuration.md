@@ -15,6 +15,6 @@ The annotated examples behind this page are in the repository:
 
 Two variables are set by the production stack itself and are ignored in the file: `SYNA_DATABASE_URL` (the stack builds it from `POSTGRES_PASSWORD`) and `SYNA_STORAGE_DIR` (the stack mounts the `storage` volume at `/var/lib/syna/storage`).
 
-Model provider keys and endpoints set here are the defaults of the instance. A workspace can choose its own provider and models in its settings.
+Model provider keys and endpoints set here are the defaults of the instance. A workspace can choose its own provider and models in **Settings, AI and usage**, under **Advanced**.
 
 <!-- generated: configuration -->

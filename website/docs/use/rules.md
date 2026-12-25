@@ -18,7 +18,7 @@ Rules are on the **Automations** tab: of a project for its own rules (the tab al
 
 A rule runs with the access of its owner: the person who created it or last changed what it does. Access is checked again on every run, so a rule never reads more than its owner can read at that moment. If you change what a rule does, it runs with your access from then on.
 
-A rule that an agent wrote or changed through the [agent server](../develop/agent-server.md) also stays within the limits of the token that wrote it: its workspace, projects, level and conversations. The limits stay when the token expires or is revoked, and the rule keeps running. When you revoke a token that wrote running rules, tick **Stop them too** if it may be in the wrong hands: they are then paused. The owner of a rule can **Remove the agent's limits** from a browser, and it then runs with their full access.
+A rule that an agent wrote or changed through the [agent server](../develop/agent-server.md) also stays within the limits of the token that wrote it: its workspace, projects, level and conversations. The limits stay when the token expires or is revoked, and the rule keeps running. When you disconnect an app that wrote running rules (**Settings, Agents and apps**, **Connected apps**, **Disconnect**), turn on **Stop those too** if its access may be in the wrong hands: they are then paused. The owner of a rule can **Remove the agent's limits** from a browser, and it then runs with their full access.
 
 ## Triggers
 

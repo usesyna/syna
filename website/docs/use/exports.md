@@ -11,12 +11,12 @@ For a single page on paper or as a PDF, use [Print or save as PDF](pages.md#prin
 
 | Export | Who | Where |
 | --- | --- | --- |
-| A workspace | Owners and admins | **Settings**, **Data**, **Export this workspace** |
-| A project | Admins of the project (and the workspace's owners and admins) | The project's **Settings** tab, **Export this project** |
+| A workspace | Owners and admins | **Settings, Sharing and data**, **Take a copy away** |
+| A project | Admins of the project (and the workspace's owners and admins) | **Project settings**, **Export** under **Advanced** |
 
 ## Request and download
 
-Choose **Export this workspace** or **Export this project**. The export is prepared in the background, through the stages *Collecting pages*, *Collecting memory*, *Collecting files* and *Packing the archive*; you can leave the page. When it is ready, **Your exports** lists it with what it holds and **Download**, available until its expiry date.
+Choose **Prepare the file**. The export is prepared in the background, so you can leave the page. When it is ready, **Already made** lists it with **Download**, available until its expiry date.
 
 - Only you can download your export, from a signed-in browser, while you still reach everything it holds. If you lost that access since, it reads "No longer available to you".
 - A finished export can be downloaded for 24 hours, then its file is removed (the operator sets this with `SYNA_EXPORT_RETENTION_HOURS`).

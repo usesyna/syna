@@ -53,9 +53,9 @@ Type in the box at the bottom and press Enter to send; Shift+Enter starts a new 
 - **Mentions**: type `@` to pick a person, a channel, a page or a memory. `@here` reaches everyone in the conversation who is online, `@everyone` everyone in it. If you mention someone who cannot read the conversation, the box tells you before you send: the mention will not reach them.
 - **Pages and memories** you mention appear as chips. Each reader sees them with their own access: a page they cannot open shows as restricted, without its title.
 - **Links** to public web pages get a preview with the title, description and site name; no image is fetched. Remove a preview from its own **×**. An admin can turn previews off for the workspace; links posted by bots and webhooks get none unless the admin allowed it (see [Notifications](notifications.md#what-a-workspace-allows)).
-- **Groups**: mention several people at once, such as `@design`. Owners and admins create groups in **Settings**, **Groups**; every member can see and mention them. A mention of a group notifies only those of its people who can read the conversation, and gives access to nothing. A workspace has up to 100 groups of up to 200 people each.
+- **Groups**: mention several people at once, such as `@design`. Owners and admins create groups in **Settings, Chat and calls**, **Groups to mention**; every member can see and mention them. A mention of a group notifies only those of its people who can read the conversation, and gives access to nothing. A workspace has up to 100 groups of up to 200 people each.
 - **Commands**: type `/` for the commands you can use here: `/help`, `/shrug`, `/topic` to show or change the topic, `/mute`, `/status`, and the commands of the bots in the conversation.
-- **Emoji**: the emoji button, or `:name:` for the workspace's custom emoji.
+- **Emoji**: the emoji button, or `:name:` for the workspace's custom emoji. New ones are added in **Settings, Chat and calls**, **Workspace emoji**, by everyone or only by the people who manage the workspace.
 
 In a direct conversation, a line above the box shows the other person's local time when it differs from yours.
 
@@ -114,7 +114,7 @@ The search button at the top of a conversation searches that conversation, or al
 
 When your workspace has calls turned on, the top bar of a conversation has a **Start a call** button, and a thread has **Start a call in this thread**. It posts a message that says you started a call, with a **Join** button that opens your company's own video service in a new tab and the name of that service next to it. There is no audio or video inside Syna: the call happens in Meet, Zoom, Jitsi or whichever service your workspace uses.
 
-Depending on how an admin set calls up, the link is a new room on the company's server, or your own meeting link. If your workspace uses people's own links and you have not saved yours, Syna asks for it the first time; you can change or remove it later in **Account**, **Profile**, **Meeting link**. A call message notifies like any message and can be replied to and deleted, but not edited. Syna does not know when a call ends. A workspace can also keep a register of its calls, one row of a database for each: see [Calls](../admin/calls.md#keep-a-register-of-calls).
+Depending on how an admin set calls up, the link is a new room on the company's server, or your own meeting link. If your workspace uses people's own links and you have not saved yours, Syna asks for it the first time; you can change or remove it later in **Settings, Profile and appearance**, **Your meeting link**. A call message notifies like any message and can be replied to and deleted, but not edited. Syna does not know when a call ends. A workspace can also keep a register of its calls, one row of a database for each: see [Calls](../admin/calls.md#keep-a-register-of-calls).
 
 Everyone who reads the conversation can open the link, and so can bots added to it, which receive it like any message. Anyone who gets the link can try to join, as the video service allows. Search, notification e-mails and push notifications only say that someone started a call. How an admin turns calls on is in [Calls](../admin/calls.md).
 
@@ -168,7 +168,7 @@ With **Only managers post** turned on, only the people who manage the channel st
 
 When **Keep messages as searchable knowledge** is on, which is the default, a channel's messages become memory items a few seconds after they are posted, with the channel's project and level. A private channel's messages are also limited to its members. Search, Ask Syna and rules find them for the same people who read the channel. Turn it off and the messages stay in the channel only.
 
-Direct and group conversations are kept as knowledge for the people in them only, unless an admin turned that off for the workspace (**Direct messages in memory** in the workspace settings).
+Direct and group conversations are kept as knowledge for the people in them only, unless an admin turned that off for the workspace (**Settings, AI and usage**, **Direct messages**). One limit: the direct messages of a person who does not reach the workspace's default project are not used by Ask Syna or search.
 
 What the assistant and rules post never goes into the memory.
 

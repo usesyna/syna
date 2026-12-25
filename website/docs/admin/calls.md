@@ -7,19 +7,19 @@ description: Turn on "Start a call" in conversations, choose the video service i
 
 ## Turn calls on
 
-Open **Settings**, **Calls**, and choose how calls start:
+Open **Settings, Chat and calls**, then **When someone calls**, and choose how calls start:
 
 | Choice | What a call links to |
 | --- | --- |
-| **Off** | Nothing: nobody sees **Start a call**. This is the default. |
-| **Rooms on a server** | A new room on a server you choose, through a **Link template**: an https address with `{room}` where the room name goes. **Use Jitsi's public server** fills in `https://meet.jit.si/{room}`; your own Jitsi server works the same way. Each room name is random and never comes from the conversation, its project or its people. |
-| **People's own meeting links** | The link each person saved once (a Zoom personal room, a Google Meet or Teams link). **Allowed services** limits which hosts are accepted, for example `zoom.us, meet.google.com`; empty accepts any https link. |
-| **Both** | A new room on your server, unless the person saved their own link. |
-| **Google Meet** | A new Google Meet meeting made with the Google account of the person who starts the call; someone who has not connected one uses their own link. Offered when the server has Google sign-in set up. |
+| **No calls** | Nothing: nobody sees **Start a call**. This is the default. |
+| **A new room opens** | A new room on a server you choose. **Address of the rooms**, under **Advanced**, is an https address with `{room}` where the room name goes. **Use the public Jitsi server** fills in `https://meet.jit.si/{room}`; your own Jitsi server works the same way. Each room name is random and never comes from the conversation, its project or its people. |
+| **The caller's link is used** | The link each person saved once (a Zoom personal room, a Google Meet or Teams link). **Services allowed for links**, under **Advanced**, limits which hosts are accepted, for example `zoom.us, meet.google.com`; empty accepts any https link. |
+| **The caller's link, or a room** | The link the person saved, or a new room on your server when they have none. |
+| **A Google Meet meeting is created** | A new Google Meet meeting made with the Google account of the person who starts the call; someone who has not connected one uses their own link. Offered when the server has Google sign-in set up. |
 
-Press **Save**. Changing these settings takes a browser session: an access token cannot.
+The choice is saved as you make it. Rooms start working once their address is saved. Changing these settings takes a browser session: an access token cannot.
 
-Each person saves their own link in **Account**, **Profile**, **Meeting link**, or when they start their first call. Links are https only and are stored without user names or passwords.
+Each person saves their own link in **Settings, Profile and appearance**, **Your meeting link**, or when they start their first call. Links are https only and are stored without user names or passwords.
 
 ## What people can do
 
@@ -27,7 +27,7 @@ Anyone who may post in a conversation can start a call there, guests included in
 
 ## Keep a register of calls
 
-Under **Register calls in**, choose a database of the workspace, or **Nowhere**. From then on, each call started in a channel adds a row to it:
+In **Settings, Chat and calls**, open **Record calls in** under **Advanced** and choose a database of the workspace, or **Nowhere**. From then on, each call started in a channel adds a row to it:
 
 - the title names the channel, the date and the time;
 - the first date property gets the time of the call;

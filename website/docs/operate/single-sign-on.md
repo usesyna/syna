@@ -17,16 +17,20 @@ The provider must tell Syna that the email address is verified. Sign-in is refus
 
 ## Add the provider in Syna
 
-The instance admin adds a provider in **Instance administration** (in the account menu), **Single sign-on**, with these fields:
+The instance admin opens **Settings, Accounts and sign-in**. Three lines set it up:
 
-| Field | Meaning |
-| --- | --- |
-| `name` | What people see on the sign-in screen. |
-| `issuer` | The issuer URL of the provider, https. |
-| `client_id`, `client_secret` | The client registered above. The secret is stored encrypted and never shown again. |
-| `scopes` | Default `openid email profile`. `openid` and `email` are required. |
-| `allowed_domains` | Email domains whose people may get an account through this provider, and whose existing accounts it may sign in to. |
-| `enabled` | Whether the provider is offered. |
+- **Technical details**, under **Advanced**, adds a provider, changes it, and tries it with **Test the sign-in**.
+- **With the company account** is the switch that offers it on the sign-in page.
+- **Who can get in this way** is **Only who has an invite**, or anyone with an email of the domains you write.
+
+| Field of the API | In Settings | Meaning |
+| --- | --- | --- |
+| `name` | **Name on the button** | What people see on the sign-in screen. |
+| `issuer` | **Address (issuer)** | The issuer URL of the provider, https. |
+| `client_id`, `client_secret` | **Client ID**, **Client secret** | The client registered above. The secret is stored encrypted and never shown again. |
+| `scopes` | **Scopes** | Default `openid email profile`. `openid` and `email` are required. |
+| `allowed_domains` | **Who can get in this way** | Email domains whose people may get an account through this provider, and whose existing accounts it may sign in to. |
+| `enabled` | **With the company account** | Whether the provider is offered. |
 
 Adding or changing a provider needs a second step of two-step verification confirmed in the last ten minutes, when the admin uses it. The API routes are `GET` and `POST /api/v1/instance/identity-providers` and `PATCH` and `DELETE /api/v1/instance/identity-providers/{id}`. Deleting a provider keeps the accounts it created and their sessions.
 

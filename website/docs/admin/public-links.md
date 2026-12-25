@@ -5,7 +5,7 @@ description: Decide who may publish pages with a public link, what a link shows,
 
 A public link publishes one page, read-only, to anyone who has the address. No account is needed. It is the widest audience Syna has, so it is off by default in company workspaces, it needs a preview and an explicit confirmation to create, and it never shows more than what was confirmed. This page covers the switches you control and how to keep an eye on the links that exist.
 
-In the app, owners and admins find the switch and the list of links in **Settings**, **Sharing** (**Who can share pages on the web**, **Show the workspace name on public pages**, **Public links**). A person publishes a page from its **Share** button, **Share on the web**, which shows the preview described below and asks for confirmation. All routes are under `/api/v1`.
+In the app, owners and admins find them in **Settings, Sharing and data**: **Who can publish**, **Pages on the web** for the list of links, and **Name of the workspace on the pages** under **Advanced**. A person publishes a page from its **Share** button, **Share on the web**, which shows the preview described below and asks for confirmation. All routes are under `/api/v1`.
 
 ## The switches
 
@@ -16,9 +16,9 @@ Two settings decide whether publishing is possible.
 
 | Value | Who may publish |
 | --- | --- |
-| `off` | Nobody. This is the default in company workspaces. |
-| `admins` | Owners and admins. |
-| `editors` | Editors and above. This is the default in personal workspaces. |
+| `off` | **Nobody**. This is the default in company workspaces. |
+| `admins` | **Only the people who manage it**: owners and admins. |
+| `editors` | **Whoever can edit the page**: editors and above. This is the default in personal workspaces. |
 
 Change it with `PATCH /workspaces/{workspace_id}/settings`. Allowing more people to publish, and turning on the workspace name on public pages, need a browser session. Setting it to `off` suspends every link of the workspace at once.
 
@@ -107,7 +107,7 @@ A link serves what was confirmed. A sub-page created, moved or restored under th
 
 `GET /workspaces/{workspace_id}/public-links` lists every link that is not revoked, for owners and admins. Each entry shows the page, status and reason, whether sub-pages are included, the level confirmed, the expiry, who created and confirmed it, when it was last viewed and how many times. You see only links on pages you can open, in your projects and within your clearance. A page title appears only if you can open the page.
 
-Revoke any of them with `DELETE /workspaces/{workspace_id}/public-links/{link_id}`.
+In the app, open **Pages on the web**: each page shows who published it, its visits and its expiry, with **Look at the page** and **Take it off the web**. Through the API, revoke any of them with `DELETE /workspaces/{workspace_id}/public-links/{link_id}`.
 
 Review the list regularly. Pay attention to links with no expiry, links nobody has viewed in months, and links on pages whose level has changed.
 

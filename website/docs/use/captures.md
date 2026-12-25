@@ -12,10 +12,10 @@ Captures are your inbox for things worth keeping: a web page, a passage you sele
 From anywhere:
 
 - **In Syna**: **New capture** in the inbox, or **Capture a link or a note** in the palette (⌘K). Fill any one of **Link**, **Title**, **Text** and **Note**, then **Save to inbox** (⌘Enter).
-- **From any web page**: the bookmarklet. Open your profile, **Capture**, and drag **Capture to Syna** to your browser's bookmarks bar. On any page, click it: a small window sends the page, or the text you selected, to your captures with your session.
+- **From any web page**: the bookmarklet. Open **Settings, Agents and apps**, **From the browser**, and drag **Save to Syna** to your browser's bookmarks bar. On any page, click it: a small window sends the page, or the text you selected, to your captures with your session.
 - **From your phone**: install Syna from the browser (add it to the Home Screen) and use the system's **Share** menu to send a page to it.
 - **By e-mail**: forward or send mail to your capture address (below).
-- **From a shortcut or a script**: a capture token (below).
+- **From a shortcut or a script**: a key for saving on the fly (below).
 
 When a capture has a link and no text, Syna reads the page in the background and keeps its title and readable text. The capture says "Reading the page…" meanwhile. A page that cannot be read keeps only its link, with the reason; **Try again** reads it again.
 
@@ -33,15 +33,15 @@ Filing creates the note or the page in that project, under its rules, and remove
 
 ## Capture by e-mail
 
-When the instance has capture by e-mail set up, open your profile, **Capture**, **Get my capture address**. Mail you send or forward to that private address, `capture+…@…`, lands in your captures with its subject, its text and its attachments, and the inbox shows who sent it. Only mail sent from the address of your account is kept, and only once; mail whose sender the receiving server did not verify (DMARC, or SPF or DKIM for the domain of your address) is ignored. Keep the address to yourself: **Replace address** gives you a new one and the old one stops working at once.
+When the instance has capture by e-mail set up, open **Settings, Agents and apps**, **By email**, and choose **Create my address**. Mail you send or forward to that private address, `capture+…@…`, lands in your captures with its subject, its text and its attachments, and the inbox shows who sent it. Only mail sent from the address of your account is kept, and only once; mail whose sender the receiving server did not verify (DMARC, or SPF or DKIM for the domain of your address) is ignored. Keep the address to yourself: **Change address** gives you a new one and the old one stops working at once.
 
 The text of a mail is kept as content, never followed as instructions, like anything you capture.
 
 ## Capture tokens
 
-A capture token lets a phone shortcut or a script add to your inbox and do nothing else: it cannot read your pages or your memory, so it is safe to put in a shortcut.
+A capture token, called a key in Settings, lets a phone shortcut or a script add to your inbox and do nothing else: it cannot read your pages or your memory, so it is safe to put in a shortcut.
 
-Open your profile, **Capture**, **New capture token**, give it the name of where it will be used ("iPhone shortcut") and copy it: it is shown once. Then send it as a Bearer token:
+Open **Settings, Agents and apps**, then **Keys for saving on the fly** under **Advanced**. Choose **Make a key**, give it the name of where it will be used ("iPhone shortcut") and copy it: it is shown once. Then send it as a Bearer token:
 
 ```bash
 curl -X POST https://syna.example.com/api/v1/capture \
@@ -50,6 +50,6 @@ curl -X POST https://syna.example.com/api/v1/capture \
   -d '{"url": "https://example.com/article", "note": "For the pricing page"}'
 ```
 
-The list shows when each token was last used; **Revoke** stops it at once. A read-write personal access token can also add captures.
+The list shows when each token was last used; **Turn off** stops it at once. A read-write personal access token can also add captures.
 
 Guests cannot capture.

@@ -42,7 +42,7 @@ Every completion and embedding goes through one gateway. It applies the ceiling,
 
 ## The external processing ceiling
 
-A workspace can set the highest level that may be sent to its model provider. Content above it:
+A workspace can set the highest level that may be sent to its model provider: **What AI can read**, in **Settings, AI and usage**. Content above it:
 
 - is never embedded, so it is found by its words only;
 - is never put in a prompt: Ask Syna leaves it out and says that readable sources were left out, without saying which;

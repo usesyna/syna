@@ -8,7 +8,7 @@ Access in Syna rests on three things: the role a person has, the projects they c
 
 ## Roles
 
-Every member of a company workspace has one role.
+Every member of a company workspace has one role. Settings calls them **Owns it**, **Manages**, **Writes** and **Reads**.
 
 | Role | What it allows |
 | --- | --- |
@@ -25,7 +25,7 @@ A project member can carry a role of their own for that project (`admin`, `edito
 
 A project with `workspace` visibility is open to every member of the workspace. A `private` project is open only to its members and to the workspace's owners and admins. People outside a private project do not see that it exists.
 
-An admin can also limit a person to some projects. They reach only the projects they were added to, whatever the visibility of the others, and a project created later stays closed to them until someone adds them. Owners and admins cannot be limited. While a limited person does not reach an open project, Syna treats what comes from it as it treats a private project: the assistant and the rules do not carry its content where that person could read it. What was already copied elsewhere before stays where it is.
+An admin can also [limit a person to some projects](../admin/people.md#let-someone-see-only-some-projects). They reach only the projects they were added to, whatever the visibility of the others, and a project created later stays closed to them until someone adds them. Owners and admins cannot be limited. While a limited person does not reach an open project, Syna treats what comes from it as it treats a private project: the assistant and the rules do not carry its content where that person could read it. What was already copied elsewhere before stays where it is.
 
 ## Levels and clearance
 

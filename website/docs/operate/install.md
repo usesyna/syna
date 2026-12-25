@@ -142,7 +142,7 @@ docker compose down                 # stop everything; the data is kept
 docker compose up -d --wait         # start again, or apply a changed .env
 ```
 
-Every service has a health check. The API answers `GET /api/v1/health` when it can reach the database; the worker is healthy while it has sent a heartbeat in the last minute. The instance admin's status page shows the worker, the job queues, failed jobs, the embedding backlog, the migration state and storage. See [Instance administration](instance-admin.md).
+Every service has a health check. The API answers `GET /api/v1/health` when it can reach the database; the worker is healthy while it has sent a heartbeat in the last minute. The instance admin's **Settings, Status and usage** shows the worker, the job queues, failed jobs, the embedding backlog, the migration state and storage. See [Instance administration](instance-admin.md).
 
 ## Upgrade
 

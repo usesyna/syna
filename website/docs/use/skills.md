@@ -56,7 +56,7 @@ The **Usage** tab shows which Claude Code installations have synced which versio
 
 ## Skills in project templates
 
-When a workspace admin saves a project as a template, **Include the skills** brings them along. A project made from the template gets each skill as a draft, taken from the approved version, or from the current draft when it was never approved. An admin has to approve it again before agents receive it. A private project's skills are never included, and whoever uses the template gets only the skills they can read, in the same workspace.
+When a workspace admin saves a project as a template, in **Project settings** under **Advanced**, **Include the skills** brings them along. A project made from the template gets each skill as a draft, taken from the approved version, or from the current draft when it was never approved. An admin has to approve it again before agents receive it. A private project's skills are never included, and whoever uses the template gets only the skills they can read, in the same workspace.
 
 ## How agents get skills
 

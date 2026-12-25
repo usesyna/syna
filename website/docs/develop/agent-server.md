@@ -49,7 +49,9 @@ Access rules added by an extension of Syna (scope policies) are not part of the 
 
 ## Create a token
 
-The quickest way is the web app: **Connect an agent** in the account menu at the bottom of the sidebar (owners and admins find it in **Settings**, tab **Agents**). It creates a token with the reach you choose, gives the exact setup for your client with the address of your instance filled in, and checks the connection. Every member can use it. Your tokens are listed, with when each was last used and how many agent server calls it made, under your profile, **Access tokens**.
+The quickest way is the web app: **Settings, Agents and apps**, **Connect an assistant**, then **Connect**. Choose Claude, ChatGPT, Claude Code, Cursor or something else, and follow the steps, with the address of your instance filled in. Claude and ChatGPT ask you to sign in to Syna and to choose what they can see; for the others Syna makes a token, called a key there, with the reach you choose. At the end it checks the connection. Every member can use it.
+
+For a script, choose **Make a key by hand** under **Advanced**. **Connected apps** lists what is connected, with where it reads and writes, when it was last used and what it changed this week.
 
 Through the API, a signed-in browser session creates one with `POST /api/v1/auth/tokens`:
 
@@ -65,7 +67,7 @@ Through the API, a signed-in browser session creates one with `POST /api/v1/auth
 
 The token, which starts with `syna_pat_`, is shown once; Syna stores only its hash. With two-step verification on, creating a token needs a second step confirmed in the last ten minutes. A token limited to some projects or capped at a level never reaches direct conversations, with or without the conversations option.
 
-Give each agent its own token, with the narrowest reach that does its job. Revoke a token from the list or with `DELETE /api/v1/auth/tokens/{token_id}`; it stops working at once.
+Give each agent its own token, with the narrowest reach that does its job. Open an app in **Connected apps** and choose **Disconnect** to revoke its token, or use `DELETE /api/v1/auth/tokens/{token_id}`; it stops working at once.
 
 ## Connect a client
 
@@ -96,7 +98,7 @@ Requests must reach the host of `SYNA_PUBLIC_BASE_URL` (any port) and, from a br
 Limits:
 
 - A token sends at most `SYNA_MCP_RATE_LIMIT_PER_MINUTE` requests a minute (120 by default). Beyond that the answer is `429` with `Retry-After`.
-- The instance admin can switch the server off with the instance setting `mcp_enabled`; `/mcp` then answers `404`.
+- The instance admin can switch the server off in **Settings, AI and agents**, **Connection for assistants** under **Advanced** (the instance setting `mcp_enabled`); `/mcp` then answers `404`.
 - Questions through `ask` count against the person's question limit of Ask Syna. Messages posted through `post_message` count against their message rate limit.
 
 ## Reading pages, databases and boards

@@ -31,7 +31,7 @@ Every call a rule makes to the automations model counts once against the daily b
 
 ## What people see
 
-- **Rules waiting for a model.** While the workspace has no automations model, rules that summarise, extract facts, label or keep living blocks show **Waiting for a model**, and the Automations tab says once that they are waiting. Nothing is recorded and nothing is lost: they start again once a model is set up in **Settings**, **Models**.
+- **Rules waiting for a model.** While the workspace has no automations model, rules that summarise, extract facts, label or keep living blocks show **Waiting for a model**, and the Automations tab says once that they are waiting. Nothing is recorded and nothing is lost: they start again once a model is set up in **Settings, AI and usage**, then **Model for automatic jobs** under **Advanced**.
 - **A spent budget.** The run history of each affected rule shows a skipped run with "The daily budget of model calls is used up".
 - **Rate limits** are invisible: the run starts a few minutes later than usual.
 - **The overview.** On the **Automations** tab, owners and admins see **Model calls** in the last 24 hours next to the daily budget ("of 1,000 a day") and the approximate cost. It adds up the runs you can see in the last 24 hours, without dry runs, so it is a guide rather than the exact count the budget uses.
@@ -40,4 +40,4 @@ Every call a rule makes to the automations model counts once against the daily b
 
 These limits are fixed in the code of this version: there is no setting, environment variable or screen that changes them. If they do not fit your use, keep rules narrow with conditions (a project, a source type, a minimum length), prefer schedules to triggers on every change for heavy work, and turn off the default rules you do not need.
 
-To cap what a model may read rather than how often it is called, use the external processing ceiling in [Models and usage](models-and-usage.md). To see what automations cost per feature and per member, use **Usage** on the same screen.
+To cap what a model may read rather than how often it is called, use the external processing ceiling, **What AI can read** in **Settings, AI and usage**: see [Models and usage](models-and-usage.md). To see what automations cost, open **What it costs** on the same page: **By what** shows them next to the other uses, and **By person** counts them as **Automatic jobs**.

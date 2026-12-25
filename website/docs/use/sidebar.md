@@ -14,18 +14,30 @@ From top to bottom:
 | --- | --- |
 | Workspace switcher | The workspace you are in; open it to switch, or to create a company workspace. |
 | **Search or jump to** (⌘K) | The palette: pages, memories, places and actions by name, and the full search. See [Search](search.md). |
-| **Home** | Your start page in this workspace. |
+| **Home** | Your start page in this workspace. See [Home](#home). |
 | **Ask Syna** (⌘J) | Questions answered from what you can read. See [Ask Syna](ask.md). |
 | **Captures** | Your private inbox of links and notes. See [Captures](captures.md). |
 | **Favourites** | Your shortcuts, once you have any. |
 | **Projects** | **All projects** first, then each project with its tree of pages, databases and whiteboards. A small red dot after a project's name means one of its sources needs attention: select it to open the project's **Sources** tab. |
 | **Conversations** | Threads, saved messages, drafts and scheduled messages, your own sections, channels by project, direct messages. When the sidebar shows all your workspaces it is called **Messages** and lists your channels by name, then your direct messages: your favourites, what you have not read, and what was written or created in the last 30 days. **All messages** has the rest. See [Conversations](conversations.md). |
 | **More** | What you hid, with its counts. |
-| Your name | The account menu: status, away, pause notifications, profile, notification settings, settings (owners and admins) or people and connecting an agent (other members), administration, sign out. |
+| Your name | The account menu: status, away, pause notifications, theme, **Settings**, sign out. |
 
 **All projects** opens a page with tabs for the whole workspace: **Overview** (the projects you can open, with what waits for your review), **Review inbox**, **Memories**, **Automations**, **Sources**, **Health** and **Graph**. A project's name opens the project's own page. Its tabs are **Overview**, **Files**, **Automations** and **Sources**, with **Review inbox** while something waits in it; **Memories**, **Skills**, **Health**, **Graph** and **Settings** are under **More**; under the name, the sidebar shows only its tree. You see each tab only when it has something for you: **Sources**, for example, when you can see one of the sources or may connect one. The sources have no section of their own in the sidebar any more: they live in the **Sources** tab of their project. See [Connections](../admin/connections.md).
 
-The account menu also leads to the workspace's people and to connecting an agent. If you are an owner or an admin, choose **Settings**: **People** and **Agents** are tabs there, next to everything else you manage. Every other member finds **People** and **Connect an agent** directly in the account menu (**Connect an agent** only while the server runs its [agent server](../develop/agent-server.md)). Everything also has a name in the palette: type "people", "graph" or "settings" and press Enter.
+Everything also has a name in the palette: type "people", "graph" or "settings" and press Enter.
+
+## Home
+
+Home is as wide as the pages of the workspace (**Settings, General**, **Width**). To change it only for you, choose **Narrow** or **Wide** in the bar at the top of Home. Syna remembers the choice for this workspace in this browser; a phone always uses the whole screen.
+
+## Settings
+
+**Settings**, in the account menu, is one place for everyone. Press ⌘, (Ctrl+, on Windows and Linux) to open it where you are: inside a project it opens the settings of that project, elsewhere the last page you used. The index lists your own pages first, under **You**, then those of the workspace, and, if you run the server, those under **Administration**. Select the name of the workspace there to switch to another one. Each page is a list of lines with the current choice beside the name: open a line to change it in place. A choice is saved as you make it.
+
+- **Search**: press `/`, type a word such as "email", "invite" or "dark theme", and use the settings you find right there. Esc clears the search.
+- **Advanced**: the last line of a page holds what people rarely change. The search finds those too.
+- **What you do not manage**: if you do not manage the workspace, you read how most things are set and who decides them. The end of a page says how many more settings are only for the people who manage it. **Sharing and data** and **Activity** are closed to you: the page names who can open them and lets you ask.
 
 ## Favourites
 
