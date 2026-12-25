@@ -1,24 +1,9 @@
 {
-  "title": "People",
-  "lead": "Everyone who can open {{workspace}}, with their role and how far their clearance reaches.",
-  "invite": "Invite people",
-  "personal": {
-    "title": "Just you",
-    "body": "A personal workspace is only for you. To work with others, create a company workspace and invite them there."
-  },
   "members": "Members",
   "name": "Name",
   "role": "Role",
-  "clearance": "Clearance",
-  "everything": "Everything",
   "you": "you",
-  "suspended": "Suspended",
-  "pending": "Waiting to join",
-  "pendingHelp": "Invitations that haven't been accepted yet.",
   "email": "Email",
-  "expires": "Expires",
-  "withdrawLabel": "Withdraw the invitation for {{email}}",
-  "withdrawn": "Invitation for {{email}} withdrawn",
   "dialog": {
     "title": "Invite people to {{workspace}}",
     "lead": "They get a link to join. Without an account, they create one with a name and a password.",
@@ -53,79 +38,7 @@
     "private": "private",
     "advanced": "Advanced"
   },
-  "leadAdmin": "Everyone who can open {{workspace}}. Change what each person can do and see, invite new people, and follow the invitations that haven't been accepted yet.",
-  "deactivated": "Account deactivated",
-  "noPending": "No invitations are waiting.",
-  "joinsAs": "Joins as",
-  "invitedBy": "Invited by",
-  "withProjects_one": "+ {{count}} project",
-  "withProjects_other": "+ {{count}} projects",
-  "withdrawTitle": "Withdraw the invitation for {{email}}?",
-  "withdrawBody": "The link stops working at once. You can invite them again later.",
-  "withdrawConfirm": "Withdraw invitation",
-  "roleHelp": {
-    "owner": "Everything an admin does, sees content at every level, and can make others owners. A workspace always keeps at least one.",
-    "admin": "Manages people, projects, levels, sources and settings, and sees content up to their clearance.",
-    "editor": "Writes pages and adds their own sources, and sees content up to their clearance.",
-    "viewer": "Reads, searches and asks questions, up to their clearance.",
-    "guest": "An outside person who only takes part in the conversations they were added to. Reaches nothing else."
-  },
-  "explain": {
-    "summary": "What roles and clearances mean",
-    "clearance": "The highest confidentiality level someone can see. Content above it stays hidden from them everywhere: in pages, search, answers and through access tokens. You can't give anyone a clearance above your own."
-  },
-  "actions": {
-    "column": "Actions",
-    "label": "Actions for {{name}}",
-    "edit": "Change role or clearance",
-    "editSelf": "Change your role or clearance",
-    "suspend": "Suspend",
-    "reactivate": "Reactivate",
-    "remove": "Remove from workspace",
-    "leave": "Leave workspace",
-    "lastOwner": "This is the only active owner: make someone else an owner first.",
-    "lastOwnerSelf": "You're the only active owner: make someone else an owner first."
-  },
-  "edit": {
-    "title": "Role and clearance of {{name}}",
-    "titleSelf": "Your role and clearance",
-    "lead": "The role decides what they can do; the clearance decides how much they can see. Changes apply at once.",
-    "role": "Role",
-    "clearance": "Clearance",
-    "clearanceHelp": "The highest confidentiality level they can see. You can't go above your own.",
-    "aboveYours": "{{level}} (above your clearance)",
-    "ownerSeesAll": "Owners see content at every level, so there's no clearance to choose.",
-    "save": "Save",
-    "saved": "Access of {{name}} updated"
-  },
-  "suspend": {
-    "title": "Suspend {{name}}?",
-    "body": "{{name}} loses access to this workspace at once: they can't open its projects, and their access tokens for this workspace are revoked for good. Their role, clearance and content stay as they are, so you can reactivate them later.",
-    "confirm": "Suspend",
-    "done": "{{name}} suspended"
-  },
-  "reactivate": {
-    "title": "Reactivate {{name}}?",
-    "body": "{{name}} gets access back with the same role and clearance. Access tokens revoked during the suspension stay revoked.",
-    "confirm": "Reactivate",
-    "done": "{{name}} reactivated"
-  },
-  "remove": {
-    "title": "Remove {{name}} from the workspace?",
-    "body": "{{name}} loses access at once, leaves every project of this workspace and their access tokens for it are revoked. What they wrote stays. To come back they'll need a new invitation. Private pages stay closed and go to the trash after 30 days.",
-    "confirm": "Remove",
-    "done": "{{name}} removed from the workspace"
-  },
-  "leave": {
-    "title": "Leave {{workspace}}?",
-    "body": "You lose access to {{workspace}} at once, including its projects, and your access tokens for it are revoked. What you wrote stays. To come back you'll need a new invitation. Private pages stay closed and go to the trash after 30 days.",
-    "confirm": "Leave workspace",
-    "done": "You left {{workspace}}"
-  },
-  "withdraw": "Withdraw",
   "regenerate": {
-    "button": "New link",
-    "label": "Create a new link for {{email}}",
     "title": "Create a new link for {{email}}?",
     "body": "The link you sent before stops working at once, and the invitation gets a fresh expiry. Do this when the link was lost or went to the wrong place.",
     "confirm": "Create new link",
@@ -143,25 +56,6 @@
     "admin": "Also manages people, projects and settings, and opens every project."
   },
   "summary": {
-    "title": "What they get",
-    "others_one": "{{count}} other",
-    "others_other": "{{count}} others",
-    "noProjects": "They will not open any project yet.",
-    "can": {
-      "viewer_one": "They can read {{count}} project: {{projects}}.",
-      "viewer_other": "They can read {{count}} projects: {{projects}}.",
-      "editor_one": "They can read and write in {{count}} project: {{projects}}.",
-      "editor_other": "They can read and write in {{count}} projects: {{projects}}.",
-      "admin_one": "They can manage the workspace and its {{count}} project: {{projects}}.",
-      "admin_other": "They can manage the workspace and all its {{count}} projects: {{projects}}.",
-      "owner_one": "They own the workspace and open its {{count}} project: {{projects}}.",
-      "owner_other": "They own the workspace and open all its {{count}} projects: {{projects}}."
-    },
-    "notProjects": "They will not see: {{projects}}.",
-    "notLevels_one": "Content marked {{levels}} stays hidden.",
-    "notLevels_other": "Content marked {{levels}} stays hidden.",
-    "manages_one": "They can manage {{count}} project: {{projects}}.",
-    "manages_other": "They can manage {{count}} projects: {{projects}}.",
     "archived": "{{name}} (archived)"
   }
 }

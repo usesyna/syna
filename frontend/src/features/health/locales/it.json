@@ -53,14 +53,5 @@
     "mark": "Segna come rivista",
     "done": "Segnata come rivista",
     "failed": "Non è stato possibile segnare la pagina come rivista"
-  },
-  "threshold": {
-    "title": "Salute della conoscenza",
-    "lead": "Le pagine che nessuno modifica o rivede da un po' vengono elencate perché gli editor le controllino.",
-    "label": "Giorni prima che una pagina vada rivista",
-    "help": "Da 1 a 3650 giorni. Segnare una pagina come rivista fa ripartire il conteggio.",
-    "invalid": "Inserisci un numero intero di giorni, da 1 a {{max}}.",
-    "save": "Salva",
-    "saved": "Soglia di revisione salvata"
   }
 }

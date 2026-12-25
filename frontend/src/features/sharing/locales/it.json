@@ -159,52 +159,6 @@
     "raise": "Questa pagina è pubblica. Alzarne il livello la toglie dal link pubblico finché qualcuno non la condivide di nuovo.",
     "lower": "Questa pagina è pubblica. Abbassarne il livello non allarga il link: continua a mostrare solo ciò che era stato condiviso."
   },
-  "admin": {
-    "title": "Condivisione",
-    "lead": "Le pagine pubblicate sul web con un link che chiunque può aprire, e chi può pubblicarle.",
-    "who": "Chi può condividere pagine sul web",
-    "whoHelp": "Pubblicare mostra sempre un'anteprima di ciò che diventa pubblico e viene registrato nelle attività.",
-    "modes": {
-      "off": "Nessuno",
-      "offHelp": "Le pagine non si possono pubblicare. Riattivandolo, i link in pausa non ripartono da soli.",
-      "admins": "Amministratori",
-      "adminsHelp": "Proprietari e amministratori possono pubblicare le pagine che leggono.",
-      "editors": "Chi modifica e amministratori",
-      "editorsHelp": "Chi può modificare una pagina può pubblicarla, fino al proprio livello di accesso."
-    },
-    "saved": {
-      "off": "I link pubblici sono disattivati",
-      "admins": "Gli amministratori possono condividere pagine sul web",
-      "editors": "Chi modifica e gli amministratori possono condividere pagine sul web"
-    },
-    "showName": "Mostra il nome dello spazio di lavoro nelle pagine pubbliche",
-    "showNameHelp": "Chi legge vede {{name}} sopra il titolo.",
-    "nameSaved": "Salvato",
-    "instanceOff": "I link pubblici sono disattivati su questo server Syna: nessuno può pubblicare, qualunque sia questa impostazione. Può attivarli chi gestisce il server.",
-    "offTitle": "Disattivare i link pubblici?",
-    "offBody_one": "{{count}} pagina è pubblica in questo momento. Il suo link smette subito di funzionare e resta in pausa finché qualcuno non la condivide di nuovo.",
-    "offBody_other": "{{count}} pagine sono pubbliche in questo momento. I loro link smettono subito di funzionare e restano in pausa finché qualcuno non le condivide di nuovo.",
-    "offConfirm": "Disattiva e interrompi le condivisioni",
-    "links": "Link pubblici",
-    "empty": "Nessuna pagina è condivisa sul web",
-    "emptyHint": "I link compaiono qui quando qualcuno pubblica una pagina dal suo pulsante Condividi.",
-    "hiddenPage": "Una pagina a cui non hai accesso",
-    "sharedBy": "Condivisa da {{name}} il {{date}}",
-    "sharedOn": "Condivisa il {{date}}",
-    "expires": "scade il {{date}}",
-    "noExpiry": "senza scadenza",
-    "viewed_one": "{{count}} visita, l'ultima {{time}}",
-    "viewed_other": "{{count}} visite, l'ultima {{time}}",
-    "notViewed": "non ancora aperta",
-    "withSubpages": "con sottopagine",
-    "status": {
-      "active": "Pubblica",
-      "suspended": "In pausa",
-      "expired": "Scaduto",
-      "unavailable": "Non raggiungibile"
-    },
-    "scopeNote": "Compaiono solo i link delle pagine che puoi aprire: quelli delle pagine sopra il tuo livello non sono elencati."
-  },
   "pending": {
     "review": "Controlla e pubblica",
     "publish": "Pubblicali",

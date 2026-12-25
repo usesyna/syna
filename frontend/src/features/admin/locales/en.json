@@ -1,5 +1,4 @@
 {
-  "title": "Instance administration",
   "nav": {
     "label": "Instance administration",
     "users": "Users",
@@ -10,81 +9,16 @@
     "activity": "Activity",
     "feedback": "Agent feedback"
   },
-  "noContent": "Instance administration covers accounts and the server. It gives no access to the content of any workspace: that takes being a member of the workspace.",
-  "forbidden": {
-    "title": "Only instance admins can open this",
-    "body": "Instance administration is for whoever runs this Syna server. If you need something changed, ask them."
-  },
   "users": {
-    "title": "Users",
-    "lead": "Every account on this server. Deactivate an account to stop someone signing in, or make someone an instance admin.",
-    "search": "Find a user",
-    "noMatch": "No account matches this search.",
-    "name": "Name",
-    "status": "Status",
-    "joined": "Joined",
-    "actionsColumn": "Actions",
-    "actions": "Actions for {{name}}",
-    "you": "You",
-    "active": "Active",
-    "deactivated": "Deactivated",
-    "admin": "Instance admin",
-    "more": "Show more",
-    "lastAdmin": "This is the only active instance admin: make someone else an instance admin first.",
-    "menu": {
-      "deactivate": "Deactivate account",
-      "reactivate": "Reactivate account",
-      "grant": "Make instance admin",
-      "revoke": "Remove instance admin",
-      "resetTwoStep": "Reset two-step verification"
-    },
-    "deactivate": {
-      "title": "Deactivate the account of {{name}}?",
-      "body": "{{name}} can no longer sign in. Their sessions end at once, all their access tokens are revoked and their personal connections pause. Their workspace memberships and what they wrote stay. Reactivating gives access back, but revoked tokens stay revoked.",
-      "confirm": "Deactivate",
-      "done": "Account of {{name}} deactivated"
-    },
-    "reactivate": {
-      "title": "Reactivate the account of {{name}}?",
-      "body": "{{name}} can sign in again, with the same workspaces, roles and clearances. Tokens revoked at deactivation stay revoked.",
-      "confirm": "Reactivate",
-      "done": "Account of {{name}} reactivated"
-    },
-    "grant": {
-      "title": "Make {{name}} an instance admin?",
-      "body": "{{name}} will manage accounts, instance settings and the server status, as you do. It gives them no access to the content of any workspace.",
-      "confirm": "Make instance admin",
-      "done": "{{name}} is now an instance admin"
-    },
-    "revoke": {
-      "title": "Remove the instance admin role from {{name}}?",
-      "body": "{{name}} will no longer open instance administration. Their workspaces, roles and content are not affected.",
-      "confirm": "Remove instance admin",
-      "done": "{{name}} is no longer an instance admin"
-    },
-    "twoStep": "Two-step on",
     "resetTwoStep": {
-      "title": "Reset two-step verification for {{name}}?",
-      "body": "{{name}} will be signed out on all devices and asked to set up two-step verification again. Their authenticator app and backup codes stop working, and until they turn it on again they can sign in with the password alone.",
       "after": "Use this only when they're locked out, after making sure it really is them. Workspaces that require two-step verification stay closed to {{name}} until they set it up. The reset is recorded in the audit log.",
       "password": "Your password",
       "passwordHelp": "To confirm that it's you who asks, not someone using your open browser.",
       "passwordRequired": "Enter your own password.",
-      "codeHelp": "Your own code, since you use two-step verification too.",
-      "confirm": "Reset two-step verification",
-      "done": "Two-step verification of {{name}} was reset"
-    },
-    "ownTwoStep": "To turn off your own two-step verification, use Security in your account.",
-    "ownTwoStepLink": "Open Security"
+      "codeHelp": "Your own code, since you use two-step verification too."
+    }
   },
   "appearance": {
-    "title": "Appearance",
-    "lead": "How Syna looks for everyone on this server, on every screen and on the sign-in page.",
-    "colour": {
-      "title": "Colour",
-      "lead": "The working colour of buttons, links and selections, and the tint of the surfaces around them, in light and dark. Every palette keeps text readable in both themes.",
-      "saved": "Palette changed to {{name}}"
-    },
     "palettes": {
       "pine": "Pine",
       "indigo": "Indigo",
@@ -93,173 +27,32 @@
       "ochre": "Ochre",
       "brick": "Brick"
     },
-    "font": {
-      "title": "Font",
-      "lead": "The typeface of headings and text for everyone on this server. The system font downloads nothing and follows each device.",
-      "saved": "Font changed to {{name}}",
-      "sampleHeading": "Notes that find each other",
-      "sampleText": "Pages, databases and conversations in one place, easy to read at a glance."
-    },
     "fonts": {
       "syna": {
-        "name": "Syna",
-        "families": "Bricolage Grotesque and Figtree"
+        "name": "Syna"
       },
       "inter": {
-        "name": "Inter",
-        "families": "Inter for headings and text"
+        "name": "Inter"
       },
       "editorial": {
-        "name": "Editorial",
-        "families": "Fraunces and Figtree"
+        "name": "Editorial"
       },
       "system": {
-        "name": "System",
-        "families": "The font of the device"
+        "name": "System"
       }
-    },
-    "rows": {
-      "title": "Pages of rows",
-      "lead": "Where the page of a database row shows its properties. Every workspace, project, database and page can choose otherwise.",
-      "saved": "Setting saved"
     }
   },
-  "status": {
-    "title": "Status",
-    "lead": "Whether the server is healthy, and what to do when it isn't. It refreshes on its own every 30 seconds.",
-    "refresh": "Refresh",
-    "checkedAt": "Checked {{time}}",
-    "refreshFailed": "Could not refresh the status. These figures are from the last successful check.",
-    "allGood": "Everything looks fine",
-    "allGoodBody": "The worker is running, no job has failed, the database is up to date and there's room on the disk.",
-    "attention_one": "{{count}} thing needs attention",
-    "attention_other": "{{count}} things need attention",
-    "issue": {
-      "worker": "No worker is running, so background jobs (imports, indexing, summaries) are waiting. Start one with “syna worker”.",
-      "failedJobs_one": "{{count}} background job failed. Read its error below, fix the cause, then retry it.",
-      "failedJobs_other": "{{count}} background jobs failed. Read their errors below, fix the cause, then retry them.",
-      "migrationsBehind": "The database is behind this version of Syna. Run the migrations, then restart the server.",
-      "migrationsUnknown": "The state of the database migrations couldn't be checked.",
-      "diskLow": "Only {{percent}}% of the disk is free. Free some space or grow the volume before it fills up.",
-      "section": "The {{name}} check failed. The API log has the details."
-    },
-    "state": {
-      "ok": "OK",
-      "problem": "Needs attention",
-      "unknown": "Unknown"
-    },
-    "worker": {
-      "title": "Worker",
-      "running_one": "{{count}} worker running, last heard from {{time}}.",
-      "running_other": "{{count}} workers running, last heard from {{time}}.",
-      "stopped": "No worker has checked in recently. Imports, indexing and other background jobs wait until one runs. Start it with",
-      "stoppedAfter": "on the server (make worker in development)."
-    },
-    "failed": {
-      "title": "Failed jobs",
-      "none": "No job has failed.",
-      "help": "These jobs ran out of attempts. Fix what the error points to, then retry: the job goes back in the queue.",
-      "task": "Job",
-      "when": "Failed",
-      "attempts": "Attempts",
-      "retry": "Retry",
-      "retryLabel": "Retry {{task}}",
-      "retried": "{{task}} is back in the queue",
-      "unknownTime": "Unknown"
-    },
-    "queue": {
-      "title": "Queue",
-      "empty": "Nothing is waiting: the worker is up to date.",
-      "summary_one": "{{count}} job is waiting.",
-      "summary_other": "{{count}} jobs are waiting.",
-      "help": "Some waiting is normal after a big import; a number that keeps growing means the worker can't keep up.",
-      "task": "Job",
-      "waiting": "Waiting",
-      "running": "Running",
-      "failed": "Failed"
-    },
-    "migrations": {
-      "title": "Database",
-      "ok": "The database matches this version of Syna.",
-      "behind": "The database is behind this version of Syna, so some features may fail. Run",
-      "behindAfter": "(alembic upgrade head) on the server, then restart the API and the worker.",
-      "unknown": "This server can't tell which migrations it expects, so the database state can't be compared.",
-      "revisions": "Database at {{current}}, this version expects {{expected}}."
-    },
-    "storage": {
-      "title": "Storage",
-      "files_one": "{{count}} file stored, {{size}} in all.",
-      "files_other": "{{count}} files stored, {{size}} in all.",
-      "trash": "{{size}} of it is in the trash and will be freed when the trash is emptied.",
-      "byWorkspace": "By workspace",
-      "workspace": "Workspace",
-      "personal": "Personal",
-      "filesColumn": "Files",
-      "sizeColumn": "Size",
-      "trashColumn": "In trash",
-      "disk": "Disk space used",
-      "diskText": "{{free}} free of {{total}}.",
-      "lowHelp": "Free some space or grow the volume soon.",
-      "diskUnknown": "The free space of the disk couldn't be read."
-    },
-    "sectionFailed": "This check failed. The API log has the details."
-  },
-  "usage": {
-    "title": "Usage",
-    "lead": "Model calls per workspace, with the tokens they used and an estimate of their cost. Only totals: no content.",
-    "period": "Period",
-    "days_one": "{{count}} day",
-    "days_other": "{{count}} days",
-    "byWorkspace": "By workspace",
-    "workspace": "Workspace",
-    "deleted": "A deleted workspace",
-    "instance": "Server-wide model tests",
-    "emptyTitle": "No model calls in this period",
-    "emptyBody": "Usage shows up here once people ask questions or automations run. Try a longer period if you expected some."
-  },
-  "agentMode": {
-    "title": "Agent mode in Ask Syna",
-    "help": "Ask Syna may use Syna's tools: it reads freely, and every change it proposes waits for the person's confirmation. Off, it answers from passages."
-  },
-  "activity": {
-    "title": "Activity",
-    "lead": "Sign-ins, accounts, instance admins and server settings, newest first. Workspace events are in each workspace's own activity log."
-  },
   "providers": {
-    "title": "Single sign-on",
     "lead": "Let people sign in with the identity provider your company already uses, such as Okta, Microsoft Entra, Google Workspace or Keycloak, through OpenID Connect. Their sign-in page then offers “Continue with” each provider you add here.",
-    "add": "Add provider",
     "cancel": "Cancel",
-    "name": "Provider",
-    "issuer": "Issuer",
-    "who": "Who can sign in",
-    "status": "Status",
-    "actionsColumn": "Actions",
-    "actions": "Actions for {{name}}",
-    "enabled": "Enabled",
-    "disabled": "Disabled",
-    "whoInvited": "People who were invited",
-    "test": "Test sign-in",
     "testLabel": "Test the sign-in with {{name}} in a new tab",
-    "edit": "Edit",
-    "remove": "Remove",
-    "emptyTitle": "No provider yet",
-    "emptyBody": "Until you add one, people sign in with their email and password only. Adding one takes a few minutes and does not change existing accounts.",
     "added": "{{name}} added",
     "saved": "{{name}} saved",
     "removed": "{{name}} removed",
-    "removeTitle": "Remove {{name}}?",
     "removeBody": "The “Continue with {{name}}” button disappears from the sign-in page, and nobody can sign in through it any more.",
-    "removeKeep": "Accounts and their sessions stay as they are. Anyone who only ever signed in through this provider and has no password will need another way in, such as a new provider or a password set by an admin.",
-    "removeConfirm": "Remove provider",
     "guide": {
-      "title": "How to connect a provider",
       "create": "At your identity provider, create an application of type “web” that uses OpenID Connect with the authorization code flow.",
       "redirect": "Register the redirect address below as one of its allowed redirect or callback addresses.",
-      "copy": "Copy its issuer address, client ID and client secret into the form that opens with “Add provider”.",
-      "who": "Choose who may sign in: only people you invited, or anyone with an email at your company's domains. The provider must confirm their email address.",
-      "test": "Use “Test sign-in” on the provider's row to try it in a new tab before telling your team.",
-      "redirectLabel": "Redirect address",
       "redirectHelp": "The same address for every provider. Some call it the callback URL or the redirect URI."
     },
     "form": {
@@ -302,43 +95,6 @@
     }
   },
   "feedback": {
-    "title": "Agent feedback",
-    "lead": "What agents connected through MCP report about this server: a tool they missed, something that misbehaved, instructions that were unclear. The agents wrote it, so it is shown as plain text and never acted on.",
-    "filters": "Filters",
-    "kind": "Kind",
-    "anyKind": "Any kind",
-    "state": "State",
-    "kinds": {
-      "missing_tool": "Missing tool",
-      "bug": "Bug",
-      "unclear_instructions": "Unclear instructions",
-      "other": "Other"
-    },
-    "states": {
-      "open": "Open",
-      "done": "Done",
-      "all": "All"
-    },
-    "tool": "Tool",
-    "attempt": "Trying to",
-    "client": "Client",
-    "person": "Person",
-    "token": "Token",
-    "unknownClient": "Unknown client",
-    "removedPerson": "Removed account",
-    "removedToken": "Deleted token",
-    "sent": "Sent {{when}}",
-    "doneAt": "Done {{when}}",
-    "markDone": "Mark as done",
-    "markDoneLabel": "Mark the report as done: {{text}}",
-    "reopen": "Reopen",
-    "reopenLabel": "Reopen the report: {{text}}",
-    "marked": "Report marked as done",
-    "reopened": "Report reopened",
-    "more": "Show more",
-    "emptyOpenTitle": "Nothing waiting",
-    "emptyOpenBody": "No open report. Agents send one with give_feedback when a tool they need is missing or does not behave as described.",
-    "emptyTitle": "No report matches",
-    "emptyBody": "Change the filters to see more."
+    "tool": "Tool"
   }
 }

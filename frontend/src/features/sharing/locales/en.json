@@ -159,52 +159,6 @@
     "raise": "This page is public. Raising its level takes it off its public link until someone shares it again.",
     "lower": "This page is public. Lowering its level does not widen the link: it keeps showing only what was shared."
   },
-  "admin": {
-    "title": "Sharing",
-    "lead": "Pages published on the web with a link anyone can open, and who may publish them.",
-    "who": "Who can share pages on the web",
-    "whoHelp": "Publishing always shows a preview of what becomes public and is recorded in the activity log.",
-    "modes": {
-      "off": "Nobody",
-      "offHelp": "Pages can't be published. Turning this on later doesn't bring back paused links by itself.",
-      "admins": "Admins",
-      "adminsHelp": "Owners and admins can publish pages they can read.",
-      "editors": "Editors and admins",
-      "editorsHelp": "Anyone who can edit a page can publish it, up to their clearance."
-    },
-    "saved": {
-      "off": "Public links are turned off",
-      "admins": "Admins can share pages on the web",
-      "editors": "Editors and admins can share pages on the web"
-    },
-    "showName": "Show the workspace name on public pages",
-    "showNameHelp": "Readers see {{name}} above the title.",
-    "nameSaved": "Saved",
-    "instanceOff": "Public links are turned off on this Syna server: nobody can publish, whatever this setting says. The person who runs the server can turn them on.",
-    "offTitle": "Turn off public links?",
-    "offBody_one": "{{count}} page is public right now. Its link stops working at once and stays paused until someone shares it again.",
-    "offBody_other": "{{count}} pages are public right now. Their links stop working at once and stay paused until someone shares them again.",
-    "offConfirm": "Turn off and stop sharing",
-    "links": "Public links",
-    "empty": "No page is shared on the web",
-    "emptyHint": "Links appear here when someone publishes a page from its Share button.",
-    "hiddenPage": "A page you can't open",
-    "sharedBy": "Shared by {{name}} on {{date}}",
-    "sharedOn": "Shared on {{date}}",
-    "expires": "ends {{date}}",
-    "noExpiry": "no end date",
-    "viewed_one": "{{count}} view, last {{time}}",
-    "viewed_other": "{{count}} views, last {{time}}",
-    "notViewed": "not opened yet",
-    "withSubpages": "with sub-pages",
-    "status": {
-      "active": "Public",
-      "suspended": "Paused",
-      "expired": "Expired",
-      "unavailable": "Not served"
-    },
-    "scopeNote": "Only links of pages you can open are listed: links of pages above your level are not."
-  },
   "pending": {
     "review": "Review and publish them",
     "publish": "Publish them",

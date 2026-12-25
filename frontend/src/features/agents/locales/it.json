@@ -1,50 +1,16 @@
 {
-  "title": "Collega un agente",
-  "lead": "Lascia che il tuo assistente di programmazione cerchi e lavori nei tuoi spazi di lavoro, con l'accesso che scegli tu. Ci vogliono circa due minuti.",
-  "off": {
-    "title": "Il server per gli agenti è spento",
-    "body": "Nessun assistente può collegarsi a questa istanza finché non viene acceso.",
-    "switchOn": "Accendilo",
-    "failed": "Non è stato possibile accenderlo",
-    "ask": "Chiedi a chi gestisce questa istanza di accenderlo."
-  },
   "loadFailed": "Non è stato possibile caricare le istruzioni per collegare un agente a questa istanza.",
-  "oauth": {
-    "title": "ChatGPT e Claude.ai",
-    "body": "Si collegano con OAuth, senza token: aggiungi un connettore personalizzato, scegli OAuth, inserisci l'URL del server qui sotto e lascia vuoti Client ID e Client Secret. Syna ti chiederà poi cosa consentire.",
-    "url": "URL del server"
-  },
   "token": {
-    "title": "Scegli cosa può raggiungere",
-    "lead": "Un agente si collega con un token di accesso personale. Non va mai oltre ciò che raggiungi tu, e sei tu a decidere quanto limitarlo.",
-    "mode": "Quale token",
-    "new": "Crea un nuovo token per questo agente",
-    "newHelp": "Consigliato. Subito dopo ottieni la configurazione esatta, token compreso.",
-    "existing": "Usa un token che ho già",
-    "existingHelp": "Syna mostra un token una volta sola, quindi la configurazione ti chiederà di incollare il tuo.",
-    "pick": "Token",
-    "defaultName": "Assistente di programmazione",
-    "createdTitle": "«{{name}}» è pronto",
-    "another": "Crea un token diverso",
-    "existingNote": "Usa il valore salvato quando hai creato il token, oppure cercalo nelle impostazioni di un client che lo usa già. Sostituisci {{placeholder}} con quel valore. Se non ce l’hai più, crea un nuovo token.",
-    "noneUsable": "Tutti i tuoi token sono scaduti. Creane uno nuovo.",
-    "createInstead": "Crea un nuovo token"
+    "noneUsable": "Tutti i tuoi token sono scaduti. Creane uno nuovo."
   },
   "client": {
-    "title": "Aggiungilo al tuo assistente",
-    "lead": "Scegli quello che usi. Questa è la configurazione esatta per questa istanza, con il suo indirizzo già inserito.",
-    "label": "Il tuo assistente",
     "names": {
       "claude-code": "Claude Code",
-      "claude-desktop": "Claude Desktop",
-      "cursor": "Cursor",
-      "other": "Qualsiasi client MCP"
+      "claude-desktop": "Claude Desktop"
     },
     "where": {
       "claude-code": "Esegui questo comando in un terminale: aggiunge Syna a Claude Code per te.",
-      "claude-desktop": "Aggiungi questo a claude_desktop_config.json (Impostazioni, Sviluppatore, Modifica configurazione), poi riavvia Claude Desktop. Serve Node.js: Claude Desktop raggiunge un server remoto tramite mcp-remote.",
-      "cursor": "Aggiungi questo a ~/.cursor/mcp.json, oppure a .cursor/mcp.json dentro un singolo progetto.",
-      "other": "Può collegarsi qualsiasi client che supporta MCP su HTTP in streaming. Usa questa configurazione, oppure l'indirizzo e l'intestazione qui sotto."
+      "claude-desktop": "Aggiungi questo a claude_desktop_config.json (Impostazioni, Sviluppatore, Modifica configurazione), poi riavvia Claude Desktop. Serve Node.js: Claude Desktop raggiunge un server remoto tramite mcp-remote."
     },
     "file": {
       "claude-code": "Terminale",
@@ -52,10 +18,6 @@
       "cursor": "~/.cursor/mcp.json",
       "other": "Configurazione MCP"
     },
-    "address": "Indirizzo",
-    "header": "Intestazione di ogni richiesta",
-    "withToken": "Il tuo nuovo token è già in questa copia. Conservalo in un posto sicuro: Syna non lo mostrerà di nuovo.",
-    "placeholder": "Sostituisci {{placeholder}} con il tuo token prima di usarlo.",
     "copy": "Copia",
     "copied": "Copiato",
     "copyFailed": "Copia non riuscita. Seleziona il testo e copialo a mano."
@@ -120,31 +82,11 @@
     "revoke": "Lo scolleghi quando vuoi e smette subito.",
     "manage": "Le tue app collegate"
   },
-  "claudeCode": "Collega Claude Code",
   "manage": {
-    "connectOther": "Collega un altro agente",
-    "connected": "Collegati",
-    "active_one": "{{count}} attivo",
-    "active_other": "{{count}} attivi",
-    "revoked_one": "{{count}} revocato",
-    "revoked_other": "{{count}} revocati",
-    "revokedOn": "Revocato il {{date}}",
     "revokedToken": "Revocato",
-    "agent": "Agente",
-    "reach": "Cosa raggiunge",
-    "lastUse": "Ultimo uso",
-    "thisWeek": "Questa settimana",
-    "writes_one": "{{count}} scrittura",
-    "writes_other": "{{count}} scritture",
-    "noClient": "Nessun client dichiarato",
-    "token": "Token",
-    "created": "Creato il {{date}}",
     "latestWrites": "Ultime scritture",
     "noWrites": "Nessuna scrittura da mostrare per questo token.",
-    "captureNote": "I token per catturare dal telefono e dal browser sono in",
-    "history": "Cosa hanno fatto",
     "historyLead": "Vedi le scritture dei tuoi agenti, le segnalazioni al server e le revoche dei token.",
-    "workspaceLog": "Registro dello spazio",
     "filterAgent": "Filtra per agente",
     "allAgents": "Tutti gli agenti",
     "filterKind": "Tipo di attività",
@@ -159,27 +101,8 @@
     "older": "Meno recenti"
   },
   "claude": {
-    "hookDetails": "Hook di Claude Code",
-    "changeHooks": "Cambia gli hook",
-    "lead": "Scegli cosa fa Syna mentre lavori. Un solo comando installa il collegamento MCP, gli hook scelti e un token limitato a un progetto. Puoi anche scaricare gli stessi file.",
-    "where": "Dove",
-    "repository": "Solo questo repository",
-    "global": "Tutto il computer",
-    "repositoryHelp": "Esegui il comando nel repository. Gli hook partono quando apri Claude Code lì.",
-    "globalHelp": "Gli hook usano il progetto Syna scelto in ogni cartella senza una propria installazione di Syna.",
-    "workspace": "Spazio di lavoro",
-    "project": "Progetto in Syna",
-    "level": "Fino al livello",
-    "levelHelp": "Claude Code legge fino a questo livello. I resoconti vengono salvati a questo livello.",
     "chooseProject": "Scegli un progetto",
     "emptyProjects": "Nessun progetto dove puoi scrivere quello che hai scelto.",
-    "hooks": "Cosa fa Syna",
-    "hookCount": "{{count}} hook su 4",
-    "noHooks": "Solo il collegamento MCP",
-    "read": "Legge",
-    "write": "Scrive",
-    "channel": "Invia avvisi personali a chi può leggere",
-    "noChannel": "Nessun avviso",
     "channelHelp": "Scegli un canale pubblico di questo progetto a cui partecipi, al livello selezionato. Solo chi può aprire il tracker riceve un avviso.",
     "changeHelp": "Esegui il comando nello stesso posto di prima: sostituisce solo la parte di Syna e lascia stare il resto.",
     "install": "Installa",
@@ -188,9 +111,6 @@
     "command": "Comando",
     "terminalRepo": "Terminale, nella cartella del repository",
     "terminalGlobal": "Terminale",
-    "tokenRead": "Solo lettura",
-    "tokenWrite": "Legge e scrive",
-    "tokenScope": "Token Claude Code · {{access}} · {{project}} · fino a {{level}}",
     "generate": "Genera un link nuovo",
     "pendingCommand": "Preparazione del comando…",
     "needsLink": "Genera un link per ottenere il comando.",
@@ -228,48 +148,21 @@
       "helper": "Programma locale che parla con Syna",
       "readme": "Istruzioni per installare e verificare"
     },
-    "works": "Come sai che funziona",
-    "worksContext": "Se hai scelto il contesto all’avvio, quando apri Claude Code compare «Contesto da Syna».",
-    "worksWrite": "Per gli hook che scrivono, completa un turno e chiudi la sessione. Poi controlla il progetto selezionato.",
-    "worksMcp": "Esegui /mcp in Claude Code per controllare il collegamento con Syna.",
     "mcpRequiresHttps": "Con un indirizzo senza HTTPS funziona solo quello che fa da solo a ogni sessione, non il collegamento MCP.",
-    "worksList": "Controlla l’ultimo uso del token in",
-    "worksRetry": "Se l’installazione non è riuscita, genera un link nuovo ed esegui di nuovo il comando.",
-    "skillHeading": "Usi Claude sul web o sul desktop?",
-    "skillTitle": "La skill Syna per Claude sul web e sul desktop",
-    "skillBody": "La skill spiega come usare il collegamento MCP. Non contiene token né contenuti dei tuoi spazi. Carica lo ZIP nelle impostazioni delle skill di Claude.",
-    "skillDownload": "Scarica la skill",
-    "skillTopics": [
-      "Cerca prima di rispondere",
-      "Cita le fonti",
-      "Salva le decisioni",
-      "Rispetta i livelli",
-      "Segnala cosa manca"
-    ],
     "hook": {
       "context": {
-        "title": "Contesto all’avvio",
-        "body": "All’apertura ricevi le decisioni chiave, le pagine fissate e i task aperti. Al massimo 1.500 parole, dentro l’accesso del token.",
         "sends": "Legge il contesto del progetto senza inviare dati del repository."
       },
       "skills": {
-        "title": "Sincronizza le skill su disco (fallback)",
-        "body": "L’estensione MCP Skills è il canale principale. Attiva la sincronizzazione su disco per le sessioni senza interfaccia, l’Agent SDK o la CI.",
         "sends": "Scarica i file approvati e comunica le versioni delle skill installate."
       },
       "save": {
-        "title": "Salva a fine lavoro",
-        "body": "Salva una nota nel progetto quando chiudi Claude Code.",
         "sends": "Manda il riassunto, le decisioni e i percorsi dei file indicati da Claude Code."
       },
       "diary": {
-        "title": "Diario delle sessioni",
-        "body": "Salva una riga per sessione. Syna crea il database delle sessioni Claude Code al primo uso.",
         "sends": "Manda il riassunto, il nome del repository e il branch."
       },
       "tasks": {
-        "title": "Task e avvisi",
-        "body": "Aggiunge i TODO e i problemi segnalati da Claude Code al database dei task del progetto.",
         "sends": "Manda i titoli dei task segnalati."
       }
     }

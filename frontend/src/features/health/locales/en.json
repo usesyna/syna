@@ -53,14 +53,5 @@
     "mark": "Mark as reviewed",
     "done": "Marked as reviewed",
     "failed": "The page couldn't be marked as reviewed"
-  },
-  "threshold": {
-    "title": "Knowledge health",
-    "lead": "Pages that nobody has edited or reviewed for a while are listed for the editors to check.",
-    "label": "Days before a page needs a review",
-    "help": "From 1 to 3650 days. Marking a page as reviewed starts the count again.",
-    "invalid": "Enter a whole number of days, from 1 to {{max}}.",
-    "save": "Save",
-    "saved": "Review threshold saved"
   }
 }

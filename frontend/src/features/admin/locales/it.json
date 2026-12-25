@@ -1,5 +1,4 @@
 {
-  "title": "Amministrazione dell'istanza",
   "nav": {
     "label": "Amministrazione dell'istanza",
     "users": "Utenti",
@@ -10,81 +9,16 @@
     "activity": "Attività",
     "feedback": "Feedback degli agenti"
   },
-  "noContent": "L'amministrazione dell'istanza riguarda gli account e il server. Non dà accesso ai contenuti di nessuno spazio di lavoro: per quello bisogna farne parte.",
-  "forbidden": {
-    "title": "Solo gli amministratori dell'istanza possono aprire questa pagina",
-    "body": "L'amministrazione dell'istanza è per chi gestisce questo server Syna. Se ti serve una modifica, chiedi a loro."
-  },
   "users": {
-    "title": "Utenti",
-    "lead": "Tutti gli account di questo server. Disattiva un account per impedire a qualcuno di accedere, oppure rendi qualcuno amministratore dell'istanza.",
-    "search": "Cerca un utente",
-    "noMatch": "Nessun account corrisponde alla ricerca.",
-    "name": "Nome",
-    "status": "Stato",
-    "joined": "Iscritto il",
-    "actionsColumn": "Azioni",
-    "actions": "Azioni per {{name}}",
-    "you": "Tu",
-    "active": "Attivo",
-    "deactivated": "Disattivato",
-    "admin": "Amministratore dell'istanza",
-    "more": "Mostra altri",
-    "lastAdmin": "È l'unico amministratore attivo dell'istanza: prima rendi amministratore qualcun altro.",
-    "menu": {
-      "deactivate": "Disattiva l'account",
-      "reactivate": "Riattiva l'account",
-      "grant": "Rendi amministratore dell'istanza",
-      "revoke": "Togli il ruolo di amministratore",
-      "resetTwoStep": "Reimposta la verifica in due passaggi"
-    },
-    "deactivate": {
-      "title": "Disattivare l'account di {{name}}?",
-      "body": "{{name}} non potrà più accedere. Le sue sessioni terminano subito, tutti i suoi token di accesso vengono revocati e le sue connessioni personali si fermano. La partecipazione agli spazi di lavoro e ciò che ha scritto restano. Riattivando l'account torna l'accesso, ma i token revocati restano revocati.",
-      "confirm": "Disattiva",
-      "done": "Account di {{name}} disattivato"
-    },
-    "reactivate": {
-      "title": "Riattivare l'account di {{name}}?",
-      "body": "{{name}} potrà accedere di nuovo, con gli stessi spazi di lavoro, ruoli e livelli di accesso. I token revocati alla disattivazione restano revocati.",
-      "confirm": "Riattiva",
-      "done": "Account di {{name}} riattivato"
-    },
-    "grant": {
-      "title": "Rendere {{name}} amministratore dell'istanza?",
-      "body": "{{name}} gestirà account, impostazioni dell'istanza e stato del server, come fai tu. Non ottiene accesso ai contenuti di nessuno spazio di lavoro.",
-      "confirm": "Rendi amministratore",
-      "done": "{{name}} ora è amministratore dell'istanza"
-    },
-    "revoke": {
-      "title": "Togliere a {{name}} il ruolo di amministratore dell'istanza?",
-      "body": "{{name}} non potrà più aprire l'amministrazione dell'istanza. I suoi spazi di lavoro, ruoli e contenuti non cambiano.",
-      "confirm": "Togli il ruolo",
-      "done": "{{name}} non è più amministratore dell'istanza"
-    },
-    "twoStep": "Doppio passaggio attivo",
     "resetTwoStep": {
-      "title": "Reimpostare la verifica in due passaggi di {{name}}?",
-      "body": "{{name}} verrà disconnesso da tutti i dispositivi e dovrà configurare di nuovo la verifica in due passaggi. La sua app di autenticazione e i suoi codici di riserva smettono di funzionare e, finché non la riattiva, può accedere con la sola password.",
       "after": "Usalo solo quando è rimasto chiuso fuori, dopo aver verificato che sia davvero la persona interessata. Gli spazi di lavoro che richiedono la verifica in due passaggi restano chiusi per {{name}} finché non la configura. La reimpostazione viene registrata nel registro delle attività.",
       "password": "La tua password",
       "passwordHelp": "Per confermare che la richiesta viene da te e non da qualcuno che usa il tuo browser aperto.",
       "passwordRequired": "Inserisci la tua password.",
-      "codeHelp": "Il tuo codice, perché anche tu usi la verifica in due passaggi.",
-      "confirm": "Reimposta la verifica",
-      "done": "La verifica in due passaggi di {{name}} è stata reimpostata"
-    },
-    "ownTwoStep": "Per disattivare la tua verifica in due passaggi, usa Sicurezza nel tuo account.",
-    "ownTwoStepLink": "Apri Sicurezza"
+      "codeHelp": "Il tuo codice, perché anche tu usi la verifica in due passaggi."
+    }
   },
   "appearance": {
-    "title": "Aspetto",
-    "lead": "Come appare Syna a tutti su questo server, in ogni schermata e nella pagina di accesso.",
-    "colour": {
-      "title": "Colore",
-      "lead": "Il colore di lavoro di pulsanti, link e selezioni, e la tinta delle superfici intorno, in chiaro e in scuro. Ogni palette mantiene il testo leggibile in entrambi i temi.",
-      "saved": "Palette cambiata in {{name}}"
-    },
     "palettes": {
       "pine": "Pino",
       "indigo": "Indaco",
@@ -93,173 +27,32 @@
       "ochre": "Ocra",
       "brick": "Mattone"
     },
-    "font": {
-      "title": "Carattere",
-      "lead": "Il carattere di titoli e testi per tutti su questo server. Il carattere di sistema non scarica nulla e segue ogni dispositivo.",
-      "saved": "Carattere cambiato in {{name}}",
-      "sampleHeading": "Appunti che si ritrovano",
-      "sampleText": "Pagine, database e conversazioni in un unico posto, facili da leggere a colpo d'occhio."
-    },
     "fonts": {
       "syna": {
-        "name": "Syna",
-        "families": "Bricolage Grotesque e Figtree"
+        "name": "Syna"
       },
       "inter": {
-        "name": "Inter",
-        "families": "Inter per titoli e testi"
+        "name": "Inter"
       },
       "editorial": {
-        "name": "Editoriale",
-        "families": "Fraunces e Figtree"
+        "name": "Editoriale"
       },
       "system": {
-        "name": "Sistema",
-        "families": "Il carattere del dispositivo"
+        "name": "Sistema"
       }
-    },
-    "rows": {
-      "title": "Pagine delle righe",
-      "lead": "Dove la pagina di una riga di database mostra le sue proprietà. Ogni spazio, progetto, database e pagina può scegliere diversamente.",
-      "saved": "Impostazione salvata"
     }
   },
-  "status": {
-    "title": "Stato",
-    "lead": "Se il server è in salute, e cosa fare quando non lo è. Si aggiorna da solo ogni 30 secondi.",
-    "refresh": "Aggiorna",
-    "checkedAt": "Controllato il {{time}}",
-    "refreshFailed": "Impossibile aggiornare lo stato. Questi dati risalgono all'ultimo controllo riuscito.",
-    "allGood": "Va tutto bene",
-    "allGoodBody": "Il worker è attivo, nessuna attività è fallita, il database è aggiornato e c'è spazio sul disco.",
-    "attention_one": "{{count}} cosa richiede attenzione",
-    "attention_other": "{{count}} cose richiedono attenzione",
-    "issue": {
-      "worker": "Nessun worker è attivo, quindi le attività in background (importazioni, indicizzazione, riassunti) sono ferme. Avviane uno con «syna worker».",
-      "failedJobs_one": "{{count}} attività in background non è riuscita. Leggi l'errore qui sotto, risolvi la causa e riprova.",
-      "failedJobs_other": "{{count}} attività in background non sono riuscite. Leggi gli errori qui sotto, risolvi la causa e riprova.",
-      "migrationsBehind": "Il database è indietro rispetto a questa versione di Syna. Esegui le migrazioni, poi riavvia il server.",
-      "migrationsUnknown": "Non è stato possibile controllare lo stato delle migrazioni del database.",
-      "diskLow": "Sul disco resta libero solo il {{percent}}%. Libera spazio o ingrandisci il volume prima che si riempia.",
-      "section": "Il controllo {{name}} non è riuscito. I dettagli sono nel log dell'API."
-    },
-    "state": {
-      "ok": "OK",
-      "problem": "Da controllare",
-      "unknown": "Sconosciuto"
-    },
-    "worker": {
-      "title": "Worker",
-      "running_one": "{{count}} worker attivo, ultimo segnale {{time}}.",
-      "running_other": "{{count}} worker attivi, ultimo segnale {{time}}.",
-      "stopped": "Nessun worker si è fatto sentire di recente. Importazioni, indicizzazione e le altre attività in background aspettano finché non ne parte uno. Avvialo con",
-      "stoppedAfter": "sul server (make worker in sviluppo)."
-    },
-    "failed": {
-      "title": "Attività non riuscite",
-      "none": "Nessuna attività è fallita.",
-      "help": "Queste attività hanno esaurito i tentativi. Risolvi ciò che indica l'errore, poi riprova: l'attività torna in coda.",
-      "task": "Attività",
-      "when": "Fallita",
-      "attempts": "Tentativi",
-      "retry": "Riprova",
-      "retryLabel": "Riprova {{task}}",
-      "retried": "{{task}} è di nuovo in coda",
-      "unknownTime": "Non noto"
-    },
-    "queue": {
-      "title": "Coda",
-      "empty": "Non c'è niente in attesa: il worker è in pari.",
-      "summary_one": "{{count}} attività in attesa.",
-      "summary_other": "{{count}} attività in attesa.",
-      "help": "Un po' di attesa è normale dopo una grande importazione; un numero che continua a crescere vuol dire che il worker non tiene il passo.",
-      "task": "Attività",
-      "waiting": "In attesa",
-      "running": "In corso",
-      "failed": "Fallite"
-    },
-    "migrations": {
-      "title": "Database",
-      "ok": "Il database corrisponde a questa versione di Syna.",
-      "behind": "Il database è indietro rispetto a questa versione di Syna, quindi alcune funzioni potrebbero non andare. Esegui",
-      "behindAfter": "(alembic upgrade head) sul server, poi riavvia l'API e il worker.",
-      "unknown": "Questo server non sa quali migrazioni aspettarsi, quindi lo stato del database non si può confrontare.",
-      "revisions": "Database alla revisione {{current}}, questa versione si aspetta {{expected}}."
-    },
-    "storage": {
-      "title": "Archiviazione",
-      "files_one": "{{count}} file archiviato, {{size}} in tutto.",
-      "files_other": "{{count}} file archiviati, {{size}} in tutto.",
-      "trash": "Di questi, {{size}} sono nel cestino e verranno liberati quando il cestino si svuota.",
-      "byWorkspace": "Per spazio di lavoro",
-      "workspace": "Spazio di lavoro",
-      "personal": "Personale",
-      "filesColumn": "File",
-      "sizeColumn": "Dimensione",
-      "trashColumn": "Nel cestino",
-      "disk": "Spazio su disco usato",
-      "diskText": "{{free}} liberi su {{total}}.",
-      "lowHelp": "Libera spazio o ingrandisci il volume a breve.",
-      "diskUnknown": "Non è stato possibile leggere lo spazio libero sul disco."
-    },
-    "sectionFailed": "Questo controllo non è riuscito. I dettagli sono nel log dell'API."
-  },
-  "usage": {
-    "title": "Consumi",
-    "lead": "Le chiamate ai modelli per spazio di lavoro, con i token usati e una stima del costo. Solo totali: nessun contenuto.",
-    "period": "Periodo",
-    "days_one": "{{count}} giorno",
-    "days_other": "{{count}} giorni",
-    "byWorkspace": "Per spazio di lavoro",
-    "workspace": "Spazio di lavoro",
-    "deleted": "Uno spazio di lavoro eliminato",
-    "instance": "Prove dei modelli del server",
-    "emptyTitle": "Nessuna chiamata ai modelli in questo periodo",
-    "emptyBody": "I consumi compaiono qui quando qualcuno fa domande o partono le automazioni. Se te ne aspettavi, prova un periodo più lungo."
-  },
-  "agentMode": {
-    "title": "Modalità agente in Chiedi a Syna",
-    "help": "Chiedi a Syna può usare gli strumenti di Syna: legge liberamente, e ogni modifica che propone attende la conferma della persona. Disattivata, risponde dai passaggi."
-  },
-  "activity": {
-    "title": "Attività",
-    "lead": "Accessi, account, amministratori e impostazioni del server, dal più recente. Gli eventi degli spazi di lavoro sono nel registro attività di ciascuno spazio."
-  },
   "providers": {
-    "title": "Accesso unico",
     "lead": "Fai accedere le persone con il provider di identità che la tua azienda usa già, come Okta, Microsoft Entra, Google Workspace o Keycloak, tramite OpenID Connect. La pagina di accesso offrirà «Continua con» per ogni provider che aggiungi qui.",
-    "add": "Aggiungi provider",
     "cancel": "Annulla",
-    "name": "Provider",
-    "issuer": "Issuer",
-    "who": "Chi può accedere",
-    "status": "Stato",
-    "actionsColumn": "Azioni",
-    "actions": "Azioni per {{name}}",
-    "enabled": "Attivo",
-    "disabled": "Disattivato",
-    "whoInvited": "Le persone invitate",
-    "test": "Prova l'accesso",
     "testLabel": "Prova l'accesso con {{name}} in una nuova scheda",
-    "edit": "Modifica",
-    "remove": "Rimuovi",
-    "emptyTitle": "Ancora nessun provider",
-    "emptyBody": "Finché non ne aggiungi uno, le persone accedono solo con email e password. Aggiungerlo richiede pochi minuti e non cambia gli account esistenti.",
     "added": "{{name}} aggiunto",
     "saved": "{{name}} salvato",
     "removed": "{{name}} rimosso",
-    "removeTitle": "Rimuovere {{name}}?",
     "removeBody": "Il pulsante «Continua con {{name}}» sparisce dalla pagina di accesso e nessuno può più accedere da lì.",
-    "removeKeep": "Gli account e le loro sessioni restano come sono. Chi ha sempre acceduto solo tramite questo provider e non ha una password avrà bisogno di un altro modo per entrare, per esempio un nuovo provider o una password impostata da un amministratore.",
-    "removeConfirm": "Rimuovi provider",
     "guide": {
-      "title": "Come collegare un provider",
       "create": "Nel tuo provider di identità crea un'applicazione di tipo «web» che usa OpenID Connect con il flusso authorization code.",
       "redirect": "Registra l'indirizzo di reindirizzamento qui sotto tra gli indirizzi di redirect o di callback consentiti.",
-      "copy": "Copia indirizzo issuer, client ID e client secret nel modulo che si apre con «Aggiungi provider».",
-      "who": "Scegli chi può accedere: solo le persone che hai invitato, oppure chiunque abbia un'email con i domini della tua azienda. Il provider deve confermare il loro indirizzo email.",
-      "test": "Usa «Prova l'accesso» sulla riga del provider per provarlo in una nuova scheda prima di avvisare il tuo team.",
-      "redirectLabel": "Indirizzo di reindirizzamento",
       "redirectHelp": "È lo stesso per tutti i provider. Alcuni lo chiamano callback URL o redirect URI."
     },
     "form": {
@@ -302,43 +95,6 @@
     }
   },
   "feedback": {
-    "title": "Feedback degli agenti",
-    "lead": "Ciò che gli agenti collegati tramite MCP segnalano su questo server: uno strumento che mancava, qualcosa che non ha funzionato, istruzioni poco chiare. Lo hanno scritto gli agenti, quindi è mostrato come semplice testo e non viene mai eseguito.",
-    "filters": "Filtri",
-    "kind": "Tipo",
-    "anyKind": "Qualsiasi tipo",
-    "state": "Stato",
-    "kinds": {
-      "missing_tool": "Strumento mancante",
-      "bug": "Errore",
-      "unclear_instructions": "Istruzioni poco chiare",
-      "other": "Altro"
-    },
-    "states": {
-      "open": "Aperte",
-      "done": "Chiuse",
-      "all": "Tutte"
-    },
-    "tool": "Strumento",
-    "attempt": "Cercava di",
-    "client": "Client",
-    "person": "Persona",
-    "token": "Token",
-    "unknownClient": "Client sconosciuto",
-    "removedPerson": "Account rimosso",
-    "removedToken": "Token eliminato",
-    "sent": "Inviata {{when}}",
-    "doneAt": "Chiusa {{when}}",
-    "markDone": "Segna come chiusa",
-    "markDoneLabel": "Segna come chiusa la segnalazione: {{text}}",
-    "reopen": "Riapri",
-    "reopenLabel": "Riapri la segnalazione: {{text}}",
-    "marked": "Segnalazione chiusa",
-    "reopened": "Segnalazione riaperta",
-    "more": "Mostra altre",
-    "emptyOpenTitle": "Niente in attesa",
-    "emptyOpenBody": "Nessuna segnalazione aperta. Gli agenti ne inviano una con give_feedback quando manca uno strumento che serve o non si comporta come descritto.",
-    "emptyTitle": "Nessuna segnalazione corrisponde",
-    "emptyBody": "Cambia i filtri per vederne altre."
+    "tool": "Strumento"
   }
 }

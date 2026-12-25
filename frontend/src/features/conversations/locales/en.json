@@ -524,12 +524,7 @@
     "open": "Open conversation"
   },
   "settings": {
-    "title": "Direct messages in memory",
-    "label": "Keep direct messages as searchable knowledge",
-    "onHelp": "Direct and group conversations are kept in memory, where only the people in each one find them. Turning this off removes what was kept.",
-    "offHelp": "Direct and group conversations stay out of memory: search and Ask Syna never see them. Channels follow their own setting.",
-    "on": "Direct messages are kept in memory",
-    "off": "Direct messages are kept out of memory"
+    "title": "Direct messages in memory"
   },
   "author": {
     "bot": "Bot",
@@ -652,28 +647,7 @@
   },
   "emojiAdmin": {
     "title": "Custom emoji",
-    "lead": "Small pictures your team can use in messages and reactions, typed as :name:.",
-    "addTitle": "Add an emoji",
-    "choose": "Choose an image",
-    "name": "Name",
-    "nameHelp": "Lowercase letters, digits, - and _. People type it between colons.",
-    "limits": "PNG, GIF or WebP, up to {{kb}} KB and {{pixels}} by {{pixels}} pixels.",
-    "add": "Add emoji",
-    "added": ":{{name}}: is ready to use",
-    "setTitle": "The set",
-    "emptyTitle": "No custom emoji yet",
-    "emptyBody": "Add one above and everyone in the workspace can use it in messages and as a reaction.",
     "addedBy": "Added by {{name}}, {{when}}",
-    "remove": "Remove",
-    "removeTitle": "Remove :{{name}}:?",
-    "removeBody": "Messages that use it show its name as text instead, and reactions keep the name without the picture. You would have to upload it again to bring it back.",
-    "removed": ":{{name}}: removed",
-    "whoTitle": "Who can add emoji",
-    "whoHelp": "Guests can use custom emoji but never add them.",
-    "whoEveryone": "Everyone",
-    "whoEveryoneHelp": "Any member can add emoji to the set.",
-    "whoAdmins": "Admins only",
-    "whoAdminsHelp": "Members use the set but only owners and admins change it.",
     "errors": {
       "nameRequired": "Give it a name.",
       "invalidName": "Use lowercase letters, digits, - and _, starting with a letter or digit, up to 48.",
@@ -690,27 +664,7 @@
     }
   },
   "outside": {
-    "title": "Notifications and link previews",
-    "lead": "What of the conversations reaches e-mail, phones and other sites.",
-    "limit": "What e-mails and push notifications may show",
-    "default": "What they show unless someone chooses otherwise",
-    "texts": {
-      "summary": "Who and where",
-      "full": "The text too"
-    },
-    "limitHelp": {
-      "summary": "No text of a message or a comment leaves the workspace that way, whatever people choose.",
-      "full": "People may choose to receive the text of what they are notified about."
-    },
-    "defaultHelp": {
-      "summary": "Who wants the text turns it on in their own notification settings.",
-      "full": "Who prefers less turns it off in their own notification settings."
-    },
-    "previews": "Show previews of links",
-    "previewsHelp": "The server fetches the title and description of public pages linked in messages.",
-    "integrationPreviews": "Also for links posted by bots and webhooks",
-    "integrationPreviewsHelp": "Off, an integration cannot make the server fetch the addresses it chooses.",
-    "saved": "Settings saved"
+    "title": "Notifications and link previews"
   },
   "assistant": {
     "answering": "Syna is answering…",
@@ -877,25 +831,13 @@
   },
   "groups": {
     "title": "Groups",
-    "lead": "Mention several people at once, such as @design. Only those who can already read the conversation are notified.",
-    "new": "New group",
-    "edit": "Edit group",
-    "name": "Name",
     "nameHelp": "One word, like design.",
     "choose": "Choose people",
     "people_one": "{{count}} person",
     "people_other": "{{count}} people",
     "people_zero": "Nobody",
     "nobody": "Nobody",
-    "save": "Save",
-    "delete": "Delete",
     "editNamed": "Edit @{{name}}",
-    "deleteNamed": "Delete @{{name}}",
-    "deleteTitle": "Delete @{{name}}?",
-    "deleteBody": "Nobody loses access to anything. Messages already written keep the mention, without its name.",
-    "emptyTitle": "No groups yet",
-    "emptyBody": "Create the first one and mention it in messages with the at sign.",
-    "emptyMember": "Owners and admins create them.",
     "gone": "group"
   },
   "sections": {

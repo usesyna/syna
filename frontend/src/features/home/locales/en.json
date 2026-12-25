@@ -115,8 +115,6 @@
     "undo": "Undo",
     "restore": "Show again",
     "noneHidden": "No first steps are hidden.",
-    "restoreTitle": "First steps",
-    "restoreLead": "Bring back the guide you hid in a workspace.",
     "noAccess": "You have nothing to open here yet. Ask whoever invited you to share a project with you.",
     "search": "Search this workspace",
     "ask": {

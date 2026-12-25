@@ -1,24 +1,9 @@
 {
-  "title": "Persone",
-  "lead": "Tutte le persone che possono aprire {{workspace}}, con il loro ruolo e il loro livello di accesso.",
-  "invite": "Invita persone",
-  "personal": {
-    "title": "Solo tu",
-    "body": "Uno spazio personale è solo per te. Per lavorare con altre persone, crea uno spazio di lavoro aziendale e invitale lì."
-  },
   "members": "Membri",
   "name": "Nome",
   "role": "Ruolo",
-  "clearance": "Livello di accesso",
-  "everything": "Tutto",
   "you": "tu",
-  "suspended": "Sospeso",
-  "pending": "In attesa di entrare",
-  "pendingHelp": "Inviti non ancora accettati.",
   "email": "Email",
-  "expires": "Scade",
-  "withdrawLabel": "Ritira l'invito per {{email}}",
-  "withdrawn": "Invito per {{email}} ritirato",
   "dialog": {
     "title": "Invita persone in {{workspace}}",
     "lead": "Riceverà un link per entrare. Se non ha ancora un account, ne creerà uno con nome e password.",
@@ -53,79 +38,7 @@
     "private": "privato",
     "advanced": "Avanzate"
   },
-  "leadAdmin": "Tutte le persone che possono aprire {{workspace}}. Cambia cosa può fare e vedere ciascuno, invita nuove persone e segui gli inviti non ancora accettati.",
-  "deactivated": "Account disattivato",
-  "noPending": "Nessun invito in attesa.",
-  "joinsAs": "Entra come",
-  "invitedBy": "Invitato da",
-  "withProjects_one": "+ {{count}} progetto",
-  "withProjects_other": "+ {{count}} progetti",
-  "withdrawTitle": "Ritirare l'invito per {{email}}?",
-  "withdrawBody": "Il link smette subito di funzionare. Potrai invitare di nuovo questa persona più avanti.",
-  "withdrawConfirm": "Ritira l'invito",
-  "roleHelp": {
-    "owner": "Tutto ciò che fa un amministratore, vede i contenuti di ogni livello e può rendere proprietari altre persone. Uno spazio di lavoro ne ha sempre almeno uno.",
-    "admin": "Gestisce persone, progetti, livelli, fonti e impostazioni, e vede i contenuti fino al suo livello di accesso.",
-    "editor": "Scrive pagine e aggiunge le proprie fonti, e vede i contenuti fino al suo livello di accesso.",
-    "viewer": "Legge, cerca e fa domande, fino al suo livello di accesso.",
-    "guest": "Una persona esterna che partecipa solo alle conversazioni a cui è stata aggiunta. Non raggiunge altro."
-  },
-  "explain": {
-    "summary": "Cosa significano ruoli e livelli di accesso",
-    "clearance": "Il livello di riservatezza più alto che una persona può vedere. Ciò che sta sopra le resta nascosto ovunque: nelle pagine, nella ricerca, nelle risposte e tramite i token di accesso. Non puoi dare a nessuno un livello di accesso superiore al tuo."
-  },
-  "actions": {
-    "column": "Azioni",
-    "label": "Azioni per {{name}}",
-    "edit": "Cambia ruolo o livello di accesso",
-    "editSelf": "Cambia il tuo ruolo o livello di accesso",
-    "suspend": "Sospendi",
-    "reactivate": "Riattiva",
-    "remove": "Rimuovi dallo spazio di lavoro",
-    "leave": "Lascia lo spazio di lavoro",
-    "lastOwner": "È l'unico proprietario attivo: prima rendi proprietario qualcun altro.",
-    "lastOwnerSelf": "Sei l'unico proprietario attivo: prima rendi proprietario qualcun altro."
-  },
-  "edit": {
-    "title": "Ruolo e livello di accesso di {{name}}",
-    "titleSelf": "Il tuo ruolo e livello di accesso",
-    "lead": "Il ruolo decide cosa può fare; il livello di accesso decide quanto può vedere. Le modifiche valgono subito.",
-    "role": "Ruolo",
-    "clearance": "Livello di accesso",
-    "clearanceHelp": "Il livello di riservatezza più alto che può vedere. Non puoi superare il tuo.",
-    "aboveYours": "{{level}} (sopra il tuo livello di accesso)",
-    "ownerSeesAll": "I proprietari vedono i contenuti di ogni livello, quindi non c'è un livello di accesso da scegliere.",
-    "save": "Salva",
-    "saved": "Accesso di {{name}} aggiornato"
-  },
-  "suspend": {
-    "title": "Sospendere {{name}}?",
-    "body": "{{name}} perde subito l'accesso a questo spazio di lavoro: non può aprirne i progetti e i suoi token di accesso per questo spazio vengono revocati definitivamente. Ruolo, livello di accesso e contenuti restano come sono, quindi potrai riattivarlo più avanti.",
-    "confirm": "Sospendi",
-    "done": "{{name}} sospeso"
-  },
-  "reactivate": {
-    "title": "Riattivare {{name}}?",
-    "body": "{{name}} riottiene l'accesso con lo stesso ruolo e livello di accesso. I token revocati durante la sospensione restano revocati.",
-    "confirm": "Riattiva",
-    "done": "{{name}} riattivato"
-  },
-  "remove": {
-    "title": "Rimuovere {{name}} dallo spazio di lavoro?",
-    "body": "{{name}} perde subito l'accesso, esce da tutti i progetti di questo spazio di lavoro e i suoi token di accesso per questo spazio vengono revocati. Ciò che ha scritto resta. Per rientrare gli servirà un nuovo invito. Le pagine private restano chiuse e finiscono nel cestino dopo 30 giorni.",
-    "confirm": "Rimuovi",
-    "done": "{{name}} rimosso dallo spazio di lavoro"
-  },
-  "leave": {
-    "title": "Lasciare {{workspace}}?",
-    "body": "Perdi subito l'accesso a {{workspace}}, compresi i suoi progetti, e i tuoi token di accesso per questo spazio vengono revocati. Ciò che hai scritto resta. Per rientrare ti servirà un nuovo invito. Le pagine private restano chiuse e finiscono nel cestino dopo 30 giorni.",
-    "confirm": "Lascia lo spazio di lavoro",
-    "done": "Hai lasciato {{workspace}}"
-  },
-  "withdraw": "Ritira",
   "regenerate": {
-    "button": "Nuovo link",
-    "label": "Crea un nuovo link per {{email}}",
     "title": "Creare un nuovo link per {{email}}?",
     "body": "Il link che avevi inviato smette subito di funzionare e l'invito ottiene una nuova scadenza. Fallo quando il link è andato perso o è finito nel posto sbagliato.",
     "confirm": "Crea nuovo link",
@@ -143,25 +56,6 @@
     "admin": "In più gestisce persone, progetti e impostazioni, e apre ogni progetto."
   },
   "summary": {
-    "title": "Cosa avrà",
-    "others_one": "un altro",
-    "others_other": "altri {{count}}",
-    "noProjects": "Per ora non aprirà nessun progetto.",
-    "can": {
-      "viewer_one": "Può leggere {{count}} progetto: {{projects}}.",
-      "viewer_other": "Può leggere {{count}} progetti: {{projects}}.",
-      "editor_one": "Può leggere e scrivere in {{count}} progetto: {{projects}}.",
-      "editor_other": "Può leggere e scrivere in {{count}} progetti: {{projects}}.",
-      "admin_one": "Può gestire lo spazio e il suo progetto: {{projects}}.",
-      "admin_other": "Può gestire lo spazio e tutti i suoi {{count}} progetti: {{projects}}.",
-      "owner_one": "È proprietario dello spazio e apre il suo progetto: {{projects}}.",
-      "owner_other": "È proprietario dello spazio e apre tutti i suoi {{count}} progetti: {{projects}}."
-    },
-    "notProjects": "Non vedrà: {{projects}}.",
-    "notLevels_one": "I contenuti di livello {{levels}} restano nascosti.",
-    "notLevels_other": "I contenuti di livello {{levels}} restano nascosti.",
-    "manages_one": "Può gestire {{count}} progetto: {{projects}}.",
-    "manages_other": "Può gestire {{count}} progetti: {{projects}}.",
     "archived": "{{name}} (archiviato)"
   }
 }

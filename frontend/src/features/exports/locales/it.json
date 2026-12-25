@@ -51,9 +51,5 @@
     "facts_other": "{{formatted}} fatti",
     "attachments_one": "{{formatted}} allegato",
     "attachments_other": "{{formatted}} allegati"
-  },
-  "section": {
-    "title": "Esportazione",
-    "lead": "Prendi una copia di ciò che puoi leggere qui, in formati che altri strumenti capiscono."
   }
 }

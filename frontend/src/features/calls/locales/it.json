@@ -45,38 +45,10 @@
     "googleNotAllowed": "Google non consente al tuo account di creare riunioni, oppure Google Meet non è abilitato per questo server. Chiedi a chi gestisce la tua organizzazione Google o Syna."
   },
   "settings": {
-    "title": "Chiamate",
-    "lead": "Avvia una chiamata da qualsiasi conversazione con il servizio video che l'azienda usa già. Syna pubblica il link; la chiamata si svolge in quel servizio.",
-    "mode": "Come si avviano le chiamate",
-    "modes": {
-      "off": "Disattivate",
-      "rooms": "Stanze su un server",
-      "personal": "Link personali di ciascuno",
-      "both": "Entrambi",
-      "google_meet": "Google Meet"
-    },
-    "modeHelp": {
-      "off": "Nessuno vede «Avvia chiamata».",
-      "rooms": "Ogni chiamata ha una stanza nuova, con un nome casuale, sul server che scegli, per esempio Jitsi.",
-      "personal": "Ciascuno salva il proprio link una volta (Zoom, Google Meet, Teams…) e Syna lo pubblica.",
-      "both": "Una stanza nuova sul server che scegli, a meno che la persona non abbia salvato il proprio link.",
-      "google_meet": "Ogni chiamata crea una nuova riunione Google Meet con l'account Google di chi la avvia. Chi non ne ha collegato uno usa il proprio link."
-    },
-    "template": "Modello del link",
-    "templateHelp": "Un indirizzo https con {room} dove va il nome della stanza.",
     "templatePlaceholder": "https://meet.example.com/{room}",
-    "jitsi": "Usa il server pubblico di Jitsi",
     "goesTo": "Il nome della stanza, l'audio e il video di tutti passano da {{host}}. Syna non invia nient'altro: le stanze sono casuali e non prendono mai il nome di una conversazione.",
-    "hosts": "Servizi consentiti",
-    "hostsHelp": "Host separati da virgole. Se lo lasci vuoto, va bene qualsiasi link https. zoom.us comprende anche us02web.zoom.us.",
     "hostsPlaceholder": "zoom.us, meet.google.com",
-    "register": "Registra le chiamate in",
-    "registerHelp": "Ogni chiamata avviata in un canale aggiunge una riga a questo database, con la data. Una chiamata avviata nella chat di un cliente o di un lavoro viene collegata a quella riga. Le conversazioni dirette e i canali privati non vengono mai registrati.",
-    "registerNone": "Da nessuna parte",
     "registerUnknown": "Un database che non puoi aprire",
-    "save": "Salva",
-    "saved": "Impostazioni delle chiamate salvate",
-    "templateRequired": "Aggiungi un modello del link, oppure usa il server pubblico di Jitsi.",
     "templateErrors": {
       "too_long": "Il modello è troppo lungo.",
       "unsafe": "Togli spazi e virgolette dal modello.",
@@ -86,10 +58,6 @@
       "placeholder": "Tra parentesi graffe può andare solo {room}."
     },
     "hostInvalid": "«{{host}}» non è un host. Scrivi nomi come zoom.us.",
-    "honestTitle": "Cosa esce da Syna",
-    "honest": "Syna non trasporta la chiamata: audio e video passano dal servizio che scegli, con le sue regole. Chi ha il link di una chiamata può provare a entrare secondo quelle regole, quindi un link è riservato solo quanto lo rende il servizio, e i livelli di riservatezza non valgono dentro la chiamata.",
-    "honestKept": "Dentro Syna il link resta nella sua conversazione: memoria, ricerca, e-mail e notifiche push dicono solo che qualcuno ha avviato una chiamata. I bot aggiunti a una conversazione la leggono come chiunque altro, quindi ricevono anche il link.",
-    "confidential": "Per il lavoro riservato usa un server Jitsi dell'azienda oppure link con sala d'attesa.",
     "googleMeet": "Ognuno collega il proprio account Google una volta sola, nel profilo. Syna chiede a Google solo una nuova riunione, non invia nulla della conversazione, e la riunione segue le regole dell'organizzazione Google di chi chiama.",
     "googleUnavailable": "L'accesso con Google non è più configurato su questo server: nessuno può avviare chiamate qui finché non lo sarà di nuovo o finché non scegli un altro modo."
   },

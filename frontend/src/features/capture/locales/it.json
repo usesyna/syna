@@ -79,20 +79,10 @@
     "title": "Archiviata in {{project}}",
     "open": "Apri"
   },
-  "settings": {
-    "crumb": "Account",
-    "title": "Cattura"
-  },
   "bookmarklet": {
-    "title": "Bookmarklet",
-    "lead": "Cattura qualsiasi pagina web in due clic.",
-    "how": "Trascina il pulsante qui sotto sulla barra dei preferiti. Su qualsiasi pagina, cliccalo per mandare la pagina, o il testo che hai selezionato, alle tue catture.",
     "name": "Cattura in Syna"
   },
   "address": {
-    "title": "E-mail",
-    "lead": "Inoltra una mail al tuo indirizzo di cattura.",
-    "how": "Invia o inoltra una mail dall'indirizzo del tuo account a questo indirizzo e arriva qui, con i suoi allegati. La posta da qualsiasi altro mittente viene ignorata. Tienilo per te: funziona come una password.",
     "label": "Il tuo indirizzo di cattura",
     "create": "Ottieni il mio indirizzo di cattura",
     "off": "La cattura via e-mail non è configurata su questa istanza. Chiedi a un amministratore dell'istanza di impostare un dominio di posta.",
@@ -100,36 +90,8 @@
     "neverUsed": "Nessuna mail ricevuta finora",
     "replace": "Sostituisci indirizzo",
     "replaceTitle": "Sostituire l'indirizzo di cattura?",
-    "replaceBody": "L'indirizzo attuale smette subito di funzionare. Le mail già inviate non cambiano.",
     "replaceConfirm": "Sostituisci indirizzo",
     "replaced": "Nuovo indirizzo di cattura pronto"
-  },
-  "tokens": {
-    "title": "Token di cattura",
-    "lead": "Per una scorciatoia del telefono o uno script che aggiunge alle tue catture.",
-    "emptyTitle": "Nessun token di cattura",
-    "emptyBody": "Un token di cattura può solo aggiungere alla tua casella. Non può leggere le tue pagine né la tua memoria, quindi è sicuro metterlo in una scorciatoia.",
-    "create": "Nuovo token di cattura",
-    "createTitle": "Nuovo token di cattura",
-    "name": "Nome",
-    "nameHelp": "Dove lo userai, così sai quale revocare.",
-    "namePlaceholder": "Scorciatoia iPhone",
-    "createSubmit": "Crea token",
-    "cancel": "Annulla",
-    "createdTitle": "Il tuo token di cattura",
-    "createdLead": "Copialo adesso. Per la tua sicurezza viene mostrato una sola volta.",
-    "tokenLabel": "Token di cattura",
-    "usage": "Invialo come Bearer token nell'intestazione Authorization di una POST a /api/v1/capture, con un corpo JSON come {\"url\": \"https://…\"}.",
-    "done": "Fatto",
-    "created": "Creato il {{date}}",
-    "lastUsed": "ultimo uso {{date}}",
-    "neverUsed": "mai usato",
-    "revoke": "Revoca",
-    "revokeLabel": "Revoca {{name}}",
-    "revokeTitle": "Revocare «{{name}}»?",
-    "revokeBody": "Ciò che usa ancora questo token non potrà più aggiungere catture. Non si può annullare.",
-    "revokeConfirm": "Revoca token",
-    "revoked": "«{{name}}» revocato"
   },
   "popup": {
     "app": "Syna",

@@ -524,12 +524,7 @@
     "open": "Apri la conversazione"
   },
   "settings": {
-    "title": "Messaggi diretti nella memoria",
-    "label": "Conserva i messaggi diretti come conoscenza ricercabile",
-    "onHelp": "Le conversazioni dirette e di gruppo restano nella memoria, dove le ritrova solo chi ne fa parte. Disattivando, quanto conservato viene rimosso.",
-    "offHelp": "Le conversazioni dirette e di gruppo restano fuori dalla memoria: la ricerca e Chiedi a Syna non le vedono mai. I canali seguono la loro impostazione.",
-    "on": "I messaggi diretti vengono conservati nella memoria",
-    "off": "I messaggi diretti restano fuori dalla memoria"
+    "title": "Messaggi diretti nella memoria"
   },
   "author": {
     "bot": "Bot",
@@ -652,28 +647,7 @@
   },
   "emojiAdmin": {
     "title": "Emoji personalizzate",
-    "lead": "Piccole immagini che il tuo team può usare nei messaggi e nelle reazioni, scritte come :nome:.",
-    "addTitle": "Aggiungi un'emoji",
-    "choose": "Scegli un'immagine",
-    "name": "Nome",
-    "nameHelp": "Lettere minuscole, cifre, - e _. Si scrive tra due punti.",
-    "limits": "PNG, GIF o WebP, fino a {{kb}} KB e {{pixels}} per {{pixels}} pixel.",
-    "add": "Aggiungi emoji",
-    "added": ":{{name}}: è pronta",
-    "setTitle": "Il set",
-    "emptyTitle": "Nessuna emoji personalizzata",
-    "emptyBody": "Aggiungine una qui sopra e tutto lo spazio di lavoro potrà usarla nei messaggi e come reazione.",
     "addedBy": "Aggiunta da {{name}}, {{when}}",
-    "remove": "Rimuovi",
-    "removeTitle": "Rimuovere :{{name}}:?",
-    "removeBody": "I messaggi che la usano mostreranno il nome come testo e le reazioni terranno il nome senza immagine. Per riaverla dovrai caricarla di nuovo.",
-    "removed": ":{{name}}: rimossa",
-    "whoTitle": "Chi può aggiungere emoji",
-    "whoHelp": "Gli ospiti usano le emoji personalizzate ma non ne aggiungono.",
-    "whoEveryone": "Tutti",
-    "whoEveryoneHelp": "Ogni membro può aggiungere emoji al set.",
-    "whoAdmins": "Solo amministratori",
-    "whoAdminsHelp": "I membri usano il set ma solo proprietari e amministratori lo modificano.",
     "errors": {
       "nameRequired": "Dai un nome all'emoji.",
       "invalidName": "Usa lettere minuscole, cifre, - e _, iniziando con una lettera o una cifra, fino a 48.",
@@ -690,27 +664,7 @@
     }
   },
   "outside": {
-    "title": "Notifiche e anteprime dei link",
-    "lead": "Cosa delle conversazioni arriva alle e-mail, ai telefoni e ad altri siti.",
-    "limit": "Cosa possono mostrare le e-mail e le notifiche push",
-    "default": "Cosa mostrano se nessuno sceglie diversamente",
-    "texts": {
-      "summary": "Chi e dove",
-      "full": "Anche il testo"
-    },
-    "limitHelp": {
-      "summary": "Nessun testo di messaggi o commenti esce dallo spazio di lavoro in questo modo, qualunque cosa scelgano le persone.",
-      "full": "Ognuno può scegliere di ricevere il testo di ciò di cui viene avvisato."
-    },
-    "defaultHelp": {
-      "summary": "Chi vuole il testo lo attiva nelle proprie impostazioni delle notifiche.",
-      "full": "Chi preferisce meno lo disattiva nelle proprie impostazioni delle notifiche."
-    },
-    "previews": "Mostra le anteprime dei link",
-    "previewsHelp": "Il server legge titolo e descrizione delle pagine pubbliche citate nei messaggi.",
-    "integrationPreviews": "Anche per i link pubblicati da bot e webhook",
-    "integrationPreviewsHelp": "Se disattivato, un'integrazione non può far leggere al server gli indirizzi che sceglie.",
-    "saved": "Impostazioni salvate"
+    "title": "Notifiche e anteprime dei link"
   },
   "assistant": {
     "answering": "Syna sta rispondendo…",
@@ -877,25 +831,13 @@
   },
   "groups": {
     "title": "Gruppi",
-    "lead": "Menziona più persone insieme, per esempio @design. Riceve la notifica solo chi può già leggere la conversazione.",
-    "new": "Nuovo gruppo",
-    "edit": "Modifica gruppo",
-    "name": "Nome",
     "nameHelp": "Una parola sola, come design.",
     "choose": "Scegli le persone",
     "people_one": "{{count}} persona",
     "people_other": "{{count}} persone",
     "people_zero": "Nessuna persona",
     "nobody": "Nessuna persona",
-    "save": "Salva",
-    "delete": "Elimina",
     "editNamed": "Modifica @{{name}}",
-    "deleteNamed": "Elimina @{{name}}",
-    "deleteTitle": "Eliminare @{{name}}?",
-    "deleteBody": "Nessuno perde accesso a nulla. Nei messaggi già scritti la menzione resta, senza il nome.",
-    "emptyTitle": "Ancora nessun gruppo",
-    "emptyBody": "Crea il primo e menzionalo nei messaggi con la chiocciola.",
-    "emptyMember": "Li creano i proprietari e gli amministratori.",
     "gone": "gruppo"
   },
   "sections": {
