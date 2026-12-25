@@ -36,8 +36,8 @@ export function PublishLine() {
   const change = (public_links: PublicLinksMode) => update.mutateAsync({ public_links })
   function apply(next: PublicLinksMode) {
     void save(() => change(next), {
-      // Links that stopped do not start again with the setting.
-      undo: mode && next !== 'off' ? () => change(mode) : undefined,
+      // Turning it off again stops every link: that is always asked.
+      undo: mode && mode !== 'off' && next !== 'off' ? () => change(mode) : undefined,
     })
   }
   // Alone in a workspace, whoever manages it and whoever edits are the same person.
