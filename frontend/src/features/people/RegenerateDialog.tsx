@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/Dialog'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { formatDate } from '@/lib/format'
+import { useToast } from '@/lib/toast'
 import { peopleKeys } from './api'
 import type { Invite } from './api'
 
@@ -38,7 +39,9 @@ export function RegenerateDialog({ invite, onClose }: RegenerateDialogProps) {
 function RegenerateForm({ invite, onClose }: { invite: Invite; onClose: () => void }) {
   const { t, i18n } = useTranslation('people')
   const workspace = useCurrentWorkspace()
+  const { t: tSettings } = useTranslation('settings')
   const queryClient = useQueryClient()
+  const notify = useToast()
   const regenerate = useMutation({
     mutationFn: () =>
       unwrap(
@@ -46,7 +49,20 @@ function RegenerateForm({ invite, onClose }: { invite: Invite; onClose: () => vo
           params: { path: { workspace_id: workspace.id, invite_id: invite.id } },
         }),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: peopleKeys.invites(workspace.id) }),
+    onSuccess: async (created) => {
+      void queryClient.invalidateQueries({ queryKey: peopleKeys.invites(workspace.id) })
+      try {
+        await navigator.clipboard.writeText(created.link)
+      } catch {
+        // The link is shown only now: it stays on screen to be copied by hand.
+        return
+      }
+      const time = Date.parse(created.expires_at) - Date.now()
+      notify({
+        title: tSettings('wsPeople.invites.linkCopied', { days: Math.round(time / 86_400_000) }),
+      })
+      onClose()
+    },
   })
 
   if (regenerate.isSuccess) {

@@ -1,0 +1,208 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Mail } from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { api, unwrap } from '@/api/client'
+import { useLevels } from '@/api/hooks'
+import { Button } from '@/components/ui/Button'
+import { peopleKeys, useInvites } from '@/features/people/api'
+import type { Invite } from '@/features/people/api'
+import { isOpen, seenBy } from '@/features/people/reach'
+import type { ReachProject } from '@/features/people/reach'
+import { RegenerateDialog } from '@/features/people/RegenerateDialog'
+import { useReachProjects, useReachWords } from '@/features/people/words'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
+import { useToast } from '@/lib/toast'
+import { usePageState } from '../../lines/context'
+import { Line, LineList, Thing } from '../../lines/Line'
+import { Ask, LineFailed, touch } from '../pieces'
+
+/** Whole days from today to the day it expires, as a calendar counts them. */
+function daysLeft(iso: string): number {
+  const day = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  const time = day(new Date(iso)).getTime() - day(new Date()).getTime()
+  return Math.max(0, Math.round(time / 86_400_000))
+}
+
+/** The people invited who have not joined yet. Drawn only for who manages the workspace. */
+export function Invites() {
+  const { t } = useTranslation('settings')
+  const workspace = useCurrentWorkspace()
+  const invites = useInvites(workspace.id)
+  const projects = useReachProjects(workspace.id)
+  const [renewing, setRenewing] = useState<Invite | null>(null)
+  const [withdrawing, setWithdrawing] = useState<Invite | null>(null)
+  if (invites.isError) return <LineFailed id="ws.invites" query={invites} />
+  const count = invites.data?.length
+  const soon = invites.data?.some((invite) => daysLeft(invite.expires_at) === 1)
+  return (
+    <>
+      <LineList
+        id="ws.invites"
+        value={
+          count === undefined
+            ? undefined
+            : count
+              ? [t('wsPeople.invites.count', { count }), soon ? t('wsPeople.invites.soon') : null]
+                  .filter(Boolean)
+                  .join(', ')
+              : t('wsPeople.invites.none')
+        }
+      >
+        {invites.data?.length ? (
+          invites.data.map((invite) => (
+            <InviteThing
+              key={invite.id}
+              invite={invite}
+              projects={projects.data}
+              onRenew={() => setRenewing(invite)}
+              onWithdraw={() => setWithdrawing(invite)}
+            />
+          ))
+        ) : (
+          <Line id="ws.invites" value={invites.data && t('wsPeople.invites.none')} fixed />
+        )}
+      </LineList>
+      <RegenerateDialog invite={renewing} onClose={() => setRenewing(null)} />
+      <Withdraw invite={withdrawing} onClose={() => setWithdrawing(null)} />
+    </>
+  )
+}
+
+function InviteThing({
+  invite,
+  projects,
+  onRenew,
+  onWithdraw,
+}: {
+  invite: Invite
+  projects: ReachProject[] | undefined
+  onRenew: () => void
+  onWithdraw: () => void
+}) {
+  const { t, i18n } = useTranslation('settings')
+  const { naming, reach, limit } = useReachWords()
+  const levels = useLevels(useCurrentWorkspace().id).data ?? []
+  const left = daysLeft(invite.expires_at)
+  const expires =
+    left === 0
+      ? t('wsPeople.invites.today')
+      : left === 1
+        ? t('wsPeople.invites.tomorrow')
+        : t('wsPeople.invites.days', { count: left })
+  const value = {
+    all: invite.all_projects,
+    plus: invite.projects,
+    only: invite.projects,
+  }
+  const guest = invite.role === 'guest'
+  const runs = invite.role === 'owner' || invite.role === 'admin'
+  const seen = seenBy(value, projects ?? [])
+  const extra = seen.filter((project) => !isOpen(project))
+  const opens = guest
+    ? t('wsPeople.guests.help')
+    : runs
+      ? t('wsPeople.invites.opensEvery')
+      : !seen.length
+        ? t('wsPeople.invites.opensNone')
+        : !value.all
+          ? t('wsPeople.invites.opensOnly', { projects: naming(seen, 5) })
+          : extra.length
+            ? t('wsPeople.invites.opensPlus', {
+                projects: naming(seen.filter(isOpen)),
+                private: naming(extra),
+              })
+            : t('wsPeople.invites.opens', { projects: naming(seen) })
+  const date = new Intl.DateTimeFormat(i18n.language, { day: 'numeric', month: 'long' }).format(
+    new Date(invite.created_at),
+  )
+  return (
+    <Thing
+      id={`invite:${invite.id}`}
+      icon={<Mail aria-hidden className="size-4 text-fg-subtle" />}
+      name={invite.email}
+      value={
+        projects ? (
+          <span className="font-regular text-fg">
+            {invite.role === 'guest'
+              ? t('wsPeople.invites.guest', { count: invite.conversation_ids?.length ?? 0 })
+              : `${t(`wsPeople.invites.can.${invite.role}`)}, ${reach(invite.role, value, projects)}`}
+            <span className={left < 2 ? 'text-warning-text' : 'text-fg-muted'}>, {expires}</span>
+          </span>
+        ) : undefined
+      }
+    >
+      <div className="grid gap-3">
+        <div className="grid gap-1">
+          <p>{opens}</p>
+          {guest || !levels.length ? null : (
+            <p className="text-sm text-fg-muted">
+              {t(runs ? 'wsPeople.limit.inside' : 'wsPeople.limit.insideThose', {
+                sentence: limit(invite.clearance_rank, levels, 'will'),
+              })}
+            </p>
+          )}
+          <p className="text-sm text-fg-muted">
+            {invite.invited_by_name
+              ? t('wsPeople.invites.sentBy', { name: invite.invited_by_name, date })
+              : t('wsPeople.invites.sentOn', { date })}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" className={touch} onClick={onRenew}>
+            {t('wsPeople.invites.newLink')}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className={cn('text-danger-text', touch)}
+            onClick={onWithdraw}
+          >
+            {t('wsPeople.invites.withdraw')}
+          </Button>
+        </div>
+      </div>
+    </Thing>
+  )
+}
+
+function Withdraw({ invite, onClose }: { invite: Invite | null; onClose: () => void }) {
+  const { t } = useTranslation('settings')
+  const workspace = useCurrentWorkspace()
+  const queryClient = useQueryClient()
+  const notify = useToast()
+  const { setOpen } = usePageState()
+  const withdraw = useMutation({
+    mutationFn: (id: string) =>
+      unwrap(
+        api.DELETE('/api/v1/workspaces/{workspace_id}/invites/{invite_id}', {
+          params: { path: { workspace_id: workspace.id, invite_id: id } },
+        }),
+      ),
+    onSuccess: async () => {
+      setOpen(null)
+      onClose()
+      notify({ title: t('wsPeople.invites.withdrawn') })
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.invites(workspace.id) })
+    },
+  })
+  return (
+    <Ask
+      open={invite !== null}
+      onOpenChange={(open) => {
+        if (open) return
+        withdraw.reset()
+        onClose()
+      }}
+      title={t('wsPeople.invites.question')}
+      confirmLabel={t('wsPeople.invites.confirm')}
+      destructive
+      pending={withdraw.isPending}
+      error={withdraw.isError ? withdraw.error : undefined}
+      onConfirm={() => invite && withdraw.mutate(invite.id)}
+    >
+      <p>{t('wsPeople.invites.questionBody', { email: invite?.email ?? '' })}</p>
+    </Ask>
+  )
+}

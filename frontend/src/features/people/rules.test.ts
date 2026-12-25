@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Member } from './api'
-import { canManage, grantableRoles, isLastOwner, memberLabel, parseEmails } from './rules'
+import {
+  canManage,
+  grantableRoles,
+  isLastOwner,
+  memberLabel,
+  nameInAddress,
+  parseEmails,
+} from './rules'
 
 function member(id: string, role: Member['role'], extra: Partial<Member> = {}): Member {
   return {
@@ -31,6 +38,21 @@ describe('parseEmails', () => {
       valid: ['a@x.com'],
       invalid: ['oops@', '@nope'],
     })
+  })
+})
+
+describe('names around addresses', () => {
+  it('drops the name of "Name <email>", never another address or a word alone', () => {
+    expect(parseEmails('"Villa, Marta" <m@x.com>, a@x.com Bob B <b@x.com>')).toEqual({
+      valid: ['m@x.com', 'a@x.com', 'b@x.com'],
+      invalid: [],
+    })
+    expect(parseEmails('a@x.com, marta').invalid).toEqual(['marta'])
+  })
+
+  it('reads a name only where the address has one', () => {
+    expect(nameInAddress('marta.villa@x.com')).toBe('Marta')
+    expect(nameInAddress('info@x.com')).toBeNull()
   })
 })
 

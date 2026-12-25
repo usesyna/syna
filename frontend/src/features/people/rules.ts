@@ -7,20 +7,23 @@ export const UNLIMITED_CLEARANCE = 2147483647
 export const MAX_BULK_INVITES = 100
 
 /**
- * The emails in pasted text: separated by commas, semicolons, spaces or new
- * lines, also as "Name <email>". Duplicates are dropped, case aside.
+ * The emails in pasted text: separated by commas, semicolons, spaces or new lines, also as
+ * "Name <email>". Duplicates are dropped, case aside. Any other word is named as invalid:
+ * a name typed alone would otherwise leave somebody out in silence.
  */
 export function parseEmails(text: string): { valid: string[]; invalid: string[] } {
   const valid: string[] = []
   const invalid: string[] = []
   const seen = new Set<string>()
   const tokens = text
-    .replace(/[<>"]/g, ' ')
+    // The name before <email> goes away, not another address written before it.
+    .replace(/("[^"]*"\s*|[^<>",;\n]*)<([^<>]*)>/g, (_, name: string, email: string) => {
+      const before = name.startsWith('"') ? [] : name.split(/\s+/).filter((w) => w.includes('@'))
+      return ` ${[...before, email.trim()].join(' ')} `
+    })
     .split(/[\s,;]+/)
     .filter(Boolean)
   for (const token of tokens) {
-    // Words around an address, such as a name before <email>, are not addresses.
-    if (!token.includes('@')) continue
     const email = token.toLowerCase()
     if (seen.has(email)) continue
     seen.add(email)
@@ -28,6 +31,13 @@ export function parseEmails(text: string): { valid: string[]; invalid: string[] 
     else invalid.push(token)
   }
   return { valid, invalid }
+}
+
+/** The first name an address holds, such as `marta.villa@`, or null: never a guess. */
+export function nameInAddress(email: string): string | null {
+  const [first, last] = (email.split('@')[0] ?? '').split(/[._-]/)
+  if (!first || !last || !/^\p{L}{2,}$/u.test(first) || !/^\p{L}{2,}$/u.test(last)) return null
+  return first.charAt(0).toUpperCase() + first.slice(1).toLowerCase()
 }
 
 /** An owner who can act: active membership and active account. */

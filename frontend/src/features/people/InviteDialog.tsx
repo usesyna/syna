@@ -1,16 +1,17 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import type { FormEvent } from 'react'
+import { ChevronRight, Eye, EyeOff, Send, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import { useInstance, useLevels, useProjects } from '@/api/hooks'
-import type { Project, Role, Workspace } from '@/api/hooks'
-import { ChoiceList } from '@/components/ChoiceList'
+import { useLevels, useProjects } from '@/api/hooks'
+import type { Level, Role, Workspace } from '@/api/hooks'
 import { CopyField } from '@/components/CopyField'
 import { FormAlert } from '@/components/FormAlert'
-import { levelName } from '@/components/LevelTag'
+import { ListLoading } from '@/components/ListLoading'
+import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import {
   Dialog,
@@ -21,16 +22,26 @@ import {
   DialogFooter,
   DialogHeader,
 } from '@/components/ui/Dialog'
-import { Checkbox } from '@/components/ui/Checkbox'
 import { FormField } from '@/components/ui/FormField'
-import { Select, Textarea } from '@/components/ui/Input'
-import { Skeleton } from '@/components/ui/Skeleton'
+import { Input } from '@/components/ui/Input'
 import { ServiceNotice } from '@/features/notices/ServiceNotice'
-import { AccessSummary } from './AccessSummary'
-import { peopleKeys } from './api'
-import { MAX_BULK_INVITES, parseEmails } from './rules'
+import { cn } from '@/lib/cn'
+import { useToast } from '@/lib/toast'
+import { peopleKeys, useMembers } from './api'
+import { LimitChoice, LimitClash } from './LimitFields'
+import { grantsOf, isOpen, NEW_REACH, seenBy } from './reach'
+import type { Reach, ReachProject } from './reach'
+import { ReachFields } from './ReachFields'
+import { MAX_BULK_INVITES, nameInAddress, parseEmails } from './rules'
+import { Segments } from './Segments'
+import { useReachProjects, useReachWords } from './words'
 
-type InviteRole = Exclude<Role, 'owner'>
+type InviteRole = Exclude<Role, 'owner' | 'guest'>
+type Created = Schemas['InviteBulkResult']['invites'][number]
+
+/** On a phone the dialog rises from the bottom. */
+const sheet =
+  'max-[760px]:top-auto max-[760px]:bottom-0 max-[760px]:left-0 max-[760px]:w-full max-[760px]:max-w-none max-[760px]:translate-x-0 max-[760px]:translate-y-0 max-[760px]:rounded-b-none max-[760px]:max-h-[calc(100dvh-1.5rem)]'
 
 interface InviteDialogProps {
   workspace: Workspace
@@ -39,18 +50,16 @@ interface InviteDialogProps {
   onOpenChange: (open: boolean) => void
 }
 
+/** Invites people: what they will do, which projects they will see, and the answer in words. */
 export function InviteDialog({ workspace, workspaceLabel, open, onOpenChange }: InviteDialogProps) {
-  // A new key per opening starts from an empty form.
-  const [round, setRound] = useState(0)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col">
+      <DialogContent className={cn('flex max-h-[calc(100dvh-2rem)] w-130 flex-col', sheet)}>
         {open ? (
           <InviteForm
-            key={round}
             workspace={workspace}
             workspaceLabel={workspaceLabel}
-            onAnother={() => setRound((value) => value + 1)}
+            onClose={() => onOpenChange(false)}
           />
         ) : null}
       </DialogContent>
@@ -58,37 +67,62 @@ export function InviteDialog({ workspace, workspaceLabel, open, onOpenChange }: 
   )
 }
 
+function daysOf(invite: Created): number {
+  const time = Date.parse(invite.expires_at) - Date.parse(invite.created_at)
+  return Math.max(1, Math.round(time / 86_400_000))
+}
+
 function InviteForm({
   workspace,
   workspaceLabel,
-  onAnother,
+  onClose,
 }: {
   workspace: Workspace
   workspaceLabel: string
-  onAnother: () => void
+  onClose: () => void
 }) {
-  const { t } = useTranslation('people')
-  const { t: tCommon } = useTranslation()
+  const { t } = useTranslation('settings')
   const queryClient = useQueryClient()
+  const notify = useToast()
+  const { join, limit } = useReachWords()
   const levels = useLevels(workspace.id)
-  const projects = useProjects(workspace.id)
-  const general = projects.data?.find((project) => project.is_default)
+  const projects = useReachProjects(workspace.id)
+  const general = useProjects(workspace.id).data?.find((project) => project.is_default)
+  const members = useMembers(workspace.id).data
   const [emails, setEmails] = useState('')
+  const [left, setLeft] = useState(false)
   const [role, setRole] = useState<InviteRole>('editor')
-  const [clearance, setClearance] = useState<number | null>(null)
-  const [projectIds, setProjectIds] = useState<string[]>([])
-  const [showErrors, setShowErrors] = useState(false)
+  const [reach, setReach] = useState<Reach>(NEW_REACH)
+  const [chosenRank, setRank] = useState<number | null>(null)
+  const [advanced, setAdvanced] = useState(false)
+  const [told, setTold] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  const choice = useRef<HTMLDivElement>(null)
+  const advancedId = useId()
 
-  const allowed = (levels.data ?? []).filter((level) => level.rank <= workspace.clearance_rank)
-  const fallback =
-    allowed.find((level) => level.rank === general?.default_level_rank) ?? allowed[0] ?? null
-  const chosenClearance = clearance ?? fallback?.rank ?? null
-  const parsed = parseEmails(emails)
-  // Projects open to the workspace are open to every member, and an admin opens them all:
-  // only the private ones are a choice.
-  const live = (projects.data ?? []).filter((project) => !project.archived)
-  const isOpen = (project: Project) => role === 'admin' || project.visibility === 'workspace'
-  const sees = (project: Project) => isOpen(project) || projectIds.includes(project.id)
+  const mine = workspace.clearance_rank
+  const allowed = (levels.data ?? []).filter((level) => level.rank <= mine)
+  const usual =
+    allowed.find((level) => level.rank === general?.default_level_rank)?.rank ??
+    allowed[0]?.rank ??
+    null
+  const rank = chosenRank ?? usual
+
+  const { valid, invalid } = parseEmails(emails)
+  const here = (members ?? []).filter((member) => valid.includes(member.email.toLowerCase()))
+  const invited = valid.filter((email) => !here.some((one) => one.email.toLowerCase() === email))
+  const names = join(here.map((member) => member.name))
+
+  const wrong = invalid.length
+    ? t('wsPeople.invite.emailWrong', { word: shorten(invalid[0]!) })
+    : invited.length > MAX_BULK_INVITES
+      ? t('wsPeople.invite.tooMany', { count: MAX_BULK_INVITES })
+      : here.length && !invited.length
+        ? t('wsPeople.invite.allHere', { count: here.length, names, workspace: workspaceLabel })
+        : null
+  const emailStop = wrong ?? (invited.length ? null : t('wsPeople.invite.emailRequired'))
+  const emailError = told ? emailStop : left ? wrong : null
+  const nothing = role !== 'admin' && !reach.all && !reach.only.length
 
   const create = useMutation({
     mutationFn: (body: Schemas['InviteBulkCreate']) =>
@@ -98,214 +132,424 @@ function InviteForm({
           body,
         }),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: peopleKeys.invites(workspace.id) }),
+    onSuccess: ({ invites }) => {
+      void queryClient.invalidateQueries({ queryKey: peopleKeys.invites(workspace.id) })
+      // Without e-mail the links are the only way in: they stay on screen until copied.
+      if (!invites.length || invites.some((invite) => !invite.emailed)) return
+      onClose()
+      notify({
+        title:
+          invites.length > 1
+            ? t('wsPeople.invite.sentMany', { count: invites.length })
+            : t('wsPeople.invite.sent', { email: invites[0]!.email }),
+        action: {
+          label: t('wsPeople.invite.copy', { count: invites.length }),
+          onClick: () => void copy(invites),
+        },
+      })
+    },
   })
 
-  if (create.isSuccess) {
-    return <InviteResult result={create.data} onAnother={onAnother} />
+  async function copy(invites: Created[]) {
+    const many = invites.length > 1
+    const text = many
+      ? invites.map((invite) => `${invite.email} ${invite.link}`).join('\n')
+      : invites[0]!.link
+    try {
+      await navigator.clipboard.writeText(text)
+      notify({
+        title: t(many ? 'wsPeople.invite.copiedMany' : 'wsPeople.invite.copied', {
+          days: daysOf(invites[0]!),
+        }),
+      })
+    } catch {
+      notify({ tone: 'error', title: t('wsPeople.invite.copyFailed') })
+    }
   }
 
-  const emailError = !showErrors
-    ? undefined
-    : parsed.valid.length === 0 && parsed.invalid.length === 0
-      ? t('dialog.emailRequired')
-      : parsed.invalid.length > 0
-        ? t('dialog.emailInvalidSome', {
-            count: parsed.invalid.length,
-            emails: parsed.invalid.join(', '),
-          })
-        : parsed.valid.length > MAX_BULK_INVITES
-          ? t('dialog.tooMany', { count: MAX_BULK_INVITES })
-          : undefined
+  if (create.data?.invites.length) {
+    return <Links invites={create.data.invites} skipped={create.data.skipped} />
+  }
+  // Everybody turned out to be here already: the list of people was older than the server's.
+  const skipped = create.data?.skipped.map((item) => item.email) ?? []
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    setShowErrors(true)
-    if (
-      parsed.valid.length === 0 ||
-      parsed.invalid.length > 0 ||
-      parsed.valid.length > MAX_BULK_INVITES ||
-      chosenClearance === null
-    ) {
-      return
+    setTold(true)
+    if (emailStop) return field.current?.focus()
+    if (nothing) {
+      const list = choice.current
+      const target =
+        list?.querySelector<HTMLElement>('[role=checkbox]') ??
+        list?.querySelector<HTMLElement>('[role=radio]')
+      return target?.focus()
     }
+    if (rank === null || !projects.data) return
     create.mutate({
-      emails: parsed.valid,
+      emails: invited,
       role,
-      clearance_rank: chosenClearance,
-      projects: role === 'admin' ? [] : projectIds.map((project_id) => ({ project_id })),
+      clearance_rank: rank,
+      all_projects: role === 'admin' || reach.all,
+      projects: role === 'admin' ? [] : grantsOf(reach),
     })
   }
 
-  function toggleProject(id: string, checked: boolean) {
-    setProjectIds((current) => (checked ? [...current, id] : current.filter((item) => item !== id)))
-  }
+  const who =
+    invited.length > 1
+      ? t('wsPeople.answer.many')
+      : invited[0]
+        ? (nameInAddress(invited[0]) ?? invited[0])
+        : t('wsPeople.answer.nobody')
+  const sentence = rank === null ? '' : limit(rank, levels.data ?? [], 'will')
+  const failed = projects.isError ? projects : levels.isError ? levels : null
 
   return (
     <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
-      <DialogHeader title={t('dialog.title', { workspace: workspaceLabel })} />
-      <DialogBody className="min-h-0 space-y-5 overflow-y-auto">
-        <DialogDescription>{t('dialog.lead')}</DialogDescription>
+      <DialogHeader title={t('wsPeople.invite.title', { workspace: workspaceLabel })} />
+      <DialogBody className="grid min-h-0 content-start gap-5 space-y-0 overflow-y-auto text-fg">
         <ServiceNotice kind="email.invite" workspace={workspace} />
         {create.isError ? <FormAlert>{errorMessage(create.error)}</FormAlert> : null}
-        <FormField label={t('dialog.emails')} help={t('dialog.emailsHelp')} error={emailError}>
-          <Textarea
+        {skipped.length ? (
+          <FormAlert>
+            {t('wsPeople.invite.allHere', {
+              count: skipped.length,
+              names: join(skipped),
+              workspace: workspaceLabel,
+            })}
+          </FormAlert>
+        ) : null}
+        <FormField
+          label={t('wsPeople.invite.email')}
+          error={emailError ? <span role="alert">{emailError}</span> : undefined}
+          help={
+            here.length && invited.length
+              ? t('wsPeople.invite.someHere', { count: here.length, names })
+              : t('wsPeople.invite.emailHelp')
+          }
+        >
+          <Input
+            ref={field}
             autoFocus
-            rows={3}
+            inputMode="email"
+            autoCapitalize="none"
             autoComplete="off"
             spellCheck={false}
-            placeholder={t('dialog.emailPlaceholder')}
+            placeholder={t('wsPeople.invite.placeholder')}
             value={emails}
-            onChange={(event) => setEmails(event.target.value)}
+            onChange={(event) => {
+              setEmails(event.target.value)
+              setLeft(false)
+            }}
+            // A single line would glue pasted lines together: they become separate addresses.
+            onPaste={(event) => {
+              const text = event.clipboardData.getData('text')
+              if (!/[\r\n]/.test(text)) return
+              event.preventDefault()
+              const { selectionStart, selectionEnd } = event.currentTarget
+              const lines = text
+                .trim()
+                .split(/\s*[\r\n]+\s*/)
+                .join(', ')
+              setEmails(
+                emails.slice(0, selectionStart ?? emails.length) +
+                  lines +
+                  emails.slice(selectionEnd ?? emails.length),
+              )
+            }}
+            onBlur={() => setLeft(true)}
+            className="max-[760px]:h-11"
           />
         </FormField>
-        <ChoiceList<InviteRole>
-          legend={t('dialog.role')}
-          value={role}
-          onValueChange={setRole}
-          choices={(['viewer', 'editor', 'admin'] as const).map((value) => ({
-            value,
-            label: t(`can.${value}`),
-            description: t(`canHelp.${value}`),
-          }))}
-        />
-        {live.length > 0 ? (
-          <fieldset className="grid gap-2">
-            <legend className="mb-1.5 text-sm font-semibold">{t('dialog.projects')}</legend>
-            <div className="grid max-h-52 gap-2 overflow-y-auto rounded-md border border-border p-3">
-              {live.map((project) => (
-                <div key={project.id} className="flex items-center justify-between gap-3">
-                  <Checkbox
-                    label={project.name}
-                    checked={sees(project)}
-                    disabled={isOpen(project)}
-                    onCheckedChange={(checked) => toggleProject(project.id, checked === true)}
-                  />
-                  <span className="shrink-0 text-xs text-fg-subtle">
-                    {project.visibility === 'workspace'
-                      ? t('dialog.openToAll')
-                      : role === 'admin'
-                        ? t('dialog.openToAdmins')
-                        : t('dialog.private')}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </fieldset>
-        ) : null}
-        <details>
-          <summary className="cursor-pointer text-sm font-semibold text-fg-muted">
-            {t('dialog.advanced')}
-          </summary>
-          <div className="mt-3">
-            <FormField label={t('dialog.clearance')} help={t('dialog.clearanceHelp')}>
-              {levels.isPending ? (
-                <Skeleton className="h-(--control-md)" />
-              ) : (
-                <Select
-                  value={chosenClearance ?? ''}
-                  onChange={(event) => setClearance(Number(event.target.value))}
-                >
-                  {allowed.map((level) => (
-                    <option key={level.id} value={level.rank}>
-                      {levelName(level, tCommon)}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </FormField>
-          </div>
-        </details>
-      </DialogBody>
-      {chosenClearance !== null && projects.isSuccess ? (
-        // Always in sight, also while the choices above scroll.
-        <div className="border-t border-border px-5 py-3">
-          <AccessSummary
-            role={role}
-            clearanceRank={chosenClearance}
-            levels={levels.data ?? []}
-            projects={projects.data.map((project) => ({
-              // Out of the lists, yet still read and found in search.
-              name: project.archived ? t('summary.archived', { name: project.name }) : project.name,
-              role: sees(project) ? role : null,
+        <div className="grid gap-1.5">
+          <p className="text-sm font-semibold">{t('wsPeople.invite.role')}</p>
+          <Segments<InviteRole>
+            label={t('wsPeople.invite.role')}
+            value={role}
+            onChoose={setRole}
+            options={(['viewer', 'editor', 'admin'] as const).map((value) => ({
+              value,
+              label: t(`wsPeople.can.${value}`),
             }))}
           />
+          <p className="text-sm text-fg-muted">{t(`wsPeople.help.${role}`)}</p>
         </div>
+        <div ref={choice} className="grid gap-1">
+          <p className="text-sm font-semibold">{t('wsPeople.projects.title.will')}</p>
+          {failed ? (
+            <LoadError error={failed.error} onRetry={failed.refetch} className="p-0 sm:p-0" />
+          ) : !projects.data ? (
+            <ListLoading rows={2} />
+          ) : role === 'admin' ? (
+            <p className="text-md">
+              {t('wsPeople.projects.manages')}{' '}
+              <span className="text-fg-muted">{t('wsPeople.projects.managesWhy')}</span>
+            </p>
+          ) : (
+            <ReachFields
+              label={t('wsPeople.projects.title.will')}
+              voice="will"
+              value={reach}
+              before={NEW_REACH}
+              projects={projects.data}
+              onChange={setReach}
+            />
+          )}
+        </div>
+        {rank !== null && levels.data ? (
+          <div>
+            <button
+              type="button"
+              aria-expanded={advanced}
+              aria-controls={advanced ? advancedId : undefined}
+              onClick={() => setAdvanced(!advanced)}
+              className="flex min-h-9 w-full cursor-pointer items-start gap-2 rounded-sm py-1.5 text-left text-sm outline-none focus-visible:shadow-focus max-[760px]:min-h-11"
+            >
+              <ChevronRight
+                aria-hidden
+                className={cn(
+                  'mt-0.5 size-3.5 shrink-0 text-fg-subtle transition-[rotate] duration-(--duration-base)',
+                  advanced && 'rotate-90',
+                )}
+              />
+              <span className="font-semibold">{t('wsPeople.invite.advanced')}</span>
+              {advanced ? null : (
+                <span className="text-pretty text-fg-muted">
+                  {t('wsPeople.limit.closed', { sentence })}
+                  {rank === usual ? ` ${t('wsPeople.limit.usual')}` : null}
+                </span>
+              )}
+            </button>
+            {advanced ? (
+              <div id={advancedId} className="grid gap-1.5 pt-1 pl-5.5 anim-fade">
+                <p className="text-sm font-semibold">{t('wsPeople.limit.title')}</p>
+                <LimitChoice levels={levels.data} value={rank} mine={mine} onChoose={setRank}>
+                  {t('wsPeople.limit.help', { sentence })}
+                  {rank === usual ? ` ${t('wsPeople.limit.usual')}` : null}
+                </LimitChoice>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </DialogBody>
+      {rank !== null && projects.data && levels.data ? (
+        <Answer
+          who={who}
+          role={role}
+          reach={reach}
+          rank={rank}
+          usual={rank === usual}
+          mine={mine}
+          levels={levels.data}
+          projects={projects.data}
+          stop={told && nothing}
+          onRaise={setRank}
+        />
       ) : null}
       <DialogFooter>
         <DialogClose asChild>
-          <Button>{t('dialog.cancel')}</Button>
+          <Button variant="ghost" className="max-[760px]:h-11">
+            {t('page.cancel')}
+          </Button>
         </DialogClose>
         <Button
           type="submit"
           variant="primary"
           loading={create.isPending}
-          disabled={chosenClearance === null}
+          className="max-[760px]:h-11"
         >
-          {parsed.valid.length > 1
-            ? t('dialog.submitMany', { count: parsed.valid.length })
-            : t('dialog.submit')}
+          <Send aria-hidden />
+          {t('wsPeople.invite.send', { count: Math.max(1, invited.length) })}
         </Button>
       </DialogFooter>
     </form>
   )
 }
 
-function InviteResult({
-  result,
-  onAnother,
+const shorten = (word: string) => (word.length > 26 ? `${word.slice(0, 25)}…` : word)
+
+/** What will open, by name, and what stays hidden: always in sight, it follows every choice. */
+function Answer({
+  who,
+  role,
+  reach,
+  rank,
+  usual,
+  mine,
+  levels,
+  projects,
+  stop,
+  onRaise,
 }: {
-  result: Schemas['InviteBulkResult']
-  onAnother: () => void
+  who: string
+  role: InviteRole
+  reach: Reach
+  rank: number
+  usual: boolean
+  mine: number
+  levels: Level[]
+  projects: ReachProject[]
+  /** They pressed "Send" without any project. */
+  stop: boolean
+  onRaise: (rank: number) => void
 }) {
-  const { t, i18n } = useTranslation('people')
-  const instance = useInstance()
-  const first = result.invites[0]
-  const date = first
-    ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'long' }).format(
-        new Date(first.expires_at),
-      )
-    : ''
+  const { t, i18n } = useTranslation('settings')
+  const { naming, limit } = useReachWords()
+  const able = t(`wsPeople.able.${role}`)
+  const admin = role === 'admin'
+  const seen = admin ? projects : seenBy(reach, projects)
+  const hidden = projects.filter((project) => !seen.includes(project))
+  const extra = seen.filter((project) => !isOpen(project))
+  const open = projects.filter(isOpen)
+
+  let text: string
+  if (admin) text = t('wsPeople.answer.manages', { who })
+  else if (!seen.length) text = t('wsPeople.answer.none', { who })
+  else if (!reach.all || !open.length) {
+    text =
+      seen.length > 4
+        ? t('wsPeople.answer.onlyMany', {
+            who,
+            count: seen.length,
+            projects: naming(seen, 5),
+            able,
+          })
+        : t('wsPeople.answer.only', { who, projects: naming(seen, 5), able })
+  } else {
+    const every =
+      open.length === 1
+        ? open[0]!.name
+        : t(openKey(open.length, i18n.language), { count: open.length })
+    text = extra.length
+      ? t('wsPeople.answer.allPlus', { who, open: every, private: naming(extra), able })
+      : t('wsPeople.answer.all', { who, open: every, able })
+  }
+  const [first, second] = hidden
+  const without =
+    !seen.length || !first
+      ? null
+      : hidden.length > 2
+        ? t('wsPeople.answer.hiddenMany', { count: hidden.length })
+        : second
+          ? t('wsPeople.answer.hiddenTwo', { first: first.name, second: second.name })
+          : t('wsPeople.answer.hidden', { project: first.name })
+  const inside = usual
+    ? null
+    : t(admin ? 'wsPeople.limit.inside' : 'wsPeople.limit.insideThose', {
+        sentence: limit(rank, levels, 'will'),
+      })
+  const spoken = useSettled([text, without, inside].filter(Boolean).join(' '))
+
+  return (
+    <div
+      role="group"
+      aria-label={t('wsPeople.answer.title')}
+      className="grid max-h-[38dvh] shrink-0 gap-1.5 overflow-y-auto bg-secondary-soft px-5 py-3 text-sm"
+    >
+      <Told icon={<Eye />}>{text}</Told>
+      {stop ? (
+        <Told icon={<TriangleAlert />} className="text-danger-text">
+          <span role="alert">{t('wsPeople.projects.pick')}</span>
+        </Told>
+      ) : null}
+      {without ? (
+        <Told icon={<EyeOff />} className="text-fg-muted">
+          {without}
+        </Told>
+      ) : null}
+      {inside ? (
+        <Told icon={<ShieldCheck />} className="text-fg-muted">
+          {inside}
+        </Told>
+      ) : null}
+      {!admin && seen.some((project) => project.default_level_rank > rank) ? (
+        <Told icon={<TriangleAlert />} className="text-warning-text">
+          <LimitClash
+            projects={seen}
+            levels={levels}
+            rank={rank}
+            mine={mine}
+            voice="will"
+            onRaise={onRaise}
+          />
+        </Told>
+      ) : null}
+      <span role="status" className="sr-only">
+        {spoken}
+      </span>
+    </div>
+  )
+}
+
+/** Italian says "gli 8", "gli 11", "gli 80": the numbers that start with a vowel. */
+function openKey(count: number, language: string) {
+  const vowel = count === 11 || /^8/.test(String(count))
+  return language.startsWith('it') && vowel ? 'wsPeople.answer.openGli' : 'wsPeople.answer.open'
+}
+
+function Told({
+  icon,
+  className,
+  children,
+}: {
+  icon: ReactNode
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <p className={cn('flex gap-2.5 text-pretty', className)}>
+      <span aria-hidden className="mt-0.5 shrink-0 text-fg-muted [&>svg]:size-4">
+        {icon}
+      </span>
+      <span className="min-w-0 wrap-anywhere">{children}</span>
+    </p>
+  )
+}
+
+/** The text once it stopped changing, so that a screen reader is not interrupted at every key. */
+function useSettled(text: string): string {
+  const [settled, setSettled] = useState('')
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(text), 1200)
+    return () => window.clearTimeout(timer)
+  }, [text])
+  return settled
+}
+
+/** The links, shown once, when the server does not send them by e-mail. */
+function Links({ invites, skipped }: Schemas['InviteBulkResult']) {
+  const { t } = useTranslation('settings')
+  const { join } = useReachWords()
+  const count = invites.length
   return (
     <>
-      <DialogHeader
-        title={
-          result.invites.length === 0
-            ? t('dialog.noneCreated')
-            : t('dialog.linkTitle', { count: result.invites.length })
-        }
-      />
+      <DialogHeader title={t('wsPeople.invite.ready', { count })} />
       <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
-        {first ? (
-          <DialogDescription>
-            {result.invites.length === 1
-              ? t('dialog.linkLead', { email: first.email, date })
-              : t('dialog.linksLead', { date })}
-          </DialogDescription>
-        ) : null}
-        {result.invites.map((invite) => (
-          <CopyField
-            key={invite.id}
-            value={invite.link}
-            label={result.invites.length === 1 ? t('dialog.link') : invite.email}
-          />
+        <DialogDescription>
+          {t('wsPeople.invite.byHand', { count, days: daysOf(invites[0]!) })}
+        </DialogDescription>
+        {invites.map((invite) => (
+          <div key={invite.id} className="grid gap-1">
+            <p className="text-sm font-semibold wrap-anywhere text-fg">{invite.email}</p>
+            <CopyField
+              value={invite.link}
+              label={t('wsPeople.invite.linkFor', { email: invite.email })}
+            />
+          </div>
         ))}
-        {result.skipped.length > 0 ? (
+        {skipped.length ? (
           <p className="text-sm">
-            {t('dialog.skipped', {
-              count: result.skipped.length,
-              emails: result.skipped.map((item) => item.email).join(', '),
+            {t('wsPeople.invite.someHere', {
+              count: skipped.length,
+              names: join(skipped.map((item) => item.email)),
             })}
           </p>
         ) : null}
-        {instance.data?.services?.email ? null : (
-          <p className="text-sm text-fg-subtle">{t('dialog.noEmail')}</p>
-        )}
       </DialogBody>
       <DialogFooter>
-        <Button onClick={onAnother}>{t('dialog.another')}</Button>
         <DialogClose asChild>
-          <Button variant="primary">{t('dialog.done')}</Button>
+          <Button variant="primary" className="max-[760px]:h-11">
+            {t('page.done')}
+          </Button>
         </DialogClose>
       </DialogFooter>
     </>

@@ -113,6 +113,8 @@ function InviteForm({ token, invite, me }: { token: string; invite: InviteInfo; 
   const others = (['admin', 'editor', 'viewer'] as const)
     .map((role) => ({ role, projects: role === invite.role ? [] : inRole(role) }))
     .filter(({ projects }) => projects.length > 0)
+  // No other project opens with this invitation: only the ones chosen for this person.
+  const limited = !manages && !invite.all_projects
   const names = (projects: { name: string }[]) =>
     new Intl.ListFormat(i18n.language).format(projects.map((project) => project.name))
   const lead = (
@@ -125,10 +127,17 @@ function InviteForm({ token, invite, me }: { token: string; invite: InviteInfo; 
       {invite.role !== 'guest' ? (
         <p className="mt-1 text-sm">
           {[
-            same.length > 0 || invite.open_projects > 0 || others.length === 0
+            limited
+              ? invite.projects.length > 0
+                ? t(`getsOnly.${invite.role === 'viewer' ? 'viewer' : 'editor'}`, {
+                    projects: names(invite.projects),
+                  })
+                : t('getsNothing')
+              : null,
+            !limited && (same.length > 0 || invite.open_projects > 0 || others.length === 0)
               ? t(`gets.${invite.role}`, { count: invite.open_projects + same.length })
               : null,
-            same.length > 0 ? t('getsNamed', { projects: names(same) }) : null,
+            !limited && same.length > 0 ? t('getsNamed', { projects: names(same) }) : null,
             ...others.map(({ role, projects }) =>
               t(`getsApart.${role}`, { projects: names(projects) }),
             ),

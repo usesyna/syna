@@ -46,5 +46,10 @@
     "admin": "Potrai gestire {{projects}}.",
     "editor": "Potrai leggere e scrivere in {{projects}}.",
     "viewer": "Potrai solo leggere {{projects}}."
-  }
+  },
+  "getsOnly": {
+    "viewer": "Vedrai solo {{projects}}, e potrai leggere.",
+    "editor": "Vedrai solo {{projects}}, e potrai scrivere."
+  },
+  "getsNothing": "Per ora non vedrai nessun progetto: chi ti ha invitato può aggiungertene."
 }

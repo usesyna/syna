@@ -13,6 +13,7 @@ const invite = {
   email: 'bob@example.com',
   role: 'editor',
   open_projects: 2,
+  all_projects: true,
   invited_by_name: 'Ada',
   expires_at: '2027-01-01T00:00:00Z',
   account_exists: false,
@@ -76,4 +77,16 @@ it('gives an admin every project, whatever role the invitation names', async () 
       'You will manage the workspace and its 5 projects. They include Contracts.',
     ),
   ).toBeInTheDocument()
+})
+
+it('says when an invitation opens only some projects', async () => {
+  show({
+    open_projects: 0,
+    all_projects: false,
+    projects: [
+      { id: '1', name: 'Studio', role: null },
+      { id: '2', name: 'Contracts', role: null },
+    ],
+  })
+  expect(await screen.findByText(/see only Studio and Contracts/)).toBeInTheDocument()
 })
