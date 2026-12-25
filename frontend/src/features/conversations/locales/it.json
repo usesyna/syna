@@ -325,7 +325,7 @@
     "replies_one": "{{count}} risposta",
     "replies_other": "{{count}} risposte",
     "noReplies": "Ancora nessuna risposta",
-    "lastReply": "Ultima risposta alle {{time}}",
+    "lastReply": "Ultima risposta {{time}}",
     "emptyTitle": "Inizia il thread",
     "emptyBody": "Le risposte restano raccolte qui, così la conversazione resta leggibile."
   },
@@ -787,7 +787,7 @@
     "allMessages": "Tutti i messaggi",
     "type": "Tipo di conversazione",
     "tabs": {
-      "all": "Tutto",
+      "all": "Tutti",
       "direct": "Diretti",
       "channel": "Canali"
     },
@@ -949,8 +949,8 @@
     "add": "Aggiungi il link"
   },
   "catchUp": {
-    "ask": "Cosa mi sono perso?",
-    "title": "Cosa ti sei perso",
+    "ask": "Cosa mi è sfuggito?",
+    "title": "Cosa ti è sfuggito",
     "reading": "Syna sta leggendo i nuovi messaggi",
     "forYou": "Per te:",
     "again": "Riprova",
