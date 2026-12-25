@@ -73,7 +73,7 @@ def _travels() -> ColumnElement[bool]:
         select(Project.id)
         .where(
             Project.id == PageTemplate.project_id,
-            Project.visibility == ProjectVisibility.WORKSPACE,
+            permissions.readership() == ProjectVisibility.WORKSPACE,
         )
         .exists(),
     )

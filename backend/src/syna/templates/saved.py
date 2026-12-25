@@ -681,9 +681,9 @@ async def _snapshot(
     project_id = access.project_id
 
     async def refuse_private() -> None:
-        # Only the people of the project read it: its text and rows never leave it.
+        # Not everyone in the workspace reads it: its text and rows never leave it.
         visibility = await session.scalar(
-            select(Project.visibility)
+            select(permissions.readership())
             .where(Project.id == project_id)
             .execution_options(populate_existing=True)
         )
@@ -691,7 +691,8 @@ async def _snapshot(
             raise ApiError(
                 409,
                 "project_template.private_content",
-                "The text and rows of a private project stay in it: save its structure only",
+                "The text and rows of a project not everyone opens stay in it: "
+                "save its structure only",
             )
 
     await refuse_private()
@@ -777,7 +778,7 @@ async def _snapshot(
         if snapshot is not None:
             contents[page_id] = snapshot
     private = (
-        await session.scalar(select(Project.visibility).where(Project.id == project_id))
+        await session.scalar(select(permissions.readership()).where(Project.id == project_id))
         == ProjectVisibility.PRIVATE
     )
     row_templates: dict[uuid.UUID, list[DatabaseTemplate]] = {}
@@ -1254,7 +1255,7 @@ async def _now(
 
     async def read(ids: list[uuid.UUID]) -> None:
         originals = (
-            select(Page.id, Page.level_rank, Page.audience_id, Project.visibility)
+            select(Page.id, Page.level_rank, Page.audience_id, permissions.readership())
             .join(Project, Project.id == Page.project_id)
             .where(Page.id.in_(ids), Page.workspace_id == template.workspace_id)
             .order_by(Page.id)
@@ -1283,7 +1284,7 @@ async def _now(
     if after:
         await read([uuid.UUID(part["id"]) for part in parts if part["id"] in after])
     attachments = (
-        select(Attachment.id, Attachment.level_rank, Project.visibility)
+        select(Attachment.id, Attachment.level_rank, permissions.readership())
         .join(Project, Project.id == Attachment.project_id)
         .where(
             Attachment.id.in_(file_ids),
@@ -1841,10 +1842,13 @@ async def refresh_template(
     permissions.ensure_role(access, Role.EDITOR)
     if args.include_content is not None:
         template.include_content = args.include_content
-    elif (await session.get_one(Project, access.project_id)).visibility is (
-        ProjectVisibility.PRIVATE
+    elif (
+        await session.scalar(
+            select(permissions.readership()).where(Project.id == access.project_id)
+        )
+        == ProjectVisibility.PRIVATE
     ):
-        # The project was made private since: its text and rows stay in it from now on.
+        # Not everyone reads the project any more: its text and rows stay in it from now on.
         template.include_content = False
     if args.include_automations is not None:
         template.include_automations = args.include_automations
@@ -1908,10 +1912,16 @@ async def _copy_skill(
     found = await skills.find_skill(session, principal, skill_id)
     if found is None or found.skill.trashed_at is not None:
         return
-    project = await session.get_one(Project, found.skill.project_id)
+    visibility, workspace_id = (
+        await session.execute(
+            select(permissions.readership(), Project.workspace_id).where(
+                Project.id == found.skill.project_id
+            )
+        )
+    ).one()
     if (
-        project.visibility is ProjectVisibility.PRIVATE
-        or project.workspace_id != access.workspace_id
+        visibility == ProjectVisibility.PRIVATE
+        or workspace_id != access.workspace_id
         or found.skill.level_rank > access.clearance_rank
     ):
         return
