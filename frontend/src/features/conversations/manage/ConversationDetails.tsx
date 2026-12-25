@@ -67,6 +67,8 @@ interface DetailsProps {
 /** Everything about a conversation: what it is, who is in it, who can read it, how it notifies. */
 export function ConversationDetails({
   conversation,
+  anchor,
+  sourceIds,
   title,
   audience,
   project,
@@ -75,7 +77,7 @@ export function ConversationDetails({
   tab,
   onTabChange,
   onClose,
-}: DetailsProps) {
+}: DetailsProps & { anchor: string; sourceIds: string[] }) {
   const { t } = useTranslation('conversations')
   const tBots = useTranslation('bots').t
   const channel = conversation.kind === 'channel'
@@ -119,8 +121,8 @@ export function ConversationDetails({
             </TabsContent>
             <TabsContent value="files">
               <ConversationFiles
-                anchor={conversation.id}
-                sourceIds={[conversation.id]}
+                anchor={anchor}
+                sourceIds={sourceIds}
                 people={people}
                 onClose={onClose}
               />

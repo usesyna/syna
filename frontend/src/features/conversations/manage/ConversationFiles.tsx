@@ -45,8 +45,20 @@ export function ConversationFiles({
       </div>
     )
   if (files.isError) return <LoadError error={files.error} onRetry={() => void files.refetch()} />
-  const items = files.data.pages
+  // A source with more to load may still hold files newer than another's: those wait for it.
+  const pages = files.data.pages
+  const reached = Object.keys(pages.at(-1)?.next ?? {}).map((id) =>
+    Math.min(
+      ...pages.flatMap((page) =>
+        page.items
+          .filter((item) => item.conversation_id === id)
+          .map((item) => Date.parse(item.created_at)),
+      ),
+    ),
+  )
+  const items = pages
     .flatMap((page) => page.items)
+    .filter((item) => reached.every((time) => Date.parse(item.created_at) >= time))
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
   if (!items.length)
     return <EmptyState titleAs="h2" title={t('files.none')} description={t('files.noneHelp')} />

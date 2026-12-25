@@ -211,6 +211,8 @@ export function ConversationHeader({
       {details ? (
         <ConversationDetails
           conversation={conversation}
+          anchor={global.anchor}
+          sourceIds={global.thread.sources.map((source) => source.conversation_id)}
           title={title}
           audience={audience}
           project={project}
