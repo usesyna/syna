@@ -129,6 +129,10 @@ test('a project without sources invites to connect one', async () => {
 test('the palette goes to Sources and opens a source under its project', async () => {
   await page.goto(`/w/${WORKSPACE}`)
   await expect(sidebarOf(page).getByRole('heading', { name: 'Projects' })).toBeVisible()
+  // The mark appears once the sources have loaded, and the palette knows them.
+  await expect(
+    sidebarOf(page).getByRole('link', { name: /a source needs attention/ }),
+  ).toBeVisible()
   await page.keyboard.press('ControlOrMeta+k')
   await page.getByRole('combobox', { name: 'Search or jump to' }).fill('Open Support desk')
   await page.keyboard.press('Enter')
