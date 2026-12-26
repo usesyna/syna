@@ -2,7 +2,7 @@ import { cleanup, render, renderHook, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
-import { today, useUntilWords } from './ends'
+import { isLastDay, today, useUntilWords } from './ends'
 import { onto, useChangeWords } from './groups'
 import type { GroupChange, GroupState } from './groups'
 import { Until } from './Until'
@@ -105,6 +105,20 @@ describe('what a change does', () => {
 })
 
 describe('an end', () => {
+  const zone = 'Europe/Rome'
+  afterEach(() => vi.useRealTimers())
+
+  it('is a day where the workspace is, not where the browser is', () => {
+    // Tuesday in Tokyo, still Monday in Los Angeles.
+    vi.useFakeTimers({ now: new Date('2027-03-02T02:00:00Z') })
+    expect(today('America/Los_Angeles')).toBe('2027-03-01')
+    expect(isLastDay('2027-03-01', 'America/Los_Angeles')).toBe(true)
+    expect(isLastDay('2027-03-01', 'Asia/Tokyo')).toBe(false)
+    // As far as the server goes: 3660 days.
+    expect(isLastDay('2037-03-08', 'America/Los_Angeles')).toBe(true)
+    expect(isLastDay('2037-03-09', 'America/Los_Angeles')).toBe(false)
+  })
+
   it('reads as Italian says it', () => {
     const { result } = renderHook(() => useUntilWords())
     const year = new Date().getFullYear()
@@ -116,7 +130,7 @@ describe('an end', () => {
   it('is saved when the field is left, never a day gone by', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
-    render(<Until value={null} of="Sara" onChange={onChange} />)
+    render(<Until value={null} of="Sara" zone={zone} onChange={onChange} />)
     await user.click(screen.getByRole('button'))
     const field = screen.getByLabelText('Ultimo giorno: Sara')
     await user.type(field, '2020-01-01')
@@ -124,15 +138,15 @@ describe('an end', () => {
     expect(screen.getByRole('alert')).toBeTruthy()
     expect(onChange).not.toHaveBeenCalled()
     await user.clear(field)
-    await user.type(field, today())
+    await user.type(field, today(zone))
     await user.type(field, '{Enter}')
-    expect(onChange).toHaveBeenCalledExactlyOnceWith(today())
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(today(zone))
   })
 
   it('is taken away with one press', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
-    render(<Until value="2099-03-31" of="Sara" onChange={onChange} />)
+    render(<Until value="2099-03-31" of="Sara" zone={zone} onChange={onChange} />)
     await user.click(screen.getByRole('button'))
     await user.click(screen.getByRole('button', { name: 'Senza fine' }))
     expect(onChange).toHaveBeenCalledExactlyOnceWith(null)

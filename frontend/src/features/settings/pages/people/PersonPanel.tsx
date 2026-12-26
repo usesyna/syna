@@ -402,6 +402,7 @@ export function PersonPanel({
             <Until
               value={stay}
               of={member.name}
+              zone={workspace.time_zone}
               disabled={saving}
               onChange={(ends_on) =>
                 void save(() => update({ ends_on }), {
@@ -537,6 +538,7 @@ function Origins({
   const { join } = useReachWords()
   const refresh = useRefreshPeople()
   const { save, saving } = useSaveLine(line)
+  const workspace = useCurrentWorkspace()
   const { user_id } = person.member
   if (!projects.length) return null
 
@@ -587,6 +589,7 @@ function Origins({
                   <Until
                     value={end}
                     of={project.name}
+                    zone={workspace.time_zone}
                     disabled={saving}
                     onChange={(day) =>
                       void save(() => setEnd(project.id, role, day), {

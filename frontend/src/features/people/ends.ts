@@ -1,28 +1,29 @@
 import { useTranslation } from 'react-i18next'
+import { toFields } from '@/features/conversations/scheduled/time'
 
 /*
  * The last day of an access is a date without a time, in the time zone of the workspace: the
  * server closes it at the midnight that follows.
  */
 
-const iso = (date: Date) =>
-  [date.getFullYear(), date.getMonth() + 1, date.getDate()]
-    .map((part) => String(part).padStart(2, '0'))
-    .join('-')
+/** The server's limit too (`syna.workspaces.ends`). */
+const MAX_DAYS = 3660
 
-export const today = () => iso(new Date())
+/** The day it is where the workspace is, `2027-03-31`. */
+export const today = (zone: string) => toFields(new Date(), zone).date
 
-const inDays = (days: number) => {
-  const now = new Date()
-  return iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days))
+const inDays = (days: number, zone: string) => {
+  const day = new Date(`${today(zone)}T00:00:00Z`)
+  day.setUTCDate(day.getUTCDate() + days)
+  return day.toISOString().slice(0, 10)
 }
 
 /** A day the server accepts: from today on, within ten years. */
-export const isLastDay = (day: string) =>
-  /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= today() && day <= inDays(3650)
+export const isLastDay = (day: string, zone: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= today(zone) && day <= inDays(MAX_DAYS, zone)
 
 /** When the people concerned have already been told. */
-export const isNear = (day: string) => day <= inDays(7)
+export const isNear = (day: string, zone: string) => day <= inDays(7, zone)
 
 /** "until 31 March", with the year when it is not this one. */
 export function useUntilWords() {

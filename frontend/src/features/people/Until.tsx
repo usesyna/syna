@@ -11,6 +11,7 @@ const touch = 'max-[760px]:h-11'
 export function Until({
   value,
   of,
+  zone,
   onChange,
   disabled,
 }: {
@@ -18,13 +19,15 @@ export function Until({
   value: string | null
   /** What ends, for screen readers. */
   of: string
+  /** The time zone of the workspace: its days are the ones that count. */
+  zone: string
   onChange: (value: string | null) => void
   disabled?: boolean
 }) {
   const { t } = useTranslation('settings')
   const until = useUntilWords()
   const [text, setText] = useState<string | null>(null)
-  const wrong = Boolean(text) && !isLastDay(text!)
+  const wrong = Boolean(text) && !isLastDay(text!, zone)
 
   if (text === null)
     return (
@@ -34,7 +37,7 @@ export function Until({
         disabled={disabled}
         className={cn(
           touch,
-          value ? (isNear(value) ? 'text-warning-text' : 'text-fg') : 'text-fg-muted',
+          value ? (isNear(value, zone) ? 'text-warning-text' : 'text-fg') : 'text-fg-muted',
         )}
         aria-label={
           value
@@ -62,7 +65,7 @@ export function Until({
           autoFocus
           aria-label={t('wsPeople.ends.field', { of })}
           aria-invalid={wrong || undefined}
-          min={today()}
+          min={today(zone)}
           value={text}
           onChange={(event) => setText(event.target.value)}
           onBlur={done}

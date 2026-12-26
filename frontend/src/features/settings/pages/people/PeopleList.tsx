@@ -152,7 +152,9 @@ export function PeopleList({
                     {person.access?.ends_on ? (
                       <span
                         className={
-                          isNear(person.access.ends_on) ? 'text-warning-text' : 'text-fg-muted'
+                          isNear(person.access.ends_on, workspace.time_zone)
+                            ? 'text-warning-text'
+                            : 'text-fg-muted'
                         }
                       >
                         , {until(person.access.ends_on)}

@@ -61,6 +61,7 @@ function People({ project, members }: { project: Project; members: ProjectMember
   const everyone = useMembers(project.workspace_id)
   const { save, saving } = useSaveLine('project.people')
   const [removing, setRemoving] = useState<ProjectMember | null>(null)
+  const workspace = useCurrentWorkspace()
   const isPrivate = project.visibility === 'private'
   const inWorkspace = (userId: string) => everyone.data?.find((member) => member.user_id === userId)
 
@@ -144,6 +145,7 @@ function People({ project, members }: { project: Project; members: ProjectMember
                     <Until
                       value={member.ends_on}
                       of={member.name}
+                      zone={workspace.time_zone}
                       disabled={saving}
                       onChange={(day) => void setEnd(member, day)}
                     />

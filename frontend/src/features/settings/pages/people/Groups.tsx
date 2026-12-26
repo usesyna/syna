@@ -281,6 +281,7 @@ function GroupPanel({
                         <Until
                           value={one.ends_on ?? null}
                           of={name}
+                          zone={workspace.time_zone}
                           onChange={(ends_on) => setPerson(one.user_id, { ends_on })}
                         />
                         {all && !member?.is_external ? (
