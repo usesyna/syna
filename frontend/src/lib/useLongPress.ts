@@ -7,7 +7,8 @@ const SLACK = 10
 
 /**
  * Handlers for an element whose actions open when a finger rests on it. Links, buttons and
- * fields inside keep what a long press does to them; without `onLongPress` nothing changes.
+ * fields inside keep what a long press does to them, and so does a dialog the element renders
+ * elsewhere in the page; without `onLongPress` nothing changes.
  */
 export function useLongPress(onLongPress: (() => void) | undefined) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -22,6 +23,7 @@ export function useLongPress(onLongPress: (() => void) | undefined) {
       onPointerDown(event: PointerEvent) {
         held.current = false
         cancel()
+        if (!event.currentTarget.contains(event.target as Node)) return
         if (event.pointerType !== 'touch' || !event.isPrimary) return
         if ((event.target as Element).closest('a, button, input, textarea, audio, video, summary'))
           return
@@ -40,7 +42,8 @@ export function useLongPress(onLongPress: (() => void) | undefined) {
       // The browser takes the finger over to scroll.
       onPointerCancel: cancel,
       onContextMenu(event: MouseEvent) {
-        if (held.current) event.preventDefault()
+        if (held.current && event.currentTarget.contains(event.target as Node))
+          event.preventDefault()
       },
     }
   }, [onLongPress, cancel])
