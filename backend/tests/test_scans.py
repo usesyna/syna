@@ -3,6 +3,7 @@ are not. A scripted program stands in for Tesseract; the last test uses the real
 
 import io
 import json
+import os
 import shutil
 import stat
 import struct
@@ -421,6 +422,24 @@ async def test_a_file_that_fails_at_night_is_tried_again_a_few_nights(
     monkeypatch.setattr(service, "extract_isolated", fails)
     assert [await night() for _ in range(4)] == [1, 1, 1, 0]
     assert "850 euro" in await body_of(world.editor, created["item"]["id"])
+
+
+async def test_a_reader_that_ended_by_itself_loses_nothing(
+    world: World, db: AsyncSession, engine, monkeypatch
+) -> None:
+    """macOS refuses the signal to a group whose only process has just ended."""
+
+    def refused(*_) -> None:
+        kill(*_)
+        raise PermissionError
+
+    kill = os.killpg
+    monkeypatch.setattr(os, "killpg", refused)
+    engine("First page")
+    created = await upload_one(world.editor, world.general, "one.png", photo())
+    await extract_all(db)
+    await read_scans(db)
+    assert await body_of(world.editor, created["item"]["id"]) == "First page"
 
 
 async def test_a_file_with_more_scans_than_the_limit_says_so(

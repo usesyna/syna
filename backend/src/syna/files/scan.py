@@ -170,7 +170,8 @@ async def _run_child(
                 # Its own limit on Tesseract, and some time to draw the page.
                 wait = START_SECONDS + page_seconds
         finally:
-            with contextlib.suppress(ProcessLookupError):
+            # Of a child that just ended, macOS says that it is not permitted.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(process.pid, signal.SIGKILL)
             tasks = [task for task in (feeding, watching, reading) if task is not None]
             for task in tasks:
