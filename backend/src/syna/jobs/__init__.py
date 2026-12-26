@@ -102,18 +102,36 @@ def _conninfo() -> str:
     return url.render_as_string(hide_password=False)
 
 
+async def same_work_waits(session: AsyncSession, job_id: int) -> bool:
+    """Whether a job waits with the queueing lock, the task and the arguments of this one.
+    The lock alone does not tell: two AI fills of a cell share it, whoever asked and how."""
+    return bool(
+        await session.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM procrastinate_jobs this "
+                "JOIN procrastinate_jobs other ON other.queueing_lock = this.queueing_lock "
+                "AND other.task_name = this.task_name AND other.args = this.args "
+                "WHERE this.id = :id AND other.id <> this.id AND other.status = 'todo')"
+            ),
+            {"id": job_id},
+        )
+    )
+
+
 class _JobManager(JobManager):
     async def retry_job(self, job: Job, *args: Any, **kwargs: Any) -> None:
         """The retry a worker asks for after a failed run. One job per queueing lock
-        waits at a time: when the same work was asked again in the meantime, the waiting
-        job does it and this one leaves the queue (its error stays recorded)."""
+        waits at a time, so this one cannot wait next to another: it leaves the queue when
+        that one does the same work, and is kept as failed when it does something else."""
         try:
             await super().retry_job(job, *args, **kwargs)
         except UniqueViolation as exc:
             if exc.constraint_name != QUEUEING_LOCK_CONSTRAINT:
                 raise
             logger.info("Job %s is not retried: %s is queued already", job.id, job.queueing_lock)
-            await self.finish_job(job, Status.FAILED, delete_job=True)
+            async with SessionLocal() as session:
+                done_by_the_other = await same_work_waits(session, job.id)
+            await self.finish_job(job, Status.FAILED, delete_job=done_by_the_other)
 
 
 # The connector opens its pool only in the worker; enqueueing uses the caller's connection.

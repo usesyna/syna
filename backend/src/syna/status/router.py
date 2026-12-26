@@ -93,14 +93,21 @@ async def get_instance_status(_: InstanceAdmin, session: SessionDep) -> Instance
     responses=responses(404, 409),
 )
 async def retry_failed_job(job_id: int, _: InstanceAdmin, session: SessionDep) -> None:
-    """Put a failed job back in the queue. When the same work waits there already (409), the
-    failed entry is only removed."""
+    """Put a failed job back in the queue. When the same work waits there already (409
+    ``job.already_queued``), the failed entry is only removed. When a job for the same thing
+    waits to do something else (409 ``job.blocked``), the entry stays for later."""
     waits = False
     try:
         if not await overview.retry_failed_job(session, job_id):
             raise ApiError(status.HTTP_404_NOT_FOUND, "job.not_found", "No failed job has this id")
     except overview.AlreadyQueued:
         waits = True
+    except overview.Blocked as exc:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "job.blocked",
+            "Another job for the same thing is waiting: try again once it has run",
+        ) from exc
     await events.emit(session, "job.retry", target_type="job", target_id=str(job_id))
     await session.commit()
     if waits:

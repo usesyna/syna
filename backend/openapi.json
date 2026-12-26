@@ -76465,7 +76465,7 @@
     },
     "/api/v1/instance/status/jobs/{job_id}/retry": {
       "post": {
-        "description": "Put a failed job back in the queue. When the same work waits there already (409), the\nfailed entry is only removed.",
+        "description": "Put a failed job back in the queue. When the same work waits there already (409\n``job.already_queued``), the failed entry is only removed. When a job for the same thing\nwaits to do something else (409 ``job.blocked``), the entry stays for later.",
         "operationId": "retry_failed_job",
         "parameters": [
           {

@@ -15,7 +15,7 @@ from .conftest import Api, World
 
 
 @jobs.task("test.status_failure", retries=0)
-async def failing() -> None:
+async def failing(**asked: str) -> None:
     raise ValueError("the remote service said no")
 
 
@@ -116,6 +116,27 @@ async def test_retrying_a_failed_job_whose_work_waits_already_drops_the_entry(
     assert list(await db.scalars(text("SELECT id FROM procrastinate_jobs"))) == [twin_id]
     [event] = await api.audit(world.owner, action="job.retry")
     assert event["target_id"] == str(job_id)
+
+
+async def test_retrying_a_failed_job_keeps_it_when_the_waiting_one_would_do_something_else(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs.load_tasks()
+    monkeypatch.setattr(jobs.app.periodic_registry, "periodic_tasks", {})
+    job_id = await jobs.enqueue(db, failing, idempotency_key="same", asked="by hand")
+    await db.commit()
+    await worker.run(wait=False)
+    await jobs.enqueue(db, failing, idempotency_key="same", asked="by itself")
+    await db.commit()
+
+    retried = await world.owner.client.post(f"/instance/status/jobs/{job_id}/retry")
+
+    assert retried.status_code == 409, retried.text
+    assert retried.json()["code"] == "job.blocked"
+    body = (await world.owner.client.get("/instance/status")).json()
+    assert [job["id"] for job in body["failed_jobs"]] == [job_id]
+    assert [(q["waiting"], q["failed"]) for q in body["queue"]] == [(1, 1)]
+    assert await api.audit(world.owner, action="job.retry") == []
 
 
 async def test_other_domains_add_sections(world: World) -> None:

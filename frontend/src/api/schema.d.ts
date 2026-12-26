@@ -5341,8 +5341,9 @@ export interface paths {
     put?: never
     /**
      * Retry Failed Job
-     * @description Put a failed job back in the queue. When the same work waits there already (409), the
-     *     failed entry is only removed.
+     * @description Put a failed job back in the queue. When the same work waits there already (409
+     *     ``job.already_queued``), the failed entry is only removed. When a job for the same thing
+     *     waits to do something else (409 ``job.blocked``), the entry stays for later.
      */
     post: operations['retry_failed_job']
     delete?: never

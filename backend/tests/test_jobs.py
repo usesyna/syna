@@ -40,14 +40,19 @@ async def flaky() -> None:
 
 
 @jobs.task("test.asked_again", retries=2)
-async def asked_again(run: str) -> None:
+async def asked_again(run: str, twin: str) -> None:
     calls.append({"run": run})
     if run != "first":
         return
     # The same work is asked again while this run goes on, then the run fails.
     async with SessionLocal() as session:
         await jobs.enqueue(
-            session, asked_again, idempotency_key="again", delay=timedelta(hours=1), run="twin"
+            session,
+            asked_again,
+            idempotency_key="again",
+            delay=timedelta(hours=1),
+            run=twin,
+            twin=twin,
         )
         await session.commit()
     raise RuntimeError("try again later")
@@ -223,15 +228,31 @@ async def test_failed_runs_are_retried_later_with_backoff(db: AsyncSession) -> N
 async def test_a_failed_run_whose_work_was_asked_again_leaves_it_to_the_waiting_job(
     db: AsyncSession,
 ) -> None:
-    await jobs.enqueue(db, asked_again, idempotency_key="again", run="first")
+    await jobs.enqueue(db, asked_again, idempotency_key="again", run="first", twin="first")
     await db.commit()
 
     await worker.run(wait=False)
 
     [job] = await _jobs(db)
-    assert (job.args, job.status, job.attempts) == ({"run": "twin"}, "todo", 0)
+    assert (job.args["run"], job.status, job.attempts) == ("first", "todo", 0)
     assert (await db.scalars(select(JobError.error))).all() == ["RuntimeError: try again later"]
     assert await overview.failed_jobs(db) == []
+
+
+async def test_a_failed_run_is_kept_when_the_waiting_job_would_do_something_else(
+    db: AsyncSession,
+) -> None:
+    job_id = await jobs.enqueue(db, asked_again, idempotency_key="again", run="first", twin="other")
+    await db.commit()
+
+    await worker.run(wait=False)
+
+    assert [(job.args["run"], job.status) for job in await _jobs(db)] == [
+        ("first", "failed"),
+        ("other", "todo"),
+    ]
+    [failed] = await overview.failed_jobs(db)
+    assert (failed.id, failed.error) == (job_id, "RuntimeError: try again later")
 
 
 async def test_a_sweeper_enqueues_stale_work_in_its_own_committed_session(

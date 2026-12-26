@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.jobs import app
+from syna.jobs import app, same_work_waits
 from syna.jobs.worker import HEARTBEAT_INTERVAL
 
 # A worker whose last heartbeat is older than this is considered gone.
@@ -87,6 +87,10 @@ class AlreadyQueued(Exception):
     session's transaction."""
 
 
+class Blocked(Exception):
+    """A job with the queueing lock of a failed one waits to do something else."""
+
+
 async def retry_failed_job(session: AsyncSession, job_id: int) -> bool:
     """Put a failed job back in the queue, in the session's transaction. False if not failed."""
     status = await session.scalar(
@@ -112,6 +116,8 @@ async def retry_failed_job(session: AsyncSession, job_id: int) -> bool:
     except UniqueViolation as exc:
         if exc.constraint_name != QUEUEING_LOCK_CONSTRAINT:
             raise
+        if not await same_work_waits(session, job_id):
+            raise Blocked from exc
         await session.execute(text("DELETE FROM procrastinate_jobs WHERE id = :id"), {"id": job_id})
         raise AlreadyQueued from exc
     return True

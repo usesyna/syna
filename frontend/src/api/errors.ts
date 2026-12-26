@@ -105,6 +105,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'models.embedding_provider': 'embeddingProvider',
   'job.not_found': 'jobNotFailed',
   'job.already_queued': 'jobAlreadyQueued',
+  'job.blocked': 'jobBlocked',
   'attachment.too_large': 'tooLarge',
   'request.too_large': 'tooLarge',
   'models.endpoint_blocked': 'endpointBlocked',
@@ -246,6 +247,7 @@ type ErrorKey =
   | 'embeddingProvider'
   | 'jobNotFailed'
   | 'jobAlreadyQueued'
+  | 'jobBlocked'
   | 'tokenReadOnly'
   | 'wrongPassword'
   | 'inviteProjects'
