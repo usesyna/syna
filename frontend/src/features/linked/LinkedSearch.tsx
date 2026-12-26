@@ -19,6 +19,12 @@ export function LinkedSearch() {
   const [params, setParams] = useSearchParams()
   const words = params.get('q')?.trim() ?? ''
   const [text, setText] = useState(words)
+  // Going back in the history changes the words too.
+  const [shown, setShown] = useState(words)
+  if (shown !== words) {
+    setShown(words)
+    setText(words)
+  }
   const results = useLinkedSearch(server.id, words)
   usePageTitle({ label: server.name, href: linkedPaths.home(server.id) }, t('tabs.search'))
   const hits = results.data?.pages.flatMap((page) => page.hits) ?? []
