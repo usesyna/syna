@@ -136,6 +136,9 @@ def chat(company: LeakWorld, monkeypatch: pytest.MonkeyPatch) -> FakeChat:
     answer = fake._text
 
     def text(body: dict) -> str:
+        prompt = body["messages"][-1]["content"]
+        if prompt.startswith('{"text": '):
+            return json.loads(prompt)["text"]
         labels = "response_format" in body
         return '{"labels": ["x"]}' if labels else answer(body)
 

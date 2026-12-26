@@ -49,7 +49,7 @@ IDS = {
     "database_id": "tasks cases",
     "row_id": "task row open_row trashed_row",
     "conversation_id": "channel closed_channel direct row_channel",
-    "message_id": "message closed_message direct_message",
+    "message_id": "message closed_message direct_message linked",
     "thread_id": "thread private_thread row_thread",
     "whiteboard_id": "board new_board",
     "attachment_id": "row_file channel_file closed_file",
@@ -69,6 +69,7 @@ IDS = {
     "scheduled_id": "scheduled closed_scheduled",
     "view_id": "form",
     "emoji_id": "emoji",
+    "gif_id": "gif",
     "token": "share",
     "slug": "site",
 }
@@ -229,6 +230,7 @@ POSTS: dict[str, list[dict]] = {
         {"project_id": "@general", "level_rank": 0, "item_ids": ["@private_mirror hub_mirror"]}
     ],
     "/message-references": [{"message_ids": ["@message closed_message"]}],
+    "/messages/{message_id}/translation": [{"language": "it"}],
     "/conversations/{conversation_id}/can-read": [{"user_ids": ["@me"]}],
     "/automation-rules/{rule_id}/dry-run": [{}, {"item_id": "@private_mirror row_mirror"}],
     "/workspaces/{workspace_id}/automation-rules/matches": [DRAFT],
@@ -326,7 +328,9 @@ TOOLS: dict[str, list[dict]] = {
     "get_skill_draft": [{"skill_id": "@skill level_skill"}],
     "list_sources": [{}],
     "get_source": [{"id": "@connection"}],
+    "list_snippets": [{"workspace_id": "@acme"}],
     "list_whiteboards": [{"project_id": "@general"}, {"project_id": "@general", "trash": True}],
+    "get_synced_block": [{"id": "@block private_block"}],
     "get_whiteboard": [{"whiteboard_id": "@board new_board"}],
 }
 TOOLS_NOT_CALLED = {
@@ -455,6 +459,7 @@ WRITES = """
 /conversations/{conversation_id}/messages
 /conversations/{conversation_id}/polls
 /conversations/{conversation_id}/read
+/conversations/{conversation_id}/rewrite
 /conversations/{conversation_id}/scheduled-messages
 /conversations/{conversation_id}/typing
 /conversations/{conversation_id}/unarchive
@@ -624,6 +629,7 @@ WRITES = """
 /workspaces/{workspace_id}/exports
 /workspaces/{workspace_id}/favourites
 /workspaces/{workspace_id}/favourites/restore
+/workspaces/{workspace_id}/gifs
 /workspaces/{workspace_id}/guests
 /workspaces/{workspace_id}/guests/{user_id}/conversion
 /workspaces/{workspace_id}/invites
@@ -634,4 +640,5 @@ WRITES = """
 /workspaces/{workspace_id}/models/{slot}/test
 /workspaces/{workspace_id}/projects
 /workspaces/{workspace_id}/search/reindex
+/workspaces/{workspace_id}/snippets
 """

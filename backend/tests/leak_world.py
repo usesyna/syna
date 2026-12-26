@@ -37,6 +37,7 @@ from .test_connections_engine import sync as sync_source
 from .test_database_forms import publish as publish_form
 from .test_database_view_block import view_block
 from .test_emoji import png
+from .test_gifs import gif
 from .test_guests import invite_guest
 from .test_imports import run_import
 from .test_meeting_actions import meeting
@@ -624,6 +625,24 @@ async def build_tools(world: LeakWorld, db: AsyncSession) -> None:
             files={"image": ("e.png", png(), "image/png")},
         )
     )["id"]
+    at["gif"] = (
+        await send(
+            owner,
+            "POST",
+            f"/workspaces/{acme}/gifs",
+            data={"name": "Well done"},
+            files={"image": ("g.gif", gif(), "image/gif")},
+        )
+    )["id"]
+    # What a person keeps for themselves: a text to insert again, words to be told about.
+    alone = {"author"}
+    kept_text = {"name": hidden.word("snippetname", alone), "body": hidden.word("snippet", alone)}
+    snippet = await send(author, "POST", f"/workspaces/{acme}/snippets", kept_text)
+    hidden.id("snippet", snippet["id"], alone)
+    shared = {"name": "Welcome", "body": "Hello", "scope": "workspace"}
+    await send(owner, "POST", f"/workspaces/{acme}/snippets", shared)
+    followed = {"keywords": [hidden.word("followed", alone)]}
+    await send(author, "PATCH", "/notifications/settings", followed)
     await send(
         owner,
         "POST",
@@ -694,6 +713,11 @@ async def build_later(world: LeakWorld, db: AsyncSession) -> None:
         author, {"id": at["new_board"]}, card("page", at["row"]), card("page", at["private"])
     )
     await post(author, {"id": at["channel"]}, f"[[page:{at['private']}]] [[page:{at['row']}]]")
+    label = hidden.word("privlabel", {"author"})
+    linked = await post(
+        author, {"id": at["channel"]}, f"See [{label}](/pages/{at['private']}) dossier"
+    )
+    at["linked"] = linked["id"]
     for name in ("owner", "admin"):
         export = await exports.request(world.people[name], acme)
         at[f"export_{name}"] = (await exports.build(export))["id"]
