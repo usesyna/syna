@@ -939,10 +939,14 @@ async def test_visibility_and_level_cannot_be_chosen_through_mcp(
 
 
 async def test_only_an_admin_of_the_workspace_creates_a_project(api: Api, world: World) -> None:
-    for actor in (world.editor, world.viewer):
+    # Where the settings do not say otherwise: see ``test_switches``.
+    for actor, code in (
+        (world.editor, "permission.not_allowed_here"),
+        (world.viewer, "permission.role_required"),
+    ):
         async with connect(await token(api, actor)) as client:
             refused = await call(client, "create_project", workspace_id=world.acme, name="Apollo")
-        assert refused.error["code"] == "permission.role_required"
+        assert refused.error["code"] == code
     async with connect(await token(api, world.admin)) as client:
         missing = await call(client, "create_project", workspace_id=str(uuid.uuid4()), name="A")
         other = await call(client, "create_project", workspace_id=world.other, name="Apollo")

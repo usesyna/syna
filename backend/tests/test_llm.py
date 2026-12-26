@@ -534,6 +534,7 @@ async def test_admins_read_the_effective_models_without_secrets(world: World, en
 
     assert response.status_code == 200
     chat, fast, embedding = response.json()
+    assert {choice["model"] for choice in chat.pop("choices")} == {"gpt-5.5", "gpt-5.4-mini"}
     assert chat == {
         "slot": "chat",
         "configured": True,
