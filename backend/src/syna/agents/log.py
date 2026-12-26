@@ -38,7 +38,6 @@ from syna.ask.provenance import (
     LOOKUP_BATCH,
     ContentRow,
     Provenance,
-    SourceKind,
     readable_by_id,
     recheck,
     recorded_sources_readable,
@@ -58,10 +57,9 @@ from syna.whiteboards.models import Whiteboard
 PAGE_SIZE = 20
 MAX_READ = 50
 
-# What the caller may be told of a run: ``all`` of it; its ``outline``, without its texts, when
-# messages it read are no longer in the item it read them in; or only that it ran, because
-# something it read is out of the caller's reach (``no_access``) or no longer exists (``gone``).
-type Seen = Literal["all", "outline", "no_access", "gone"]
+# What the caller may be told of a run: ``all`` of it, or only that it ran, because something it
+# read is out of the caller's reach (``no_access``) or no longer exists (``gone``).
+type Seen = Literal["all", "no_access", "gone"]
 
 
 def _not_found() -> ApiError:
@@ -92,20 +90,7 @@ async def _seen(
     lost = {row_id for _, row_id in unread} | others
     if not lost:
         return "all"
-    if await _still_there(session, lost):
-        return "no_access"
-    # The messages of a conversation change item in the memory as people reply: who reads the
-    # conversation reads them wherever they are now.
-    moved = {
-        row_id: held.sources[kind, row_id].conversation_id
-        for kind, row_id in unread
-        if kind is SourceKind.ITEM
-    }
-    conversations = {place for place in moved.values() if place is not None}
-    readable = await readable_by_id(session, principal, conversations)
-    if await _still_there(session, conversations - readable.keys()):
-        return "no_access"
-    return "outline" if all(moved.get(row_id) in readable for row_id in lost) else "gone"
+    return "no_access" if await _still_there(session, lost) else "gone"
 
 
 async def _still_there(session: AsyncSession, ids: Collection[uuid.UUID]) -> bool:
@@ -141,12 +126,8 @@ async def _reached(
     return {access.project_id for access in found}
 
 
-def _reads(seen: Seen) -> bool:
-    return seen in ("all", "outline")
-
-
 def _out(run: AgentRun, *, seen: Seen, admin: bool) -> dict[str, Any]:
-    restricted = not _reads(seen) and bool(run.project_ids)
+    restricted = seen != "all" and bool(run.project_ids)
     return {
         "id": run.id,
         "agent_id": run.agent_id,
@@ -191,7 +172,7 @@ async def list_runs(
         )
         for run in batch:
             seen = await _seen(session, principal, run, reached)
-            if _reads(seen) or admin:
+            if seen == "all" or admin:
                 shown.append(AgentRunOut(**_out(run, seen=seen, admin=admin)))
         if len(batch) <= limit:
             break
@@ -214,7 +195,7 @@ async def find(
     admin = access.role.at_least(Role.ADMIN)
     reached = await _reached(session, principal, run.workspace_id)
     seen = await _seen(session, principal, run, reached)
-    if not (_reads(seen) or admin):
+    if not (seen == "all" or admin):
         raise _not_found()
     return run, seen, admin
 
@@ -236,9 +217,8 @@ async def detail(
     session: AsyncSession, principal: Principal, run: AgentRun, *, seen: Seen, admin: bool
 ) -> AgentRunDetail:
     base = _out(run, seen=seen, admin=admin)
-    if not _reads(seen):
+    if seen != "all":
         return AgentRunDetail(**base)
-    texts = seen == "all"
     read_ids = [uuid.UUID(entry["id"]) for entry in run.provenance]
     source = run.source
     started = [
@@ -291,10 +271,10 @@ async def detail(
         started_from=_target(rows.get(started[0]), source.get("kind", "conversation"), started[0])
         if started
         else None,
-        answer=run.answer if texts else None,
+        answer=run.answer,
         sources=[
             AgentSource(number=entry["number"], **target.model_dump())
-            for entry in (run.sources if texts else ())
+            for entry in run.sources
             if (
                 target := _target(
                     rows.get(uuid.UUID(entry["id"])), entry["kind"], uuid.UUID(entry["id"])
@@ -315,7 +295,7 @@ async def detail(
         ],
         changes=changes,
         verification=AgentVerification.model_validate(run.verification)
-        if run.verification and texts
+        if run.verification
         else None,
         conversation_id=run.conversation_id if agent.sponsor_id == principal.user_id else None,
     )
@@ -330,7 +310,7 @@ async def undo(session: AsyncSession, principal: Principal, run_id: uuid.UUID, i
             AgentRunChange.run_id == run_id, AgentRunChange.position == index
         )
     )
-    if not _reads(seen) or change is None:
+    if seen != "all" or change is None:
         raise _not_found()
     if run.status == "running":
         raise ApiError(

@@ -83,7 +83,7 @@ async def test_messages_that_moved_are_hidden_from_who_cannot_open_the_channel(
     assert await runs_of(world.viewer, created) == []
 
 
-async def test_a_run_shows_no_text_once_the_messages_it_read_moved(
+async def test_the_log_keeps_the_answer_until_a_message_it_read_is_deleted(
     db: AsyncSession,
     world: World,
     model: ScriptedAgent,  # noqa: F811
@@ -94,17 +94,16 @@ async def test_a_run_shows_no_text_once_the_messages_it_read_moved(
     await mirror_now(channel)
     model.script = [call("recent_changes", since=SINCE), "It is on the south tower [1]."]
     run = await run_now(world.owner, created)
-    assert "south tower" in run["answer"]
     await post(world.viewer, channel, "Thank you", thread_root_id=said["id"])
     await mirror_now(channel)
-    # Written after the item went, as when both happen at once.
-    stored = await db.get_one(AgentRun, uuid.UUID(run["id"]), populate_existing=True)
-    assert stored.answer is None
-    stored.answer = "It is on the south tower."
-    await db.commit()
     shown = await run_detail(world.owner, run)
-    assert (shown["restricted"], shown["answer"], shown["sources"]) == (False, None, [])
-    assert "south tower" not in str(shown)
+    assert (shown["restricted"], shown["answer"]) == (False, "It is on the south tower [1].")
+    assert [source["title"] for source in shown["sources"]] == ["birds"]
+    assert (await world.owner.client.delete(f"/messages/{said['id']}")).is_success
+    shown = await run_detail(world.owner, run)
+    assert (shown["restricted_because"], shown["answer"]) == ("gone", None)
+    stored = await db.get_one(AgentRun, uuid.UUID(run["id"]), populate_existing=True)
+    assert (stored.answer, stored.sources) == (None, [])
 
 
 async def test_a_source_that_is_gone_is_not_called_closed(

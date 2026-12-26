@@ -19,7 +19,6 @@ limit is checked here:
 """
 
 import asyncio
-import itertools
 import json
 import logging
 import time
@@ -35,7 +34,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, llm
-from syna.agents import credential, verify, words, writing
+from syna.agents import credential, said, verify, words, writing
 from syna.agents.models import Agent, AgentRun, AgentRunChange, AgentSpending
 from syna.agents.schemas import (
     BASE_TOOLS,
@@ -50,7 +49,7 @@ from syna.agents.schemas import (
 from syna.ask import conversations
 from syna.ask.agent import AgentTurn, _summary, _Withheld, label
 from syna.ask.models import AskConversation
-from syna.ask.provenance import LOOKUP_BATCH, Provenance, SourceKind, readable_rows
+from syna.ask.provenance import Provenance, SourceKind, readable_rows
 from syna.ask.service import AskResult, clean_answer
 from syna.auth.models import User
 from syna.auth.principal import principal_of_user
@@ -60,11 +59,9 @@ from syna.instance import settings as instance_settings
 from syna.llm import settings as llm_settings
 from syna.llm.pricing import CACHE_WRITE, PRICES, estimate_cost
 from syna.mcp import tools as mcp_tools
-from syna.memory.models import MemoryItem
 from syna.messaging import messages
 from syna.messaging.access import ConversationAccess
 from syna.messaging.integration_models import Bot
-from syna.messaging.mirror import SOURCE_TYPE as MESSAGES
 from syna.messaging.models import Conversation, Message
 from syna.messaging.references import mentioned_users, with_names
 from syna.permissions import Principal
@@ -195,8 +192,8 @@ class AgentWork(AgentTurn):
     given: writing.Given = field(init=False)
     # What it wrote in: who opens the run reads this too, but it is not a source.
     reached: Provenance = field(default_factory=Provenance)
-    # The conversation of each item it read that holds messages; None for the other items.
-    messages_of: dict[uuid.UUID, uuid.UUID | None] = field(default_factory=dict)
+    # The messages it read in items of the memory (``said``), and when each was last edited.
+    messages_read: dict[uuid.UUID, datetime | None] = field(default_factory=dict)
     written: list[str] = field(default_factory=list)
     actions: int = 0
     limit: RunReason | None = None
@@ -237,6 +234,8 @@ class AgentWork(AgentTurn):
         try:
             await self._same_access()
             await self._check_held()
+            if await said.edited_since(self.session, self.messages_read):
+                raise _Withheld
         except _Withheld:
             await self.session.rollback()
             await self._going()
@@ -452,36 +451,25 @@ class AgentWork(AgentTurn):
 
     # --- Tools ------------------------------------------------------------------------------
 
-    async def _dump(self) -> list[dict[str, Any]]:
-        """What was read and written in, as the run keeps it. An item that holds messages keeps
-        its conversation: they go to another item when somebody replies to them."""
-        entries = self.held.dump() + [
-            entry
-            for entry in self.reached.dump()
-            if (SourceKind(entry["kind"]), uuid.UUID(entry["id"])) not in self.held.sources
-        ]
-        items = [entry for entry in entries if entry["kind"] == SourceKind.ITEM]
-        new = {uuid.UUID(entry["id"]) for entry in items} - self.messages_of.keys()
-        for batch in itertools.batched(new, LOOKUP_BATCH):
-            found = await self.session.execute(
-                select(MemoryItem.id, MemoryItem.connection_id).where(
-                    MemoryItem.id.in_(batch), MemoryItem.source_type == MESSAGES
-                )
-            )
-            self.messages_of |= dict.fromkeys(batch) | {row.id: row.connection_id for row in found}
-        for entry in items:
-            if place := self.messages_of[uuid.UUID(entry["id"])]:
-                entry["conversation_id"] = str(place)
-        return entries
-
     async def _save(self) -> None:
         """Keep what was read and done so far, whatever happens next. What was changed is kept
         already, with each change (``writing.Record``)."""
+        await said.hold_messages(
+            self.session, self.principal, self.held, self.sources, self.messages_read
+        )
         await self.session.execute(
             update(AgentRun)
             .where(AgentRun.id == self.run_id)
             .values(
-                provenance=await self._dump(),
+                provenance=[
+                    *self.held.dump(),
+                    *(
+                        entry
+                        for entry in self.reached.dump()
+                        if (SourceKind(entry["kind"]), uuid.UUID(entry["id"]))
+                        not in self.held.sources
+                    ),
+                ],
                 steps=list(self.steps),
                 actions=self.actions,
                 model=self.model,
