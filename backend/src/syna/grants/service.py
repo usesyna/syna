@@ -322,6 +322,7 @@ async def share(
         target_id=page.id,
         metadata={
             "user_id": user_id,
+            "email": await _email(session, user_id),
             "guest": guest,
             "access": change.access,
             "include_inside": change.include_inside,
@@ -352,9 +353,13 @@ async def take_back(session: AsyncSession, found: PageAccess, user_id: uuid.UUID
         workspace_id=found.page.workspace_id,
         target_type="page",
         target_id=found.page.id,
-        metadata={"user_id": user_id},
+        metadata={"user_id": user_id, "email": await _email(session, user_id)},
     )
     await _tell(session, found.page.workspace_id, {user_id})
+
+
+async def _email(session: AsyncSession, user_id: uuid.UUID) -> str | None:
+    return await session.scalar(select(User.email).where(User.id == user_id))
 
 
 async def _tell(

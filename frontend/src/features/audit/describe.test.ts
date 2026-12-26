@@ -59,7 +59,7 @@ const PLAIN: Record<string, string> = {
   whiteboard: 'create trash restore purge rename change_icon change_level move reorder',
   skill:
     'create trash restore purge propose revise approve request_changes withdraw suspend rollback comment duplicate download',
-  page: 'duplicate review verify change_owner change_privacy reorder reset_verification insert_answer',
+  page: 'duplicate review verify change_owner change_privacy share_with_person change_person_access stop_sharing_with_person reorder reset_verification insert_answer',
   page_template: 'save use update delete',
   project_template: 'save use update refresh delete restore workspace instance_wide',
   project:

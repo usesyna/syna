@@ -386,6 +386,7 @@ async def test_every_change_is_in_the_audit_log_without_titles(
         "page.stop_sharing_with_person",
     ]
     assert all(event["metadata"]["user_id"] == str(guest.id) for event in events)
+    assert all(event["metadata"]["email"] == guest.email for event in events)
     assert events[1]["metadata"]["access"] == "comment"
     assert "zq" not in json.dumps([event["metadata"] for event in events])
 
