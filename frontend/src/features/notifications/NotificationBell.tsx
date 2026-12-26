@@ -2,15 +2,13 @@ import { Bell } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
-import { RESYNC } from '@/api/realtime'
-import { useRealtime } from '@/api/RealtimeProvider'
 import type { Workspace } from '@/api/hooks'
 import { IconButton } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { paths } from '@/lib/paths'
-import { refreshNotifications, useNotificationCounts } from './api'
+import { useNotificationCounts } from './api'
+import { useLiveNotifications } from './live'
 import { NotificationList } from './NotificationList'
 
 /**
@@ -19,19 +17,12 @@ import { NotificationList } from './NotificationList'
  */
 export function NotificationBell({ workspace }: { workspace: Workspace }) {
   const { t } = useTranslation('notifications')
-  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const phone = useMediaQuery(PHONE)
   const [open, setOpen] = useState(false)
   const counts = useNotificationCounts()
   const unread = counts.data?.total ?? 0
-
-  const refresh = () => refreshNotifications(queryClient)
-  useRealtime('notification.created', refresh)
-  useRealtime('notification.read', refresh)
-  useRealtime('notification.invalidated', refresh)
-  useRealtime('access.changed', refresh)
-  useRealtime(RESYNC, refresh)
+  useLiveNotifications()
 
   const label = unread > 0 ? t('bellUnread', { count: unread }) : t('bell')
   const button = (
