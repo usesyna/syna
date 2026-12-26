@@ -259,8 +259,7 @@ async def create_access_token(
             .where(WorkspaceMember.user_id == principal.user_id)
             .with_for_update(read=True)
         )
-    if workspace_id is not None:
-        await permissions.require_workspace_access(session, principal, workspace_id)
+    await ensure_may_connect(session, principal, workspace_id)
     if project_ids is not None:
         reachable = {
             access.project_id
@@ -303,6 +302,25 @@ async def create_access_token(
         },
     )
     return pat, token
+
+
+async def ensure_may_connect(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None
+) -> None:
+    """Refuse a token no workspace would let in (``Action.CONNECT_APPS``), guests included.
+    Whether one lets it in is asked again each time it is used."""
+    if workspace_id is not None:
+        access = await permissions.require_workspace_access(session, principal, workspace_id)
+        await permissions.ensure_may(session, access, permissions.Action.CONNECT_APPS)
+        return
+    reached = await permissions.list_workspace_access(session, principal, guests=True)
+    for access in reached:
+        if await permissions.is_allowed(session, access, permissions.Action.CONNECT_APPS):
+            return
+    if reached:
+        raise await permissions.not_allowed(
+            session, reached[0].workspace_id, permissions.Action.CONNECT_APPS
+        )
 
 
 async def automations_by_token(session: AsyncSession, user_id: uuid.UUID) -> dict[uuid.UUID, int]:

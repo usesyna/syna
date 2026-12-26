@@ -8,9 +8,9 @@ from mcp.server.auth.provider import construct_redirect_uri
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 
-from syna import permissions
 from syna.auth import two_step
 from syna.auth.principal import SessionPrincipalDep, principal_of_user
+from syna.auth.service import ensure_may_connect
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.oauth import AUTHORIZATION_CODE_LIFETIME, LINK_SCOPE, available, issuer
@@ -122,10 +122,9 @@ async def approve_oauth_request(
     """
     await two_step.ensure_recently_confirmed(session, principal)
     request, _ = await _pending(session, request_id)
-    if payload.workspace_id is not None:
-        await permissions.require_workspace_access(
-            session, await principal_of_user(session, principal.user_id), payload.workspace_id
-        )
+    await ensure_may_connect(
+        session, await principal_of_user(session, principal.user_id), payload.workspace_id
+    )
     code = new_token()
     request.user_id = principal.user_id
     request.workspace_id = payload.workspace_id
