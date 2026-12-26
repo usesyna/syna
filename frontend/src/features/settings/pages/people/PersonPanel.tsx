@@ -42,8 +42,6 @@ import {
 } from './data'
 import type { Draft, MemberReach, Person } from './data'
 
-type ProjectRole = NonNullable<MemberReach['projects'][number]['role']>
-
 interface Question {
   title: string
   body: ReactNode
@@ -542,12 +540,13 @@ function Origins({
   const { user_id } = person.member
   if (!projects.length) return null
 
-  const setEnd = async (project_id: string, role: ProjectRole | null, ends_on: string | null) => {
+  const setEnd = async (project_id: string, ends_on: string | null) => {
     try {
       await unwrap(
         api.PATCH('/api/v1/projects/{project_id}/members/{user_id}', {
           params: { path: { project_id, user_id } },
-          body: { role, ends_on },
+          // Not their role, which somebody may have changed since it was read.
+          body: { ends_on },
         }),
       )
     } finally {
@@ -574,7 +573,6 @@ function Origins({
                 : t('wsPeople.origin.hand')
               : null,
           ].filter(Boolean)
-          const role = grant.own_role as ProjectRole | null
           const end = grant.ends_on ?? null
           return (
             <Item
@@ -592,8 +590,8 @@ function Origins({
                     zone={workspace.time_zone}
                     disabled={saving}
                     onChange={(day) =>
-                      void save(() => setEnd(project.id, role, day), {
-                        undo: () => setEnd(project.id, role, end),
+                      void save(() => setEnd(project.id, day), {
+                        undo: () => setEnd(project.id, end),
                         keepOpen: true,
                       })
                     }

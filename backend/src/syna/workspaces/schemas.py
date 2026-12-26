@@ -520,7 +520,10 @@ class ProjectMemberAdd(BaseModel):
 
 
 class ProjectMemberUpdate(BaseModel):
-    role: ProjectRole | None
+    role: ProjectRole | None = Field(
+        default=None,
+        description="Null gives them the workspace role; omit it to leave what is there.",
+    )
     ends_on: LastDay = None
 
 

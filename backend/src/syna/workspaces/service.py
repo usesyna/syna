@@ -1604,7 +1604,7 @@ async def update_project_member(
     session: AsyncSession,
     actor: ProjectAccess,
     user_id: uuid.UUID,
-    role: Role | None,
+    role: Role | Same | None,
     principal: Principal | None = None,
     *,
     ends_on: date | Same | None = SAME,
@@ -1613,6 +1613,8 @@ async def update_project_member(
     the project than the member has there now (None replaces it with the workspace role), and
     to change until when they are in it."""
     member = await _get_project_member(session, actor, user_id)
+    if isinstance(role, Same):
+        role = member.given_role
     user = await session.get_one(User, user_id)
     if principal is not None and role is not member.given_role:
         workspace_role = await session.scalar(

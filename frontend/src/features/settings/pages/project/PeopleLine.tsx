@@ -90,7 +90,8 @@ function People({ project, members }: { project: Project; members: ProjectMember
       unwrap(
         api.PATCH('/api/v1/projects/{project_id}/members/{user_id}', {
           params: { path: { project_id: project.id, user_id: member.user_id } },
-          body: { role: member.role as ProjectRole | null, ends_on },
+          // Not their role, which somebody may have changed since it was read.
+          body: { ends_on },
         }),
       ),
     )

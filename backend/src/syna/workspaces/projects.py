@@ -414,7 +414,7 @@ async def update_project_member(
         session,
         access,
         user_id,
-        payload.role,
+        payload.role if "role" in payload.model_fields_set else SAME,
         principal,
         ends_on=payload.ends_on if "ends_on" in payload.model_fields_set else SAME,
     )
