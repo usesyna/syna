@@ -122,15 +122,15 @@ def document_content(mime_type: str, read: FileText) -> Content:
     """The body of a document the core read, or why it has no text."""
     if read.state != "done":
         return placeholder(mime_type, read.state, read.detail)
+    # A detail tells of the pages it could not read.
+    text = f"{read.text.rstrip()}\n\n[{read.detail}.]" if read.detail else read.text
     if not read.truncated:
-        # A detail tells of the pages it could not read.
-        text = f"{read.text.rstrip()}\n\n[{read.detail}.]" if read.detail else read.text
         return Content(text, read.body_format, "full")
     note = (
         "[Truncated: this file is longer than what Syna reads. "
         "Open it in Google Drive to read the rest.]"
     )
-    return Content(f"{read.text.rstrip()}\n\n{note}", read.body_format, "truncated")
+    return Content(f"{text.rstrip()}\n\n{note}", read.body_format, "truncated")
 
 
 def placeholder(mime_type: str, state: str, detail: str | None = None) -> Content:

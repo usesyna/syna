@@ -87,6 +87,15 @@ async def test_a_long_document_says_that_only_its_beginning_was_read():
     assert item.body.startswith("start\n\n[Truncated:")
 
 
+async def test_a_document_with_scanned_pages_says_that_they_are_missing():
+    source = holding(file("1Mixed", "Mixed.pdf", PDF))
+    download(source, "1Mixed", "start")
+    reader = Reader(Mixed=FileText("done", "Written page", detail="1 of its pages are scans"))
+    (item,) = (await connect(source, files=reader).pull()).upserts
+    assert item.metadata["content"] == "full"
+    assert item.body == "Written page\n\n[1 of its pages are scans.]"
+
+
 async def test_a_file_over_the_limit_is_not_downloaded():
     source = holding(file("1Huge", "Huge.pdf", PDF, size=str(5 * 2**20)))
     reader = Reader()
