@@ -639,7 +639,8 @@ function ComposerEditor({
             emojiPicker={false}
             onChange={onChange}
           >
-            {formatting ? null : (
+            {/* On a phone it would cover the line being written: there the bar above has the styles. */}
+            {formatting || phone ? null : (
               <FormattingToolbarController
                 formattingToolbar={() => (
                   <FormattingToolbar>
