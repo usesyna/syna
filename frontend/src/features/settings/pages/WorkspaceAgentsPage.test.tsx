@@ -268,7 +268,7 @@ describe('one agent', () => {
   it('tells a run with its sources, what it could not verify and the undo', async () => {
     const { sent } = show(`${LIST}/a1`)
     await userEvent.click(
-      await screen.findByRole('button', { name: /1 change, \$0\.04/ }),
+      await screen.findByRole('button', { name: /1 change, \$0\.04, with fake/ }),
     )
     expect(await screen.findByRole('link', { name: '[1]' })).toHaveAttribute('href', '/pages/g2')
     expect(document.querySelector('img[src="x"]')).toBeNull()

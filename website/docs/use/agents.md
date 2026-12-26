@@ -26,7 +26,7 @@ An agent never deletes for good, never changes people, access, levels, settings,
 
 ## Read what it did
 
-Open **Settings**, your workspace, then **Agents**, and choose one. **What it did** lists its runs, newest first. Each tells why it started, what it read, what it changed, what it cost, how it ended and what could not be verified.
+Open **Settings**, your workspace, then **Agents**, and choose one. **What it did** lists its runs, newest first. Each tells why it started, what it read, what it changed, what it cost, with which model, how it ended and what could not be verified.
 
 You see a run only as far as you can read what it read. When a run read something you cannot open, or something that no longer exists, the line says which of the two and nothing else.
 

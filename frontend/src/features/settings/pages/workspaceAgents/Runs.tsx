@@ -86,6 +86,7 @@ function RunValue({ run }: { run: AgentRun }) {
         {run.cost_usd && Number(run.cost_usd)
           ? `, ${formatCost(Number(run.cost_usd), i18n.language)}`
           : ''}
+        {run.model ? `, ${t('runs.model', { model: run.model })}` : ''}
       </span>
     </>
   )
@@ -220,7 +221,6 @@ function RunParts({ run }: { run: AgentRunDetail }) {
           ) : null}
         </Part>
       ) : null}
-      {run.model ? <Help>{t('run.model', { model: run.model })}</Help> : null}
     </div>
   )
 }

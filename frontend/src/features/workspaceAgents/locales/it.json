@@ -198,6 +198,7 @@
     "unverified_other": "{{count}} affermazioni non verificate",
     "changes_one": "{{count}} modifica",
     "changes_other": "{{count}} modifiche",
+    "model": "con {{model}}",
     "more": "Mostra altro"
   },
   "run": {
@@ -249,7 +250,6 @@
     "gone": "Qualcosa che non puoi aprire",
     "undo": "Annulla",
     "undone": "Annullata {{when}}",
-    "model": "Modello: {{model}}",
     "tool": {
       "create_page_one": "Ha creato una pagina",
       "create_page_other": "Ha creato {{count}} pagine",
