@@ -108,11 +108,35 @@ The stack runs two images of its own, `syna-backend` (the API, the worker and th
 | `worker` | Background jobs: syncs, indexing, embeddings, rules, imports, exports, notifications. |
 | `web` | The only published service. Serves the web app, proxies `/api` and `/mcp` to the API, and handles HTTPS. |
 
-Files and attachments live in the volume `storage`, shared by the API and the worker. The containers run as user id 10001.
+Files and attachments live in the volume `storage`, shared by the API and the worker. The containers run as user id 10001. To keep them elsewhere, see [Files on another disk or on S3](#files-on-another-disk-or-on-s3).
 
 > The API runs as a single process: open collaborative documents live in its memory. Do not scale the `api` service or give it several workers. The `worker` service can run several copies.
 
 The address users open is `SYNA_PUBLIC_BASE_URL`. When it is empty, the stack uses `https://<SYNA_DOMAIN>`, or `http://localhost` (with the port when `SYNA_HTTP_PORT` is not 80). Set it explicitly when Syna sits behind another proxy or on a different address.
+
+## Files on another disk or on S3
+
+Syna reads and writes files as ordinary files in one folder, `/var/lib/syna/storage` in the containers. It has no S3 support of its own. To keep the files on another disk, a network share or an S3 bucket, mount it on the server and give that folder to Syna in place of the volume, in a `docker-compose.override.yml` next to `docker-compose.yml`:
+
+```yaml
+services:
+  api:
+    volumes:
+      - /srv/syna-files:/var/lib/syna/storage
+  worker:
+    volumes:
+      - /srv/syna-files:/var/lib/syna/storage
+```
+
+Both services need the same folder, writable by user id 10001. An S3 bucket is mounted by a separate program, such as rclone. Choose one that can create folders, rename a file and read from the middle of it: Syna writes each file under a temporary name and then renames it.
+
+On an instance that already has files, stop `api` and `worker`, copy the content of the `storage` volume into the folder, then run `docker compose up -d --wait`.
+
+What changes with a bucket:
+
+- **Speed**: every upload, download and file being read for the memory goes through the network. Opening large files and playing videos start later, and a backup takes longer because it reads every file. The database stays in its own volume: keep it on a local disk.
+- **The mount is yours to look after**: Syna does not know that the folder is a bucket. If the mount is missing when the containers start, Syna sees an empty folder: existing files are reported as missing and new ones land on the server's disk. Start the mount before Docker, and watch it. The credentials of the bucket belong to the mount and not to `.env`. The free space shown in the instance settings is whatever the mount reports.
+- **Backups**: `syna backup create` still puts the database and every file in one archive, read through the mount. Copies or versions kept by the bucket do not replace it: they hold the files without the database that says what each one is and who can read it.
 
 ## First account and people
 
