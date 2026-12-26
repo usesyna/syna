@@ -34,6 +34,11 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 _WORD = re.compile(r"\d+(?:[.,:]\d+)*|\w{3,}")
 
 
+def unmarked(text: str) -> str:
+    """A text given to the model, with no mark in it that an answer could repeat."""
+    return MARK.sub(lambda mark: f"({mark[0][1:]}", text)
+
+
 def marked(text: str, cited: Sequence[int]) -> tuple[Numbers, ...]:
     """The pairs of cited sources a model marked in its answer."""
     pairs: list[Numbers] = []

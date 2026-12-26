@@ -602,9 +602,9 @@ def _sources_block(
             details.append(dates[passage.item_id].text())
         blocks.append(
             f'<source-{nonce} number="{source.number}">\n'
-            f"Title: {passage.title or '(untitled)'}\n"
+            f"Title: {disagreements.unmarked(passage.title or '(untitled)')}\n"
             f"{', '.join(details)}\n\n"
-            f"{passage.text}\n"
+            f"{disagreements.unmarked(passage.text)}\n"
             f"</source-{nonce}>"
         )
     return "\n\n".join(blocks)
@@ -637,6 +637,16 @@ def relation_notes(
             continue
         if relation.status is PairStatus.OPEN and relation.relation is Relation.DUPLICATE:
             notes.append(f"Sources [{first}] and [{second}] say the same thing: count them once.")
+        elif (
+            relation.status is PairStatus.OPEN
+            and relation.relation is Relation.UPDATE
+            and relation.newer_id is None
+        ):
+            notes.append(
+                f"One of sources [{first}] and [{second}] may update the other, it is not known "
+                "which is later, and no reviewer has decided yet: give both, say that they "
+                "differ, and do not choose one."
+            )
         elif relation.status is PairStatus.OPEN and relation.relation is Relation.UPDATE:
             new, old = (
                 (first, second) if relation.newer_id == relation.first_id else (second, first)
@@ -650,16 +660,6 @@ def relation_notes(
             notes.append(
                 f"Sources [{first}] and [{second}] disagree and no reviewer has decided yet: "
                 "give both, say that they disagree, and do not choose one."
-        elif (
-            relation.status is PairStatus.OPEN
-            and relation.relation is Relation.UPDATE
-            and relation.newer_id is None
-        ):
-            notes.append(
-                f"One of sources [{first}] and [{second}] may update the other, it is not known "
-                "which is later, and no reviewer has decided yet: give both, say that they "
-                "differ, and do not choose one."
-            )
             )
         elif relation.resolution is Resolution.SUPERSEDE and relation.effective_on:
             new, old = (
@@ -737,6 +737,7 @@ def answer_prompt(
 ) -> str:
     summaries = summaries or {}
     nonce = secrets.token_hex(6)
+    question, query = disagreements.unmarked(question), disagreements.unmarked(query)
     asked = f"<question-{nonce}>\n{question}\n</question-{nonce}>"
     if query != question:
         asked += f"\n\nThe same question on its own: <query-{nonce}>{query}</query-{nonce}>"
@@ -1041,8 +1042,8 @@ async def _generate(
         "ceiling_limited": ceiling_limited or answerer.ceiling_limited,
         "workspaces_left_out": answerer.workspaces_left_out,
         "provenance": read,
-    }
         "versions": answerer.versions,
+    }
     try:
         completions = await llm.stream(
             [
@@ -1323,15 +1324,14 @@ async def _run(
         replaced=replaced,
         dates=await dating.dates(session, {passage.item_id for passage in answerer.passages}),
         told={item_id: found.level_rank for item_id, found in told.items()},
-    )
         versions=await read_versions(session, passages_of(answerer.passages)),
+    )
     async for event in _generate(
         question, query, shown, answerer, ceiling_limited, user_id, read, about
     ):
         yield event
 
 
-async def _left_out(
 def passages_of(passages: Iterable[RetrievedChunk]) -> dict[uuid.UUID, list[str]]:
     """The text of the passages of each item."""
     found: dict[uuid.UUID, list[str]] = {}
@@ -1340,6 +1340,7 @@ def passages_of(passages: Iterable[RetrievedChunk]) -> dict[uuid.UUID, list[str]
     return found
 
 
+async def _left_out(
     session: AsyncSession, recheck: Recheck, answerer: _Answerer
 ) -> tuple[frozenset[uuid.UUID], dict[uuid.UUID, date], dict[uuid.UUID, Readable]]:
     """The passages that a source left out of them contradicts or may update, those a

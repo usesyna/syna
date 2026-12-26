@@ -683,7 +683,7 @@ class AgentTurn:
                 + f"\n</conversation-{nonce}>"
             )
         parts.append(f"Question:\n<question-{nonce}>\n{self.question}\n</question-{nonce}>")
-        return "\n\n".join(parts)
+        return disagreements.unmarked("\n\n".join(parts))
 
     # --- Tools --------------------------------------------------------------------------
 
@@ -721,6 +721,7 @@ class AgentTurn:
         return definitions
 
     def _wrap(self, text: str) -> str:
+        text = disagreements.unmarked(text)
         return (
             f"<result-{self.nonce}>\n{content.UNTRUSTED_PREFACE}\n\n{text}\n</result-{self.nonce}>"
         )
@@ -832,12 +833,12 @@ class AgentTurn:
             {row.id for row in rows if isinstance(row, MemoryItem)} | set(mirrors.values()),
         )
         dates = await dating.of_rows(self.session, rows, mirrors)
-        ranked = []
         self.versions |= await read_versions(
             self.session,
             {row.id: () for row in rows if isinstance(row, MemoryItem)}
             | dict.fromkeys(mirrors.values(), ()),
         )
+        ranked = []
         for row in rows:
             passage = conversations.tool_source(row, page_verification=verification.get(row.id))
             if row.id in inputs:
