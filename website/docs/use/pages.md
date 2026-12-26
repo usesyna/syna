@@ -36,7 +36,7 @@ Create a page at the root of a project or under another page. A new page takes t
 
 A page can never be less confidential than its parent. Moving a page under a more confidential parent raises it to that level, and raising a page raises every page below it that would otherwise fall under it.
 
-You can move a page with everything under it to another place in the same project, or to another project of the same workspace if you are an editor there too. Syna refuses to move, delete or restore a page when something under it is a page you cannot open, and the refusal does not say what or how many.
+You can move a page with everything under it to another place in the same project, or to another project of the same workspace if you are an editor there too. At most 3,000 pages change project together, the rows of databases included: a larger branch is refused before anything moves, so move it in smaller parts. Syna refuses to move, delete or restore a page when something under it is a page you cannot open, and the refusal does not say what or how many.
 
 ### Page templates
 

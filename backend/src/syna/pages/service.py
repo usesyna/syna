@@ -111,6 +111,9 @@ from syna.workspaces.service import (
 TRASH_RETENTION = timedelta(days=get_settings().trash_retention_days)
 # While a page is edited, the state it had is kept as a revision at most this often.
 AUTO_REVISION_INTERVAL = timedelta(minutes=10)
+# Every page takes its place in the memory and in the search along: about a minute for these,
+# with both projects waiting.
+MAX_PAGES_TO_ANOTHER_PROJECT = 3000
 
 
 # Set by ``syna.sharing``: whether a page is published with a public link, for the
@@ -1721,6 +1724,14 @@ async def move_page(
                 403, "page.move_clearance", "Moving a project tree requires full clearance"
             )
         moving, moving_boards = await _editable_branch(session, found)
+        if len(moving) > MAX_PAGES_TO_ANOTHER_PROJECT:
+            raise ApiError(
+                409,
+                "page.move_too_large",
+                f"At most {MAX_PAGES_TO_ANOTHER_PROJECT} pages change project together, the rows "
+                "of the databases included. Move them in smaller parts",
+                params={"limit": MAX_PAGES_TO_ANOTHER_PROJECT},
+            )
         if (whole_tree or receipt is not None) and await _has_outside_children(
             session, moving, moving_boards
         ):

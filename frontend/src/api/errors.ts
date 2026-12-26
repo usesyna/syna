@@ -140,6 +140,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'two_step.reset_admin_needs_two_step': 'resetAdminNeedsTwoStep',
   'database.conversion_needs_full_access': 'conversionNeedsFullAccess',
   'page.restricted_rows_move': 'restrictedRowsMove',
+  'page.move_too_large': 'moveTooLarge',
   'database.rows_hold_shared': 'rowsHoldShared',
   'database.property_decides_access': 'propertyDecidesAccess',
   'database_property.ambiguous_person': 'ambiguousPerson',
@@ -299,6 +300,7 @@ type ErrorKey =
   | 'resetAdminNeedsTwoStep'
   | 'conversionNeedsFullAccess'
   | 'restrictedRowsMove'
+  | 'moveTooLarge'
   | 'rowsHoldShared'
   | 'propertyDecidesAccess'
   | 'ambiguousPerson'
@@ -360,9 +362,9 @@ export function errorMessage(error: unknown, t: TFunction<'common'> = i18n.t): s
     const limit = Number(error.params.limit_mb)
     if (Number.isFinite(limit) && limit > 0) return t('errors.tooLargeLimit', { limit })
   }
-  if (key === 'templateTooLarge' && error instanceof ApiError) {
+  if ((key === 'templateTooLarge' || key === 'moveTooLarge') && error instanceof ApiError) {
     const limit = Number(error.params.limit)
-    if (Number.isFinite(limit) && limit > 0) return t('errors.templateTooLarge', { limit })
+    if (Number.isFinite(limit) && limit > 0) return t(`errors.${key}`, { limit })
   }
   if ((key === 'ambiguousPerson' || key === 'personChoiceChanged') && error instanceof ApiError) {
     return t(`errors.${key}`, { name: String(error.params.name ?? '') })

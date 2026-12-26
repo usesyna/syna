@@ -251,6 +251,7 @@
     "resetAdminNeedsTwoStep": "La verifica in due passaggi di un amministratore può essere azzerata solo da un amministratore che ha la verifica in due passaggi attiva. Attivala sul tuo account, oppure chiedi a un altro amministratore.",
     "propertyDecidesAccess": "Questa proprietà decide chi vede le righe. Prima cambia l’accesso alle righe.",
     "rowsHoldShared": "Alcune righe contengono lavagne o database, che resterebbero visibili a tutto il progetto. Spostali fuori dalle righe e riprova.",
+    "moveTooLarge": "È troppo grande per cambiare progetto in una volta: si spostano insieme al massimo {{limit}} pagine e righe. Spostalo in parti più piccole.",
     "restrictedRowsMove": "Un database con righe riservate non può cambiare progetto. Prima riapri le righe a tutti.",
     "conversionNeedsFullAccess": "Cambiare il tipo di una proprietà riscrive ogni riga, quindi serve qualcuno che possa leggere tutte le righe di questo database, cestino compreso. Chiedi a chi può farlo, per esempio un proprietario dello spazio di lavoro.",
     "ambiguousPerson": "Più persone si chiamano «{{name}}». Usa l’indirizzo email per identificare la persona.",

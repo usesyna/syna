@@ -623,6 +623,33 @@ async def test_moving_to_another_project_needs_the_editor_role_in_both(
     assert wrong_parent.status_code == 404
 
 
+async def test_a_branch_too_large_for_another_project_is_refused_before_it_moves(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("syna.pages.service.MAX_PAGES_TO_ANOTHER_PROJECT", 2)
+    lab = await api.create_project(world.owner, world.acme, "Lab")
+    page = await create(world.owner, world.general, "Plan")
+    await create(world.owner, world.general, "First", parent_id=page["id"])
+    second = await create(world.owner, world.general, "Second", parent_id=page["id"])
+    move = f"/pages/{page['id']}/move"
+    there = {"project_id": lab["id"], "parent_id": None}
+
+    preview = await world.owner.client.post(move, json={**there, "dry_run": True})
+    refused = await world.owner.client.post(move, json=there)
+    for answer in (preview, refused):
+        assert answer.status_code == 409
+        assert (answer.json()["code"], answer.json()["params"]) == (
+            "page.move_too_large",
+            {"limit": 2},
+        )
+    assert await titles(world.owner.client, f"/projects/{lab['id']}/pages") == []
+    # Within its project it moves whatever its size, and in smaller parts it goes.
+    other = await create(world.owner, world.general, "Other")
+    inside = await world.owner.client.post(move, json={"parent_id": other["id"]})
+    part = await world.owner.client.post(f"/pages/{second['id']}/move", json=there)
+    assert (inside.status_code, part.status_code) == (200, 200)
+
+
 async def test_a_subtree_with_pages_beyond_the_caller_stays_where_it_is(
     api: Api, world: World
 ) -> None:
