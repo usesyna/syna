@@ -120,6 +120,21 @@ test('one filter narrows the numbers and charts of a dashboard', async ({ page }
   await expect(filter.getByRole('button', { name: 'Reset' })).toHaveCount(0)
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-light.png` })
 
+  // However narrow the columns are, what they hold fits: they never scroll sideways.
+  for (const width of [1280, 1000, 780]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect
+      .poll(() =>
+        page
+          .locator('.bn-block-column')
+          .evaluateAll((columns) =>
+            columns.map((column) => Math.max(0, column.scrollWidth - column.clientWidth - 1)),
+          ),
+      )
+      .toEqual([0, 0, 0, 0, 0])
+  }
+  await page.setViewportSize({ width: 1280, height: 720 })
+
   await page.waitForTimeout(1500)
   await page.reload()
   await expect(filter.getByLabel('Dates')).toHaveValue('past_30_days')

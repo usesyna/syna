@@ -702,7 +702,7 @@ export function EmbeddedView({
           <section
             aria-label={own ? view.name : title}
             data-undo-scope={databaseUndoScope(database.id)}
-            className="group/embed grid min-w-0"
+            className="group/embed grid min-w-0 grid-cols-[minmax(0,1fr)]"
           >
             <div className="flex min-h-8 items-center gap-2">
               <PageIcon kind="database" icon={database.icon} className="text-fg-subtle" />
