@@ -177,6 +177,43 @@ async def test_a_merged_pull_request_is_shown_as_merged(db: AsyncSession, world:
     }
 
 
+async def test_merged_pull_requests_synced_as_closed_are_corrected_once(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connection = await _connection(db, world)
+    for number, merged in ((1, True), (2, False)):
+        await _import(
+            db,
+            world,
+            connection,
+            number,
+            f"Change {number}",
+            type="pull_request",
+            metadata={"state": "closed", "merged": merged},
+        )
+    # As rows were written before merged was told apart from closed.
+    values = synced._values
+    monkeypatch.setattr(synced, "_values", lambda item: {**values(item), "state": "closed"})
+    database = await _follow(world.editor, world, connection, "pull_request")
+    monkeypatch.setattr(synced, "_values", values)
+    state = _prop(database, "State")
+
+    async def rows() -> dict[str, tuple[str, int]]:
+        found = (await run_query(world.editor, database))["rows"]
+        return {row["title"]: (row["values"][state["id"]], row["version"]) for row in found}
+
+    before = await rows()
+    await _sync(database)
+    database = await _get(world.editor, database)
+    state = _prop(database, "State")
+    after = await rows()
+
+    assert after["Change 1"][0] == option_id(state, "merged")
+    assert after["Change 2"] == before["Change 2"]
+    await _sync(database)
+    assert await rows() == after
+
+
 async def test_rows_follow_what_happens_in_the_source(db: AsyncSession, world: World) -> None:
     connection = await _connection(db, world)
     await _import(db, world, connection, 1, "Fix the pump")

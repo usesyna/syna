@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, delete, false, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -683,6 +683,25 @@ async def _withdraw_now(session: AsyncSession, databases: Select[tuple[uuid.UUID
                 pass
 
 
+def _merged_shown_closed(held: _Held) -> ColumnElement[bool]:
+    """A merged pull request whose row still says closed, as rows were written before the two
+    were told apart: its item has not changed, and it is written again once."""
+    state = _columns(held.source, Schema(held.found.database.properties)).get("state")
+    closed = state and next(
+        (option["id"] for option in state.options if option["name"].casefold() == "closed"), None
+    )
+    if not closed:
+        return false()
+    return and_(
+        MemoryItem.meta.contains({"merged": True}),
+        select(DatabaseRow.id)
+        .where(
+            DatabaseRow.id == DatabaseSourceRow.id, DatabaseRow.values[state.id].astext == closed
+        )
+        .exists(),
+    )
+
+
 async def _bring(session: AsyncSession, held: _Held, principal: Principal) -> int:
     """Write the items that are new or changed since their row was last written."""
     link, database_id = DatabaseSourceRow, held.found.id
@@ -700,7 +719,10 @@ async def _bring(session: AsyncSession, held: _Held, principal: Principal) -> in
                     # One in the trash for another reason is written once it is back.
                     and_(
                         Page.trashed_at.is_(None),
-                        link.item_seq.is_distinct_from(MemoryItem.change_seq),
+                        or_(
+                            link.item_seq.is_distinct_from(MemoryItem.change_seq),
+                            _merged_shown_closed(held),
+                        ),
                     ),
                 )
             )
