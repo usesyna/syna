@@ -34,15 +34,17 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from sqlalchemy.orm.attributes import flag_modified
 
 from syna import permissions, realtime, weblinks
 from syna.auth.models import User
 from syna.automations.models import AutomationRowChange, AutomationRule
-from syna.databases import row_access
+from syna.databases import row_access, service
 from syna.databases.access import Reader
 from syna.databases.assigned import assigned_query
 from syna.databases.invited import swapped
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
+from syna.databases.properties import PropertyType
 from syna.databases.rows import to_rows
 from syna.db import matches_ids
 from syna.errors import ApiError
@@ -237,14 +239,36 @@ async def _replace_in_settings(
     session: AsyncSession, databases: Any, naming: Any, ids: list[str], person: str
 ) -> set[uuid.UUID]:
     """The filters of rollups, and the filters, colours and groups of views, removed ones and
-    those of pages included."""
+    those of pages included. Nobody edited them: what a conversion kept to undo them still
+    recognises them."""
     touched = set()
+    digests = {}
     for database in await session.scalars(
         select(Database)
         .where(Database.id.in_(databases), naming(Database.properties))
         .execution_options(populate_existing=True)
     ):
-        database.properties = swapped(database.properties, ids, person)
+        before, database.properties = (
+            database.properties,
+            swapped(database.properties, ids, person),
+        )
+        for old, new in zip(before, database.properties, strict=True):
+            if old["type"] == PropertyType.ROLLUP and old != new and old["config"].get("filter"):
+                digests[f"{database.id}/{old['id']}"] = [
+                    service.conversion_digest(prop["config"]["filter"]).hexdigest()
+                    for prop in (old, new)
+                ]
+        await session.execute(
+            update(AutomationRowChange)
+            .where(
+                AutomationRowChange.row_id.in_(
+                    select(DatabaseRow.id).where(DatabaseRow.database_id == database.id)
+                ),
+                AutomationRowChange.schema_version == database.schema_version,
+            )
+            .values(schema_version=database.schema_version + 1)
+            .execution_options(synchronize_session=False)
+        )
         database.schema_version += 1
         touched.add(database.id)
     for view in await session.scalars(
@@ -258,7 +282,21 @@ async def _replace_in_settings(
             # A filter being edited on the old one is read again before it is saved.
             view.filter_revision += 1
         view.config = config
+        flag_modified(view, "updated_at")
         touched.add(view.database_id)
+    if digests:
+        kept = Database.conversion_undo["rollups"]
+        undoable = select(Database.id, Database.conversion_undo).where(
+            Database.id.in_(databases), kept.has_any(literal(list(digests), ARRAY(Text)))
+        )
+        for database_id, undo in (await session.execute(undoable)).all():
+            for key, (old, new) in digests.items():
+                saved = undo["rollups"].get(key)
+                if saved and saved["digest"] == old:
+                    saved["digest"] = new
+            await session.execute(
+                update(Database).where(Database.id == database_id).values(conversion_undo=undo)
+            )
     return touched
 
 

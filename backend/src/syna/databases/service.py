@@ -1031,7 +1031,7 @@ def _preview_required() -> ApiError:
     )
 
 
-def _conversion_digest(*impact: Any) -> hmac.HMAC:
+def conversion_digest(*impact: Any) -> hmac.HMAC:
     secret = get_settings().secret_key.get_secret_value().encode()
     digest = hmac.new(secret, b"syna property conversion preview", "sha256")
     _sign_impact(digest, *impact)
@@ -1118,7 +1118,7 @@ def _convert_rollup_filters(
             saved = (restore or {}).get(key)
             restored = (
                 set(saved["leaves"])
-                if saved and _conversion_digest(tree).hexdigest() == saved["digest"]
+                if saved and conversion_digest(tree).hexdigest() == saved["digest"]
                 else set()
             )
             after = deepcopy(tree)
@@ -1135,7 +1135,7 @@ def _convert_rollup_filters(
                 changed = True
                 if snapshot and marked:
                     # An undo can restore an unchanged filter without copying private operands.
-                    undo[key] = {"digest": _conversion_digest(after).hexdigest(), "leaves": marked}
+                    undo[key] = {"digest": conversion_digest(after).hexdigest(), "leaves": marked}
         if changed and database.id != target:
             database.properties = other.dump()
             database.schema_version += 1
@@ -1350,7 +1350,7 @@ async def convert_property(
         ]
         if type is T.STATUS:
             preview_config["default_option_id"] = option_key(new.config["default_option_id"])
-    digest = _conversion_digest(
+    digest = conversion_digest(
         principal.user_id,
         found.id,
         found.page.project_id,
