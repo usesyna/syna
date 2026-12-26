@@ -1,8 +1,8 @@
 """The second pass over a run: does what it wrote follow the instructions and its sources?
 
-Another call of the model, without tools, with the instructions, what the agent wrote and
-what it read, as data. It changes nothing: what it could not verify is said in the log and,
-when a person asked, under the answer.
+Another call of the model of the agent, without tools, with the instructions, what the agent
+wrote and what it read, as data. It changes nothing: what it could not verify is said in the log
+and, when a person asked, under the answer.
 """
 
 import secrets

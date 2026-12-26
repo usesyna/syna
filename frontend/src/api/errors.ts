@@ -82,6 +82,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'agent.project_not_reached': 'agentProjectNotReached',
   'agent.event_not_reached': 'agentEventNotReached',
   'agent.too_many': 'agentTooMany',
+  'agent.model_unavailable': 'agentModelUnavailable',
   'agent.unavailable': 'agentUnavailable',
   'agent.rate_limited': 'agentRateLimited',
   'agent.off': 'agentOff',
@@ -194,6 +195,7 @@ type ErrorKey =
   | 'agentProjectNotReached'
   | 'agentEventNotReached'
   | 'agentTooMany'
+  | 'agentModelUnavailable'
   | 'agentUnavailable'
   | 'agentRateLimited'
   | 'agentOff'

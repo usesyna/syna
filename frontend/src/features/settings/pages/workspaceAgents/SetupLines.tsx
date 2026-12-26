@@ -9,8 +9,14 @@ import { FormField } from '@/components/ui/FormField'
 import { Input, Textarea } from '@/components/ui/Input'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useAgentActions } from '@/features/workspaceAgents/api'
-import type { Ability, AgentDetail, AgentSave, AgentSetup } from '@/features/workspaceAgents/api'
-import { saveOf, toggleAbility } from '@/features/workspaceAgents/setup'
+import type {
+  Ability,
+  AgentDetail,
+  AgentModel,
+  AgentSave,
+  AgentSetup,
+} from '@/features/workspaceAgents/api'
+import { priceHint, saveOf, toggleAbility } from '@/features/workspaceAgents/setup'
 import { formatCost, formatList } from '@/lib/format'
 import { useSaveLine } from '../../lines/context'
 import { Choices, Help, SaveField } from '../../lines/controls'
@@ -356,6 +362,65 @@ export function SponsorLine({ setup }: SetupProps) {
       }
       why={t('sponsor.why')}
     />
+  )
+}
+
+/** Which of the models of the workspace it works with, with what is known of their prices. */
+export function ModelLine({ agent, setup }: SetupProps) {
+  const { t } = useTranslation('workspaceAgents')
+  const { save, saving } = useSaveAgent('agent.model', agent)
+  const usual = setup.models.find((entry) => entry.model === 'chat')
+  const fast = setup.models.find((entry) => entry.model === 'fast')
+  const now = setup.model === 'fast' ? fast : usual
+  const compared = usual && fast ? priceHint(usual, fast) : null
+  const hintOf = (entry: AgentModel) => {
+    if (entry.unavailable === 'no_model' || entry.unavailable === 'no_tools')
+      return t(`model.${entry.unavailable}`)
+    const unpriced = entry.input_usd === null ? t('model.unpriced') : null
+    const price =
+      entry.model === 'fast' && compared
+        ? compared.is === 'lower'
+          ? t('model.lower', { times: compared.times })
+          : t(`model.${compared.is}`)
+        : null
+    return [t(`model.${entry.model}Why`), price, unpriced].filter(Boolean).join(' ')
+  }
+  return (
+    <OwnLine
+      id="agent.model"
+      name={t('model.name')}
+      value={
+        <>
+          {t(`model.${setup.model}`)}
+          {now?.name ? (
+            <span className="font-regular wrap-anywhere text-fg-muted">, {now.name}</span>
+          ) : null}
+        </>
+      }
+      why={
+        now?.unavailable === 'no_model' || now?.unavailable === 'no_tools'
+          ? t(`model.${now.unavailable}`)
+          : undefined
+      }
+    >
+      <Choices
+        label={t('model.name')}
+        value={setup.model}
+        disabled={saving}
+        onChoose={(model) => save({ model })}
+        options={setup.models.map((entry) => ({
+          value: entry.model,
+          label: entry.name
+            ? `${t(`model.${entry.model}`)}, ${entry.name}`
+            : t(`model.${entry.model}`),
+          hint: hintOf(entry),
+          disabled:
+            entry.model !== setup.model &&
+            (entry.unavailable === 'no_model' || entry.unavailable === 'no_tools'),
+        }))}
+      />
+      <Help className="mt-2">{t('model.help')}</Help>
+    </OwnLine>
   )
 }
 

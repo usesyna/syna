@@ -64,6 +64,7 @@ async def working(session: AsyncSession, world: World, created: dict, run: dict)
         instructions=found.instructions,
         abilities=found.abilities,
         max_actions=found.max_actions,
+        slot=found.model,
     )
 
 

@@ -8,6 +8,9 @@ limit is checked here:
 * **Money.** Before each call the most it can cost is taken from what is left of the month,
   and given back when the call says what it cost: a run stopped half way never costs more
   than it was counted for. A model without a list price counts as the dearest one listed.
+* **The model.** Every call of a run, its second pass included, goes to the model chosen for
+  the agent (``Agent.model``). When that one is gone the run fails and says so: it never goes
+  on with the other, which may cost more.
 * **Changes, time, calls.** Past a limit the model gets one last turn to say what it did,
   and the run ends as ``limited`` with the limit named.
 * **Stopping.** Before every call, tool and write the run checks that it still goes on, and
@@ -34,7 +37,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, llm
 from syna.agents import credential, verify, words, writing
 from syna.agents.models import Agent, AgentRun, AgentRunChange, AgentSpending
-from syna.agents.schemas import BASE_TOOLS, TOOLS, WRITE_TOOLS, RunReason
+from syna.agents.schemas import (
+    BASE_TOOLS,
+    MODELS,
+    TOOLS,
+    WRITE_TOOLS,
+    AgentModel,
+    AgentModelOut,
+    RunReason,
+    Unavailable,
+)
 from syna.ask import conversations
 from syna.ask.agent import AgentTurn, _summary, _Withheld, label
 from syna.ask.models import AskConversation
@@ -176,6 +188,7 @@ class AgentWork(AgentTurn):
     abilities: Sequence[str]
     language: str
     max_actions: int
+    slot: AgentModel
     # Where a person mentioned it: ``(reply tool, its arguments, conversation or thread)``.
     answering: tuple[str, dict[str, Any], uuid.UUID] | None = None
 
@@ -270,7 +283,7 @@ class AgentWork(AgentTurn):
         only while the run goes on: who stops it waits for this, or stops it here."""
         workspace = await self.session.get_one(Workspace, self.workspace_id)
         try:
-            model = await llm_settings.resolve(self.session, workspace, "chat")
+            model = await llm_settings.resolve(self.session, workspace, self.slot)
         except llm.NotConfigured:
             raise Halt("failed", "no_model") from None
         self.model = model.model
@@ -380,7 +393,7 @@ class AgentWork(AgentTurn):
                 max_level_rank=self.sent_rank,
                 workspace_id=self.workspace_id,
                 user_id=self.principal.user_id,
-                slot="chat",
+                slot=self.slot,
                 system=system,
                 max_tokens=MAX_TOKENS,
                 tools=tools,
@@ -535,6 +548,7 @@ class AgentWork(AgentTurn):
             feature=TOOL_FEATURE,
             workspace_id=self.workspace_id,
             user_id=self.principal.user_id,
+            slot=self.slot,
         )
         keys: list = []
         if name not in allowed:
@@ -622,8 +636,9 @@ class AgentWork(AgentTurn):
         raise AssertionError("the last round always answers")
 
     async def check(self, answer: str) -> dict[str, Any]:
-        """The second pass (``verify``); not done when there is nothing to compare, or when
-        the budget or the model refuse it."""
+        """The second pass (``verify``), with the model of the run: another one could cost more
+        than the admin chose. Not done when there is nothing to compare, or when the budget or
+        the model refuse it."""
         written = [*self.written, *([answer] if answer else [])]
         if not written or not self.given.sources:
             return {"done": False}
@@ -640,7 +655,7 @@ class AgentWork(AgentTurn):
                     max_level_rank=self.sent_rank,
                     workspace_id=self.workspace_id,
                     user_id=self.principal.user_id,
-                    slot="chat",
+                    slot=self.slot,
                     system=verify.SYSTEM_PROMPT,
                     max_tokens=verify.MAX_TOKENS,
                     json_schema=verify.SCHEMA,
@@ -844,16 +859,37 @@ async def _say(run: AgentRun, agent: Agent, key: str) -> None:
             await session.rollback()
 
 
-async def unavailable(session: AsyncSession, workspace_id: uuid.UUID) -> str | None:
-    """Why agents cannot run in the workspace (``schemas.Unavailable``), or None."""
-    if not (await instance_settings.get_settings(session)).agents_enabled:
-        return "switched_off"
+async def models_of(session: AsyncSession, workspace_id: uuid.UUID) -> list[AgentModelOut]:
+    """The models an agent of the workspace may work with, as they are now."""
+    enabled = (await instance_settings.get_settings(session)).agents_enabled
     workspace = await session.get_one(Workspace, workspace_id)
-    try:
-        model = await llm_settings.resolve(session, workspace, "chat")
-    except llm.NotConfigured:
-        return "no_model"
-    return None if llm_settings.supports_tools(model) else "no_tools"
+    found = []
+    for slot in MODELS:
+        name: str | None = None
+        reason: Unavailable | None = None
+        try:
+            config = await llm_settings.resolve(session, workspace, slot)
+            name = config.model
+            reason = None if llm_settings.supports_tools(config) else "no_tools"
+        except llm.NotConfigured:
+            reason = "no_model"
+        price_in, price_out = PRICES.get(name or "", (None, None))
+        found.append(
+            AgentModelOut(
+                model=slot,
+                name=name,
+                unavailable=reason if enabled else "switched_off",
+                input_usd=price_in,
+                output_usd=price_out,
+            )
+        )
+    return found
+
+
+async def unavailable(session: AsyncSession, agent: Agent) -> Unavailable | None:
+    """Why the agent cannot run with the model it was given, or None."""
+    models = await models_of(session, agent.workspace_id)
+    return next(entry.unavailable for entry in models if entry.model == agent.model)
 
 
 async def execute(run_id: uuid.UUID) -> None:
@@ -869,7 +905,7 @@ async def execute(run_id: uuid.UUID) -> None:
         work: AgentWork | None = None
         result: dict[str, Any] = {}
         try:
-            stopped = await unavailable(session, run.workspace_id)
+            stopped = await unavailable(session, agent)
             if stopped is not None:
                 if stopped == "switched_off":
                     raise Halt("stopped", "switched_off")
@@ -913,6 +949,7 @@ async def execute(run_id: uuid.UUID) -> None:
                     abilities=agent.abilities,
                     language=agent.language,
                     max_actions=agent.max_actions,
+                    slot=agent.model,  # type: ignore[arg-type]
                     started=started,
                 )
                 start = await _start(session, principal, run, work.nonce)

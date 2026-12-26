@@ -7,8 +7,8 @@ Syna uses models for three things, called slots (writing out voice messages has 
 
 | Slot | Used for | Providers |
 | --- | --- | --- |
-| `chat` | Answers of Ask Syna and of the agent server's `ask` tool | `anthropic` or `openai_compatible` |
-| `fast` | Rules (summaries, fact extraction, classification, digests, living blocks), filling database properties and the rewriting of follow-up questions | `anthropic` or `openai_compatible` |
+| `chat` | Answers of Ask Syna and of the agent server's `ask` tool, and the work of [agents](../admin/agents.md) | `anthropic` or `openai_compatible` |
+| `fast` | Rules (summaries, fact extraction, classification, digests, living blocks), filling database properties, the rewriting of follow-up questions, and the [agents](../admin/agents.md#which-model-it-uses) set to use it | `anthropic` or `openai_compatible` |
 | `embedding` | Vectors for meaning-based search | `openai_compatible` only |
 
 The environment variables below set the instance defaults. Each workspace can override any slot with its own provider, endpoint, model and key; see [Models and usage](../admin/models-and-usage.md).

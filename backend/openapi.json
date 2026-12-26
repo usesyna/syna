@@ -848,6 +848,22 @@
             "title": "Max Level Rank",
             "type": "integer"
           },
+          "model": {
+            "anyOf": [
+              {
+                "enum": [
+                  "chat",
+                  "fast"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model it works with, among those of the workspace: `chat`, the one of Ask, or `fast`, the one of the automatic jobs. Omitted: it stays as it is, `chat` for a new agent.",
+            "title": "Model"
+          },
           "monthly_budget_usd": {
             "anyOf": [
               {
@@ -998,6 +1014,23 @@
               }
             ]
           },
+          "unavailable": {
+            "anyOf": [
+              {
+                "enum": [
+                  "switched_off",
+                  "no_model",
+                  "no_tools"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it cannot run now: agents are switched off, or the model it works with is not configured or takes no tools. For admins; the others do not see such an agent in the list.",
+            "title": "Unavailable"
+          },
           "user_id": {
             "format": "uuid",
             "title": "User Id",
@@ -1015,6 +1048,7 @@
           "pause_reason",
           "on_mention",
           "last_run_at",
+          "unavailable",
           "can_manage",
           "setup"
         ],
@@ -1262,7 +1296,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why agents cannot run here: switched off on this server, no language model, or a model that takes no tools.",
+            "description": "Why no agent can run here: switched off on this server, no language model, or none that takes tools.",
             "title": "Unavailable"
           }
         },
@@ -1272,6 +1306,81 @@
           "unavailable"
         ],
         "title": "AgentList",
+        "type": "object"
+      },
+      "AgentModelOut": {
+        "description": "A model an agent may work with.",
+        "properties": {
+          "input_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "List price of a million tokens read, when it is known.",
+            "title": "Input Usd"
+          },
+          "model": {
+            "enum": [
+              "chat",
+              "fast"
+            ],
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of the model; null when none is configured.",
+            "title": "Name"
+          },
+          "output_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "List price of a million tokens written, when it is known.",
+            "title": "Output Usd"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "enum": [
+                  "switched_off",
+                  "no_model",
+                  "no_tools"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why an agent cannot work with it.",
+            "title": "Unavailable"
+          }
+        },
+        "required": [
+          "model",
+          "name",
+          "unavailable",
+          "input_usd",
+          "output_usd"
+        ],
+        "title": "AgentModelOut",
         "type": "object"
       },
       "AgentNamed": {
@@ -1354,6 +1463,23 @@
             ],
             "title": "Pause Reason"
           },
+          "unavailable": {
+            "anyOf": [
+              {
+                "enum": [
+                  "switched_off",
+                  "no_model",
+                  "no_tools"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it cannot run now: agents are switched off, or the model it works with is not configured or takes no tools. For admins; the others do not see such an agent in the list.",
+            "title": "Unavailable"
+          },
           "user_id": {
             "format": "uuid",
             "title": "User Id",
@@ -1370,7 +1496,8 @@
           "enabled",
           "pause_reason",
           "on_mention",
-          "last_run_at"
+          "last_run_at",
+          "unavailable"
         ],
         "title": "AgentOut",
         "type": "object"
@@ -1470,6 +1597,7 @@
                 "type": "null"
               }
             ],
+            "description": "The model it worked with, once it called it.",
             "title": "Model"
           },
           "read": {
@@ -1618,6 +1746,7 @@
           "finished_at",
           "actions",
           "cost_usd",
+          "model",
           "unverified",
           "asked_by",
           "started_from",
@@ -1628,8 +1757,7 @@
           "steps",
           "changes",
           "verification",
-          "conversation_id",
-          "model"
+          "conversation_id"
         ],
         "title": "AgentRunDetail",
         "type": "object"
@@ -1679,6 +1807,18 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model it worked with, once it called it.",
+            "title": "Model"
           },
           "reason": {
             "anyOf": [
@@ -1780,6 +1920,7 @@
           "finished_at",
           "actions",
           "cost_usd",
+          "model",
           "unverified"
         ],
         "title": "AgentRunOut",
@@ -1889,6 +2030,22 @@
             "minimum": 0.0,
             "title": "Max Level Rank",
             "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "enum": [
+                  "chat",
+                  "fast"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model it works with, among those of the workspace: `chat`, the one of Ask, or `fast`, the one of the automatic jobs. Omitted: it stays as it is, `chat` for a new agent.",
+            "title": "Model"
           },
           "monthly_budget_usd": {
             "anyOf": [
@@ -2161,6 +2318,22 @@
             "title": "Max Level Rank",
             "type": "integer"
           },
+          "model": {
+            "enum": [
+              "chat",
+              "fast"
+            ],
+            "title": "Model",
+            "type": "string"
+          },
+          "models": {
+            "description": "What `model` may be, as it is now.",
+            "items": {
+              "$ref": "#/components/schemas/AgentModelOut"
+            },
+            "title": "Models",
+            "type": "array"
+          },
           "monthly_budget_usd": {
             "title": "Monthly Budget Usd",
             "type": "string"
@@ -2240,6 +2413,8 @@
           "abilities",
           "schedule",
           "event",
+          "model",
+          "models",
           "monthly_budget_usd",
           "spent_this_month_usd",
           "max_actions",

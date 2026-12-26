@@ -39,6 +39,7 @@ export function useAgentState(): (agent: Agent) => string {
   return (agent) => {
     if (agent.pause_reason) return t('state.paused')
     if (!agent.enabled) return t('state.off')
+    if (agent.unavailable) return t('state.unavailable')
     return agent.last_run_at
       ? t('state.worked', { when: formatRelative(agent.last_run_at, i18n.language) })
       : t('state.on')

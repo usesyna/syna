@@ -12,6 +12,7 @@ export type AgentSetup = Schemas['AgentSetup']
 export type AgentSave = Schemas['AgentSave']
 export type AgentCreate = Schemas['AgentCreate']
 export type AgentSchedule = Schemas['AgentSchedule']
+export type AgentModel = Schemas['AgentModelOut']
 export type AgentEvent = NonNullable<AgentSetup['event']>
 export type AgentRun = Schemas['AgentRunOut']
 export type AgentRunDetail = Schemas['AgentRunDetail']
@@ -58,7 +59,7 @@ export function useCallableAgents(workspaceId: string | undefined): Agent[] {
     () =>
       !data || data.unavailable
         ? []
-        : data.agents.filter((agent) => agent.enabled && agent.on_mention),
+        : data.agents.filter((agent) => agent.enabled && agent.on_mention && !agent.unavailable),
     [data],
   )
 }

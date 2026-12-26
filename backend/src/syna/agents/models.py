@@ -38,6 +38,7 @@ class Agent(UpdatedAtMixin, Base):
     __table_args__ = (
         CheckConstraint("monthly_budget_usd > 0", name="monthly_budget"),
         CheckConstraint("max_actions >= 0", name="max_actions"),
+        CheckConstraint("model IN ('chat', 'fast')", name="model"),
         Index(None, "workspace_id"),
         Index("ix_agents_due", "next_run_at", postgresql_where=text("next_run_at IS NOT NULL")),
     )
@@ -70,6 +71,8 @@ class Agent(UpdatedAtMixin, Base):
     schedule: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     event: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     on_mention: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # The slot of the workspace's models it works with (``syna.llm``).
+    model: Mapped[str] = mapped_column(String(16), server_default="chat")
     monthly_budget_usd: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     max_actions: Mapped[int] = mapped_column(Integer)
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

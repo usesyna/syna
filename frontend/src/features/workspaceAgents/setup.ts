@@ -1,4 +1,11 @@
-import type { AgentCreate, AgentDetail, AgentEvent, AgentSave, AgentTemplate } from './api'
+import type {
+  AgentCreate,
+  AgentDetail,
+  AgentEvent,
+  AgentModel,
+  AgentSave,
+  AgentTemplate,
+} from './api'
 
 /** The whole of an agent as it is now, to save it with one thing changed. */
 export function saveOf(agent: AgentDetail, change: Partial<AgentSave> = {}): AgentSave {
@@ -16,6 +23,7 @@ export function saveOf(agent: AgentDetail, change: Partial<AgentSave> = {}): Age
     schedule: setup.schedule,
     event: setup.event,
     on_mention: agent.on_mention,
+    model: setup.model,
     monthly_budget_usd: setup.monthly_budget_usd,
     max_actions: setup.max_actions,
     ...change,
@@ -74,6 +82,27 @@ export function toggleAbility(now: Abilities, ability: Abilities[number], on: bo
       if (read === ability) next.delete(write as Abilities[number])
   }
   return [...next]
+}
+
+/** How the prices of the smaller model compare with the usual one's, for what is read and what
+    is written alike; null when they do not agree or one is not known. */
+export function priceHint(
+  usual: AgentModel,
+  fast: AgentModel,
+): { is: 'lower'; times: number } | { is: 'little' | 'same' | 'higher' } | null {
+  const pairs = [
+    [usual.input_usd, fast.input_usd],
+    [usual.output_usd, fast.output_usd],
+  ]
+  const ratios = pairs.map(([more, less]) => (more && less ? Number(more) / Number(less) : NaN))
+  const least = Math.min(...ratios)
+  const most = Math.max(...ratios)
+  if (Number.isNaN(least)) return null
+  // Rounded down: never more than it is.
+  if (least >= 2) return { is: 'lower', times: Math.floor(least + 1e-6) }
+  if (least > 1) return { is: 'little' }
+  if (most < 1) return { is: 'higher' }
+  return least === 1 && most === 1 ? { is: 'same' } : null
 }
 
 /** What an event listens to: the id of its page, database or project. */

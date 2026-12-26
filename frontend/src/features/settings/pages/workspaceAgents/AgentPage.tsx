@@ -30,6 +30,7 @@ import {
   BudgetLine,
   InstructionsLine,
   LevelLine,
+  ModelLine,
   ReadsLine,
   SponsorLine,
   WhoLine,
@@ -91,7 +92,7 @@ function Controls({ agent }: { agent: AgentDetail }) {
   const workspace = useCurrentWorkspace()
   const notify = useToast()
   const { turn, start, stop } = useAgentActions(workspace.id)
-  const unavailable = useAgents(workspace.id).data?.unavailable
+  const unavailable = agent.unavailable
   const running = useAgentRuns(agent.id, RUNS_SHOWN).data?.runs.filter(isActive) ?? []
   const [busy, setBusy] = useState(false)
 
@@ -141,12 +142,16 @@ function Controls({ agent }: { agent: AgentDetail }) {
 
 function Body({ agent }: { agent: AgentDetail }) {
   const { t } = useTranslation('workspaceAgents')
-  const unavailable = useAgents(useCurrentWorkspace().id).data?.unavailable
+  const none = useAgents(useCurrentWorkspace().id).data?.unavailable
   if (!agent.setup) return <Runs agent={agent} />
   return (
     <>
-      {unavailable ? (
-        <Callout className="mb-7">{t(`unavailable.${unavailable}`)}</Callout>
+      {none ? (
+        <Callout className="mb-7">{t(`unavailable.${none}`)}</Callout>
+      ) : agent.unavailable ? (
+        <Callout tone="warning" className="mb-7">
+          {t(`page.unavailable.${agent.unavailable}`)}
+        </Callout>
       ) : agent.pause_reason ? (
         <Callout tone="warning" className="mb-7">
           {t(`pause.${agent.pause_reason}`)}
@@ -171,6 +176,7 @@ function Body({ agent }: { agent: AgentDetail }) {
         <MentionLine agent={agent} setup={agent.setup} />
       </Section>
       <Section title={t('page.limits')}>
+        <ModelLine agent={agent} setup={agent.setup} />
         <BudgetLine agent={agent} setup={agent.setup} />
         <ActionsLine agent={agent} setup={agent.setup} />
       </Section>

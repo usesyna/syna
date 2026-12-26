@@ -28,13 +28,14 @@ class GetAgentRun(Arguments):
 
 def _run_line(run: dict[str, Any]) -> str:
     why = f" ({run['reason']})" if run["reason"] else ""
+    model = f", with the model {run['model']}" if run["model"] else ""
     hidden = {
         "no_access": ", content not readable with this token",
         "gone": ", content hidden because something it read no longer exists",
     }.get(run["restricted_because"], "")
     return (
         f"- id={run['id']} {run['created_at']:%Y-%m-%d %H:%M} UTC, started by {run['trigger']}: "
-        f"{run['status']}{why}, {run['actions']} changes{hidden}"
+        f"{run['status']}{why}, {run['actions']} changes{model}{hidden}"
     )
 
 
@@ -47,14 +48,14 @@ def _run_line(run: dict[str, Any]) -> str:
 async def list_agents(call: Call, args: ListAgents) -> Outcome:
     from syna.agents import service
 
-    await permissions.require_workspace_access(call.session, call.principal, args.workspace_id)
-    found = await service.list_agents(call.session, args.workspace_id)
-    last = await service.last_runs(call.session, [agent.id for agent, _ in found])
-    agents = [
-        service.agent_out(agent, bot, last.get(agent.id)).model_dump() for agent, bot in found
-    ]
+    access = await permissions.require_workspace_access(
+        call.session, call.principal, args.workspace_id
+    )
+    shown = await service.shown_agents(call.session, access)
+    agents = [agent.model_dump() for agent in shown.agents]
     lines = [
-        f"- {agent['name']} id={agent['id']} ({'on' if agent['enabled'] else 'off'})"
+        f"- {agent['name']} id={agent['id']} ({'on' if agent['enabled'] else 'off'}"
+        + (f", cannot run now: {agent['unavailable']})" if agent["unavailable"] else ")")
         + (f": {agent['description']}" if agent["description"] else "")
         for agent in agents
     ]

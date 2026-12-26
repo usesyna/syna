@@ -11,15 +11,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, permissions
 from syna.agents import triggers
 from syna.agents.models import Agent, AgentRun
-from syna.agents.runner import spent_this_month, unavailable
+from syna.agents.runner import models_of, spent_this_month, unavailable
 from syna.agents.schemas import (
     AgentCreate,
     AgentDetail,
+    AgentList,
     AgentNamed,
     AgentOut,
     AgentSave,
     AgentSchedule,
     AgentSetup,
+    Unavailable,
 )
 from syna.agents.templates import KEYS
 from syna.auth.models import User
@@ -88,7 +90,9 @@ async def last_runs(session: AsyncSession, agent_ids: list[uuid.UUID]) -> dict[u
     return dict(row._tuple() for row in rows)
 
 
-def agent_out(agent: Agent, bot: Bot, last_run_at: datetime | None) -> AgentOut:
+def agent_out(
+    agent: Agent, bot: Bot, last_run_at: datetime | None, unavailable: Unavailable | None = None
+) -> AgentOut:
     return AgentOut(
         id=agent.id,
         bot_id=bot.id,
@@ -100,6 +104,26 @@ def agent_out(agent: Agent, bot: Bot, last_run_at: datetime | None) -> AgentOut:
         pause_reason=agent.pause_reason,  # type: ignore[arg-type]
         on_mention=agent.on_mention,
         last_run_at=last_run_at,
+        unavailable=unavailable,
+    )
+
+
+async def shown_agents(session: AsyncSession, access: WorkspaceAccess) -> AgentList:
+    """The agents as a member sees them: those that cannot run are for admins only."""
+    admin = access.role.at_least(Role.ADMIN)
+    why = {
+        entry.model: entry.unavailable for entry in await models_of(session, access.workspace_id)
+    }
+    found = await list_agents(session, access.workspace_id)
+    last = await last_runs(session, [agent.id for agent, _ in found])
+    return AgentList(
+        agents=[
+            agent_out(agent, bot, last.get(agent.id), why[agent.model])
+            for agent, bot in found
+            if admin or why[agent.model] is None
+        ],
+        can_manage=admin,
+        unavailable=why["chat"] if admin and all(why.values()) else None,
     )
 
 
@@ -109,6 +133,8 @@ async def detail(
     shown = agent_out(agent, bot, (await last_runs(session, [agent.id])).get(agent.id))
     if not access.role.at_least(Role.ADMIN):
         return AgentDetail(**shown.model_dump(), can_manage=False)
+    models = await models_of(session, agent.workspace_id)
+    shown.unavailable = next(entry.unavailable for entry in models if entry.model == agent.model)
     # An admin is told only of the projects they reach themselves.
     reached = {
         found.project_id
@@ -140,6 +166,8 @@ async def detail(
             abilities=agent.abilities,  # type: ignore[arg-type]
             schedule=AgentSchedule.model_validate(agent.schedule) if agent.schedule else None,
             event=event,  # type: ignore[arg-type]
+            model=agent.model,  # type: ignore[arg-type]
+            models=models,
             monthly_budget_usd=agent.monthly_budget_usd,
             spent_this_month_usd=await spent_this_month(session, agent.id),
             max_actions=agent.max_actions,
@@ -168,9 +196,21 @@ async def _event_reached(
 
 
 async def _validated(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, payload: AgentSave
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    payload: AgentSave,
+    model: str,
 ) -> None:
-    """Refuse what the admin does not reach themselves: an agent never has more."""
+    """Refuse what the admin does not reach themselves: an agent never has more; and a change
+    from ``model`` to one it could not work with."""
+    if payload.model not in (None, model):
+        models = await models_of(session, workspace_id)
+        reason = next(entry.unavailable for entry in models if entry.model == payload.model)
+        if reason in ("no_model", "no_tools"):
+            raise _refused(
+                "agent.model_unavailable", "The model is not configured, or takes no tools"
+            )
     accesses = {
         found.project_id: found
         for found in await permissions.list_project_access(
@@ -214,6 +254,7 @@ def _apply(agent: Agent, principal: Principal, payload: AgentSave) -> list[str]:
         "schedule": payload.schedule.model_dump(mode="json") if payload.schedule else None,
         "event": payload.event.model_dump(mode="json") if payload.event else None,
         "on_mention": payload.on_mention,
+        "model": payload.model or agent.model,
         "monthly_budget_usd": payload.monthly_budget_usd,
         "max_actions": payload.max_actions,
         "sponsor_id": principal.user_id,
@@ -251,7 +292,7 @@ async def create(
     permissions.ensure_browser_session(principal)
     if payload.template is not None and payload.template not in KEYS:
         raise _refused("agent.unknown_template", "There is no such example")
-    await _validated(session, principal, access.workspace_id, payload)
+    await _validated(session, principal, access.workspace_id, payload, "chat")
     count = await session.scalar(
         select(func.count()).select_from(Agent).where(Agent.workspace_id == access.workspace_id)
     )
@@ -275,6 +316,7 @@ async def create(
         language=payload.language
         or language_of((await session.get_one(User, principal.user_id)).language),
         enabled=False,
+        model="chat",
     )
     _apply(agent, principal, payload)
     session.add(agent)
@@ -286,6 +328,7 @@ async def create(
         template=payload.template,
         write_projects=len(agent.write_project_ids),
         abilities=agent.abilities,
+        model=agent.model,
     )
     return agent, bot
 
@@ -295,19 +338,21 @@ async def save(
 ) -> None:
     """Change an agent. A run going on with what it was before is stopped."""
     permissions.ensure_browser_session(principal)
-    await _validated(session, principal, agent.workspace_id, payload)
+    await _validated(session, principal, agent.workspace_id, payload, agent.model)
     await bots.update_bot(
         session,
         bot,
         BotUpdate(name=payload.name, description=payload.description, avatar=payload.avatar),
     )
+    before = agent.model
     changed = _apply(agent, principal, payload)
     if not changed:
         return
     _schedule(agent)
     await session.flush()
     await triggers.stop_agent(session, agent.id)
-    await _emit(session, "agent.update", agent, changed=changed)
+    model = {"model": {"from": before, "to": agent.model}} if "model" in changed else {}
+    await _emit(session, "agent.update", agent, changed=changed, **model)
 
 
 async def set_enabled(
@@ -318,7 +363,7 @@ async def set_enabled(
     if enabled == agent.enabled:
         return
     if enabled:
-        if (reason := await unavailable(session, agent.workspace_id)) is not None:
+        if (reason := await unavailable(session, agent)) is not None:
             raise ApiError(
                 status.HTTP_409_CONFLICT,
                 "agent.unavailable",

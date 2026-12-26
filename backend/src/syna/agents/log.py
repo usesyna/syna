@@ -160,6 +160,7 @@ def _out(run: AgentRun, *, seen: Seen, admin: bool) -> dict[str, Any]:
         "finished_at": run.finished_at,
         "actions": run.actions,
         "cost_usd": run.cost_usd if admin else None,
+        "model": run.model,
         "unverified": len((run.verification or {}).get("unverified") or ()) if seen == "all" else 0,
     }
 
@@ -317,7 +318,6 @@ async def detail(
         if run.verification and texts
         else None,
         conversation_id=run.conversation_id if agent.sponsor_id == principal.user_id else None,
-        model=run.model,
     )
 
 

@@ -36,16 +36,7 @@ AsWorkspaceAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Rol
 async def list_workspace_agents(access: AsWorkspaceMember, session: SessionDep) -> AgentList:
     """The agents of the workspace: every member sees which there are and whether they work.
     Where they cannot run, `unavailable` tells admins why and the others see none."""
-    reason = await unavailable(session, access.workspace_id)
-    if reason is not None and not access.role.at_least(Role.ADMIN):
-        return AgentList(agents=[], can_manage=False, unavailable=None)
-    found = await service.list_agents(session, access.workspace_id)
-    last = await service.last_runs(session, [agent.id for agent, _ in found])
-    return AgentList(
-        agents=[service.agent_out(agent, bot, last.get(agent.id)) for agent, bot in found],
-        can_manage=access.role.at_least(Role.ADMIN),
-        unavailable=reason,  # type: ignore[arg-type]
-    )
+    return await service.shown_agents(session, access)
 
 
 @router.get("/workspaces/{workspace_id}/agent-templates")
@@ -153,7 +144,7 @@ async def start_workspace_agent(
     agent, _, _ = await service.get_agent(session, principal, agent_id, Role.ADMIN, lock=True)
     if not agent.enabled:
         raise ApiError(status.HTTP_409_CONFLICT, "agent.off", "Turn the agent on first")
-    if (reason := await unavailable(session, agent.workspace_id)) is not None:
+    if (reason := await unavailable(session, agent)) is not None:
         raise ApiError(
             status.HTTP_409_CONFLICT,
             "agent.unavailable",

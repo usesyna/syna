@@ -32,8 +32,9 @@ _SAID: dict[str, tuple[str, str]] = {
         "Non posso rispondere: non abbiamo entrambi accesso a ciò su cui lavoro.",
     ),
     "no_model": (
-        "I cannot answer: no language model that takes tools is configured.",
-        "Non posso rispondere: non è configurato un modello linguistico che usa strumenti.",
+        "I cannot answer: the language model I work with is not configured, or takes no tools.",
+        "Non posso rispondere: il modello linguistico con cui lavoro non è configurato "
+        "o non sa usare strumenti.",
     ),
     "model_error": (
         "I could not answer: the language model did not reply.",

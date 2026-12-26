@@ -13967,6 +13967,11 @@ export interface components {
        * @description It reads and writes nothing above this level.
        */
       max_level_rank: number
+      /**
+       * Model
+       * @description The model it works with, among those of the workspace: `chat`, the one of Ask, or `fast`, the one of the automatic jobs. Omitted: it stays as it is, `chat` for a new agent.
+       */
+      model?: ('chat' | 'fast') | null
       /** Monthly Budget Usd */
       monthly_budget_usd?: number | string
       /** Name */
@@ -14016,6 +14021,11 @@ export interface components {
       /** Pause Reason */
       pause_reason: ('admin_lost' | 'access_lost' | 'failures') | null
       setup: components['schemas']['AgentSetup'] | null
+      /**
+       * Unavailable
+       * @description Why it cannot run now: agents are switched off, or the model it works with is not configured or takes no tools. For admins; the others do not see such an agent in the list.
+       */
+      unavailable: ('switched_off' | 'no_model' | 'no_tools') | null
       /**
        * User Id
        * Format: uuid
@@ -14148,7 +14158,38 @@ export interface components {
       can_manage: boolean
       /**
        * Unavailable
-       * @description Why agents cannot run here: switched off on this server, no language model, or a model that takes no tools.
+       * @description Why no agent can run here: switched off on this server, no language model, or none that takes tools.
+       */
+      unavailable: ('switched_off' | 'no_model' | 'no_tools') | null
+    }
+    /**
+     * AgentModelOut
+     * @description A model an agent may work with.
+     */
+    AgentModelOut: {
+      /**
+       * Input Usd
+       * @description List price of a million tokens read, when it is known.
+       */
+      input_usd: string | null
+      /**
+       * Model
+       * @enum {string}
+       */
+      model: 'chat' | 'fast'
+      /**
+       * Name
+       * @description The name of the model; null when none is configured.
+       */
+      name: string | null
+      /**
+       * Output Usd
+       * @description List price of a million tokens written, when it is known.
+       */
+      output_usd: string | null
+      /**
+       * Unavailable
+       * @description Why an agent cannot work with it.
        */
       unavailable: ('switched_off' | 'no_model' | 'no_tools') | null
     }
@@ -14192,6 +14233,11 @@ export interface components {
       /** Pause Reason */
       pause_reason: ('admin_lost' | 'access_lost' | 'failures') | null
       /**
+       * Unavailable
+       * @description Why it cannot run now: agents are switched off, or the model it works with is not configured or takes no tools. For admins; the others do not see such an agent in the list.
+       */
+      unavailable: ('switched_off' | 'no_model' | 'no_tools') | null
+      /**
        * User Id
        * Format: uuid
        */
@@ -14233,7 +14279,10 @@ export interface components {
        * Format: uuid
        */
       id: string
-      /** Model */
+      /**
+       * Model
+       * @description The model it worked with, once it called it.
+       */
       model: string | null
       /** Read */
       read: components['schemas']['AgentTarget'][]
@@ -14322,6 +14371,11 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /**
+       * Model
+       * @description The model it worked with, once it called it.
+       */
+      model: string | null
       /** Reason */
       reason:
         | (
@@ -14416,6 +14470,11 @@ export interface components {
        * @description It reads and writes nothing above this level.
        */
       max_level_rank: number
+      /**
+       * Model
+       * @description The model it works with, among those of the workspace: `chat`, the one of Ask, or `fast`, the one of the automatic jobs. Omitted: it stays as it is, `chat` for a new agent.
+       */
+      model?: ('chat' | 'fast') | null
       /** Monthly Budget Usd */
       monthly_budget_usd?: number | string
       /** Name */
@@ -14527,6 +14586,16 @@ export interface components {
       max_actions: number
       /** Max Level Rank */
       max_level_rank: number
+      /**
+       * Model
+       * @enum {string}
+       */
+      model: 'chat' | 'fast'
+      /**
+       * Models
+       * @description What `model` may be, as it is now.
+       */
+      models: components['schemas']['AgentModelOut'][]
       /** Monthly Budget Usd */
       monthly_budget_usd: string
       /** Next Run At */

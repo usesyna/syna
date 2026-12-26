@@ -28,6 +28,11 @@ Ability = Literal[
     "write_rows",
     "post_messages",
 ]
+# Which of the models of the workspace an agent works with: the one that answers in Ask, or
+# the one of the automatic jobs, usually smaller and cheaper.
+AgentModel = Literal["chat", "fast"]
+MODELS: tuple[AgentModel, ...] = ("chat", "fast")
+Unavailable = Literal["switched_off", "no_model", "no_tools"]
 Trigger = Literal["manual", "schedule", "event", "mention"]
 RunStatus = Literal["queued", "running", "succeeded", "limited", "stopped", "failed"]
 # Why an agent no longer starts by itself.
@@ -191,6 +196,12 @@ class _Limits(_Shape):
         description="People may start it by mentioning it in a channel it was added to or in a "
         "comment of a project it reads. It answers there.",
     )
+    model: AgentModel | None = Field(
+        default=None,
+        description="The model it works with, among those of the workspace: `chat`, the one of "
+        "Ask, or `fast`, the one of the automatic jobs. Omitted: it stays as it is, `chat` for "
+        "a new agent.",
+    )
     monthly_budget_usd: Decimal = Field(default=Decimal(5), gt=0, le=MAX_BUDGET, decimal_places=2)
     max_actions: int = Field(
         default=10,
@@ -251,6 +262,25 @@ class AgentOut(BaseModel):
     pause_reason: PauseReason | None
     on_mention: bool
     last_run_at: datetime | None
+    unavailable: Unavailable | None = Field(
+        description="Why it cannot run now: agents are switched off, or the model it works with "
+        "is not configured or takes no tools. For admins; the others do not see such an agent "
+        "in the list."
+    )
+
+
+class AgentModelOut(BaseModel):
+    """A model an agent may work with."""
+
+    model: AgentModel
+    name: str | None = Field(description="The name of the model; null when none is configured.")
+    unavailable: Unavailable | None = Field(description="Why an agent cannot work with it.")
+    input_usd: Decimal | None = Field(
+        description="List price of a million tokens read, when it is known."
+    )
+    output_usd: Decimal | None = Field(
+        description="List price of a million tokens written, when it is known."
+    )
 
 
 class AgentSetup(BaseModel):
@@ -269,6 +299,8 @@ class AgentSetup(BaseModel):
     abilities: list[Ability]
     schedule: AgentSchedule | None
     event: AgentEvent | None
+    model: AgentModel
+    models: list[AgentModelOut] = Field(description="What `model` may be, as it is now.")
     monthly_budget_usd: Decimal
     spent_this_month_usd: Decimal
     max_actions: int
@@ -292,15 +324,12 @@ class AgentTemplateOut(BaseModel):
     max_actions: int
 
 
-Unavailable = Literal["switched_off", "no_model", "no_tools"]
-
-
 class AgentList(BaseModel):
     agents: list[AgentOut]
     can_manage: bool
     unavailable: Unavailable | None = Field(
-        description="Why agents cannot run here: switched off on this server, no language "
-        "model, or a model that takes no tools."
+        description="Why no agent can run here: switched off on this server, no language "
+        "model, or none that takes tools."
     )
 
 
@@ -360,6 +389,7 @@ class AgentRunOut(BaseModel):
     finished_at: datetime | None
     actions: int
     cost_usd: Decimal | None = Field(description="Estimated; for admins only.")
+    model: str | None = Field(description="The model it worked with, once it called it.")
     unverified: int = Field(description="How many statements could not be verified.")
 
 
@@ -376,7 +406,6 @@ class AgentRunDetail(AgentRunOut):
     conversation_id: uuid.UUID | None = Field(
         default=None, description="The conversation of Ask with its proposals, for its admin."
     )
-    model: str | None = None
 
 
 class AgentSource(AgentTarget):

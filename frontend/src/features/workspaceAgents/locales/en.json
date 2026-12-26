@@ -35,6 +35,7 @@
     "on": "On",
     "off": "Off",
     "paused": "Paused",
+    "unavailable": "On, but it cannot work",
     "worked": "On, worked {{when}}"
   },
   "pause": {
@@ -63,7 +64,12 @@
     "stop": "Stop",
     "reach": "What it reaches",
     "starts": "When it starts",
-    "limits": "Limits"
+    "limits": "Limits",
+    "unavailable": {
+      "switched_off": "Agents are turned off on this server.",
+      "no_model": "It cannot work: the model chosen for it is not set up. Choose the other one below, or set it up in AI and usage.",
+      "no_tools": "It cannot work: the model chosen for it cannot use tools. Choose the other one below, or change it in AI and usage."
+    }
   },
   "idle": {
     "text": "It is on, but nothing starts it: it works only when you choose Start now.",
@@ -153,6 +159,21 @@
     "needs": "In channels it answers only if it may read channels.",
     "help": "It answers in the channels it was added to and in the comments of its projects, using only what the person asking can read too."
   },
+  "model": {
+    "name": "Model",
+    "chat": "The usual one",
+    "fast": "The smaller one",
+    "chatWhy": "The one that answers in Ask. Better at long or delicate work.",
+    "fastWhy": "The one of the automatic jobs. Enough for simple, repeated work.",
+    "lower": "By list price it costs at least {{times}} times less for the same text.",
+    "little": "By list price it costs a little less.",
+    "same": "By list price it costs the same.",
+    "higher": "By list price it costs more than the usual one.",
+    "unpriced": "Its price is not known: the budget counts it as the dearest one, so it ends early.",
+    "no_model": "Not set up in this workspace.",
+    "no_tools": "It cannot use tools, which agents need.",
+    "help": "It does the work and the final check with this model alone. If the model goes missing, the agent stops and says so."
+  },
   "budget": {
     "name": "Monthly budget",
     "value": "{{spent}} of {{budget}} this month",
@@ -199,7 +220,7 @@
       "switched_off": "it was turned off",
       "access_changed": "its access changed while it worked",
       "no_access": "it could not reach what it works on",
-      "no_model": "there is no language model",
+      "no_model": "its language model is missing or cannot use tools",
       "model_error": "the language model did not answer",
       "confidentiality": "it is above what may be sent to the model",
       "interrupted": "it was interrupted",

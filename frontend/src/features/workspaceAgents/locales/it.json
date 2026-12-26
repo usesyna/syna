@@ -35,6 +35,7 @@
     "on": "Acceso",
     "off": "Spento",
     "paused": "In pausa",
+    "unavailable": "Acceso, ma non può lavorare",
     "worked": "Acceso, ha lavorato {{when}}"
   },
   "pause": {
@@ -63,7 +64,12 @@
     "stop": "Ferma",
     "reach": "Cosa raggiunge",
     "starts": "Quando parte",
-    "limits": "Limiti"
+    "limits": "Limiti",
+    "unavailable": {
+      "switched_off": "Gli agenti sono spenti su questo server.",
+      "no_model": "Non può lavorare: il modello scelto per lui non è configurato. Scegli l'altro qui sotto, oppure configuralo in AI e consumi.",
+      "no_tools": "Non può lavorare: il modello scelto per lui non sa usare strumenti. Scegli l'altro qui sotto, oppure cambialo in AI e consumi."
+    }
   },
   "idle": {
     "text": "È acceso, ma niente lo fa partire: lavora solo quando premi Fai un giro ora.",
@@ -153,6 +159,21 @@
     "needs": "Nei canali risponde solo se può leggere i canali.",
     "help": "Risponde nei canali in cui è stato aggiunto e nei commenti dei suoi progetti, usando solo ciò che può leggere anche chi chiede."
   },
+  "model": {
+    "name": "Modello",
+    "chat": "Quello di sempre",
+    "fast": "Quello più piccolo",
+    "chatWhy": "È quello che risponde in Chiedi a Syna. Più adatto ai lavori lunghi o delicati.",
+    "fastWhy": "È quello dei lavori automatici. Basta per compiti semplici e ripetuti.",
+    "lower": "A prezzo di listino costa almeno {{times}} volte meno, a parità di testo.",
+    "little": "A prezzo di listino costa un po' meno.",
+    "same": "A prezzo di listino costa uguale.",
+    "higher": "A prezzo di listino costa più di quello di sempre.",
+    "unpriced": "Il suo prezzo non è noto: il budget lo conta come il più caro, quindi finisce prima.",
+    "no_model": "Non è configurato in questo spazio di lavoro.",
+    "no_tools": "Non sa usare strumenti, e agli agenti servono.",
+    "help": "Fa il lavoro e la verifica finale solo con questo modello. Se il modello viene a mancare, l'agente si ferma e lo dice."
+  },
   "budget": {
     "name": "Budget mensile",
     "value": "{{spent}} di {{budget}} questo mese",
@@ -199,7 +220,7 @@
       "switched_off": "è stato spento",
       "access_changed": "il suo accesso è cambiato mentre lavorava",
       "no_access": "non raggiungeva ciò su cui lavora",
-      "no_model": "non c'è un modello linguistico",
+      "no_model": "il suo modello linguistico manca o non sa usare strumenti",
       "model_error": "il modello linguistico non ha risposto",
       "confidentiality": "supera ciò che si può mandare al modello",
       "interrupted": "è stato interrotto",

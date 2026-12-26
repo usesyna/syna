@@ -260,7 +260,7 @@ async def queue_due(session: AsyncSession) -> int:
             continue
         agent.next_run_at = AgentSchedule.model_validate(agent.schedule).next_after(now)
         await session.flush()
-        if await unavailable(session, agent.workspace_id) is None:
+        if await unavailable(session, agent) is None:
             await queue(session, agent, "schedule")
             count += 1
     return count

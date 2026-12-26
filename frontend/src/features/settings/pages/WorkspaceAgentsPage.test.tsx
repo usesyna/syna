@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
+import { priceHint } from '@/features/workspaceAgents/setup'
 import { showPage } from './testPage'
 import WorkspaceAgentsPage from './WorkspaceAgentsPage'
 
@@ -16,7 +17,12 @@ const agent = {
   pause_reason: null,
   on_mention: false,
   last_run_at: null,
+  unavailable: null,
 }
+const models = [
+  { model: 'chat', name: 'big-1', unavailable: null, input_usd: '4', output_usd: '20' },
+  { model: 'fast', name: 'small-1', unavailable: null, input_usd: '0.10', output_usd: '0.50' },
+]
 const setup = {
   instructions: 'Write what changed',
   template: null,
@@ -37,6 +43,8 @@ const setup = {
     time_zone: 'Europe/Rome',
   },
   event: null,
+  model: 'chat',
+  models,
   monthly_budget_usd: '5.00',
   spent_this_month_usd: '1.20',
   max_actions: 2,
@@ -50,6 +58,8 @@ const run = {
   trigger: 'schedule',
   reason: null,
   restricted: false,
+  restricted_because: null,
+  model: 'fake',
   created_at: '2026-12-25T17:00:00Z',
   started_at: '2026-12-25T17:00:00Z',
   finished_at: '2026-12-25T17:01:00Z',
@@ -78,7 +88,6 @@ const runDetail = {
   changes: [change],
   verification: { done: true, follows_instructions: true, unverified: ['The price doubled'] },
   conversation_id: null,
-  model: 'fake',
 }
 const template = {
   key: 'late_tasks',
@@ -207,6 +216,49 @@ describe('one agent', () => {
     )
   })
 
+  it('chooses the smaller model, told by name and by how much less it costs', async () => {
+    const { sent } = show(`${LIST}/a1`)
+    await userEvent.click(await screen.findByRole('button', { name: /The usual one.*big-1/ }))
+    expect(screen.getByText(/at least 40 times less/)).toBeVisible()
+    await userEvent.click(screen.getByRole('radio', { name: /The smaller one, small-1/ }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]?.body).toMatchObject({ model: 'fast', monthly_budget_usd: '5.00' })
+  })
+
+  it('says that its model is gone, and does not offer to start it', async () => {
+    const gone = { ...models[1], name: null, unavailable: 'no_model', input_usd: null }
+    show(`${LIST}/a1`, {
+      'GET agents/a1': {
+        ...detail,
+        unavailable: 'no_model',
+        setup: { ...setup, model: 'fast', models: [models[0], gone] },
+      },
+    })
+    expect(await screen.findByText(/the model chosen for it is not set up/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Start now' })).toBeDisabled()
+    // What it is on can still be turned off.
+    expect(screen.getByRole('switch', { name: 'On' })).toBeEnabled()
+  })
+
+  it.each([
+    [['4', '20'], ['0.10', '0.50'], { is: 'lower', times: 40 }],
+    [['5', '25'], ['2', '5'], { is: 'lower', times: 2 }],
+    [['3', '15'], ['2', '10'], { is: 'little' }],
+    [['1', '5'], ['1', '5'], { is: 'same' }],
+    [['1', '5'], ['2', '10'], { is: 'higher' }],
+    [['2', '5'], ['1', '10'], null],
+    [['2', '5'], [null, null], null],
+  ])('compares prices only when they agree: %j and %j', (usual, fast, told) => {
+    const priced = ([input_usd, output_usd]: (string | null)[], model: 'chat' | 'fast') => ({
+      model,
+      name: model,
+      unavailable: null,
+      input_usd: input_usd ?? null,
+      output_usd: output_usd ?? null,
+    })
+    expect(priceHint(priced(usual, 'chat'), priced(fast, 'fast'))).toEqual(told)
+  })
+
   it('turns off at once', async () => {
     const { sent } = show(`${LIST}/a1`)
     await userEvent.click(await screen.findByRole('switch', { name: 'On' }))
@@ -215,7 +267,9 @@ describe('one agent', () => {
 
   it('tells a run with its sources, what it could not verify and the undo', async () => {
     const { sent } = show(`${LIST}/a1`)
-    await userEvent.click(await screen.findByRole('button', { name: /1 change, \$0\.04/ }))
+    await userEvent.click(
+      await screen.findByRole('button', { name: /1 change, \$0\.04/ }),
+    )
     expect(await screen.findByRole('link', { name: '[1]' })).toHaveAttribute('href', '/pages/g2')
     expect(document.querySelector('img[src="x"]')).toBeNull()
     expect(screen.getByText('The price doubled')).toBeVisible()

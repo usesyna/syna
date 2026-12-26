@@ -6,7 +6,7 @@ description: Create agents that work by themselves in a workspace, decide what t
 
 Agents are members of a workspace that work by themselves. This page is for the owners and admins who set them up. For what people see, see [Agents](../use/agents.md).
 
-Agents need a language model that can use tools: see [Model providers](../operate/model-providers.md). Without one, the page **Agents** tells admins what is missing and nobody else sees it.
+Agents need a language model that can use tools: see [Model providers](../operate/model-providers.md). Without any, the page **Agents** tells admins what is missing and nobody else sees it.
 
 ## Create one
 
@@ -34,6 +34,19 @@ To let it post or answer in a channel, add it to the channel as you add a [bot](
 An agent has no access of its own. It works with the access of one admin, narrowed by what you chose above: the one who last saved it or turned it on. Whoever saves it takes that place, so nobody can make an agent do what they could not do themselves. If you save an agent that reads a project you cannot open, it loses that project.
 
 Access is checked at every step. When that person stops being an admin of the workspace, the agent pauses until another admin turns it on.
+
+## Which model it uses
+
+Under **Limits**, **Model** says which of the two language models of the workspace the agent works with:
+
+- **The usual one**: the model that answers in Ask. This is what a new agent uses.
+- **The smaller one**: the model of the automatic jobs. It usually costs much less, and is enough for simple, repeated work such as a list of late tasks. It can miss more in long or delicate work: read the log after you switch.
+
+Each choice shows the name of its model and, when both list prices are known, how they compare for the same amount of text. A smaller model may take more steps to finish, so the saving on a run can be less than that. The models themselves are set in **AI and usage**.
+
+The agent does everything with the model you chose, also the check at the end of a run. A larger model could check better, but it would cost more than you decided. The budget is counted at the price of that model.
+
+If the model is removed, or replaced with one that cannot use tools, the agent does not move to the other one, which may cost more. It stops, says so to whoever mentions it, and its page tells you what to do.
 
 ## When it starts
 
