@@ -210,6 +210,27 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Older code withdraws nothing of a kind it does not know, so each becomes one it does,
+    # which takes away as much or more: the values of a row the whole row, a comment what it
+    # is on.
+    op.execute(
+        "UPDATE content_dependencies SET target_kind = 'page_blocks' "
+        "WHERE target_kind = 'page_blocks_past'"
+    )
+    op.execute(
+        "UPDATE content_dependencies SET target_kind = 'page', element_ids = NULL "
+        "WHERE target_kind IN ('page_values', 'page_values_past')"
+    )
+    op.execute(
+        "UPDATE content_dependencies d SET target_kind = t.target_type, target_id = t.target_id, "
+        "source_ids = array_remove(d.source_ids, t.target_id), element_ids = NULL "
+        "FROM comments c JOIN comment_threads t ON t.id = c.thread_id "
+        "WHERE d.target_kind = 'comment' AND c.id = d.target_id"
+    )
+    # What is left is about a comment that is gone, or says nothing any more.
+    op.execute(
+        "DELETE FROM content_dependencies WHERE target_kind = 'comment' OR source_ids = '{}'"
+    )
     op.drop_column("bots", "was_agent")
     op.drop_table("agent_run_changes")
     op.drop_table("agent_spending")

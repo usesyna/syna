@@ -1450,3 +1450,101 @@ async def test_last_import_backfills_from_the_latest_delivery_applied(
         noted_earlier: at(10),
         unsent: None,
     }
+
+
+async def test_going_back_leaves_no_writer_that_older_code_does_not_know(
+    world: World, db: AsyncSession
+) -> None:
+    from syna.whiteboards.models import Whiteboard
+
+    page = await new_page(world.editor, world.general, "Written from another server")
+    other = await new_page(world.editor, world.general, "Written by an agent")
+    board = await create_whiteboard(world.editor, world.general, "Drawn from another server")
+    link = {"agent": "link", "token_id": None, "client_name": "Home", "level_rank": 0}
+    agent = {**link, "agent": "mcp"}
+    for page_id, writer in ((page["id"], link), (other["id"], agent)):
+        await db.execute(
+            update(Page)
+            .where(Page.id == uuid.UUID(page_id))
+            .values(updated_by_agent=writer, created_by_agent=writer)
+        )
+    await db.execute(
+        update(Whiteboard)
+        .where(Whiteboard.id == uuid.UUID(board["id"]))
+        .values(updated_by_agent=link)
+    )
+    await db.commit()
+
+    await run_migration("d4b8f1a6c273", downgrade=True)
+    try:
+        writers = {
+            str(row.id): (row.updated_by_agent, row.created_by_agent)
+            for row in await db.execute(
+                select(Page.id, Page.updated_by_agent, Page.created_by_agent)
+            )
+        }
+        assert writers[page["id"]] == (None, None)
+        assert writers[other["id"]] == (agent, agent)
+        assert await db.scalar(select(Whiteboard.updated_by_agent)) is None
+    finally:
+        await db.rollback()
+        await run_migration("d4b8f1a6c273")
+
+
+async def test_going_back_turns_new_kinds_of_dependency_into_older_ones(
+    world: World, db: AsyncSession
+) -> None:
+    from syna.comments.models import Comment
+    from syna.pages.models import ContentDependency
+
+    from .test_comments import open_thread
+
+    page = await new_page(world.editor, world.general, "Commented")
+    thread = (await open_thread(world.editor, page["id"]))["thread"]
+    comment_id = await db.scalar(
+        select(Comment.id).where(Comment.thread_id == uuid.UUID(thread["id"]))
+    )
+    page_id, source, gone = uuid.UUID(page["id"]), uuid.uuid4(), uuid.uuid4()
+
+    def record(kind: str, target: uuid.UUID, *sources: uuid.UUID, elements=None):
+        return ContentDependency(
+            workspace_id=uuid.UUID(world.acme),
+            target_kind=kind,
+            target_id=target,
+            source_ids=list(sources),
+            element_ids=elements,
+        )
+
+    records = {
+        "blocks": record("page_blocks", page_id, source, elements=["a"]),
+        "past": record("page_blocks_past", page_id, source, elements=["b"]),
+        "values": record("page_values", page_id, source, elements=["c"]),
+        "past_values": record("page_values_past", page_id, source, elements=["d"]),
+        "comment": record("comment", comment_id, source, page_id),
+        "of_page": record("comment", comment_id, page_id),
+        "gone": record("comment", gone, source),
+    }
+    db.add_all(records.values())
+    await db.commit()
+    ids = {name: row.id for name, row in records.items()}
+
+    await run_migration("a9e0c4d17b52", downgrade=True)
+    try:
+        now = {
+            row.id: (row.target_kind, row.target_id, row.source_ids, row.element_ids)
+            for row in await db.scalars(
+                select(ContentDependency).execution_options(populate_existing=True)
+            )
+        }
+        assert {name: now.get(row_id) for name, row_id in ids.items()} == {
+            "blocks": ("page_blocks", page_id, [source], ["a"]),
+            "past": ("page_blocks", page_id, [source], ["b"]),
+            "values": ("page", page_id, [source], None),
+            "past_values": ("page", page_id, [source], None),
+            "comment": ("page", page_id, [source], None),
+            "of_page": None,
+            "gone": None,
+        }
+    finally:
+        await db.rollback()
+        await run_migration("a9e0c4d17b52")

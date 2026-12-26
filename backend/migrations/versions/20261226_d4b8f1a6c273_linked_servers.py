@@ -101,5 +101,12 @@ def downgrade() -> None:
         "WHERE g.token_id = t.id AND g.scopes = ARRAY['linked']"
     )
     op.execute("DELETE FROM oauth_authorizations WHERE scopes = ARRAY['linked']")
+    # Older code fails on a writer it does not know. The person stays the author.
+    for table, column in (
+        ("pages", "updated_by_agent"),
+        ("pages", "created_by_agent"),
+        ("whiteboards", "updated_by_agent"),
+    ):
+        op.execute(f"UPDATE {table} SET {column} = NULL WHERE {column} ->> 'agent' = 'link'")
     for table in ("linked_server_revocations", "linked_server_attempts", "linked_servers"):
         op.drop_table(table)
