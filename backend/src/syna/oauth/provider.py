@@ -29,7 +29,7 @@ from mcp.server.auth.provider import (
 )
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyUrl
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 
 from syna import crypto, events
 from syna.auth import service as auth_service
@@ -43,6 +43,8 @@ from syna.instance import settings as instance_settings
 from syna.mcp.server import mcp_url
 from syna.oauth import (
     ACCESS_TOKEN_LIFETIME,
+    LINK_CALLBACK_PATH,
+    LINK_SCOPE,
     PENDING_PER_ADDRESS,
     PENDING_PER_CLIENT,
     PENDING_REQUEST_LIFETIME,
@@ -55,6 +57,7 @@ from syna.oauth import (
     UNUSED_CLIENT_LIFETIME,
     canonical_url,
     issuer,
+    link_resource,
 )
 from syna.oauth.models import (
     OAuthAuthorization,
@@ -89,11 +92,27 @@ class RegisteredClient(OAuthClientInformationFull):
 
     What a client reaches is chosen on the consent page, not by scopes: whatever it asks
     for, the one scope granted is ``mcp``, stored with the grant and returned with every
-    token, so a refresh can only ask for that one.
+    token, so a refresh can only ask for that one. Only a client that asks for ``linked``,
+    and nothing else, gets that one instead.
     """
 
     def validate_scope(self, requested_scope: str | None) -> list[str] | None:
-        return [SCOPE]
+        return [LINK_SCOPE] if requested_scope == LINK_SCOPE else [SCOPE]
+
+
+def resource_of(scopes: list[str]) -> str:
+    """The one resource a grant with these scopes is for."""
+    return link_resource() if scopes == [LINK_SCOPE] else mcp_url()
+
+
+def _link_redirect(redirect_uri: str) -> bool:
+    """Whether a redirect leads to the page of a Syna server where links come back."""
+    parts = urlsplit(redirect_uri)
+    return (
+        parts.scheme in ("https", "http")
+        and parts.path == LINK_CALLBACK_PATH
+        and not (parts.query or parts.fragment or parts.username or parts.password)
+    )
 
 
 def _clean(text: str) -> str:
@@ -207,13 +226,13 @@ def _issued(refresh_token: str) -> _Issued | None:
     return _Issued(body[:_FAMILY_LENGTH], int(generation, 16))
 
 
-def _tokens(access: str, refresh: str) -> OAuthToken:
+def _tokens(access: str, refresh: str, scopes: list[str]) -> OAuthToken:
     return OAuthToken(
         access_token=access,
         token_type="Bearer",
         expires_in=int(ACCESS_TOKEN_LIFETIME.total_seconds()),
         refresh_token=refresh,
-        scope=SCOPE,
+        scope=" ".join(scopes),
     )
 
 
@@ -269,16 +288,27 @@ class SynaProvider:
         self, client: OAuthClientInformationFull, params: AuthorizationParams
     ) -> str:
         """Keep the request and send the person to the consent page of the web application."""
-        # RFC 8707: the grant is bound to the MCP server of Syna, named or implied.
-        if params.resource is not None and canonical_url(params.resource) != mcp_url():
-            raise AuthorizeError("invalid_target", "The resource must be the MCP server of Syna")
+        scopes = params.scopes or [SCOPE]
+        linking = scopes == [LINK_SCOPE]
+        # RFC 8707: the grant is bound to the MCP server of Syna, named or implied. A link
+        # names what it is for: nothing is implied.
+        named = canonical_url(params.resource) if params.resource is not None else None
+        if named != resource_of(scopes) and (linking or params.resource is not None):
+            raise AuthorizeError("invalid_target", "The resource and the scope do not match")
+        if linking and not _link_redirect(str(params.redirect_uri)):
+            raise AuthorizeError("invalid_request", "A link comes back to a Syna server only")
         if not _s256_challenge(params.code_challenge):
             raise AuthorizeError("invalid_request", "The code challenge is not an S256 challenge")
         if params.state is not None and len(params.state) > STATE_MAX_LENGTH:
             raise AuthorizeError("invalid_request", "The state is too long")
         source_ip = events.request_context().ip
         async with SessionLocal() as session:
-            if not (await instance_settings.get_settings(session)).mcp_enabled:
+            settings = await instance_settings.get_settings(session)
+            if linking and not settings.accept_links:
+                raise AuthorizeError(
+                    "temporarily_unavailable", "This instance does not accept links"
+                )
+            if not linking and not settings.mcp_enabled:
                 raise AuthorizeError(
                     "temporarily_unavailable", "The MCP server is switched off on this instance"
                 )
@@ -313,8 +343,8 @@ class SynaProvider:
                 redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,
                 code_challenge=params.code_challenge,
                 state=params.state,
-                scopes=[SCOPE],
-                resource=mcp_url(),
+                scopes=scopes,
+                resource=resource_of(scopes),
                 expires_at=now + PENDING_REQUEST_LIFETIME,
                 source_ip=source_ip[:45] if source_ip else None,
             )
@@ -370,7 +400,8 @@ class SynaProvider:
 
         The handler has checked the client and the verifier: a second exchange of the same
         code means it leaked, and what the first one got is revoked."""
-        if authorization_code.resource != mcp_url():
+        scopes = authorization_code.scopes
+        if authorization_code.resource != resource_of(scopes):
             raise TokenError("invalid_target", "The code was issued for another resource")
         async with SessionLocal() as session:
             approved = await session.scalar(
@@ -393,6 +424,11 @@ class SynaProvider:
                     )
                 await session.commit()
                 raise TokenError("invalid_grant", "authorization code was already used")
+            if (
+                scopes == [LINK_SCOPE]
+                and not (await instance_settings.get_settings(session)).accept_links
+            ):
+                raise TokenError("invalid_grant", "this instance no longer accepts links")
             registered = await session.get(OAuthClient, _client_id(client))
             assert registered is not None
             events.set_actor(approved.user_id, None)
@@ -409,6 +445,7 @@ class SynaProvider:
                     max_level_rank=None,
                     include_conversations=approved.include_conversations,
                     oauth=True,
+                    linked=scopes == [LINK_SCOPE],
                 )
             except ApiError:
                 raise TokenError("invalid_grant", "the approval no longer holds") from None
@@ -422,14 +459,14 @@ class SynaProvider:
                     family_hash=hash_token(family),
                     generation=1,
                     access_expires_at=now + ACCESS_TOKEN_LIFETIME,
-                    resource=mcp_url(),
-                    scopes=[SCOPE],
+                    resource=authorization_code.resource,
+                    scopes=scopes,
                 )
             )
             registered.last_used_at = now
             approved.token_id = pat.id
             await session.commit()
-        return _tokens(access, refresh)
+        return _tokens(access, refresh, scopes)
 
     async def load_refresh_token(
         self, client: OAuthClientInformationFull, refresh_token: str
@@ -512,7 +549,7 @@ class SynaProvider:
     ) -> OAuthToken:
         """Rotate: a new access token on the token row, a new refresh token, and a grant that
         lives on for as long again."""
-        if refresh_token.resource != mcp_url():
+        if refresh_token.resource != resource_of(refresh_token.scopes):
             raise TokenError("invalid_target", "The grant was issued for another resource")
         presented = hash_token(refresh_token.token)
         async with SessionLocal() as session:
@@ -572,14 +609,37 @@ class SynaProvider:
                 .values(last_used_at=now)
             )
             await session.commit()
-        return _tokens(access, refresh)
+        return _tokens(access, refresh, refresh_token.scopes)
 
     async def load_access_token(self, token: str) -> AccessToken | None:
         """Unused: the MCP server resolves its tokens itself (``syna.auth.principal``)."""
         return None
 
     async def revoke_token(self, token: AccessToken | RefreshToken) -> None:
-        """Unused: a grant is revoked by deleting its token (``DELETE /auth/tokens/{id}``)."""
+        """Unused: see :meth:`revoke`."""
+
+    async def revoke(self, client: OAuthClientInformationFull, token: str) -> None:
+        """End the grant of any token Syna issued to this client (RFC 7009): its access token,
+        its refresh token, or one spent before, which a client that lost an answer may hold.
+        Anything else changes nothing."""
+        presented = hash_token(token)
+        found = [OAuthGrant.refresh_hash == presented, PersonalAccessToken.token_hash == presented]
+        if (issued := _issued(token)) is not None:
+            found.append(OAuthGrant.family_hash == hash_token(issued.family))
+        async with SessionLocal() as session:
+            grant = (
+                await session.execute(
+                    select(OAuthGrant.token_id, PersonalAccessToken.user_id)
+                    .join(PersonalAccessToken, PersonalAccessToken.id == OAuthGrant.token_id)
+                    .where(OAuthGrant.client_id == _client_id(client), or_(*found))
+                )
+            ).one_or_none()
+            if grant is None:
+                return
+            events.set_actor(grant.user_id, None)
+            with contextlib.suppress(ApiError):
+                await auth_service.delete_access_token(session, grant.user_id, grant.token_id)
+                await session.commit()
 
 
 provider = SynaProvider()

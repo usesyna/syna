@@ -229,12 +229,13 @@ async def create_access_token(
     max_level_rank: int | None,
     include_conversations: bool = False,
     oauth: bool = False,
+    linked: bool = False,
 ) -> tuple[PersonalAccessToken, str]:
     """Create a token and return it with its plain value, which is not stored.
 
     A token can only be limited to a workspace and to projects its owner reaches.
     With ``oauth`` it is the access token of an OAuth grant (``syna.oauth``), which the
-    caller adds.
+    caller adds; ``linked`` says in the audit log that the grant is for another Syna server.
     """
     # Lock the account, and the memberships a bound token depends on, before the
     # checks: a concurrent deactivation, removal or suspension is either seen
@@ -292,6 +293,7 @@ async def create_access_token(
             "max_level_rank": max_level_rank,
             "include_conversations": include_conversations,
             **({"oauth": True} if oauth else {}),
+            **({"linked": True} if linked else {}),
         },
     )
     return pat, token

@@ -373,6 +373,7 @@ async def test_a_client_connects_with_the_choices_of_the_consent_page(
             "redirect_uri": REDIRECT,
             "redirect_origin": "https://client.example",
             "local_app": False,
+            "linked_server": False,
             "expires_at": None,
         }
         response = await approve(

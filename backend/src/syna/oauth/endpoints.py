@@ -16,7 +16,7 @@ from mcp.server.auth.handlers.authorize import AuthorizationHandler
 from mcp.server.auth.handlers.metadata import MetadataHandler, ProtectedResourceMetadataHandler
 from mcp.server.auth.handlers.register import RegistrationHandler
 from mcp.server.auth.handlers.token import TokenHandler
-from mcp.server.auth.middleware.client_auth import ClientAuthenticator
+from mcp.server.auth.middleware.client_auth import AuthenticationError, ClientAuthenticator
 from mcp.server.auth.routes import cors_middleware
 from mcp.server.auth.settings import ClientRegistrationOptions
 from mcp.shared.auth import OAuthMetadata, ProtectedResourceMetadata
@@ -30,7 +30,14 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from syna.mcp.server import PATH as MCP_PATH
 from syna.mcp.server import mcp_url
-from syna.oauth import REGISTRATION_MAX_BYTES, SCOPE, available, canonical_url, issuer
+from syna.oauth import (
+    REGISTRATION_MAX_BYTES,
+    SCOPE,
+    available,
+    canonical_url,
+    issuer,
+    link_resource,
+)
 from syna.oauth.provider import CODE_VERIFIER, provider
 from syna.ratelimit import RateLimiter
 
@@ -39,6 +46,7 @@ AUTHORIZATION_SERVER_PATH = "/.well-known/oauth-authorization-server"
 AUTHORIZE_PATH = "/api/v1/oauth/authorize"
 TOKEN_PATH = "/api/v1/oauth/token"
 REGISTER_PATH = "/api/v1/oauth/register"
+REVOKE_PATH = "/api/v1/oauth/revoke"
 # Registrations an address may make; MCP clients hosted by a service share a few.
 registrations = RateLimiter(limit=30, window=600.0)
 
@@ -128,12 +136,14 @@ _tokens = TokenHandler(provider, ClientAuthenticator(provider))
 
 
 def _foreign_resource(params: FormData | QueryParams) -> bool:
-    """RFC 8707: a token is only ever issued for the MCP server of Syna. Every resource
-    indicator a request names must be that one; one Syna cannot read is refused too."""
-    return any(
-        not isinstance(value, str) or canonical_url(value) != mcp_url()
+    """RFC 8707: a token is only ever issued for the MCP server of Syna, or for its REST API
+    to another Syna server. A request names one of them at most, always the same (the provider
+    holds it to the scope asked for); one Syna cannot read is refused too."""
+    named = {
+        canonical_url(value) if isinstance(value, str) else None
         for value in params.getlist("resource")
-    )
+    }
+    return len(named) > 1 or not named <= {mcp_url(), link_resource()}
 
 
 def _basic_client_id(request: Request) -> str | None:
@@ -178,7 +188,7 @@ async def token(request: Request) -> Response:
     form = await request.form()
     items = [(key, value) for key, value in form.multi_items() if isinstance(value, str)]
     if _foreign_resource(form):
-        return _token_error("invalid_target", "The resource must be the MCP server of Syna")
+        return _token_error("invalid_target", "The resource is not one of this Syna")
     verifier = form.get("code_verifier")
     if form.get("grant_type") == "authorization_code" and not (
         isinstance(verifier, str) and CODE_VERIFIER.fullmatch(verifier)
@@ -205,6 +215,19 @@ async def token(request: Request) -> Response:
     if basic_client_id is not None and not request.headers["authorization"].startswith("Basic "):
         changed = True
     return await _tokens.handle(_with_form(request, items) if changed else request)
+
+
+async def revoke(request: Request) -> Response:
+    """RFC 7009: a client gives back its grant. A token Syna does not know is no error."""
+    try:
+        client = await _tokens.client_authenticator.authenticate_request(request)
+    except AuthenticationError:
+        return JSONResponse({"error": "invalid_client"}, status_code=401, headers=NO_STORE)
+    value = (await request.form()).get("token")
+    if not isinstance(value, str) or not value:
+        return _token_error("invalid_request", "The token is missing")
+    await provider.revoke(client, value)
+    return Response(status_code=200, headers=NO_STORE)
 
 
 _authorization = AuthorizationHandler(provider)
@@ -286,6 +309,7 @@ ROUTES: list[tuple[str, ASGIApp, list[str]]] = [
     (AUTHORIZATION_SERVER_PATH, _metadata(authorization_server), ["GET", "OPTIONS"]),
     (REGISTER_PATH, _client_call(register), ["POST", "OPTIONS"]),
     (TOKEN_PATH, _token_call(token), ["POST", "OPTIONS"]),
+    (REVOKE_PATH, _token_call(revoke), ["POST", "OPTIONS"]),
     # A page the browser is sent to: no CORS.
     (
         AUTHORIZE_PATH,
@@ -296,4 +320,4 @@ ROUTES: list[tuple[str, ASGIApp, list[str]]] = [
 # They answer any origin themselves: the CORS of the web application leaves them alone.
 OPEN_CORS_PATHS = frozenset(path for path, _, _ in ROUTES if path != AUTHORIZE_PATH)
 # They take no cookie: the rule against cross-site writes with the session has no object.
-NO_SESSION_PATHS = (REGISTER_PATH, TOKEN_PATH)
+NO_SESSION_PATHS = (REGISTER_PATH, TOKEN_PATH, REVOKE_PATH)

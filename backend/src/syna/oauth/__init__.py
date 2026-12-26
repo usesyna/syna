@@ -25,7 +25,17 @@ comes from ``SYNA_PUBLIC_BASE_URL``, never from the request, in one canonical fo
 (:func:`issuer`): clients compare the issuer and the resource exactly. OAuth is only
 offered over https, or plain http to this machine (:func:`available`).
 
-Events: ``token.create`` (with ``oauth``) and ``token.revoke`` of the token.
+Another Syna server connects the same way (``syna.linked``), for a different resource,
+the REST API of this one (:func:`link_resource`), and with a scope of its own
+(:data:`LINK_SCOPE`). The two never mix: a client that asks for one resource gets the
+scope of that resource, its token opens nothing of the other, and a link is offered only
+while the instance admin accepts links. A link ends when its person changes their password,
+which no other grant does.
+
+A client gives a grant back at ``POST /api/v1/oauth/revoke`` (RFC 7009).
+
+Events: ``token.create`` (with ``oauth``, and ``linked`` for a link) and ``token.revoke``
+of the token.
 """
 
 from datetime import timedelta
@@ -47,6 +57,10 @@ REFRESH_REUSE_GRACE = timedelta(seconds=60)
 # Registered clients that never got a grant are forgotten after this long unused.
 UNUSED_CLIENT_LIFETIME = timedelta(days=30)
 SCOPE = "mcp"
+# What another Syna server asks for, to let a person work here from there (``syna.linked``).
+LINK_SCOPE = "linked"
+# Where a Syna server takes a person back after they approved its link.
+LINK_CALLBACK_PATH = "/api/v1/linked-servers/callback"
 # Requests waiting for an answer, per client and per address they came from.
 PENDING_PER_CLIENT = 20
 PENDING_PER_ADDRESS = 50
@@ -83,6 +97,12 @@ def issuer() -> str:
     """The issuer, in discovery and in every redirect: the canonical public URL."""
     public = get_settings().public_base_url
     return canonical_url(public) or public.rstrip("/")
+
+
+def link_resource() -> str:
+    """What a link gives access to: the REST API, of which only the routes open to links
+    answer it (``syna.auth.principal.allow_links``)."""
+    return f"{issuer()}/api/v1"
 
 
 def available() -> bool:

@@ -2,8 +2,8 @@
 
 A request is authenticated either by the session cookie or by a personal
 access token sent as ``Authorization: Bearer``. The MCP server also accepts the
-access tokens of OAuth grants (:func:`principal_from_mcp_token`); no other
-route does. Both resolve to a
+access tokens of OAuth grants (:func:`principal_from_mcp_token`), and the routes
+open to linked servers those of the grants made for them. All resolve to a
 :class:`Principal`, which is all that ``syna.permissions`` needs to decide what
 the caller can reach. Credentials of a deactivated account resolve to nobody.
 
@@ -16,7 +16,7 @@ which signs in only through single sign-on.
 
 Callers limited to a list of routes
 -----------------------------------
-Two kinds of callers reach only the route handlers registered for them, by the
+Three kinds of callers reach only the route handlers registered for them, by the
 domains that serve them. The checks run in this order:
 
 1. A bot (``syna.messaging.bots``) authenticates with tokens of its own
@@ -30,6 +30,11 @@ domains that serve them. The checks run in this order:
    among the authenticated routes: every other one answers 403
    ``permission.guest_not_allowed``. Those handlers still decide what a guest
    reaches (``syna.permissions``, ``Role.GUEST``).
+
+3. Another Syna server working for a person (``syna.linked``) authenticates with the
+   access token of a grant made for that alone; its principal has ``is_linked`` set. It
+   reaches only the handlers of :func:`allow_links`, while the instance accepts links:
+   every other route answers 403 ``linked.route_not_open``.
 
 Everyone else is not limited here. A handler on both lists serves bots and
 guests; one on neither serves members only.
@@ -53,7 +58,10 @@ from syna.auth.token_usage import record_token_use
 from syna.claude_code.models import ClaudeCodeBinding
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
+from syna.instance.settings import get_settings as get_instance_settings
+from syna.oauth import link_resource
 from syna.oauth.models import OAuthGrant
+from syna.ratelimit import RateLimiter
 from syna.security import OAUTH_ACCESS_PREFIX, PAT_PREFIX, hash_token
 from syna.workspaces.models import Role, WorkspaceMember
 
@@ -92,6 +100,8 @@ class Principal:
     two_step_verified: bool = False
     # A token of a bot account: only the handlers of ``allow_bots`` accept it.
     is_bot: bool = False
+    # Another Syna server working for the person: only the handlers of ``allow_links`` accept it.
+    is_linked: bool = False
     # A read-only Claude Code binding cannot send instance-level feedback.
     strict_read_only: bool = False
     # The OAuth access token a call was admitted with (its hash): the call lasts only as long
@@ -108,6 +118,10 @@ Endpoint = Callable[..., object]
 # may call.
 _bot_endpoints: set[Endpoint] = set()
 _guest_endpoints: set[Endpoint] = set()
+_link_endpoints: set[Endpoint] = set()
+
+# Calls another server may make with one grant. A page there takes a few.
+link_calls = RateLimiter(limit=600, window=60.0)
 
 
 def allow_bots(*endpoints: Endpoint) -> None:
@@ -118,6 +132,11 @@ def allow_bots(*endpoints: Endpoint) -> None:
 def allow_guests(*endpoints: Endpoint) -> None:
     """Let accounts that are only guests call these route handlers."""
     _guest_endpoints.update(endpoints)
+
+
+def allow_links(*endpoints: Endpoint) -> None:
+    """Let another Syna server call these route handlers for a person who linked it."""
+    _link_endpoints.update(endpoints)
 
 
 def endpoints_of(router: APIRouter) -> list[Endpoint]:
@@ -141,6 +160,11 @@ def bot_allowed(request: Request) -> bool:
 def guest_allowed(request: Request) -> bool:
     """Whether the route the request was matched to accepts accounts that are only guests."""
     return _endpoint(request) in _guest_endpoints
+
+
+def link_allowed(request: Request) -> bool:
+    """Whether the route the request was matched to accepts linked servers."""
+    return _endpoint(request) in _link_endpoints
 
 
 async def is_guest_only(session: AsyncSession, user_id: uuid.UUID) -> bool:
@@ -346,6 +370,21 @@ async def principal_from_mcp_token(
     authenticates there only and until its own expiry, earlier than its grant's."""
     if not token.startswith(OAUTH_ACCESS_PREFIX):
         return await principal_from_access_token(session, token)
+    return await _principal_from_oauth_token(session, token, resource=resource)
+
+
+async def principal_from_link_token(session: AsyncSession, token: str) -> Principal | None:
+    """Resolve an access token issued to another Syna server for the REST API, while the
+    instance accepts links."""
+    if not (await get_instance_settings(session)).accept_links:
+        return None
+    principal = await _principal_from_oauth_token(session, token, resource=link_resource())
+    return None if principal is None else replace(principal, is_linked=True)
+
+
+async def _principal_from_oauth_token(
+    session: AsyncSession, token: str, *, resource: str
+) -> Principal | None:
     token_hash = hash_token(token)
     row = (
         await session.execute(
@@ -456,7 +495,10 @@ async def optional_principal(
     """
     principal = None
     if bearer is not None:
-        principal = await principal_from_access_token(session, bearer.credentials)
+        if bearer.credentials.startswith(OAUTH_ACCESS_PREFIX):
+            principal = await principal_from_link_token(session, bearer.credentials)
+        else:
+            principal = await principal_from_access_token(session, bearer.credentials)
         if principal is None:
             raise ApiError(
                 status.HTTP_401_UNAUTHORIZED,
@@ -474,6 +516,8 @@ async def optional_principal(
             "bot.not_allowed",
             "A bot token only reaches the messaging API of the conversations the bot was added to",
         )
+    if principal.is_linked:
+        _admit_link(request, principal)
     if principal.read_only and request.method not in _SAFE_METHODS:
         from syna.claude_code.router import report_synced_skills
 
@@ -487,6 +531,24 @@ async def optional_principal(
         session.info[AgentRevision] = AgentRevision.for_token(principal)
     events.set_actor(principal.user_id, principal.token_id)
     return principal
+
+
+def _admit_link(request: Request, principal: Principal) -> None:
+    if not link_allowed(request):
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "linked.route_not_open",
+            "A linked server does not reach this",
+        )
+    wait = link_calls.hit(str(principal.token_id))
+    if wait is not None:
+        raise ApiError(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "linked.too_many",
+            "Too many requests from this linked server",
+            params={"retry_after": wait},
+            headers={"Retry-After": str(wait)},
+        )
 
 
 # The refusal of an account that is only a guest (403) is not declared on every route: it

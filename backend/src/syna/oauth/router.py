@@ -13,7 +13,7 @@ from syna.auth import two_step
 from syna.auth.principal import SessionPrincipalDep, principal_of_user
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
-from syna.oauth import AUTHORIZATION_CODE_LIFETIME, available, issuer
+from syna.oauth import AUTHORIZATION_CODE_LIFETIME, LINK_SCOPE, available, issuer
 from syna.oauth.endpoints import NO_STORE
 from syna.oauth.models import OAuthAuthorization, OAuthClient
 from syna.oauth.provider import client_name, local_app, redirect_origin
@@ -45,6 +45,10 @@ class OAuthRequestOut(BaseModel):
     )
     local_app: bool = Field(
         description="The connection goes to an app on the person's device, not to a website."
+    )
+    linked_server: bool = Field(
+        description="Another Syna server asks, so that the person works here from there: not "
+        "an app for the MCP server."
     )
     expires_at: datetime
 
@@ -98,6 +102,7 @@ async def get_oauth_request(
         redirect_uri=request.redirect_uri,
         redirect_origin=redirect_origin(request.redirect_uri),
         local_app=local_app(request.redirect_uri),
+        linked_server=request.scopes == [LINK_SCOPE],
         expires_at=request.expires_at,
     )
 
@@ -125,7 +130,8 @@ async def approve_oauth_request(
     request.user_id = principal.user_id
     request.workspace_id = payload.workspace_id
     request.read_only = payload.read_only
-    request.include_conversations = payload.include_conversations
+    # A linked server shows no conversations.
+    request.include_conversations = payload.include_conversations and request.scopes != [LINK_SCOPE]
     request.code_hash = hash_token(code)
     request.expires_at = datetime.now(UTC) + AUTHORIZATION_CODE_LIFETIME
     redirect = construct_redirect_uri(
