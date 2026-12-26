@@ -648,17 +648,21 @@ async def _editable_branch(
     if whole_databases:
         # Keep a nested database with its rows when it has to stay outside the branch.
         row = aliased(Page)
+        # Joins that leave rows out, not lists of ids: a list as long as a large database
+        # may not fit in the memory of a statement, and is then read again for every row.
         incomplete = select(row.parent_id).where(
             row.project_id == page.project_id,
             row.kind == PageKind.ROW,
             row.parent_id.is_not(None),
-            row.id.not_in(eligible),
+            ~eligible.where(Page.id == row.id).correlate(row).exists(),
         )
         if page.kind == PageKind.DATABASE and await session.scalar(
             select(incomplete.where(row.parent_id == page.id).exists())
         ):
             raise _tree_forbidden()
-        eligible = eligible.where(Page.id.not_in(incomplete))
+        eligible = eligible.where(
+            ~incomplete.where(row.parent_id == Page.id).correlate(Page).exists()
+        )
     ids = list(await session.scalars(select(_subtree(page.id, Page.id.in_(eligible)).c.id)))
     scope = permissions.access_scope_cte(found.principal, project_id=page.project_id)
     boards = list(
