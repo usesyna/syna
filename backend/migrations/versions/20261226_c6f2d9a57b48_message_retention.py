@@ -27,6 +27,7 @@ def _now(name: str) -> sa.Column:
 
 
 def upgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '2s'")
     op.create_table(
         "message_retention",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
