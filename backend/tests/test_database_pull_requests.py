@@ -4,10 +4,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+import pytest
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.connections.tasks import _fill_databases
+from syna.databases import pull_requests
 from syna.databases.models import RowPullRequest
 
 from .conftest import Api, World
@@ -62,7 +63,6 @@ async def _pull(
             "metadata": {**meta, **fields.get("metadata", {})},
         },
     )
-    await _fill_databases(uuid.UUID(connection))
     await run_jobs()
     return item_id
 
@@ -282,3 +282,28 @@ async def test_a_copied_database_moves_nothing_until_someone_asks(
     found = await world.admin.client.get(f"/databases/{copied.json()['id']}")
     [prop] = [p for p in found.json()["properties"] if p["type"] == "pull_requests"]
     assert prop["config"] == {}
+
+
+async def test_an_import_reconciles_only_what_it_changed(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database, _, pulls = await _tasks(world)
+    row = await create_row(world.editor, database, "Task 1")
+    connection = await _connection(db, world)
+    for number in (7, 8):
+        await _pull(db, world, connection, number, f"TASK-1 part {number}")
+    settled: list[uuid.UUID] = []
+    settle = pull_requests._settle
+
+    async def noted(session: AsyncSession, *ids: uuid.UUID) -> None:
+        settled.append(ids[-1])
+        await settle(session, *ids)
+
+    monkeypatch.setattr(pull_requests, "_settle", noted)
+    # Unlinked behind its back: looking at every pull request again would link it.
+    await db.execute(delete(RowPullRequest))
+    await db.commit()
+    third = await _pull(db, world, connection, 9, "TASK-1 part 9")
+    assert settled == [third]
+    shown = (await get_row(world.editor, row))["values"][pulls["id"]]
+    assert [pull["number"] for pull in shown] == [9]

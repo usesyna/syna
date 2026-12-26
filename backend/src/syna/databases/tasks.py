@@ -136,13 +136,15 @@ async def sync_source(database_id: str) -> None:
 
 
 @jobs.task(pull_requests.LINK, retries=3)
-async def link_pull_requests(database_id: str, connection_id: str | None = None) -> None:
+async def link_pull_requests(database_id: str) -> None:
     async with SessionLocal() as session:
-        await pull_requests.link(
-            session,
-            uuid.UUID(database_id),
-            uuid.UUID(connection_id) if connection_id is not None else None,
-        )
+        await pull_requests.link(session, uuid.UUID(database_id))
+
+
+@jobs.task(pull_requests.LINK_ONE, retries=3)
+async def link_pull_request(item_id: str) -> None:
+    async with SessionLocal() as session:
+        await pull_requests.link_item(session, uuid.UUID(item_id))
 
 
 @jobs.periodic("databases.sync_sources", cron="*/10 * * * *")

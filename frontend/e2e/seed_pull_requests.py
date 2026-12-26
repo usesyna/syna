@@ -27,7 +27,6 @@ if os.environ.get("SYNA_E2E_DATABASE"):
 
 import syna.connections.engine  # noqa: F401  (first: the domains import each other)
 from syna.connections.models import Connection, ConnectionScope, ConnectionState
-from syna.databases import pull_requests
 from syna.db import SessionLocal
 from syna.memory import service
 from syna.memory.content import Author, SourceItem
@@ -82,7 +81,6 @@ async def main(workspace_id: str, project_id: str, user_id: str, given: str) -> 
                     metadata={"repository": "acme/web", "number": number, "state": "open", **pull},
                 ),
             )
-        await pull_requests.imported(session, connection.id)
         await session.commit()
 
 

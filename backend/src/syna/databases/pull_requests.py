@@ -5,7 +5,7 @@ pull request imported into its workspace that writes it in the title, the branch
 description. A ``pull_requests`` property shows them, each reader only those they read in
 the memory, and can move a select or status property when one opens or merges.
 
-The links are found in the background after each import: they carry no text and nobody
+The links are found in the background as each pull request changes: they carry no text and nobody
 reads them directly. A move happens once for each pull request and moment, whatever is
 delivered twice: the state last seen is kept with the link. It is made as the person who
 set it up, and only for a pull request that whoever reads the row could read: in the
@@ -18,14 +18,13 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import events, jobs
 from syna.auth.principal import principal_of_user
-from syna.connections.models import Connection
 from syna.databases.models import Database, DatabaseRow, RowPullRequest
 from syna.databases.properties import Property, PropertyType, Schema, invalid
 from syna.errors import ApiError
@@ -38,6 +37,7 @@ if TYPE_CHECKING:
     from syna.databases.access import Reader
 
 LINK = "databases.link_pull_requests"
+LINK_ONE = "databases.link_pull_request"
 ITEM_TYPE = "pull_request"
 # The pull requests of one row a cell shows, the open ones first.
 MAX_SHOWN = 20
@@ -192,38 +192,58 @@ def _numbers(pattern: re.Pattern[str], *texts: Any) -> set[int]:
     }
 
 
-async def enqueue(
-    session: AsyncSession, database_id: uuid.UUID, connection_id: uuid.UUID | None = None
-) -> None:
-    await jobs.enqueue(
-        session,
-        LINK,
-        database_id=database_id,
-        connection_id=connection_id,
-        idempotency_key=f"{LINK}:{database_id}:{connection_id or ''}",
-    )
-
-
-async def imported(session: AsyncSession, connection_id: uuid.UUID) -> None:
-    """A connection brought something: look for the rows it names, in its workspace."""
-    brings = select(MemoryItem.id).where(
-        MemoryItem.connection_id == connection_id, MemoryItem.item_type == ITEM_TYPE
-    )
-    if not await session.scalar(select(brings.exists())):
-        return
-    databases = await session.scalars(
+def _of_workspace(workspace_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
+    """The databases of a workspace that show pull requests."""
+    return (
         select(Database.id)
         .join(Page, Page.id == Database.id)
-        .join(Connection, Connection.workspace_id == Page.workspace_id)
         .where(
-            Connection.id == connection_id,
+            Page.workspace_id == workspace_id,
             Page.trashed_at.is_(None),
             Database.properties.contains([{"type": T.PULL_REQUESTS.value}]),
         )
         .order_by(Database.id)
     )
-    for database_id in list(databases):
-        await enqueue(session, database_id, connection_id)
+
+
+async def _on_item(session: AsyncSession, event: events.Event) -> None:
+    """A pull request came or changed: look for the rows it names, and it alone. Each change
+    has its own job: one that shared the job of an earlier change could start before this one
+    is saved, and miss it."""
+    if event.target_id is None:
+        return
+    item = await session.get(MemoryItem, uuid.UUID(str(event.target_id)))
+    if item is None or item.kind is not MemoryKind.SOURCE or item.item_type != ITEM_TYPE:
+        return
+    if await session.scalar(select(_of_workspace(item.workspace_id).exists())):
+        await jobs.enqueue(session, LINK_ONE, item_id=item.id)
+
+
+events.subscribe(
+    _on_item,
+    actions=[
+        "memory_item.create",
+        "memory_item.update",
+        "memory_item.trash",
+        "memory_item.restore",
+        "memory_item.move",
+        "memory_item.raise_level",
+        "memory_item.lower_level",
+        "memory_item.change_audience",
+    ],
+)
+
+
+async def link_item(session: AsyncSession, item_id: uuid.UUID) -> None:
+    """Bring the links of one pull request up to what it says now, in every database of its
+    workspace that shows them."""
+    workspace_id = await session.scalar(
+        select(MemoryItem.workspace_id).where(MemoryItem.id == item_id)
+    )
+    if workspace_id is None:
+        return
+    for database_id in list(await session.scalars(_of_workspace(workspace_id))):
+        await link(session, database_id, item_id)
 
 
 async def _on_schema(session: AsyncSession, event: events.Event) -> None:
@@ -232,7 +252,9 @@ async def _on_schema(session: AsyncSession, event: events.Event) -> None:
     database_id = uuid.UUID(str(event.target_id))
     properties = await session.scalar(select(Database.properties).where(Database.id == database_id))
     if shown_in(Schema(properties or [])):
-        await enqueue(session, database_id)
+        await jobs.enqueue(
+            session, LINK, database_id=database_id, idempotency_key=f"{LINK}:{database_id}"
+        )
 
 
 events.subscribe(
@@ -247,12 +269,16 @@ events.subscribe(
 
 
 async def link(
-    session: AsyncSession, database_id: uuid.UUID, connection_id: uuid.UUID | None = None
+    session: AsyncSession, database_id: uuid.UUID, item_id: uuid.UUID | None = None
 ) -> None:
-    """Bring the links of a database up to the pull requests of its workspace, or of one
-    connection, then make the moves they ask for. Commits as it goes."""
+    """Bring the links of a database up to the pull requests of its workspace (its schema
+    changed), or to one of them, then make the moves they ask for. Commits as it goes."""
     from syna.databases import rows
 
+    # One at a time: an older reading never undoes a newer one.
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"{LINK}:{database_id}", 0)))
+    )
     database = await session.get(Database, database_id)
     page = await session.get(Page, database_id)
     if database is None or page is None or page.trashed_at is not None:
@@ -265,7 +291,7 @@ async def link(
         MemoryItem.workspace_id == page.workspace_id,
         MemoryItem.kind == MemoryKind.SOURCE,
         MemoryItem.item_type == ITEM_TYPE,
-        *([] if connection_id is None else [MemoryItem.connection_id == connection_id]),
+        *([] if item_id is None else [MemoryItem.id == item_id]),
     ]
     pattern = _pattern(names) if names else None
     named: dict[uuid.UUID, tuple[set[int], set[int], str]] = {}
@@ -303,8 +329,8 @@ async def link(
         ):
             by_number[number] = row_id
     wanted = {
-        (by_number[number], item_id): number in branches
-        for item_id, (texts, branches, _) in named.items()
+        (by_number[number], pull_id): number in branches
+        for pull_id, (texts, branches, _) in named.items()
         for number in texts | branches
         if number in by_number
     }
@@ -362,14 +388,14 @@ async def link(
             insert(RowPullRequest)
             .values(
                 [
-                    {"row_id": row_id, "item_id": item_id, "by_branch": wanted[row_id, item_id]}
-                    for row_id, item_id in new
+                    {"row_id": row_id, "item_id": pull_id, "by_branch": wanted[row_id, pull_id]}
+                    for row_id, pull_id in new
                 ]
             )
             .on_conflict_do_nothing()
         )
     current = dict(existing)
-    states = {item_id: state for item_id, (_, _, state) in named.items()}
+    states = {pull_id: state for pull_id, (_, _, state) in named.items()}
     touched = {
         *(row_id for row_id, _ in new),
         *(key[0] for key, entry in existing.items() if entry.id in {*gone, *back}),
@@ -382,15 +408,16 @@ async def link(
     await rows.announce_links_change(session, sorted(touched))
     await session.commit()
     pending = await session.execute(
-        select(RowPullRequest.row_id, RowPullRequest.item_id)
+        select(RowPullRequest.row_id, RowPullRequest.item_id, RowPullRequest.state, MemoryItem.meta)
         .join(Page, Page.id == RowPullRequest.row_id)
         .join(MemoryItem, MemoryItem.id == RowPullRequest.item_id)
         .where(Page.parent_id == database_id, RowPullRequest.named, *scope)
         # In the order they happened, so that the last one decides.
         .order_by(MemoryItem.occurred_at, MemoryItem.id)
     )
-    for row_id, item_id in pending.all():
-        await _settle(session, database_id, row_id, item_id)
+    for entry in pending.all():
+        if entry.state != state_of(entry.meta or {}):
+            await _settle(session, database_id, entry.row_id, entry.item_id)
 
 
 async def _settle(
