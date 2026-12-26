@@ -22,6 +22,7 @@ def upgrade() -> None:
         sa.Column("row_id", sa.Uuid(), nullable=False),
         sa.Column("item_id", sa.Uuid(), nullable=False),
         sa.Column("by_branch", sa.Boolean(), server_default=sa.text("false"), nullable=False),
+        sa.Column("named", sa.Boolean(), server_default=sa.text("true"), nullable=False),
         sa.Column("state", sa.String(length=8), nullable=True),
         sa.Column(
             "created_at",

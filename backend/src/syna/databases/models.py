@@ -161,6 +161,9 @@ class RowPullRequest(Base):
     )
     # Named by the branch, as last told: the source does not always tell it.
     by_branch: Mapped[bool] = mapped_column(server_default=text("false"), default=False)
+    # Whether it still names the row. One that stopped is kept for its state, so that a
+    # reference put back does not act again.
+    named: Mapped[bool] = mapped_column(server_default=text("true"), default=True)
     # Open, draft, merged or closed, as last acted on: null before the first time.
     state: Mapped[str | None] = mapped_column(String(8))
 

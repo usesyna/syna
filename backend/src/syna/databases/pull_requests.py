@@ -18,7 +18,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -133,7 +133,8 @@ async def load(
     found: dict[uuid.UUID, list[MemoryItem]] = {row_id: [] for row_id in row_ids}
     if not found or reader.principal is None:
         return found
-    named = select(RowPullRequest.item_id).where(RowPullRequest.row_id.in_(found))
+    linking = (RowPullRequest.row_id.in_(found), RowPullRequest.named)
+    named = select(RowPullRequest.item_id).where(*linking)
     readable = readable_items(reader.principal).where(
         MemoryItem.id.in_(named), MemoryItem.trashed_at.is_(None)
     )
@@ -142,7 +143,7 @@ async def load(
         select(item, RowPullRequest.row_id)
         .select_from(RowPullRequest)
         .join(item, item.id == RowPullRequest.item_id)
-        .where(RowPullRequest.row_id.in_(found))
+        .where(*linking)
     )
     for shown, row_id in linked:
         found[row_id].append(shown)
@@ -315,6 +316,7 @@ async def link(
                 RowPullRequest.row_id,
                 RowPullRequest.item_id,
                 RowPullRequest.by_branch,
+                RowPullRequest.named,
                 RowPullRequest.state,
                 MemoryItem.meta.has_key("branch").label("branch_known"),
             )
@@ -329,10 +331,17 @@ async def link(
     gone = [
         entry.id
         for key, entry in existing.items()
-        if key not in wanted and not (entry.by_branch and not entry.branch_known)
+        if entry.named and key not in wanted and not (entry.by_branch and not entry.branch_known)
     ]
     if gone:
-        await session.execute(delete(RowPullRequest).where(RowPullRequest.id.in_(gone)))
+        await session.execute(
+            update(RowPullRequest).where(RowPullRequest.id.in_(gone)).values(named=False)
+        )
+    back = [entry.id for key, entry in existing.items() if key in wanted and not entry.named]
+    if back:
+        await session.execute(
+            update(RowPullRequest).where(RowPullRequest.id.in_(back)).values(named=True)
+        )
     # What was told of the branch last: this time, or before when nothing is said of it.
     for told in (True, False):
         changed = [
@@ -363,7 +372,7 @@ async def link(
     states = {item_id: state for item_id, (_, _, state) in named.items()}
     touched = {
         *(row_id for row_id, _ in new),
-        *(key[0] for key, entry in existing.items() if entry.id in set(gone)),
+        *(key[0] for key, entry in existing.items() if entry.id in {*gone, *back}),
         *(
             key[0]
             for key, entry in current.items()
@@ -376,7 +385,7 @@ async def link(
         select(RowPullRequest.row_id, RowPullRequest.item_id)
         .join(Page, Page.id == RowPullRequest.row_id)
         .join(MemoryItem, MemoryItem.id == RowPullRequest.item_id)
-        .where(Page.parent_id == database_id, *scope)
+        .where(Page.parent_id == database_id, RowPullRequest.named, *scope)
         # In the order they happened, so that the last one decides.
         .order_by(MemoryItem.occurred_at, MemoryItem.id)
     )
@@ -399,7 +408,7 @@ async def _settle(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if entry is None or entry.state == state:
+    if entry is None or not entry.named or entry.state == state:
         await session.rollback()
         return
     before, entry.state = entry.state, state

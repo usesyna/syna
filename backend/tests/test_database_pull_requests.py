@@ -216,6 +216,23 @@ async def _status(world: World, status: dict, row: dict) -> str:
     return next(o["name"] for o in status["config"]["options"] if o["id"] == value)
 
 
+async def test_a_reference_put_back_does_not_move_the_status_again(
+    db: AsyncSession, world: World
+) -> None:
+    database, status, pulls = await _tasks(world, opened_option_id="In progress")
+    row = await create_row(world.editor, database, "Task 1")
+    connection = await _connection(db, world)
+    await _pull(db, world, connection, 7, "TASK-1 login")
+    assert await _status(world, status, row) == "In progress"
+    await update_row(world.editor, row, {status["id"]: option_id(status, "Not started")})
+
+    await _pull(db, world, connection, 7, "Login")
+    assert (await get_row(world.editor, row))["values"][pulls["id"]] == []
+    await _pull(db, world, connection, 7, "TASK-1 login")
+    assert len((await get_row(world.editor, row))["values"][pulls["id"]]) == 1
+    assert await _status(world, status, row) == "Not started"
+
+
 async def test_a_merge_counts_from_when_it_happened(db: AsyncSession, world: World) -> None:
     connection = await _connection(db, world)
     database, status, _ = await _tasks(world, merged_option_id="Done")
