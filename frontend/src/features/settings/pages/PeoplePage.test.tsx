@@ -16,6 +16,7 @@ const workspace = {
   slug: 'acme',
   name: 'Acme',
   kind: 'company',
+  time_zone: 'Europe/Rome',
   role: 'owner',
   clearance_rank: 30,
 } as Workspace
@@ -111,6 +112,7 @@ function show({
   guest = false,
   grouped = false,
   meanwhile = false,
+  ending = false,
   refuse,
   assigned,
 }: {
@@ -122,6 +124,8 @@ function show({
   grouped?: boolean | 'opening'
   /** Somebody puts Cy in the group just before the first save. */
   meanwhile?: boolean
+  /** With where each access comes from, and its end. */
+  ending?: boolean
   /** The code every change is refused with. */
   refuse?: string
   /** Someone invited, with this many rows assigned. */
@@ -149,6 +153,16 @@ function show({
       const text = await request.text()
       const body = text ? JSON.parse(text) : null
       sent.push({ method: request.method, path: pathname, body, ...(search && { search }) })
+      if (pathname.endsWith('/invites/preview'))
+        return {
+          role: 'viewer',
+          clearance_rank: 10,
+          projects: [
+            ...(body.projects as { project_id: string }[]).map((one) => ({ ...one, role: null })),
+            { project_id: 'p3', role: body.is_external ? 'editor' : 'admin' },
+          ],
+          full_group_ids: [],
+        }
       if (pathname.endsWith('/preview')) return gain
       if (!pathname.endsWith('/bulk')) return {}
       return {
@@ -181,6 +195,7 @@ function show({
         projects,
         members: members.map((member) => ({
           ...member,
+          groups: ending ? [] : undefined,
           projects:
             member.role === 'owner'
               ? projects.map((one) => seen(one.id, false))
@@ -234,7 +249,12 @@ function show({
       </TooltipProvider>
     </QueryClientProvider>,
   )
-  return { sent, asked, router }
+  /** The groups are read again, with Cy put in by somebody else. */
+  const reread = () => {
+    late = true
+    return client.invalidateQueries({ queryKey: ['workspaces', 'w1', 'groups'] })
+  }
+  return { sent, asked, router, reread }
 }
 
 const box = (name: string) => screen.findByRole('checkbox', { name })
@@ -500,7 +520,11 @@ it('saves a group on top of what somebody else changed meanwhile', async () => {
   const save = () => within(line).getByRole('button', { name: 'Salva' })
   await waitFor(() => expect(save()).toBeEnabled())
   await user.click(save())
-  // Refused, and read again: the person added by the other is there, under the change.
+  // Refused, and nothing is put together without saying it.
+  expect(await within(line).findByText(/qualcun altro ha cambiato questo gruppo/)).toBeVisible()
+  expect(within(line).queryByRole('button', { name: 'Salva' })).toBeNull()
+  expect(within(line).queryByText(/Non salvato/)).toBeNull()
+  await user.click(within(line).getByRole('button', { name: 'Aggiungi le mie' }))
   expect(await within(line).findByText('Cy Verdi')).toBeVisible()
   await waitFor(() => expect(save()).toBeEnabled())
   await user.click(save())
@@ -531,7 +555,7 @@ it('invites an external person into a group, without a project of their own', as
   expect(screen.queryByRole('radio', { name: 'Amministrare' })).toBeNull()
   await user.click(screen.getByRole('checkbox', { name: 'Vendite' }))
   const answer = screen.getByRole('group', { name: 'Cosa vedrà' })
-  expect(answer).toHaveTextContent('Contracts')
+  await waitFor(() => expect(answer).toHaveTextContent('aprirà solo Contracts'))
   expect(answer).toHaveTextContent('Vedrà solo le persone di quei progetti')
   await user.click(screen.getByRole('button', { name: "Manda l'invito" }))
   await waitFor(() => expect(sent.some((one) => one.path.endsWith('/bulk'))).toBe(true))
@@ -541,4 +565,40 @@ it('invites an external person into a group, without a project of their own', as
     group_ids: ['g1'],
     is_external: true,
   })
+})
+
+it('says of each project what the server will let them do there', async () => {
+  const user = userEvent.setup()
+  show({ path: '/people?invite=1', grouped: 'opening' })
+  await user.type(await screen.findByRole('textbox', { name: 'Email' }), 'marta.villa@acme.com')
+  await user.click(await screen.findByRole('radio', { name: 'Solo quelli che scelgo' }))
+  await user.click(await box('Design'))
+  await user.click(screen.getByRole('checkbox', { name: 'Vendite' }))
+  const answer = screen.getByRole('group', { name: 'Cosa vedrà' })
+  await waitFor(() =>
+    expect(answer).toHaveTextContent('Marta aprirà solo Design e Contracts, e potrà leggere.'),
+  )
+  expect(answer).toHaveTextContent('In Contracts potrà amministrare.')
+})
+
+it('keeps a draft of a group on the one it began from when the group is read again', async () => {
+  const user = userEvent.setup()
+  const { sent, reread } = show({ path: '/people?open=group:g1', grouped: true })
+  const line = (await screen.findByText('In tutto lo spazio')).closest<HTMLElement>('[data-line]')!
+  await user.type(within(line).getByRole('textbox', { name: 'Nome' }), ' Italia')
+  await reread()
+  expect(await within(line).findByText(/qualcun altro ha cambiato questo gruppo/)).toBeVisible()
+  expect(within(line).queryByRole('button', { name: 'Salva' })).toBeNull()
+  // Nothing went out saying it was made on the group of the other.
+  const told = sent.map((one) => one.body as { revision?: string })
+  expect(told.every((body) => body.revision === 'r1')).toBe(true)
+})
+
+it('moves an end without saying again the role, which may be another by now', async () => {
+  const user = userEvent.setup()
+  const { sent } = show({ path: '/people?open=person:bob', limited: true, ending: true })
+  await user.click(await screen.findByRole('button', { name: 'Metti una data di fine: Design' }))
+  await user.type(screen.getByLabelText('Ultimo giorno: Design'), '2036-01-31{Enter}')
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]?.body).toEqual({ ends_on: '2036-01-31' })
 })
