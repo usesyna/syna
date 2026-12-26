@@ -282,7 +282,9 @@ async def _create_tasks(ctx: actions.RunContext, database: DatabaseAccess, page:
 async def _create_project(ctx: actions.RunContext, page: Page) -> None:
     ctx.read += 1
     access = await permissions.get_workspace_access(ctx.session, ctx.principal, ctx.workspace.id)
-    if access is None or not access.role.at_least(Role.ADMIN):
+    if access is None or not await permissions.is_allowed(
+        ctx.session, access, permissions.Action.CREATE_PROJECTS
+    ):
         ctx.skip("no_access")
         return
     if await ctx.session.scalar(

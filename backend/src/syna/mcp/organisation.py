@@ -377,7 +377,8 @@ async def list_project_templates(call: Call, args: ListProjectTemplates) -> Outc
     writes=True,
     replay={"project": {"id": "project", "workspace": {"id": "workspace"}}},
     description=(
-        "Create a project in a workspace you administer (owner or admin). Its default "
+        "Create a project in a workspace that lets you (its settings say who; owners and admins "
+        "by default). You administer it. Its default "
         "confidentiality level is the workspace's default (the one of its General project) and "
         "its facts are saved approved. It is visible to the whole workspace, or, started from a "
         "template (list_project_templates), private until a person adds people, with the "
@@ -387,8 +388,16 @@ async def list_project_templates(call: Call, args: ListProjectTemplates) -> Outc
 )
 async def create_project(call: Call, args: CreateProject) -> Outcome:
     access = await permissions.require_workspace_access(
-        call.session, call.principal, args.workspace_id, Role.ADMIN
+        call.session, call.principal, args.workspace_id, Role.EDITOR
     )
+
+    async def still_allowed() -> None:
+        now = await permissions.require_workspace_access(
+            call.session, call.principal, args.workspace_id, Role.EDITOR
+        )
+        await permissions.ensure_may(call.session, now, permissions.Action.CREATE_PROJECTS)
+
+    call.authorization.guard(still_allowed)
     template = None
     if args.template is not None:
         try:
@@ -436,7 +445,8 @@ async def create_project(call: Call, args: CreateProject) -> Outcome:
     await _audit_write(
         call, workspace_id=project.workspace_id, target_type="project", target_id=project.id
     )
-    return await _project_outcome(call, project, access.role, "Created the project")
+    role = access.role if access.role.at_least(Role.ADMIN) else Role.ADMIN
+    return await _project_outcome(call, project, role, "Created the project")
 
 
 class SaveProjectTemplateArgs(Arguments):
