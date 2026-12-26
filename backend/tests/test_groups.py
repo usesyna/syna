@@ -5,6 +5,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,9 +13,11 @@ from syna.audit.models import AuditEvent
 from syna.workspaces import ends
 from syna.workspaces.models import GroupMember, MembershipStatus
 
+from .automation_support import install_model
 from .conftest import PASSWORD, Actor, Api, World
 from .mcp_support import call, connect, ok
 from .test_access import reach
+from .test_derived_text_readers import _place
 from .test_limited_members import limit
 
 
@@ -426,3 +429,23 @@ async def test_limiting_a_person_keeps_what_their_groups_open(world: World) -> N
     await change(world, group, projects=[opens(world.secret)])
     await limit(world, world.viewer)
     assert set(await reach(world, world.viewer)) == {world.secret}
+
+
+@pytest.mark.parametrize("first", ["project", "person"])
+async def test_text_a_rule_wrote_from_elsewhere_is_kept_from_who_joins(
+    world: World, api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    """Whether the group already opens the project, or starts to with the person in it."""
+    install_model(monkeypatch)
+    place = await _place(api, world, db)
+    await place.limit(world.editor, world.general)
+    people, projects = [person(world.editor)], [opens(place.alpha)]
+    group = await new_group(world, "Alphas")
+    one, other = {"projects": projects}, {"people": people}
+    if first == "person":
+        one, other = other, one
+    group = await change(world, group, **one)
+    # Nobody new reads it yet.
+    assert await place.written()
+    await change(world, group, **other)
+    assert await place.reads(world.editor) == (False, False, False)
