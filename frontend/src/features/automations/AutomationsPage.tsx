@@ -386,7 +386,7 @@ function RuleRow({
   stat: OverviewRule | undefined
   ctx: SentenceContext
 }) {
-  const { t } = useTranslation('automations')
+  const { t, i18n } = useTranslation('automations')
   const workspace = useCurrentWorkspace()
   const queryClient = useQueryClient()
   const notify = useToast()
@@ -463,6 +463,19 @@ function RuleRow({
           {rule.next_run_at && rule.state === 'active' ? (
             <span>
               {t('meta.nextRun')} <When value={rule.next_run_at} now={now} />
+            </span>
+          ) : null}
+          {rule.waiting ? (
+            <span className="font-medium text-warning-text">
+              {rule.waiting.held
+                ? t('waiting.row', {
+                    count: rule.waiting.held,
+                    number: formatNumber(rule.waiting.held, i18n.language),
+                  })
+                : t('waiting.rowAsked', {
+                    count: rule.waiting.asked,
+                    number: formatNumber(rule.waiting.asked, i18n.language),
+                  })}
             </span>
           ) : null}
           {stat && (stat.failures_24h ?? 0) > 0 ? (

@@ -958,5 +958,33 @@
       "itemChanged": "Non inviato: l’elemento è cambiato nel frattempo.",
       "nothing": "Non inviato: non c’era niente da inviare."
     }
+  },
+  "waiting": {
+    "held_one": "{{number}} elemento aspetta: la regola non ci lavora da sola.",
+    "held_other": "{{number}} elementi aspettano: la regola non ci lavora da sola.",
+    "why": "Sono arrivati con una grande importazione, o quando le chiamate al modello di quel giorno erano finite. Si trovano già con la ricerca e con Chiedi. Se li vuoi elaborati lo decidi tu, perché ha un costo.",
+    "asked_one": "La regola sta lavorando su {{number}} elemento che era in attesa.",
+    "asked_other": "La regola sta lavorando su {{number}} elementi che erano in attesa.",
+    "days_one": "Le serve al massimo un giorno.",
+    "days_other": "Le servono circa {{count}} giorni.",
+    "ask": "Lavora anche su questi",
+    "drop": "Lasciali stare",
+    "stop": "Ferma",
+    "failed": "Non ha funzionato",
+    "askTitle": "Far lavorare la regola anche su questi?",
+    "which": "Quali elementi",
+    "latest": "Gli ultimi {{number}}",
+    "all": "Tutti ({{number}})",
+    "cost_one": "Farà circa {{number}} chiamata al modello, che paghi al tuo fornitore.",
+    "cost_other": "Farà circa {{number}} chiamate al modello, una per elemento, che paghi al tuo fornitore.",
+    "pace": "Tutte le regole insieme ne fanno fino a {{number}} al giorno sugli elementi in attesa, così il resto della giornata resta alle novità. Con altre regole al lavoro ci vuole di più. Puoi fermarla quando vuoi.",
+    "askConfirm_one": "Lavora su {{number}} elemento",
+    "askConfirm_other": "Lavora su {{number}} elementi",
+    "dropTitle": "Lasciare stare questi elementi?",
+    "dropBody": "La regola non ci lavorerà, a meno che uno di loro cambi. Restano nella ricerca e in Chiedi come adesso. Dopo non potrai più chiederle di lavorarci tutti insieme.",
+    "row_one": "{{number}} elemento aspetta una tua decisione",
+    "row_other": "{{number}} elementi aspettano una tua decisione",
+    "rowAsked_one": "Lavora su {{number}} elemento in attesa",
+    "rowAsked_other": "Lavora su {{number}} elementi in attesa"
   }
 }

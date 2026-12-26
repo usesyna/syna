@@ -104,6 +104,8 @@ export function useRule(ruleId: string | undefined) {
         }),
       ),
     enabled: Boolean(ruleId),
+    // While it works on what was asked, the count goes down by itself.
+    refetchInterval: (query) => (query.state.data?.waiting?.asked ? 30_000 : false),
   })
 }
 
@@ -229,6 +231,37 @@ export function useRuleCommand(command: RuleCommand) {
       return unwrap(api.POST('/api/v1/automation-rules/{rule_id}/resume', options))
     },
     onSuccess: put,
+    onSettled: () => invalidate(),
+  })
+}
+
+/** Has a rule work on the latest items that wait for it (null: all of them; 0: none). */
+export function useAskWaiting() {
+  const invalidate = useInvalidateRules()
+  return useMutation({
+    mutationFn: ({ ruleId, latest }: { ruleId: string; latest: number | null }) =>
+      unwrap(
+        api.PUT('/api/v1/automation-rules/{rule_id}/waiting-items', {
+          params: { path: { rule_id: ruleId } },
+          body: { latest },
+        }),
+      ),
+    onSuccess: usePutRule(),
+    onSettled: () => invalidate(),
+  })
+}
+
+/** Leaves alone the items that wait for a rule. */
+export function useDropWaiting() {
+  const invalidate = useInvalidateRules()
+  return useMutation({
+    mutationFn: (ruleId: string) =>
+      unwrap(
+        api.DELETE('/api/v1/automation-rules/{rule_id}/waiting-items', {
+          params: { path: { rule_id: ruleId } },
+        }),
+      ),
+    onSuccess: usePutRule(),
     onSettled: () => invalidate(),
   })
 }

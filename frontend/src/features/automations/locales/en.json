@@ -958,5 +958,33 @@
       "itemChanged": "Not sent: the item changed since.",
       "nothing": "Not sent: there was nothing to send."
     }
+  },
+  "waiting": {
+    "held_one": "{{number}} item is waiting: the rule does not work on it by itself.",
+    "held_other": "{{number}} items are waiting: the rule does not work on them by itself.",
+    "why": "They came with a large import, or when the model calls of that day were used up. Search and Ask already find them. Whether to have them processed is up to you, because it has a cost.",
+    "asked_one": "The rule is working on {{number}} item that was waiting.",
+    "asked_other": "The rule is working on {{number}} items that were waiting.",
+    "days_one": "It needs a day at most.",
+    "days_other": "It needs about {{count}} days.",
+    "ask": "Run on these too",
+    "drop": "Leave them",
+    "stop": "Stop",
+    "failed": "That didn't work",
+    "askTitle": "Run the rule on these too?",
+    "which": "Which items",
+    "latest": "The latest {{number}}",
+    "all": "All ({{number}})",
+    "cost_one": "It will make about {{number}} model call, which you pay to your provider.",
+    "cost_other": "It will make about {{number}} model calls, one for each item, which you pay to your provider.",
+    "pace": "All rules together make up to {{number}} a day on waiting items, so that the rest of the day is left for what is new. With other rules at work it takes longer. You can stop it whenever you want.",
+    "askConfirm_one": "Run on {{number}} item",
+    "askConfirm_other": "Run on {{number}} items",
+    "dropTitle": "Leave these items alone?",
+    "dropBody": "The rule will not work on them, unless one of them changes. They stay in search and Ask as they are now. You will not be able to ask for all of them again later.",
+    "row_one": "{{number}} item waits for you to decide",
+    "row_other": "{{number}} items wait for you to decide",
+    "rowAsked_one": "Working on {{number}} waiting item",
+    "rowAsked_other": "Working on {{number}} waiting items"
   }
 }

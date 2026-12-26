@@ -38,6 +38,7 @@ import { describeRule, ruleName } from './sentence'
 import { formatRun } from './schedule'
 import { useSentenceContext } from './useSentence'
 import { runError } from './runErrors'
+import { WaitingNote } from './WaitingNote'
 
 const PAGE = 25
 type Outcome = 'all' | 'succeeded' | 'skipped' | 'failed'
@@ -194,6 +195,7 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
         </p>
 
         <StateNote rule={rule} />
+        <WaitingNote rule={rule} />
         <AgentLimitsNote rule={rule} isOwner={rule.owner_id === me?.user.id} />
 
         <dl className="grid gap-x-8 gap-y-4 text-sm sm:grid-cols-[max-content_1fr]">
