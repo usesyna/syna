@@ -6,7 +6,9 @@ import re
 import unicodedata
 import uuid
 from collections.abc import AsyncIterator, Collection
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import takewhile
 from typing import Protocol
 
 from fastapi import status
@@ -540,30 +542,32 @@ async def set_attachment_level(
     )
 
 
-class PurgeBatch(BaseModel):
-    """One batch of :func:`purge_trashed`: rows scanned and deleted, and where it stopped."""
+@dataclass(frozen=True, slots=True)
+class PurgeBatch:
+    """One batch of :func:`purge_trashed`: the rows it looked at and deleted, and where the
+    next one starts, None after the last. ``failure``: why a blob could not be deleted."""
 
     scanned: int
     deleted: int
     cursor: tuple[datetime, uuid.UUID] | None
+    failure: Exception | None = None
 
 
 async def purge_trashed(
     session: AsyncSession,
     *,
-    limit: int = 500,
+    limit: int = 20,
     after: tuple[datetime, uuid.UUID] | None = None,
 ) -> PurgeBatch:
     """Delete for good the attachments trashed for longer than the retention, blob first.
 
-    Scans the expired attachments in ``(trashed_at, id)`` order, ``limit`` of them
-    after the ``after`` cursor, so a row another worker holds is skipped without
-    hiding the ones behind it: the caller goes on from ``cursor`` until a batch
-    scans fewer than ``limit``. A row is deleted only once its blob is gone: when
+    Scans the expired attachments in ``(trashed_at, id)`` order after the ``after``
+    cursor, at most ``limit`` and all of one workspace, so a row another worker holds
+    is skipped without hiding the ones behind it: the caller commits and goes on from
+    ``cursor`` until it is None. The batch is small because a legal hold waits for it,
+    and the store may be slow. A row is deleted only once its blob is gone: when
     the store fails, the row stays in the trash, hidden as before, for the next
-    run (deleting a blob is idempotent). The other attachments of the batch are
-    deleted all the same, then the error is raised. Commit in any case, also
-    after an error.
+    run (deleting a blob is idempotent), and the others go all the same.
     """
     expired_before = func.now() - TRASH_RETENTION
     candidates = select(Attachment.id, Attachment.trashed_at, Attachment.workspace_id).where(
@@ -577,10 +581,14 @@ async def purge_trashed(
         )
     ).all()
     if not scanned:
-        return PurgeBatch(scanned=0, deleted=0, cursor=after)
-    ids = [row.id for row in scanned]
-    await hold.wait_for_changes(session, {row.workspace_id for row in scanned} - {None})
-    cursor = (scanned[-1].trashed_at, scanned[-1].id)
+        return PurgeBatch(scanned=0, deleted=0, cursor=None)
+    workspace_id = scanned[0].workspace_id
+    batch = list(takewhile(lambda row: row.workspace_id == workspace_id, scanned))
+    ids = [row.id for row in batch]
+    if workspace_id is not None:
+        await hold.wait_for_changes(session, [workspace_id])
+    last = len(batch) == len(scanned) < limit
+    cursor = None if last else (batch[-1].trashed_at, batch[-1].id)
     # Deleting a cover image clears it on its page: lock those pages before the attachments,
     # the order in which a page's cover is changed, so the two never wait for each other.
     await session.execute(
@@ -612,9 +620,7 @@ async def purge_trashed(
         deleted.append(attachment_id)
     if deleted:
         await session.execute(delete(Attachment).where(Attachment.id.in_(deleted)))
-    if failure is not None:
-        raise failure
-    return PurgeBatch(scanned=len(scanned), deleted=len(deleted), cursor=cursor)
+    return PurgeBatch(len(batch), len(deleted), cursor, failure)
 
 
 async def purge_attachments(session: AsyncSession, attachment_ids: Collection[uuid.UUID]) -> int:

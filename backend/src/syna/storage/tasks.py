@@ -7,8 +7,8 @@ from syna import jobs
 from syna.db import SessionLocal
 from syna.storage import service
 
-# Attachments purged per transaction.
-PURGE_BATCH = 500
+# Attachments purged per transaction, at most: turning on a legal hold waits for one.
+PURGE_BATCH = 20
 # Attachments given their purpose per transaction.
 CLASSIFY_BATCH = 1000
 
@@ -47,17 +47,17 @@ _CLASSIFY = text("""
 
 
 async def _purge_due() -> None:
-    cursor = None
+    cursor = failure = None
     while True:
         async with SessionLocal() as session:
-            try:
-                batch = await service.purge_trashed(session, limit=PURGE_BATCH, after=cursor)
-            finally:
-                # Keep what was deleted, also when a blob could not be.
-                await session.commit()
-        if batch.scanned < PURGE_BATCH:
-            return
-        cursor = batch.cursor
+            batch = await service.purge_trashed(session, limit=PURGE_BATCH, after=cursor)
+            await session.commit()
+        cursor, failure = batch.cursor, batch.failure or failure
+        if cursor is None:
+            break
+    if failure is not None:
+        # What could be deleted is gone: the rest waits for the next run.
+        raise failure
 
 
 @jobs.periodic("storage.purge_trash", cron="41 3 * * *")

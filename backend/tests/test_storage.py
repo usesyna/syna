@@ -423,9 +423,15 @@ async def test_an_editor_restores_a_trashed_page_file_within_the_retention(
     assert (gone.status_code, gone.json()["code"]) == (404, "attachment.not_found")
 
 
+@pytest.mark.parametrize("batch", [1, 20])
 async def test_a_blob_that_cannot_be_deleted_keeps_its_row_for_the_next_run(
-    world: World, db: AsyncSession, storage_dir: Path, monkeypatch: pytest.MonkeyPatch
+    world: World,
+    db: AsyncSession,
+    storage_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    batch: int,
 ) -> None:
+    monkeypatch.setattr(tasks, "PURGE_BATCH", batch)
     for content in (b"first", b"second"):
         attachment = (await upload(world.editor, world.general, content)).json()
         await world.editor.client.delete(f"/attachments/{attachment['id']}")

@@ -20,6 +20,7 @@ from syna.pages.models import ContentDependency
 from syna.retention import tasks as retention
 from syna.retention.models import HeldCopy
 from syna.storage import service as storage
+from syna.storage import tasks as storage_tasks
 from syna.storage.models import Attachment
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
@@ -126,6 +127,36 @@ async def test_a_hold_waits_for_a_batch_and_no_batch_starts_after_it(
     await turned_on[0]
     # Either the hold came first and nothing went, or it waited for the batch to end.
     assert (purged, deleted) in ((0, []), (1, [False]))
+
+
+async def test_files_go_a_few_at_a_time_of_one_workspace(
+    world: World, api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hold waits for no more than a few files of its own workspace."""
+    globex = (await api.create_workspace(world.owner, "Globex"))["id"]
+    other = (await api.create_project(world.owner, globex, "Other"))["id"]
+    for project in (world.general, world.general, world.general, other, world.general):
+        await upload(world.owner, project)
+    ids = await db.scalars(select(Attachment.id).order_by(Attachment.created_at, Attachment.id))
+    for place, file_id in enumerate(ids):
+        await db.execute(
+            update(Attachment)
+            .where(Attachment.id == file_id)
+            .values(trashed_at=LONG_AGO + timedelta(minutes=place))
+        )
+    await db.commit()
+    monkeypatch.setattr(storage_tasks, "PURGE_BATCH", 2)
+    held = []
+    wait = storage.hold.wait_for_changes
+
+    async def noted(session: AsyncSession, workspace_ids) -> None:
+        held.append(sorted(map(str, workspace_ids)))
+        await wait(session, workspace_ids)
+
+    monkeypatch.setattr(storage.hold, "wait_for_changes", noted)
+    await storage_tasks.purge.func()
+    assert held == [[world.acme], [world.acme], [globex], [world.acme]]
+    assert await db.scalar(select(func.count()).select_from(Attachment)) == 0
 
 
 async def test_deleting_for_good_is_refused(world: World, api: Api) -> None:

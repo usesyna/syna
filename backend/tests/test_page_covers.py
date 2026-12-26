@@ -422,7 +422,7 @@ async def test_a_locked_attachment_does_not_hide_the_ones_behind_it(
             batch = await storage.purge_trashed(purging, limit=2, after=cursor)
             deleted += batch.deleted
             cursor = batch.cursor
-            if batch.scanned < 2:
+            if cursor is None:
                 break
         await purging.commit()
 
