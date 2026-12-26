@@ -62,6 +62,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, llm, permissions
 from syna.audiences.preview import Readers, people_readers, project_readers
+from syna.auth.principal import principal_of_user
 from syna.automations.actions import (
     channel_has_guests,
     channel_reads,
@@ -338,6 +339,9 @@ class Place:
     workspace_id: uuid.UUID
     project_id: uuid.UUID
     level_rank: int
+    # Who else reads what is written there, through a page given to them alone
+    # (``syna.grants``): that page, and the people.
+    given: tuple[uuid.UUID, frozenset[uuid.UUID]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -417,7 +421,8 @@ async def check_target(
             or access.clearance_rank < target.level_rank
         ):
             return Refusal("target")
-        return await _check_place(session, provenance, target, arriving or {})
+        refusal = await _check_place(session, provenance, target, arriving or {})
+        return refusal or await _check_given(session, provenance, target)
     found = await conversation_access.get_access(session, principal, target.conversation_id)
     if found is None or found.conversation.archived_at is not None:
         return Refusal("target")
@@ -494,6 +499,24 @@ async def _check_place(
         session, [item.id for item in items], scope, arriving=placed
     ):
         return Refusal("changed", _keys(items))
+    return None
+
+
+async def _check_given(
+    session: AsyncSession, provenance: Provenance, target: Place
+) -> Refusal | None:
+    """Who reads the target through a page given to them reads nothing else of its project:
+    the inputs must be that page, or something they read on their own."""
+    if target.given is None:
+        return None
+    page_id, people = target.given
+    others = [source for source in provenance.sources.values() if source.id != page_id]
+    for user_id in sorted(people) if others else ():
+        principal = await principal_of_user(session, user_id)
+        readable = await readable_by_id(session, principal, {source.id for source in others})
+        unread = [source for source in others if source.id not in readable]
+        if unread:
+            return Refusal("readers", _keys(unread))
     return None
 
 

@@ -18,6 +18,7 @@ from syna.grants import service
 from syna.grants.models import GrantAccess
 from syna.grants.schemas import GuestComment, GuestDiscussion, SharedPageRead
 from syna.grants.service import Held
+from syna.pages import dependencies
 from syna.pages.models import PageKind
 from syna.permissions import Principal
 from syna.sharing import content
@@ -149,6 +150,8 @@ async def discussions(
             .where(
                 Comment.thread_id.in_([thread.id for thread in threads]),
                 Comment.deleted_at.is_(None),
+                # An answer made from other content of the team stays with the team.
+                ~dependencies.has_inputs(Comment.id),
             )
             .order_by(Comment.created_at, Comment.id)
         )

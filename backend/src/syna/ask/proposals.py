@@ -537,6 +537,7 @@ async def _commented(
 ) -> _Resolved:
     """What a comment thread is on: a reply is read by whoever reads it."""
     from syna.comments import service as comments
+    from syna.grants import service as grants
 
     try:
         thread, _ = await comments.get_thread(session, principal, thread_id)
@@ -546,10 +547,16 @@ async def _commented(
     row = await session.get(model, thread.target_id, populate_existing=True)
     if row is None or row.audience_id is not None:
         raise _unreachable()
+    given = None
+    if isinstance(row, Page) and any(
+        one.user_id == thread.created_by_id for one in await grants.given_to(session, row.id)
+    ):
+        # They read the discussions they opened on a page given to them.
+        given = (row.id, frozenset({thread.created_by_id}))
     return _Resolved(
         row.workspace_id,
         row.project_id,
-        Place(row.workspace_id, row.project_id, row.level_rank),
+        Place(row.workspace_id, row.project_id, row.level_rank, given),
         row.level_rank,
         subject=(thread.target_type, row.id, row.title),
         read=[row],
