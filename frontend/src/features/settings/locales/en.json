@@ -578,7 +578,8 @@
       "export": "Take a copy away",
       "trash": "Trash",
       "publicName": "Name of the workspace on the pages",
-      "stale": "When a page is old"
+      "stale": "When a page is old",
+      "agents": "Agents"
     },
     "server": {
       "accounts": "Accounts",
@@ -586,6 +587,7 @@
       "ssoWho": "Who can get in this way",
       "ssoDetails": "Technical details",
       "ask": "What Ask Syna can do",
+      "workspaceAgents": "Agents of the workspaces",
       "guide": "Instructions for assistants",
       "reports": "Reports from assistants",
       "mcp": "Connection for assistants",
@@ -654,6 +656,7 @@
       "general": "General",
       "people": "People and access",
       "models": "AI and usage",
+      "agents": "Agents",
       "calls": "Chat and calls",
       "sharing": "Sharing and data",
       "activity": "Activity"
@@ -2459,6 +2462,13 @@
       "more": "Show more",
       "empty": "Nothing to read. An assistant sends one when a tool is missing or something goes wrong.",
       "noMatch": "No reports like that."
+    },
+    "agents": {
+      "on": "On",
+      "off": "Off",
+      "title": "Turn all the agents off?",
+      "body": "Every agent of every workspace stops right away, also one that is working. When you turn them on again, each goes on as it was set up.",
+      "confirm": "Turn off"
     }
   },
   "serverAppearance": {

@@ -70,7 +70,8 @@ export const paths = {
 }
 
 /** The pages of a workspace's settings, its general settings first. */
-export type SettingsSection = 'general' | 'people' | 'models' | 'calls' | 'sharing' | 'activity'
+export type SettingsSection =
+  'general' | 'people' | 'models' | 'agents' | 'calls' | 'sharing' | 'activity'
 export type ProjectTab =
   | 'review'
   | 'memories'
@@ -104,6 +105,8 @@ export const settingsPaths = {
   deleteWorkspace: (workspace: string) => `/settings/w/${workspace}/general/delete`,
   workspace: (workspace: string, section: SettingsSection = 'general', open?: string) =>
     opening(`/settings/w/${workspace}/${section}`, open),
+  /** An agent of the workspace, or `new` for the form of one. */
+  agent: (workspace: string, agentId: string) => `/settings/w/${workspace}/agents/${agentId}`,
   project: (workspace: string, project: string, open?: string) =>
     opening(`/settings/w/${workspace}/p/${project}`, open),
   server: (section: AdminSection = 'users', open?: string) =>

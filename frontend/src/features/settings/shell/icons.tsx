@@ -30,6 +30,7 @@ const ICONS: Record<PageId, LucideIcon> = {
   'ws.general': Settings,
   'ws.people': Users,
   'ws.models': Sparkles,
+  'ws.agents': Bot,
   'ws.calls': MessageCircle,
   'ws.sharing': Globe,
   'ws.activity': History,

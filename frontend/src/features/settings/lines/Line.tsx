@@ -462,6 +462,11 @@ export function Thing(props: Omit<RowProps, 'thing'>) {
   return <Row thing {...props} />
 }
 
+/** A setting of one thing, such as an agent, which is not in the registry nor in the search. */
+export function OwnLine(props: Omit<RowProps, 'thing'>) {
+  return <Row {...props} />
+}
+
 /** Lines under a title. In the search only the lines are drawn. */
 export function Section({
   title,

@@ -1,0 +1,251 @@
+{
+  "list": {
+    "title": "Agents",
+    "lead": "They work on their own in this workspace, within what you allow.",
+    "create": "New agent",
+    "count_zero": "No agents",
+    "count_one": "{{count}} agent",
+    "count_other": "{{count}} agents",
+    "empty": "No agents yet. Start from an example, or make one of your own.",
+    "none": "No agents in this workspace yet.",
+    "examples": "Ready examples",
+    "use": "Use",
+    "useNamed": "Use {{name}}"
+  },
+  "examples": {
+    "weekly_summary": {
+      "name": "Weekly summary",
+      "description": "Every Friday, writes what changed in the project during the week."
+    },
+    "late_tasks": {
+      "name": "Late tasks",
+      "description": "Every morning, reminds a channel of the tasks past their date."
+    },
+    "page_keeper": {
+      "name": "Page keeper",
+      "description": "Keeps one page in step with what the rest of the project says."
+    }
+  },
+  "unavailable": {
+    "switched_off": "Agents are turned off on this server. Who runs the server can turn them on in Administration, under AI and agents.",
+    "no_model": "Agents need a language model and this server has none. Once one is set up, you can create them here.",
+    "no_tools": "Agents need a language model that can use tools, and the one of this server cannot."
+  },
+  "state": {
+    "on": "On",
+    "off": "Off",
+    "paused": "Paused",
+    "worked": "On, worked {{when}}"
+  },
+  "pause": {
+    "admin_lost": "Paused: the person it worked for no longer manages this workspace. Turn it on again to make it work with your access.",
+    "access_lost": "Paused: it can no longer reach what it was given. Check what it reads, then turn it on again.",
+    "failures": "Paused after several runs that failed. See why below, then turn it on again."
+  },
+  "new": {
+    "title": "New agent",
+    "name": "Name",
+    "nameExample": "Project reporter",
+    "nameMissing": "Give it a name.",
+    "instructions": "What it does",
+    "instructionsHelp": "Say what to look at, what to write and when to do nothing.",
+    "instructionsMissing": "Write what it should do.",
+    "projects": "Projects it reads",
+    "projectsMissing": "Choose at least one project.",
+    "after": "It starts off and writes nowhere. You decide the rest on its page, then turn it on.",
+    "submit": "Create"
+  },
+  "page": {
+    "back": "Agents",
+    "on": "On",
+    "off": "Off",
+    "start": "Start now",
+    "stop": "Stop",
+    "reach": "What it reaches",
+    "starts": "When it starts",
+    "limits": "Limits"
+  },
+  "who": {
+    "name": "Name and picture",
+    "emoji": "Emoji",
+    "description": "In a few words"
+  },
+  "reads": {
+    "name": "Reads",
+    "nothing": "Nothing you can see",
+    "hidden_one": "And one project you cannot open: saving takes it away.",
+    "hidden_other": "And {{count}} projects you cannot open: saving takes them away."
+  },
+  "writes": {
+    "name": "Writes by itself",
+    "nowhere": "Nowhere",
+    "elsewhere": "Elsewhere it only proposes, and the person it works for decides.",
+    "help": "In these projects it changes pages and rows and posts without asking. You can undo each change from its log."
+  },
+  "level": {
+    "name": "Up to the level",
+    "unknown": "A level that no longer exists",
+    "help": "It reads and writes nothing above this level.",
+    "above": "It cannot make new pages in {{projects}}: there they start at a higher level."
+  },
+  "abilities": {
+    "name": "What it uses",
+    "none": "Only the search",
+    "pages": "reads pages",
+    "databases": "reads databases",
+    "whiteboards": "reads whiteboards",
+    "conversations": "reads channels",
+    "write_pages": "writes pages",
+    "write_rows": "writes rows",
+    "post_messages": "posts in channels",
+    "help": "It reads the public channels of its projects, and posts only in the channels it was added to. It never deletes for good, and never changes people, levels or settings."
+  },
+  "sponsor": {
+    "name": "Works for",
+    "you": "You",
+    "nobody": "Nobody: save it to make it work for you",
+    "why": "It never reaches more than this person does. Who saves it or turns it on takes their place."
+  },
+  "schedule": {
+    "name": "On a schedule",
+    "never": "Never",
+    "daily": "Every day",
+    "weekly": "Every week",
+    "monthly": "Every month",
+    "dailyAt": "Every day at {{time}}, {{city}} time",
+    "weeklyAt": "Every {{day}} at {{time}}, {{city}} time",
+    "monthlyAt": "On day {{day}} of every month at {{time}}, {{city}} time",
+    "next": "Next: {{when}}",
+    "weekday": "Day",
+    "day": "Day of the month",
+    "time": "Time",
+    "zone": "Time zone",
+    "short": "In shorter months it starts on the last day."
+  },
+  "event": {
+    "name": "After something happens",
+    "none": "Nothing",
+    "page_changed": "A page changes",
+    "row_created": "A row is added to a database",
+    "row_changed": "A row of a database changes",
+    "item_added": "Something is added to the memory of a project",
+    "said": {
+      "page_changed": "When {{name}} changes",
+      "row_created": "When a row is added to {{name}}",
+      "row_changed": "When a row of {{name}} changes",
+      "item_added": "When something is added to the memory of {{name}}"
+    },
+    "database": "Database",
+    "project": "Project",
+    "choose": "Choose…",
+    "unnamed": "Untitled",
+    "help": "It waits two minutes, so that several changes start it once. What an agent writes never starts one."
+  },
+  "mention": {
+    "name": "When mentioned",
+    "switch": "People can start it with @",
+    "on": "Answers in channels and comments",
+    "off": "Does not answer",
+    "needs": "In channels it answers only if it may read channels.",
+    "help": "It answers in the channels it was added to and in the comments of its projects, using only what the person asking can read too."
+  },
+  "budget": {
+    "name": "Monthly budget",
+    "value": "{{spent}} of {{budget}} this month",
+    "unit": "US dollars",
+    "help": "When it is reached, the agent stops until next month. The cost is an estimate.",
+    "invalid": "An amount between 0.01 and 10,000."
+  },
+  "actions": {
+    "name": "Changes in one run",
+    "value_zero": "None: it only answers",
+    "value_one": "At most {{count}}",
+    "value_other": "At most {{count}}",
+    "help": "Changes and proposals together. At the limit it stops and says so.",
+    "invalid": "A whole number up to 50."
+  },
+  "runs": {
+    "title": "What it did",
+    "none": "Nothing you can read yet.",
+    "restricted": "It read something you cannot open, so the rest is hidden.",
+    "unverified_one": "One statement not verified",
+    "unverified_other": "{{count}} statements not verified",
+    "changes_one": "{{count}} change",
+    "changes_other": "{{count}} changes",
+    "more": "Show more"
+  },
+  "run": {
+    "because": "{{state}}: {{reason}}",
+    "status": {
+      "queued": "Waiting",
+      "running": "Working",
+      "succeeded": "Done",
+      "limited": "Stopped at a limit",
+      "stopped": "Stopped",
+      "failed": "Failed"
+    },
+    "reason": {
+      "budget": "the budget of the month is used up",
+      "actions": "it made all the changes it may",
+      "time": "it took too long",
+      "rounds": "it needed too many steps",
+      "rate": "it started too many times",
+      "stopped": "by a person",
+      "switched_off": "it was turned off",
+      "access_changed": "its access changed while it worked",
+      "no_access": "it could not reach what it works on",
+      "no_model": "there is no language model",
+      "model_error": "the language model did not answer",
+      "confidentiality": "it is above what may be sent to the model",
+      "interrupted": "it was interrupted",
+      "nothing_to_do": "Nothing to do"
+    },
+    "trigger": {
+      "manual": "Started by {{name}}",
+      "schedule": "Started on its schedule",
+      "event": "Started by a change",
+      "mention": "Asked by {{name}}"
+    },
+    "someone": "someone",
+    "answer": "What it says",
+    "check": "Check",
+    "followed": "It followed its instructions.",
+    "strayed": "It may not have followed its instructions.",
+    "verified": "Its statements match their sources.",
+    "unverified": "It could not verify:",
+    "notChecked": "This run was not checked.",
+    "changes": "Changes",
+    "read": "What it read",
+    "readMore_one": "And one more.",
+    "readMore_other": "And {{count}} more.",
+    "proposals": "Decide on its proposals",
+    "proposed": "Only proposed",
+    "gone": "Something you cannot open",
+    "undo": "Undo",
+    "undone": "Undone {{when}}",
+    "model": "Model: {{model}}",
+    "tool": {
+      "create_page_one": "Created a page",
+      "create_page_other": "Created {{count}} pages",
+      "update_page_one": "Changed the page",
+      "update_page_other": "Changed {{count}} pages",
+      "create_rows_one": "Added a row",
+      "create_rows_other": "Added {{count}} rows",
+      "update_row_one": "Changed a row",
+      "update_row_other": "Changed {{count}} rows",
+      "post_message_one": "Posted a message",
+      "post_message_other": "Posted {{count}} messages",
+      "reply_to_comment_thread_one": "Replied to a comment",
+      "reply_to_comment_thread_other": "Replied to {{count}} comments"
+    },
+    "refused_one": "One change was refused, because of its access, its level or its sources.",
+    "refused_other": "{{count}} changes were refused, because of its access, its level or its sources."
+  },
+  "remove": {
+    "name": "Delete the agent",
+    "value": "What it wrote stays",
+    "button": "Delete",
+    "title": "Delete {{name}}?",
+    "body": "Its log is deleted with it, and its changes can no longer be undone from there. What it wrote stays."
+  }
+}

@@ -71,6 +71,21 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'project_template.private_content': 'templatePrivateContent',
   'page.private_copy': 'pagePrivateCopy',
   'page.private_evidence': 'pagePrivateEvidence',
+  'bot.name_taken': 'botNameTaken',
+  'bot.is_agent': 'botIsAgent',
+  'agent.channels_only': 'agentChannelsOnly',
+  'agent.level_above': 'agentLevelAbove',
+  'agent.project_not_editable': 'agentProjectNotEditable',
+  'agent.project_not_reached': 'agentProjectNotReached',
+  'agent.event_not_reached': 'agentEventNotReached',
+  'agent.too_many': 'agentTooMany',
+  'agent.unavailable': 'agentUnavailable',
+  'agent.rate_limited': 'agentRateLimited',
+  'agent.off': 'agentOff',
+  'agent.not_found': 'agentNotFound',
+  'agent_run.not_found': 'agentRunNotFound',
+  'agent_run.running': 'agentRunRunning',
+  'agent_change.changed_since': 'agentChangedSince',
   'request.invalid': 'invalid',
   'server.busy': 'serverBusy',
   'messaging.invalid_cursor': 'invalid',
@@ -168,6 +183,21 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
 }
 
 type ErrorKey =
+  | 'botNameTaken'
+  | 'botIsAgent'
+  | 'agentChannelsOnly'
+  | 'agentLevelAbove'
+  | 'agentProjectNotEditable'
+  | 'agentProjectNotReached'
+  | 'agentEventNotReached'
+  | 'agentTooMany'
+  | 'agentUnavailable'
+  | 'agentRateLimited'
+  | 'agentOff'
+  | 'agentNotFound'
+  | 'agentRunNotFound'
+  | 'agentRunRunning'
+  | 'agentChangedSince'
   | 'databaseSyncedValue'
   | 'databaseSyncedRows'
   | 'databaseSyncedMove'

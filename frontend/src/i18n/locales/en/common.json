@@ -337,7 +337,22 @@
     "suggestionBlockGone": "This block is no longer in the page.",
     "databaseSyncedValue": "This column is filled from the source of the database. Change it there.",
     "databaseSyncedRows": "This database follows a source: its rows are added, renamed and removed there.",
-    "databaseSyncedMove": "A database that follows a source stays in its project. Stop syncing it first."
+    "databaseSyncedMove": "A database that follows a source stays in its project. Stop syncing it first.",
+    "botNameTaken": "That name is taken in this workspace. Choose another.",
+    "botIsAgent": "This is an agent: change it in Settings, under Agents.",
+    "agentChannelsOnly": "Agents can only be added to channels.",
+    "agentLevelAbove": "That level is above what you may read in these projects.",
+    "agentProjectNotEditable": "You cannot write in one of these projects, so the agent cannot either.",
+    "agentProjectNotReached": "You no longer have access to one of these projects.",
+    "agentEventNotReached": "What starts the agent must be in a project it reads.",
+    "agentTooMany": "This workspace has as many agents as it can. Delete one first.",
+    "agentUnavailable": "Agents cannot work here right now. The Agents page says why.",
+    "agentRateLimited": "This agent started too many times in the last hour. Try again later.",
+    "agentOff": "Turn the agent on first.",
+    "agentNotFound": "This agent no longer exists.",
+    "agentRunNotFound": "You can no longer read this run.",
+    "agentRunRunning": "The agent is still working. Stop it first.",
+    "agentChangedSince": "Someone changed this after the agent, so it was left as it is."
   },
   "load": {
     "chunk": "This part of the app couldn’t load.",

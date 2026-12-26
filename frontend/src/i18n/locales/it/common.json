@@ -337,7 +337,22 @@
     "suggestionBlockGone": "Questo blocco non è più nella pagina.",
     "databaseSyncedValue": "Questa colonna arriva dalla fonte del database. Modificala lì.",
     "databaseSyncedRows": "Questo database segue una fonte: le sue righe si aggiungono, rinominano ed eliminano lì.",
-    "databaseSyncedMove": "Un database che segue una fonte resta nel suo progetto. Prima interrompi la sincronizzazione."
+    "databaseSyncedMove": "Un database che segue una fonte resta nel suo progetto. Prima interrompi la sincronizzazione.",
+    "botNameTaken": "Quel nome è già usato in questo spazio di lavoro. Scegline un altro.",
+    "botIsAgent": "Questo è un agente: si cambia nelle Impostazioni, alla voce Agenti.",
+    "agentChannelsOnly": "Gli agenti si possono aggiungere solo ai canali.",
+    "agentLevelAbove": "Quel livello supera ciò che puoi leggere in questi progetti.",
+    "agentProjectNotEditable": "Non puoi scrivere in uno di questi progetti, quindi non può farlo nemmeno l'agente.",
+    "agentProjectNotReached": "Non hai più accesso a uno di questi progetti.",
+    "agentEventNotReached": "Ciò che fa partire l'agente deve stare in un progetto che legge.",
+    "agentTooMany": "Questo spazio di lavoro ha già il massimo di agenti. Eliminane uno prima.",
+    "agentUnavailable": "Qui gli agenti ora non possono lavorare. La pagina Agenti dice perché.",
+    "agentRateLimited": "Questo agente è partito troppe volte nell'ultima ora. Riprova più tardi.",
+    "agentOff": "Prima accendi l'agente.",
+    "agentNotFound": "Questo agente non esiste più.",
+    "agentRunNotFound": "Non puoi più leggere questa attività.",
+    "agentRunRunning": "L'agente sta ancora lavorando. Prima fermalo.",
+    "agentChangedSince": "Qualcuno l'ha cambiato dopo l'agente, quindi è rimasto com'è."
   },
   "load": {
     "chunk": "Impossibile caricare questa parte dell’app.",

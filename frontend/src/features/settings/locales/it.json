@@ -578,7 +578,8 @@
       "export": "Porta via una copia",
       "trash": "Cestino",
       "publicName": "Nome dello spazio sulle pagine",
-      "stale": "Quando una pagina è vecchia"
+      "stale": "Quando una pagina è vecchia",
+      "agents": "Agenti"
     },
     "server": {
       "accounts": "Account",
@@ -586,6 +587,7 @@
       "ssoWho": "Chi può entrare così",
       "ssoDetails": "Dati tecnici",
       "ask": "Cosa può fare Chiedi a Syna",
+      "workspaceAgents": "Agenti degli spazi di lavoro",
       "guide": "Istruzioni per gli assistenti",
       "reports": "Segnalazioni degli assistenti",
       "mcp": "Collegamento degli assistenti",
@@ -654,6 +656,7 @@
       "general": "Generali",
       "people": "Persone e accessi",
       "models": "AI e consumi",
+      "agents": "Agenti",
       "calls": "Chat e chiamate",
       "sharing": "Condivisione e dati",
       "activity": "Registro"
@@ -2459,6 +2462,13 @@
       "more": "Mostra altre",
       "empty": "Niente da leggere. Un assistente ne manda una quando gli manca uno strumento o qualcosa non va.",
       "noMatch": "Nessuna segnalazione così."
+    },
+    "agents": {
+      "on": "Accesi",
+      "off": "Spenti",
+      "title": "Spegnere tutti gli agenti?",
+      "body": "Ogni agente di ogni spazio di lavoro si ferma subito, anche se sta lavorando. Quando li riaccendi, ognuno riprende come era impostato.",
+      "confirm": "Spegni"
     }
   },
   "serverAppearance": {

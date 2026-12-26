@@ -12,6 +12,7 @@ export const PAGES: Record<PageId, ComponentType> = {
   'ws.general': lazy(() => import('./GeneralPage')),
   'ws.people': lazy(() => import('./PeoplePage')),
   'ws.models': lazy(() => import('./AiPage')),
+  'ws.agents': lazy(() => import('./WorkspaceAgentsPage')),
   'ws.calls': lazy(() => import('./ChatPage')),
   'ws.sharing': lazy(() => import('./SharingPage')),
   'ws.activity': lazy(() => import('./ActivityPage')),

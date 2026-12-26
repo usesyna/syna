@@ -44,9 +44,10 @@ export function settingsPlace(pathname: string): SettingsPlace | null {
     }
     const section = (b ?? 'general') as SettingsSection
     if (!WORKSPACE_PAGES.includes(section)) return null
-    // Deleting a workspace asks over its general settings.
-    if (c !== undefined && !(section === 'general' && c === 'delete' && parts.length === 5))
-      return null
+    // Deleting a workspace asks over its general settings,
+    // and an agent of the workspace has a page of its own.
+    const inside = (section === 'general' && c === 'delete') || (section === 'agents' && c)
+    if (c !== undefined && !(inside && parts.length === 5)) return null
     return { scope: 'page', page: `ws.${section}`, workspace: a }
   }
   return null

@@ -43,16 +43,18 @@ function Where() {
   return <output data-testid="where">{useLocation().pathname}</output>
 }
 
-function renderIndex(path: string, instanceAdmin = false) {
+function renderIndex(path: string, instanceAdmin = false, agents: object[] = []) {
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>().mockImplementation((input) => {
       const url = new URL((input as Request).url)
       const body = url.pathname.endsWith('/projects')
         ? projects
-        : url.pathname.endsWith('/instance')
-          ? { capabilities: [] }
-          : []
+        : url.pathname.endsWith('/agents')
+          ? { agents, can_manage: false, unavailable: null }
+          : url.pathname.endsWith('/instance')
+            ? { capabilities: [] }
+            : []
       return Promise.resolve(
         new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } }),
       )
@@ -110,6 +112,11 @@ describe('the index of Settings', () => {
       'aria-current',
       'page',
     )
+  })
+
+  it('shows the agents to who only reads them when there are some', async () => {
+    const index = renderIndex('/settings/w/acme/general', false, [{ id: 'a1' }])
+    expect(await within(index).findByRole('link', { name: 'Agents' })).toBeInTheDocument()
   })
 
   it('changes workspace and keeps the page', async () => {

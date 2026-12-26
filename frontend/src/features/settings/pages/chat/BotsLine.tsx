@@ -22,7 +22,8 @@ export function BotsLine() {
   const [editing, setEditing] = useState<string | 'new' | null>(null)
   if (!shown) return null
   if (bots.isError) return <LineFailed id="ws.bots" query={bots} />
-  const list = bots.data
+  // Agents have a page of their own.
+  const list = bots.data?.filter((item) => !item.is_agent)
   const bot = list?.find((item) => item.id === editing)
   return (
     <>

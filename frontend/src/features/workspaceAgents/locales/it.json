@@ -1,0 +1,251 @@
+{
+  "list": {
+    "title": "Agenti",
+    "lead": "Lavorano da soli in questo spazio di lavoro, entro ciò che permetti.",
+    "create": "Nuovo agente",
+    "count_zero": "Nessun agente",
+    "count_one": "{{count}} agente",
+    "count_other": "{{count}} agenti",
+    "empty": "Ancora nessun agente. Parti da un esempio oppure creane uno tuo.",
+    "none": "Ancora nessun agente in questo spazio di lavoro.",
+    "examples": "Esempi pronti",
+    "use": "Usa",
+    "useNamed": "Usa {{name}}"
+  },
+  "examples": {
+    "weekly_summary": {
+      "name": "Riepilogo della settimana",
+      "description": "Ogni venerdì scrive cosa è cambiato nel progetto durante la settimana."
+    },
+    "late_tasks": {
+      "name": "Attività in ritardo",
+      "description": "Ogni mattina ricorda in un canale le attività oltre la scadenza."
+    },
+    "page_keeper": {
+      "name": "Pagina aggiornata",
+      "description": "Tiene una pagina al passo con quello che dice il resto del progetto."
+    }
+  },
+  "unavailable": {
+    "switched_off": "Gli agenti sono spenti su questo server. Chi gestisce il server può accenderli in Amministrazione, alla voce AI e agenti.",
+    "no_model": "Gli agenti hanno bisogno di un modello linguistico e questo server non ne ha. Quando ce ne sarà uno, potrai crearli qui.",
+    "no_tools": "Gli agenti hanno bisogno di un modello linguistico che sappia usare strumenti, e quello di questo server non può."
+  },
+  "state": {
+    "on": "Acceso",
+    "off": "Spento",
+    "paused": "In pausa",
+    "worked": "Acceso, ha lavorato {{when}}"
+  },
+  "pause": {
+    "admin_lost": "In pausa: la persona per cui lavorava non amministra più questo spazio di lavoro. Riaccendilo per farlo lavorare con il tuo accesso.",
+    "access_lost": "In pausa: non raggiunge più quello che gli era stato dato. Controlla cosa legge, poi riaccendilo.",
+    "failures": "In pausa dopo diversi tentativi non riusciti. Guarda il motivo qui sotto, poi riaccendilo."
+  },
+  "new": {
+    "title": "Nuovo agente",
+    "name": "Nome",
+    "nameExample": "Cronista del progetto",
+    "nameMissing": "Dagli un nome.",
+    "instructions": "Cosa fa",
+    "instructionsHelp": "Spiega cosa guardare, cosa scrivere e quando non fare niente.",
+    "instructionsMissing": "Scrivi cosa deve fare.",
+    "projects": "Progetti che legge",
+    "projectsMissing": "Scegli almeno un progetto.",
+    "after": "Nasce spento e non scrive da nessuna parte. Il resto lo decidi nella sua pagina, poi lo accendi.",
+    "submit": "Crea"
+  },
+  "page": {
+    "back": "Agenti",
+    "on": "Acceso",
+    "off": "Spento",
+    "start": "Avvia ora",
+    "stop": "Ferma",
+    "reach": "Cosa raggiunge",
+    "starts": "Quando parte",
+    "limits": "Limiti"
+  },
+  "who": {
+    "name": "Nome e immagine",
+    "emoji": "Emoji",
+    "description": "In poche parole"
+  },
+  "reads": {
+    "name": "Legge",
+    "nothing": "Niente che tu possa vedere",
+    "hidden_one": "E un progetto che non puoi aprire: salvando lo togli.",
+    "hidden_other": "E {{count}} progetti che non puoi aprire: salvando li togli."
+  },
+  "writes": {
+    "name": "Scrive da solo",
+    "nowhere": "Da nessuna parte",
+    "elsewhere": "Altrove propone soltanto, e decide la persona per cui lavora.",
+    "help": "In questi progetti cambia pagine e righe e pubblica senza chiedere. Ogni modifica si può annullare dal suo registro."
+  },
+  "level": {
+    "name": "Fino al livello",
+    "unknown": "Un livello che non esiste più",
+    "help": "Non legge e non scrive niente sopra questo livello.",
+    "above": "Non può creare pagine nuove in {{projects}}: lì partono da un livello più alto."
+  },
+  "abilities": {
+    "name": "Cosa usa",
+    "none": "Solo la ricerca",
+    "pages": "legge le pagine",
+    "databases": "legge i database",
+    "whiteboards": "legge le lavagne",
+    "conversations": "legge i canali",
+    "write_pages": "scrive le pagine",
+    "write_rows": "scrive le righe",
+    "post_messages": "pubblica nei canali",
+    "help": "Legge i canali pubblici dei suoi progetti e pubblica solo nei canali in cui è stato aggiunto. Non elimina mai niente per sempre e non tocca persone, livelli o impostazioni."
+  },
+  "sponsor": {
+    "name": "Lavora per",
+    "you": "Te",
+    "nobody": "Nessuno: salvalo per farlo lavorare per te",
+    "why": "Non raggiunge mai più di questa persona. Chi lo salva o lo accende prende il suo posto."
+  },
+  "schedule": {
+    "name": "A orari fissi",
+    "never": "Mai",
+    "daily": "Ogni giorno",
+    "weekly": "Ogni settimana",
+    "monthly": "Ogni mese",
+    "dailyAt": "Ogni giorno alle {{time}}, ora di {{city}}",
+    "weeklyAt": "Ogni {{day}} alle {{time}}, ora di {{city}}",
+    "monthlyAt": "Il giorno {{day}} di ogni mese alle {{time}}, ora di {{city}}",
+    "next": "Prossima volta: {{when}}",
+    "weekday": "Giorno",
+    "day": "Giorno del mese",
+    "time": "Ora",
+    "zone": "Fuso orario",
+    "short": "Nei mesi più corti parte l'ultimo giorno."
+  },
+  "event": {
+    "name": "Quando succede qualcosa",
+    "none": "Niente",
+    "page_changed": "Cambia una pagina",
+    "row_created": "Si aggiunge una riga a un database",
+    "row_changed": "Cambia una riga di un database",
+    "item_added": "Si aggiunge qualcosa alla memoria di un progetto",
+    "said": {
+      "page_changed": "Quando cambia {{name}}",
+      "row_created": "Quando si aggiunge una riga a {{name}}",
+      "row_changed": "Quando cambia una riga di {{name}}",
+      "item_added": "Quando si aggiunge qualcosa alla memoria di {{name}}"
+    },
+    "database": "Database",
+    "project": "Progetto",
+    "choose": "Scegli…",
+    "unnamed": "Senza titolo",
+    "help": "Aspetta due minuti, così più modifiche lo fanno partire una volta sola. Quello che scrive un agente non ne fa mai partire un altro."
+  },
+  "mention": {
+    "name": "Quando lo menzionano",
+    "switch": "Le persone possono avviarlo con @",
+    "on": "Risponde nei canali e nei commenti",
+    "off": "Non risponde",
+    "needs": "Nei canali risponde solo se può leggere i canali.",
+    "help": "Risponde nei canali in cui è stato aggiunto e nei commenti dei suoi progetti, usando solo ciò che può leggere anche chi chiede."
+  },
+  "budget": {
+    "name": "Budget mensile",
+    "value": "{{spent}} di {{budget}} questo mese",
+    "unit": "dollari USA",
+    "help": "Quando lo raggiunge, l'agente si ferma fino al mese dopo. Il costo è una stima.",
+    "invalid": "Un importo tra 0,01 e 10.000."
+  },
+  "actions": {
+    "name": "Modifiche per volta",
+    "value_zero": "Nessuna: risponde soltanto",
+    "value_one": "Al massimo {{count}}",
+    "value_other": "Al massimo {{count}}",
+    "help": "Modifiche e proposte insieme. Arrivato al limite si ferma e lo dice.",
+    "invalid": "Un numero intero fino a 50."
+  },
+  "runs": {
+    "title": "Cosa ha fatto",
+    "none": "Ancora niente che tu possa leggere.",
+    "restricted": "Ha letto qualcosa che non puoi aprire, quindi il resto è nascosto.",
+    "unverified_one": "Un'affermazione non verificata",
+    "unverified_other": "{{count}} affermazioni non verificate",
+    "changes_one": "{{count}} modifica",
+    "changes_other": "{{count}} modifiche",
+    "more": "Mostra altro"
+  },
+  "run": {
+    "because": "{{state}}: {{reason}}",
+    "status": {
+      "queued": "In attesa",
+      "running": "Al lavoro",
+      "succeeded": "Fatto",
+      "limited": "Fermato a un limite",
+      "stopped": "Fermato",
+      "failed": "Non riuscito"
+    },
+    "reason": {
+      "budget": "il budget del mese è finito",
+      "actions": "ha fatto tutte le modifiche permesse",
+      "time": "ci ha messo troppo",
+      "rounds": "servivano troppi passaggi",
+      "rate": "è partito troppe volte",
+      "stopped": "da una persona",
+      "switched_off": "è stato spento",
+      "access_changed": "il suo accesso è cambiato mentre lavorava",
+      "no_access": "non raggiungeva ciò su cui lavora",
+      "no_model": "non c'è un modello linguistico",
+      "model_error": "il modello linguistico non ha risposto",
+      "confidentiality": "supera ciò che si può mandare al modello",
+      "interrupted": "è stato interrotto",
+      "nothing_to_do": "Niente da fare"
+    },
+    "trigger": {
+      "manual": "Avviato da {{name}}",
+      "schedule": "Partito al suo orario",
+      "event": "Partito per una modifica",
+      "mention": "Richiesto da {{name}}"
+    },
+    "someone": "qualcuno",
+    "answer": "Cosa dice",
+    "check": "Verifica",
+    "followed": "Ha seguito le istruzioni.",
+    "strayed": "Potrebbe non aver seguito le istruzioni.",
+    "verified": "Le affermazioni corrispondono alle fonti.",
+    "unverified": "Non ha potuto verificare:",
+    "notChecked": "Questa attività non è stata verificata.",
+    "changes": "Modifiche",
+    "read": "Cosa ha letto",
+    "readMore_one": "E un altro.",
+    "readMore_other": "E altri {{count}}.",
+    "proposals": "Decidi sulle sue proposte",
+    "proposed": "Solo proposta",
+    "gone": "Qualcosa che non puoi aprire",
+    "undo": "Annulla",
+    "undone": "Annullata {{when}}",
+    "model": "Modello: {{model}}",
+    "tool": {
+      "create_page_one": "Ha creato una pagina",
+      "create_page_other": "Ha creato {{count}} pagine",
+      "update_page_one": "Ha cambiato la pagina",
+      "update_page_other": "Ha cambiato {{count}} pagine",
+      "create_rows_one": "Ha aggiunto una riga",
+      "create_rows_other": "Ha aggiunto {{count}} righe",
+      "update_row_one": "Ha cambiato una riga",
+      "update_row_other": "Ha cambiato {{count}} righe",
+      "post_message_one": "Ha pubblicato un messaggio",
+      "post_message_other": "Ha pubblicato {{count}} messaggi",
+      "reply_to_comment_thread_one": "Ha risposto a un commento",
+      "reply_to_comment_thread_other": "Ha risposto a {{count}} commenti"
+    },
+    "refused_one": "Una modifica è stata rifiutata, per il suo accesso, il suo livello o le sue fonti.",
+    "refused_other": "{{count}} modifiche sono state rifiutate, per il suo accesso, il suo livello o le sue fonti."
+  },
+  "remove": {
+    "name": "Elimina l'agente",
+    "value": "Quello che ha scritto resta",
+    "button": "Elimina",
+    "title": "Eliminare {{name}}?",
+    "body": "Anche il suo registro viene eliminato, e da lì non si potranno più annullare le modifiche. Quello che ha scritto resta."
+  }
+}

@@ -54,6 +54,10 @@ interface SettingsPageProps {
   /** The line open when the page opens. */
   start?: LineId
   title?: ReactNode
+  /** In place of who the page is for, on the page of one thing. */
+  sentence?: ReactNode
+  /** Above the title: the way back to the list a page belongs to. */
+  above?: ReactNode
   children: ReactNode
 }
 
@@ -61,7 +65,15 @@ interface SettingsPageProps {
  * One page of Settings: its title, a sentence, its lines, and how many more only the people
  * who manage it see. Drawn inside the search it is only its name and the lines found.
  */
-export function SettingsPage({ page, actions, start, title, children }: SettingsPageProps) {
+export function SettingsPage({
+  page,
+  actions,
+  start,
+  title,
+  sentence,
+  above,
+  children,
+}: SettingsPageProps) {
   const found = useContext(FoundContext)
   return (
     <PageStateProvider page={page} start={start}>
@@ -70,9 +82,10 @@ export function SettingsPage({ page, actions, start, title, children }: Settings
           <FoundGroup page={page}>{children}</FoundGroup>
         ) : (
           <SettingsSheet>
+            {above}
             <SheetHead
               title={title ?? <PageTitle page={page} />}
-              sentence={<PageSentence page={page} />}
+              sentence={sentence ?? <PageSentence page={page} />}
               actions={actions}
             />
             {children}

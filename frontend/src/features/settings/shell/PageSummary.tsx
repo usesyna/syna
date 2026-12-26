@@ -12,6 +12,7 @@ import { useNotificationSettings } from '@/features/notifications/api'
 import { activePause, toClock } from '@/features/notifications/preferences'
 import { useInvites } from '@/features/people/api'
 import { useWorkspacePublicLinks } from '@/features/sharing/api'
+import { useAgents } from '@/features/workspaceAgents/api'
 import { formatNumber, formatRelative } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
 import { useUsage, useWorkspaceRules } from '../api'
@@ -129,6 +130,12 @@ function Limit({ workspace }: { workspace: Workspace }) {
   return level ? t('summary.ai.reads', { what: inside(nameOf(level)) }) : t('summary.ai.all')
 }
 
+const OwnAgents: Summary = function OwnAgents({ workspace }) {
+  const { t } = useTranslation('workspaceAgents')
+  const agents = useAgents(workspace.id).data?.agents
+  return agents ? t('list.count', { count: agents.length }) : null
+}
+
 const Chat: Summary = function Chat({ workspace }) {
   const { t } = useTranslation('settings')
   const rules = useWorkspaceRules(workspace.id).data
@@ -202,6 +209,7 @@ const SUMMARIES: Partial<Record<PageId, Summary>> = {
   'ws.general': General,
   'ws.people': People,
   'ws.models': Ai,
+  'ws.agents': OwnAgents,
   'ws.calls': Chat,
   'ws.sharing': Sharing,
   'ws.activity': Activity,

@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { useMe, useProjects, useWorkspaces } from '@/api/hooks'
+import { isAdminRole, useMe, useProjects, useWorkspaces } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
 import {
@@ -17,6 +17,7 @@ import {
 import { SearchField } from '@/components/ui/Input'
 import { rowClasses } from '@/features/shell/Sidebar'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { useAgents } from '@/features/workspaceAgents/api'
 import { cn } from '@/lib/cn'
 import { useLinkingOn } from '@/features/linked/api'
 import { paths, settingsPaths } from '@/lib/paths'
@@ -245,6 +246,7 @@ function Entry({
   const { t } = useTranslation('settings')
   const name = usePageName()
   const look = useNeedsLook(page)
+  const absent = useAbsent(page, workspace)
   const mark = locked ? (
     <Lock role="img" aria-label={t('menu.lock')} className="size-3.5 shrink-0 text-fg-subtle" />
   ) : look ? (
@@ -254,6 +256,7 @@ function Entry({
       className="size-1.75 shrink-0 rounded-full bg-accent"
     />
   ) : null
+  if (absent) return null
   if (phone) {
     return (
       <Link
@@ -286,6 +289,13 @@ function Entry({
       {mark}
     </Link>
   )
+}
+
+/** A page with nothing on it for this person: no agents, for who cannot make one. */
+function useAbsent(page: PageId, workspace: Workspace): boolean {
+  const asked = page === 'ws.agents' && !isAdminRole(workspace.role)
+  const { data } = useAgents(workspace.id, asked)
+  return asked && !data?.agents.length
 }
 
 /** The projects of the workspace, folded in one row that opens by itself inside a project. */

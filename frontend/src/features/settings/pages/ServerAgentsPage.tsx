@@ -16,6 +16,7 @@ export default function ServerAgentsPage() {
     <SettingsPage page="server.agents">
       <Section>
         <AskLine />
+        <AgentsSwitchLine />
         <ServerGuideLine />
         <ReportsLine />
       </Section>
@@ -54,6 +55,46 @@ function AskLine() {
         />
       ) : null}
     </Line>
+  )
+}
+
+/** Stops every agent of every workspace, or lets them work again. */
+function AgentsSwitchLine() {
+  const { t } = useTranslation('settings')
+  const settings = useInstanceSettings()
+  const change = useChangeInstance()
+  const { save } = useSaveLine('server.workspaceAgents')
+  const [asking, setAsking] = useState(false)
+  if (settings.isError) return <LineFailed id="server.workspaceAgents" query={settings} />
+  const on = settings.data?.agents_enabled
+  const store = (next: boolean) =>
+    void save(() => change({ agents_enabled: next }), {
+      undo: next ? () => change({ agents_enabled: false }) : undefined,
+      keepOpen: true,
+    })
+  return (
+    <>
+      <SwitchLine
+        id="server.workspaceAgents"
+        value={on === undefined ? undefined : t(`serverAgents.agents.${on ? 'on' : 'off'}`)}
+        checked={Boolean(on)}
+        disabled={on === undefined}
+        onCheckedChange={(next) => (next ? store(true) : setAsking(true))}
+      />
+      <Ask
+        open={asking}
+        onOpenChange={setAsking}
+        title={t('serverAgents.agents.title')}
+        confirmLabel={t('serverAgents.agents.confirm')}
+        destructive
+        onConfirm={() => {
+          setAsking(false)
+          store(false)
+        }}
+      >
+        <p>{t('serverAgents.agents.body')}</p>
+      </Ask>
+    </>
   )
 }
 

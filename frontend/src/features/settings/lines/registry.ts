@@ -345,6 +345,15 @@ export const LINES = [
     keywords: 'ricostruisci cerca significato rebuild reindex',
   },
   {
+    id: 'ws.agents',
+    page: 'agents',
+    member: 'read',
+    company: true,
+    list: true,
+    keywords:
+      'agente automatico assistente riepilogo promemoria pianifica bot agent assistant automatic summary reminder schedule',
+  },
+  {
     id: 'ws.calls',
     page: 'calls',
     member: 'read',
@@ -476,6 +485,11 @@ export const LINES = [
     id: 'server.ask',
     page: 'agents',
     keywords: 'modalità agente strumenti modifiche ask agent mode tools',
+  },
+  {
+    id: 'server.workspaceAgents',
+    page: 'agents',
+    keywords: 'agenti spazi di lavoro ferma spegni tutti workspace agents stop all off',
   },
   {
     id: 'server.guide',
@@ -753,6 +767,7 @@ export const WORKSPACE_PAGES: WorkspacePage[] = [
   'general',
   'people',
   'models',
+  'agents',
   'calls',
   'sharing',
   'activity',
