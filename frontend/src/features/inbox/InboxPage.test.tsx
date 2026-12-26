@@ -70,6 +70,7 @@ const feed: Parameters<typeof entries>[0] = {
       mentions: 0,
       places: [],
       excerpt: 'Which date?',
+      ending: null,
       path: '/w/studio',
       read_at: null,
       created_at: at,

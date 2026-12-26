@@ -42,6 +42,7 @@ export const KNOWN = [
   'database_form_submission',
   'meeting_prep',
   'automation_paused',
+  'access_end',
 ] as const
 
 export type KnownKind = (typeof KNOWN)[number]
@@ -74,6 +75,7 @@ const ICONS: Record<KnownKind | 'other', LucideIcon> = {
   database_form_submission: Check,
   meeting_prep: CalendarClock,
   automation_paused: AlertTriangle,
+  access_end: CalendarClock,
   other: MessageSquare,
 }
 

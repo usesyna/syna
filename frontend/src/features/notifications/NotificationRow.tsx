@@ -7,6 +7,7 @@ import { formatTime } from '@/features/conversations/time'
 import { iconSm } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import { safeNext } from '@/lib/paths'
+import { useUntilWords } from '@/features/people/ends'
 import { formatRelative } from '@/lib/format'
 import type { CentreItem } from './api'
 import { KindIcon, isProblem, kindOf } from './kinds'
@@ -27,6 +28,7 @@ export function NotificationRow({
 }) {
   const { t, i18n } = useTranslation('notifications')
   const people = usePeopleDirectory()
+  const until = useUntilWords()
   const unread = !item.read_at
   const bot = people.bot(item.actor_id)
   const actor = item.actor_id
@@ -39,10 +41,17 @@ export function NotificationRow({
   const kind = kindOf(item.kind)
   const name = actor?.name ?? t('someone')
   const place = item.place?.trim() || null
+  const { ending } = item
   const sentence =
-    kind === 'invited_assignments' || kind === 'invited_mentions'
-      ? t(`kinds.${kind}`, { count: item.count ?? 0 })
-      : t(`kinds.${kind}`, { context: place ? 'place' : undefined, place })
+    ending && place
+      ? t(`ending.${ending.person ? 'other' : 'mine'}.${ending.of}`, {
+          place,
+          person: ending.person,
+          until: until(ending.ends_on),
+        })
+      : kind === 'invited_assignments' || kind === 'invited_mentions'
+        ? t(`kinds.${kind}`, { count: item.count ?? 0 })
+        : t(`kinds.${kind}`, { context: place ? 'place' : undefined, place })
   const problem = isProblem(item.kind)
   const target = safeNext(item.path)
 

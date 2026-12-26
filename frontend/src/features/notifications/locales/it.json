@@ -105,7 +105,9 @@
     "automation_paused": "Un’automazione si è fermata. Aprila per vedere perché e riattivarla.",
     "automation_paused_place": "L’automazione «{{place}}» si è fermata. Aprila per vedere perché e riattivarla.",
     "page_date": "Promemoria di una data in una pagina",
-    "page_date_place": "Promemoria da «{{place}}»"
+    "page_date_place": "Promemoria da «{{place}}»",
+    "access_end": "Un accesso sta per finire",
+    "access_end_place": "Un accesso a {{place}} sta per finire"
   },
   "places": {
     "comment": "Commento in {{title}}",
@@ -125,5 +127,17 @@
     "failedBody": "Potrebbe essere incompleto o non più valido. Accedi e disattiva le email dalle impostazioni delle notifiche.",
     "retry": "Riprova"
   },
-  "settingsLink": "Impostazioni notifiche"
+  "settingsLink": "Impostazioni notifiche",
+  "ending": {
+    "mine": {
+      "workspace": "Il tuo accesso a {{place}} dura {{until}}. Se ti serve ancora, chiedi a chi amministra.",
+      "project": "Il tuo accesso a «{{place}}» dura {{until}}. Se ti serve ancora, chiedi a chi amministra.",
+      "group": "Resti nel gruppo {{place}} {{until}}. Poi non aprirai più quello che apre."
+    },
+    "other": {
+      "workspace": "{{person}} resta in {{place}} {{until}}.",
+      "project": "{{person}} apre «{{place}}» {{until}}.",
+      "group": "{{person}} resta nel gruppo {{place}} {{until}}."
+    }
+  }
 }

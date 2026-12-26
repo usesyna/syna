@@ -105,7 +105,9 @@
     "automation_paused": "An automation stopped. Open it to see why and resume it.",
     "automation_paused_place": "The automation “{{place}}” stopped. Open it to see why and resume it.",
     "page_date": "Reminder of a date in a page",
-    "page_date_place": "Reminder from “{{place}}”"
+    "page_date_place": "Reminder from “{{place}}”",
+    "access_end": "An access is about to end",
+    "access_end_place": "An access to {{place}} is about to end"
   },
   "places": {
     "comment": "Comment on {{title}}",
@@ -125,5 +127,17 @@
     "failedBody": "It may be incomplete or no longer valid. Sign in and turn emails off in your notification settings instead.",
     "retry": "Try again"
   },
-  "settingsLink": "Notification settings"
+  "settingsLink": "Notification settings",
+  "ending": {
+    "mine": {
+      "workspace": "You have access to {{place}} {{until}}. If you still need it, ask whoever manages it.",
+      "project": "You have access to “{{place}}” {{until}}. If you still need it, ask whoever manages it.",
+      "group": "You are in the group {{place}} {{until}}. After that you no longer open what it opens."
+    },
+    "other": {
+      "workspace": "{{person}} stays in {{place}} {{until}}.",
+      "project": "{{person}} opens “{{place}}” {{until}}.",
+      "group": "{{person}} stays in the group {{place}} {{until}}."
+    }
+  }
 }

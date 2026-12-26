@@ -43,6 +43,7 @@ const alert: CentreItem = {
   mentions: 0,
   places: [],
   excerpt: null,
+  ending: null,
   place: 'Task tracker',
   path: '/acme/general/pages/tracker',
   source,
