@@ -79,6 +79,8 @@ function Half({
   const [src] = useState(() => frameUrl(beside.path))
   const [title, setTitle] = useState('')
   const [state, setState] = useState<'starting' | 'ready' | 'failed'>('starting')
+  // How many times its document started: one that loads again knows nothing of the last.
+  const [starts, setStarts] = useState(0)
   const [closing, setClosing] = useState<'first' | 'beside' | null>(null)
   // Where the first half was when it closed: leaving that place is going elsewhere.
   const leftFrom = useRef<unknown>(null)
@@ -161,6 +163,7 @@ function Half({
         if (message.type === 'ready') {
           setBesideReady(true)
           setState('ready')
+          setStarts((count) => count + 1)
           // Opened just now, and not brought back by a reload: the keyboard goes there.
           if (beside.run > 0 && !greeted.current) act('cross')
           greeted.current = true
@@ -199,8 +202,8 @@ function Half({
   }, [state])
 
   useEffect(() => {
-    if (state === 'ready') tell({ type: 'shown', shown: visible, alone })
-  }, [state, visible, alone])
+    if (starts > 0) tell({ type: 'shown', shown: visible, alone })
+  }, [starts, visible, alone])
 
   /** Back to what is not saved yet. */
   const keep = () => {

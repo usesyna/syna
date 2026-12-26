@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { canFrame, frameUrl } from '@/lib/frame'
+import { canFrame, frameUrl, onScreen } from '@/lib/frame'
 import { clickedBeside, listenForClicks, opensBeside } from './open'
 import {
   placeBeside,
@@ -32,6 +32,19 @@ it('opens only what is worth a half, and frames only pages of the app', () => {
   expect(canFrame('/oauth/consent')).toBe(false)
   expect(canFrame('/login?next=/w/lab')).toBe(false)
   expect(frameUrl('/messages/3?message=4#x')).toBe('/messages/3?message=4&beside=1#x')
+})
+
+it('counts nothing as seen in the half beside until it is told that it is shown', async () => {
+  expect(onScreen()).toBe(true)
+  vi.resetModules()
+  vi.stubGlobal('parent', {})
+  vi.stubGlobal('name', 'syna-beside')
+  const half = await import('@/lib/frame')
+  vi.unstubAllGlobals()
+  expect(half.framed).toBe(true)
+  expect(half.onScreen()).toBe(false)
+  half.setOnScreen(true)
+  expect(half.onScreen()).toBe(true)
 })
 
 it('keeps the halves of a person in the tab, and never those of another one', () => {

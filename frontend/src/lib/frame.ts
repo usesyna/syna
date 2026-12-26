@@ -26,7 +26,8 @@ if (framed) {
   window.history.replaceState(window.history.state, '', url)
 }
 
-let covered = false
+// The half beside is told each time it starts: until then nothing in it counts as seen.
+let covered = framed
 /**
  * Whether a person can see this page. The half beside stays in the window, hidden, while
  * there is room for one: its document does not know.
