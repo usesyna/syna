@@ -18,7 +18,11 @@
     "inlineDatabase": "Database – inline",
     "inlineDatabaseHelp": "A new database inside this page, as a table",
     "linkedView": "Linked view of a database…",
-    "linkedViewHelp": "Show a view of a database kept elsewhere"
+    "linkedViewHelp": "Show a view of a database kept elsewhere",
+    "dashboard": "Dashboard",
+    "dashboardHelp": "Numbers, charts and views of several databases, with one filter",
+    "filter": "Filter for the databases here",
+    "filterHelp": "Dates and a person, for every database view in the page"
   },
   "restricted": {
     "title": "Restricted",
@@ -76,7 +80,10 @@
     "viewLead": "Pick one of the database's views, or start one that belongs to this page.",
     "newView": "New view for this page",
     "newViewFailed": "The view couldn't be created",
-    "back": "All databases"
+    "back": "All databases",
+    "newChart": "New chart for this page",
+    "newNumber": "New number for this page",
+    "number": "Number"
   },
   "list": {
     "title": "Shown in this page"
@@ -108,5 +115,28 @@
     "openAsPage": "Open as page",
     "goneTitle": "This can't be shown",
     "gone": "It was removed, or you no longer have access to it."
+  },
+  "filter": {
+    "label": "Filter for the databases in this page",
+    "dates": "Dates",
+    "person": "Person",
+    "anyDate": "Any date",
+    "anyone": "Anyone",
+    "someone": "Someone else",
+    "past_one": "The past day",
+    "past_other": "The past {{count}} days",
+    "next_one": "The next day",
+    "next_other": "The next {{count}} days",
+    "days": "Between two days…",
+    "from": "From",
+    "to": "To",
+    "onlyYou": "Only you see this choice",
+    "reset": "Reset",
+    "save": "Save for everyone",
+    "follows": "Filtered by the page on {{names}}",
+    "ignores": "The filter of the page does not apply: this database has no date or person that fits"
+  },
+  "slot": {
+    "choose": "Choose a number, a chart or a view"
   }
 }

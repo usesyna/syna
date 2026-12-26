@@ -7,7 +7,7 @@
  */
 import { createReactBlockSpec } from '@blocknote/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, FileText, Layers, Lock, LockOpen, X } from 'lucide-react'
+import { ArrowUpRight, FileText, Layers, Lock, LockOpen, Plus, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -23,6 +23,12 @@ import { Announcer } from '@/features/databases/components/Announcer'
 import { DatabaseContext, databaseUndoScope } from '@/features/databases/context'
 import type { DatabaseContextValue } from '@/features/databases/context'
 import { defaultLeaf, filterNeedsRepair } from '@/features/databases/model/filters'
+import {
+  isEmptyPageFilter,
+  pageConditions,
+  withPageFilter,
+} from '@/features/databases/model/pageFilter'
+import type { PageFilter } from '@/features/databases/model/pageFilter'
 import { viewConfig } from '@/features/databases/model/types'
 import type {
   Database,
@@ -75,7 +81,8 @@ import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { embedState, ownViewState } from './embedState'
 import { EmbeddedRowSurface } from './EmbeddedRowSurface'
 import { failureOf, LoadFailed, Removed, Restricted, useHost, useNear, useTarget } from './parts'
-import { useBlockUi } from './state'
+import { usePageFilter } from './DatabaseFilterBlock'
+import { requestEmbed, useBlockUi } from './state'
 
 const NOTE_SEEN = 'syna.embeds.viewNoteSeen'
 
@@ -93,12 +100,17 @@ export const databaseViewBlockSpec = createReactBlockSpec(
     // turn them into a selection of the whole block.
     meta: { selectable: false },
     render: function DatabaseViewRender({ block, editor }) {
+      const pageFilter = usePageFilter()
+      if (!block.props.databaseId) {
+        return <EmptySlot blockId={block.id} editable={editor.isEditable} />
+      }
       return (
         <DatabaseEmbed
           blockId={block.id}
           databaseId={block.props.databaseId}
           viewId={block.props.viewId}
           editable={editor.isEditable}
+          pageFilter={pageFilter}
           onViewChange={(viewId) => editor.updateBlock(block, { props: { viewId } })}
           onRemove={() => editor.removeBlocks([block])}
         />
@@ -129,10 +141,30 @@ interface EmbedProps {
   editable: boolean
   onViewChange: (viewId: string) => void
   onRemove: () => void
+  /** What the filter of the page asks of every view in it. */
+  pageFilter?: PageFilter | null
   /** The page the block is in: the owner of the block's own view. */
   pageId?: string
   /** The block's own view, when it shows one. */
   ownView?: View
+}
+
+/** A place of a dashboard with nothing in it yet: whoever writes the page chooses what it shows. */
+function EmptySlot({ blockId, editable }: { blockId: string; editable: boolean }) {
+  const { t } = useTranslation('embeds')
+  const hostId = useHost().references?.pageId
+  if (!editable || !hostId) return <div contentEditable={false} />
+  return (
+    <button
+      type="button"
+      contentEditable={false}
+      onClick={() => requestEmbed({ kind: 'pickDatabase', hostId, anchorId: blockId })}
+      className="my-1 flex min-h-24 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-border-strong px-3 text-sm text-fg-muted hover:bg-subtle hover:text-fg focus-visible:shadow-focus focus-visible:outline-none"
+    >
+      <Plus aria-hidden className="size-4 shrink-0" />
+      {t('slot.choose')}
+    </button>
+  )
 }
 
 function DatabaseEmbed(props: EmbedProps) {
@@ -270,6 +302,7 @@ export function EmbeddedView({
   project,
   database,
   canEditPage,
+  pageFilter,
   onViewChange,
 }: EmbedProps & {
   workspace: Workspace
@@ -388,18 +421,25 @@ export function EmbeddedView({
     config.row_limit === null && (view.layout === 'table' || view.layout === 'list')
   const search = ui.search
   const suspended = filterNeedsRepair(saved.filter)
+  const shared = useMemo(
+    () => pageConditions(pageFilter, database.properties, view, config),
+    [pageFilter, database.properties, view, config],
+  )
   const spec = useMemo(
     () =>
-      querySpec(
-        config,
-        database.properties,
-        search,
-        view.id,
-        view.filter_revision,
-        suspended,
-        pageId,
+      withPageFilter(
+        querySpec(
+          config,
+          database.properties,
+          search,
+          view.id,
+          view.filter_revision,
+          suspended,
+          pageId,
+        ),
+        shared.leaves,
       ),
-    [config, database.properties, search, suspended, view.id, view.filter_revision, pageId],
+    [config, database.properties, search, suspended, view.id, view.filter_revision, pageId, shared],
   )
   const visible = useMemo(
     () => visibleProperties(database.properties, config),
@@ -745,6 +785,15 @@ export function EmbeddedView({
                 <ViewRepairNotice key={view.id} />
                 {shownIn === undefined ? null : <ThisPageNotice />}
                 <AdhocBar />
+                {isEmptyPageFilter(pageFilter) ? null : (
+                  <div className="pb-1 text-xs text-fg-subtle">
+                    {shared.on.length
+                      ? t('filter.follows', {
+                          names: shared.on.map((prop) => prop.name).join(', '),
+                        })
+                      : t('filter.ignores')}
+                  </div>
+                )}
               </>
             )}
             {ui.noted ? (

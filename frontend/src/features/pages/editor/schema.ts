@@ -2,6 +2,7 @@ import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from '@
 import { withMultiColumn } from '@blocknote/xl-multi-column'
 import { commentAnchors } from '@/features/comments/anchorExtension'
 import { livingBlockSpec } from '@/features/automations/living/LivingBlock'
+import { databaseFilterBlockSpec } from '@/features/embeds/DatabaseFilterBlock'
 import { databaseViewBlockSpec } from '@/features/embeds/DatabaseViewBlock'
 import { htmlPageBlockSpec } from '@/features/embeds/HtmlPageBlock'
 import { whiteboardBlockSpec } from '@/features/embeds/WhiteboardBlock'
@@ -85,6 +86,8 @@ export const pageSchema = withMultiColumn(
       whiteboard: whiteboardBlockSpec(),
       htmlPage: htmlPageBlockSpec(),
       databaseView: databaseViewBlockSpec(),
+      // One filter for every database view in the page.
+      databaseFilter: databaseFilterBlockSpec(),
       // A synced block, by id: its content is read for each reader (see features/syncedBlocks).
       syncedBlock: syncedBlockSpec(),
     },

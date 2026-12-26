@@ -1,6 +1,6 @@
 import { useBlockNoteEditor } from '@blocknote/react'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, Plus, Search } from 'lucide-react'
+import { ChartColumn, ChevronLeft, Hash, Plus, Search } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/Dialog'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { databaseKeys, useDatabase, useWorkspaceDatabases } from '@/features/databases/api'
+import { DEFAULT_CHART } from '@/features/databases/model/types'
 import { initialConfig, LAYOUT_ICONS } from '@/features/databases/view/layouts'
 import { invalidatePages, useCreatePage, usePage } from '@/features/pages/api'
 import type { PageEditor } from '@/features/pages/editor/schema'
@@ -48,6 +49,10 @@ export function place(editor: PageEditor, anchorId: string, block: NewBlock): st
   const anchor = editor.getBlock(anchorId)
   const last = editor.document[editor.document.length - 1]
   if (!anchor && !last) return null
+  // A place of a dashboard that waits for its view takes it.
+  if (anchor?.type === 'databaseView' && !anchor.props.databaseId) {
+    return editor.updateBlock(anchor, block).id
+  }
   // The empty line turns into the block, as the editor's own "/" entries do. Replacing it would
   // let the editor tidy the layout around it: a column list whose other columns are still
   // empty would dissolve.
@@ -404,7 +409,7 @@ function DatabasePicker({
   if (chosen) {
     const views = database.data?.views ?? []
     // The new view belongs to the page: it stays out of the database's own views.
-    const newView = async () => {
+    const newView = async (kind: 'table' | 'chart' | 'number') => {
       if (!database.data || !pageId) return
       setCreating(true)
       try {
@@ -412,9 +417,14 @@ function DatabasePicker({
           api.POST('/api/v1/databases/{database_id}/views', {
             params: { path: { database_id: database.data.id } },
             body: {
-              name: ownViewName(database.data.title, tDb('layouts.table')),
-              layout: 'table',
-              config: initialConfig('table', database.data) as Record<string, unknown>,
+              name: ownViewName(
+                database.data.title,
+                kind === 'number' ? t('picker.number') : tDb(`layouts.${kind}`),
+              ),
+              layout: kind === 'table' ? 'table' : 'chart',
+              config: (kind === 'number'
+                ? { chart: { ...DEFAULT_CHART, type: 'number' } }
+                : initialConfig(kind, database.data)) as Record<string, unknown>,
               page_id: pageId,
             },
           }),
@@ -468,7 +478,17 @@ function DatabasePicker({
                 <Choice
                   icon={<Plus aria-hidden />}
                   label={t('picker.newView')}
-                  onSelect={() => void newView()}
+                  onSelect={() => void newView('table')}
+                />
+                <Choice
+                  icon={<ChartColumn aria-hidden />}
+                  label={t('picker.newChart')}
+                  onSelect={() => void newView('chart')}
+                />
+                <Choice
+                  icon={<Hash aria-hidden />}
+                  label={t('picker.newNumber')}
+                  onSelect={() => void newView('number')}
                 />
               </div>
             ) : null}

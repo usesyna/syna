@@ -18,7 +18,11 @@
     "inlineDatabase": "Database in linea",
     "inlineDatabaseHelp": "Un nuovo database dentro questa pagina, come tabella",
     "linkedView": "Vista collegata di un database…",
-    "linkedViewHelp": "Mostra una vista di un database che sta altrove"
+    "linkedViewHelp": "Mostra una vista di un database che sta altrove",
+    "dashboard": "Dashboard",
+    "dashboardHelp": "Numeri, grafici e viste di più database, con un solo filtro",
+    "filter": "Filtro per i database qui",
+    "filterHelp": "Date e una persona, per tutte le viste di database nella pagina"
   },
   "restricted": {
     "title": "Riservato",
@@ -76,7 +80,10 @@
     "viewLead": "Scegli una vista del database, oppure creane una che appartiene a questa pagina.",
     "newView": "Nuova vista per questa pagina",
     "newViewFailed": "Non è stato possibile creare la vista",
-    "back": "Tutti i database"
+    "back": "Tutti i database",
+    "newChart": "Nuovo grafico per questa pagina",
+    "newNumber": "Nuovo numero per questa pagina",
+    "number": "Numero"
   },
   "list": {
     "title": "Mostrati in questa pagina"
@@ -108,5 +115,28 @@
     "openAsPage": "Apri come pagina",
     "goneTitle": "Non si può mostrare",
     "gone": "È stata rimossa, oppure non hai più accesso."
+  },
+  "filter": {
+    "label": "Filtro per i database di questa pagina",
+    "dates": "Date",
+    "person": "Persona",
+    "anyDate": "Qualsiasi data",
+    "anyone": "Chiunque",
+    "someone": "Un'altra persona",
+    "past_one": "L'ultimo giorno",
+    "past_other": "Gli ultimi {{count}} giorni",
+    "next_one": "Il prossimo giorno",
+    "next_other": "I prossimi {{count}} giorni",
+    "days": "Tra due giorni…",
+    "from": "Dal",
+    "to": "Al",
+    "onlyYou": "Questa scelta la vedi solo tu",
+    "reset": "Ripristina",
+    "save": "Salva per tutti",
+    "follows": "Filtrato dalla pagina su {{names}}",
+    "ignores": "Il filtro della pagina non si applica: questo database non ha una data o una persona adatta"
+  },
+  "slot": {
+    "choose": "Scegli un numero, un grafico o una vista"
   }
 }

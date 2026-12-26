@@ -1,10 +1,21 @@
+import { insertOrUpdateBlockForSlashMenu } from '@blocknote/core'
 import type { DefaultReactSuggestionItem } from '@blocknote/react'
-import { CodeXml, Kanban, Link2, Table2 } from 'lucide-react'
+import { CodeXml, Kanban, LayoutDashboard, Link2, ListFilter, Table2 } from 'lucide-react'
 import i18n from '@/i18n'
 import type { PageEditor } from '@/features/pages/editor/schema'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { requestEmbed } from './state'
 import type { EmbedRequest } from './state'
+
+function places(count: number) {
+  return {
+    type: 'columnList',
+    children: Array.from({ length: count }, () => ({
+      type: 'column',
+      children: [{ type: 'databaseView' }],
+    })),
+  }
+}
 
 /** The "/" entries that put a whiteboard or a database in the page, where the menu opened. */
 export function embedSlashItems(editor: PageEditor, hostId: string): DefaultReactSuggestionItem[] {
@@ -60,6 +71,33 @@ export function embedSlashItems(editor: PageEditor, hostId: string): DefaultReac
       group,
       icon: <Kanban size={18} aria-hidden />,
       onItemClick: ask('pickDatabase'),
+    },
+    {
+      title: t('slash.dashboard'),
+      subtext: t('slash.dashboardHelp'),
+      aliases: ['dashboard', 'charts', 'numbers', 'report', 'cruscotto', 'grafici', 'numeri'],
+      group,
+      icon: <LayoutDashboard size={18} aria-hidden />,
+      onItemClick: () => {
+        // Numbers above, charts below: each place asks for its view.
+        const line = editor.getTextCursorPosition().block
+        const added = editor.insertBlocks(
+          [{ type: 'databaseFilter' }, places(3), places(2), { type: 'paragraph' }] as never,
+          line,
+          'after',
+        )
+        // The line where "/" was typed is empty now.
+        editor.removeBlocks([line])
+        editor.setTextCursorPosition(added.at(-1)!)
+      },
+    },
+    {
+      title: t('slash.filter'),
+      subtext: t('slash.filterHelp'),
+      aliases: ['filter', 'dashboard', 'dates', 'person', 'filtro', 'date', 'persona'],
+      group,
+      icon: <ListFilter size={18} aria-hidden />,
+      onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'databaseFilter' }),
     },
   ]
 }

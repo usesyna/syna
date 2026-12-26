@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
+import type { PageFilter } from '@/features/databases/model/pageFilter'
 
 /*
  * What an embed block has open. The editor may draw a block afresh at any
@@ -16,9 +17,18 @@ export interface BlockUi {
   search: string
   /** Seen once a view setting changed from the block: its note is not repeated. */
   noted: boolean
+  /** What this reader chose in the filter of the page, when it is not what the page keeps. */
+  pageFilter: PageFilter | null
 }
 
-const EMPTY: BlockUi = { rowId: null, viewId: null, adhoc: '', search: '', noted: false }
+const EMPTY: BlockUi = {
+  rowId: null,
+  viewId: null,
+  adhoc: '',
+  search: '',
+  noted: false,
+  pageFilter: null,
+}
 const states = new Map<string, BlockUi>()
 const listeners = new Set<() => void>()
 

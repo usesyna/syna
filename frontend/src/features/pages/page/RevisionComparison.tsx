@@ -329,6 +329,7 @@ function blockLabel(type: string, t: ReturnType<typeof useTranslation<'pages'>>[
   if (['image', 'video', 'audio', 'file'].includes(type)) return t('versions.mediaBlock')
   if (
     [
+      'databaseFilter',
       'databaseView',
       'whiteboard',
       'childPages',

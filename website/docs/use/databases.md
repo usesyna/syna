@@ -334,6 +334,21 @@ A filter can follow the page the view is in. In a condition on a relation, choos
 
 With a row template that holds such a view, every new row shows what is related to it.
 
+### Build a dashboard
+
+A dashboard is an ordinary page that puts numbers, charts and views of several databases side by side. Type `/dashboard` to start one: a filter, three places above and two below. Click a place, pick a database, then one of its views or a **New number**, **New chart** or **New view** that belongs to this page. You can move, add and remove the places like any other block in columns, and write text around them.
+
+The filter holds dates and a person, and applies to every database view in the page. You can also add it alone to an existing page, with **Filter for the databases here** in the `/` menu. In each database it looks at:
+
+- the date the chart, calendar or timeline is drawn on, else the first date property, else the creation time if the database shows it as a property,
+- the first person property, else **Created by**.
+
+A line above each view says which properties it follows, or that the filter does not apply because the database has nothing that fits. The filter adds to the filter of the view and never changes it. What you choose is only for you, until someone who can edit the page chooses **Save for everyone**. When a page has more than one filter, the first counts.
+
+Numbers and charts count only the rows each reader can open, so two people can see different totals on the same dashboard. A [public link](pages.md) does not show the filter and does not apply it.
+
+An agent can write the same page: `:::database-filter dates=this_month person=me` followed by columns that hold the views it made for the page.
+
 ## For integrations
 
 All routes are under `/api/v1`. See [API](../develop/api.md).
