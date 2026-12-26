@@ -63,6 +63,7 @@ from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
 from syna.pages.references import resolve_mentions
 from syna.pages.service import AgentRevision
 from syna.permissions import Principal, Role
+from syna.retention import copies
 from syna.workspaces import hold
 from syna.workspaces.models import Project, WorkspaceMember
 
@@ -1134,6 +1135,12 @@ async def withdraw(session: AsyncSession, comment_id: uuid.UUID) -> None:
     thread = await session.get_one(CommentThread, comment.thread_id)
     kind = targets.get_type(thread.target_type)
     target = await kind.current(session, thread.target_id) if kind is not None else None
+    await copies.keep(
+        session,
+        thread.workspace_id,
+        (Comment, Comment.id == comment.id),
+        (CommentThread, CommentThread.id == thread.id),
+    )
     await _remove(session, comment, thread, target, own=False)
 
 

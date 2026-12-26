@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
-from syna.pages import document
+from syna.pages import dependencies, document
 from syna.pages import service as pages
 from syna.pages.markdown import markdown_to_page_content
 from syna.pages.models import ContentDependency
@@ -30,7 +30,7 @@ from syna.workspaces import trash
 from syna.workspaces.models import Project, Workspace
 
 from .conftest import Api, World
-from .database_support import create_database
+from .database_support import add_property, create_database, create_row, get_row
 from .messaging import create_channel, post
 from .search_support import note
 from .test_comments import open_thread
@@ -266,6 +266,54 @@ async def test_what_a_source_takes_with_it_is_hidden_and_kept_until_the_hold_end
     await hold(world, False)
     await retention.nightly.func()
     assert await db.scalar(select(func.count()).select_from(HeldCopy)) == 0
+
+
+async def test_values_titles_and_comments_a_source_takes_with_it_are_kept_too(
+    world: World, db: AsyncSession
+) -> None:
+    owner = world.owner
+    source = await create_page(owner, world.general, "Source")
+    tasks = await create_database(owner, world.general, "Tasks")
+    notes = await add_property(owner, tasks, "Notes", "text")
+    row = await create_row(owner, tasks, "Derived title", values={notes["id"]: "Derived value"})
+    page = await create_page(owner, world.general, "Page")
+    thread = (await open_thread(owner, page["id"], [{"type": "text", "text": "Derived comment"}]))[
+        "thread"
+    ]
+    comment_id, row_id = uuid.UUID(thread["comments"][0]["id"]), uuid.UUID(row["id"])
+    for kind, target, marks in (
+        (
+            dependencies.VALUES,
+            row_id,
+            [
+                dependencies.value_mark(dependencies.TITLE, "Derived title"),
+                dependencies.value_mark(notes["id"], "Derived value"),
+            ],
+        ),
+        (dependencies.COMMENT, comment_id, None),
+    ):
+        db.add(
+            ContentDependency(
+                workspace_id=uuid.UUID(world.acme),
+                target_kind=kind,
+                target_id=target,
+                source_ids=[uuid.UUID(source["id"])],
+                element_ids=marks,
+            )
+        )
+    await db.commit()
+    await hold(world, True)
+    assert (await owner.client.delete(f"/pages/{source['id']}")).is_success
+    left = await get_row(owner, row)
+    assert (left["title"], left["values"].get(notes["id"])) == ("", None)
+    texts = {
+        (copy.table_name, copy.row_id): json.dumps(copy.content)
+        for copy in await db.scalars(select(HeldCopy))
+    }
+    assert "Derived title" in texts["pages", row_id]
+    assert "Derived value" in texts["database_rows", row_id]
+    assert "Derived comment" in texts["comments", comment_id]
+    assert ("comment_threads", uuid.UUID(thread["id"])) in texts
 
 
 async def test_the_copies_stay_when_a_hold_comes_back_while_they_are_deleted(

@@ -450,6 +450,16 @@ async def _withdraw_values(session: AsyncSession, dep: ContentDependency) -> Non
         for key, value in values.items()
         if dependencies.value_mark(key, value) not in marks
     }
+    title = dependencies.value_mark(dependencies.TITLE, page.title) in marks
+    # A title is in the history too, also once the page has another.
+    if kept != values or any(mark.startswith(f"{dependencies.TITLE}:") for mark in marks):
+        await copies.keep(
+            session,
+            dep.workspace_id,
+            (Page, Page.id == page.id),
+            (PageRevision, PageRevision.page_id == page.id),
+            (DatabaseRow, DatabaseRow.id == page.id),
+        )
     # The title goes back to the last one it had from someone.
     earlier = ""
     for revision in await session.scalars(
@@ -462,7 +472,6 @@ async def _withdraw_values(session: AsyncSession, dep: ContentDependency) -> Non
             revision.title = ""
         elif revision.title and revision.level_rank <= page.level_rank:
             earlier = revision.title
-    title = dependencies.value_mark(dependencies.TITLE, page.title) in marks
     if kept == values and not title:
         return
     if title:
