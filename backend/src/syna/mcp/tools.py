@@ -3432,6 +3432,10 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         else []
     )
 
+    # Read now: a write tried again by its room is recorded when this call has ended.
+    within = (
+        [found.page.parent_id] if found.page.kind is PageKind.ROW and found.page.parent_id else []
+    )
     made: list[str] = []
     kept_from = await dependencies.block_ids(call.session, page_id)
 
@@ -3536,9 +3540,7 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
                         else [],
                     ),
                 ],
-                "derived_within": [found.page.parent_id]
-                if found.page.kind is PageKind.ROW and found.page.parent_id
-                else [],
+                "derived_within": within,
             },
             agent_revision=agent_revision(
                 call,
