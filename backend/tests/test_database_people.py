@@ -252,6 +252,30 @@ async def test_a_file_sent_without_its_page_follows_the_row_it_is_added_to(
         assert (await rival.client.get(f"/attachments/{file_id}")).status_code == 404
 
 
+async def test_a_text_property_becomes_a_select_while_it_is_kept(world: World) -> None:
+    deals = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    stage = await add_property(world.owner, deals, "Stage", "text")
+    who = await add_property(world.owner, deals, "Who", "person")
+    for name in ("Won", "Lost"):
+        await create_row(world.owner, deals, name, values={stage["id"]: name})
+    await keep(world.owner, deals, [world.editor])
+    url = f"/databases/{deals['id']}/properties/{stage['id']}/convert"
+    converted = await world.owner.client.post(url, json={"type": "select", "dry_run": False})
+    assert converted.is_success, converted.text
+    options = converted.json()["property"]["config"]["options"]
+    assert {option["name"] for option in options} == {"Won", "Lost"}
+    # What a row says that fewer people read is still not made an option for all of them.
+    note = await add_property(world.owner, deals, "Note", "text")
+    limited = await world.owner.client.patch(
+        f"/databases/{deals['id']}", json={"restricted_by": [who["id"]]}
+    )
+    assert limited.is_success, limited.text
+    await create_row(world.owner, deals, "Third", values={note["id"]: "Quiet"})
+    url = f"/databases/{deals['id']}/properties/{note['id']}/convert"
+    refused = await world.owner.client.post(url, json={"type": "select", "dry_run": False})
+    assert refused.status_code == 409, refused.text
+
+
 async def test_who_joins_leaves_or_becomes_an_admin(world: World, rival: Actor) -> None:
     deals = await create_database(world.owner, world.general, "Deals", level_rank=0)
     await create_row(world.owner, deals, "One")

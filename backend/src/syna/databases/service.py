@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 
-from sqlalchemy import ColumnElement, Select, or_, select, text, update
+from sqlalchemy import ColumnElement, Select, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import change_history, events, permissions
@@ -1243,16 +1243,19 @@ async def convert_property(
     if carried is not None and "options" not in config:
         config["options"] = carried
 
-    # Everyone who opens the database: option names are shown to all of them.
+    # Everyone who opens the database, kept for some people or not: option names are shown
+    # to all of them.
     audience = Reader(project_id=found.page.project_id, level_rank=found.page.level_rank)
     rows = (
         await session.execute(
             select(
                 DatabaseRow.id,
                 DatabaseRow.values,
-                audience.can_read(Page.project_id, Page.level_rank, Page.audience_id).label(
-                    "shared"
-                ),
+                audience.can_read(
+                    Page.project_id,
+                    Page.level_rank,
+                    func.nullif(Page.audience_id, found.page.audience_id),
+                ).label("shared"),
             )
             .join(Page, Page.id == DatabaseRow.id)
             .where(DatabaseRow.id.in_(_row_ids(found.id)), DatabaseRow.values.has_key(old.id))
