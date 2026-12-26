@@ -43,6 +43,7 @@ from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, 
 from dataclasses import replace
 from datetime import UTC, datetime
 from math import inf, isfinite, nextafter
+from types import MappingProxyType
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -152,11 +153,20 @@ async def check_references(
     cleaned: Mapping[str, Any],
     *,
     project_id: uuid.UUID,
+    held: Mapping[str, Any] | None = None,
 ) -> None:
     """People must be members of the workspace; files and related rows readable by the caller,
-    and pages standalone pages of the project of the database (``project_id``) it can read."""
+    and pages standalone pages of the project of the database (``project_id``) it can read.
+    A person the same property has in ``held``, the values this write starts from, stays also
+    once they left the workspace."""
     await check_all_references(
-        session, principal, workspace_id, schema, [cleaned], project_id=project_id
+        session,
+        principal,
+        workspace_id,
+        schema,
+        [cleaned],
+        project_id=project_id,
+        held=held or {},
     )
 
 
@@ -168,6 +178,7 @@ async def check_all_references(
     cleaned_rows: Sequence[Mapping[str, Any]],
     *,
     project_id: uuid.UUID,
+    held: Mapping[str, Any] = MappingProxyType({}),
 ) -> None:
     """:func:`check_references` for the values of many rows, in one query per property."""
     reader = Reader(principal)
@@ -180,10 +191,13 @@ async def check_all_references(
             if prop is None or not value or prop.type not in (T.PERSON, *REFERENCE_TYPES):
                 continue
             if prop.type is T.MENTION:
-                people.update(mentioned_users(value))
+                people.update({*mentioned_users(value)} - {*mentioned_users(held.get(prop.id))})
                 named.update(_uuids(value))
                 continue
-            wanted.setdefault(property_id, set()).update(uuid.UUID(item) for item in value)
+            kept = _ids(held.get(prop.id)) if prop.type is T.PERSON else []
+            wanted.setdefault(property_id, set()).update(
+                uuid.UUID(item) for item in value if item not in kept
+            )
     await _check_mentions(session, reader, workspace_id, people, named)
     for property_id, ids in wanted.items():
         prop = schema.require(property_id)
@@ -1152,7 +1166,14 @@ async def create_row(
     schema = Schema(database.properties)
     raw, _ = await new_values(schema)
     await check_references(
-        session, principal, found.page.workspace_id, schema, raw, project_id=found.page.project_id
+        session,
+        principal,
+        found.page.workspace_id,
+        schema,
+        raw,
+        project_id=found.page.project_id,
+        # What a template or the row copied already names.
+        held=(values or {}) if copied else template.values if template is not None else None,
     )
     if apply_status_defaults:
         _status_defaults(schema, raw)
@@ -1354,6 +1375,7 @@ async def update_row(
         schema,
         cleaned,
         project_id=found.page.project_id,
+        held=row.values,
     )
     readable = await readable_references(
         session, Reader(principal), schema, [row.values], project_id=found.page.project_id
@@ -2276,6 +2298,7 @@ async def _template_values(
     database: DatabaseAccess,
     schema: Schema,
     values: Mapping[str, Any],
+    held: Mapping[str, Any],
 ) -> dict[str, Any]:
     cleaned, _ = clean_input(schema, values)
     await check_references(
@@ -2285,6 +2308,7 @@ async def _template_values(
         schema,
         cleaned,
         project_id=database.page.project_id,
+        held=held,
     )
     return {key: value for key, value in cleaned.items() if not is_empty(value)}
 
@@ -2324,9 +2348,11 @@ async def save_template(
     if changes.get("body") is not None:
         template.body = changes["body"]
     if changes.get("values") is not None:
-        values = await _template_values(session, principal, database, schema, changes["values"])
-        # The editor replaces what they see: links they cannot read stay as they were.
         stored = template.values or {}
+        values = await _template_values(
+            session, principal, database, schema, changes["values"], stored
+        )
+        # The editor replaces what they see: links they cannot read stay as they were.
         shown = await visible_values(
             session, Reader(principal), schema, stored, project_id=database.page.project_id
         )

@@ -314,3 +314,37 @@ async def test_an_answer_depends_on_what_its_mentions_name(world: World, db: Asy
         )
     await db.rollback()
     assert not await computer.pages_unchanged()
+
+
+async def test_a_person_who_left_stays_where_they_are_named(world: World) -> None:
+    at, owner = await scene(world), world.owner
+    who = await add_property(owner, at.database, "Who", "person")
+    left, named = str(world.editor.id), at.person
+    values = {at.key: [named], who["id"]: [left]}
+    await update_row(owner, at.row, values)
+    templates = f"/databases/{at.database['id']}/templates"
+    template = await owner.client.post(templates, json={"name": "Usual", "values": values})
+    assert template.status_code == 201, template.text
+    gone = await owner.client.delete(f"/workspaces/{world.acme}/members/{left}")
+    assert gone.status_code in (200, 204), gone.text
+
+    # The same cell, with something else added to it.
+    changed = {at.key: [named, DAY], who["id"]: [left, str(world.owner.id)]}
+    saved = await update_row(owner, at.row, changed)
+    assert [item["id"] for item in saved["values"][at.key]] == [named, DAY]
+    copied = await owner.client.post(f"/database-rows/{at.row['id']}/duplicate")
+    assert copied.status_code == 201, copied.text
+    made = await create_row(owner, at.database, "New", template_id=template.json()["id"])
+    assert [item["id"] for item in made["values"][at.key]] == [named]
+    edited = await owner.client.patch(
+        f"/database-templates/{template.json()['id']}", json={"values": {at.key: [named, DAY]}}
+    )
+    assert edited.status_code == 200, edited.text
+
+    # Named anew, they are a stranger.
+    for key, value in ((at.key, [named]), (who["id"], [left])):
+        other = await create_row(owner, at.database, "Other", level_rank=0)
+        refused = await owner.client.patch(
+            f"/database-rows/{other['id']}", json={"values": {key: value}}
+        )
+        assert refused.status_code == 422, refused.text
