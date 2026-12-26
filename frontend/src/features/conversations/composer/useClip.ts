@@ -112,7 +112,8 @@ export function useClip(maxBytes: number) {
         // Without one of its pieces a file may not play, or ends early without a word.
         let lost = false
         next.ondataavailable = ({ data }) => {
-          if (!data.size) return
+          // The last piece of a clip put away must not stop the one after it.
+          if (!data.size || mine !== attempt.current) return
           if (lost || bytes + data.size > maxBytes) {
             lost = true
             return finish()
@@ -143,7 +144,9 @@ export function useClip(maxBytes: number) {
           setState('done')
         }
         // "Stop sharing" in the browser ends the clip.
-        opened.getVideoTracks()[0]?.addEventListener('ended', finish)
+        opened.getVideoTracks()[0]?.addEventListener('ended', () => {
+          if (mine === attempt.current) finish()
+        })
         next.start(1000)
         recorder.current = next
         setSilent(found.silent)

@@ -132,3 +132,13 @@ it('gives no clip whose last piece, told while stopping, does not fit', async ()
   act(() => recorder.ondataavailable({ data: new Blob(['a'.repeat(960)]) }))
   expect([result.current.state, result.current.failed]).toEqual(['idle', 'size'])
 })
+
+it('is not stopped by the last piece of a clip put away', async () => {
+  const { recorders } = stub()
+  const { result } = renderHook(() => useClip(1000))
+  await act(() => result.current.start('camera'))
+  act(() => result.current.reset())
+  await act(() => result.current.start('camera'))
+  act(() => recorders[0]!.ondataavailable({ data: new Blob(['a'.repeat(2000)]) }))
+  expect(result.current.state).toBe('recording')
+})
