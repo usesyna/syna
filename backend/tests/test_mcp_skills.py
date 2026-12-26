@@ -69,9 +69,8 @@ async def test_the_extension_and_the_prompts_are_declared(
 ) -> None:
     async with connect(await token(api, world.viewer), mode=mode) as client:
         capabilities = client.server_capabilities
-        # Extensions are declared from the 2026 protocol on; an older client can still ask.
-        declared = {"io.modelcontextprotocol/skills": {}} if mode == "auto" else None
-        assert capabilities.extensions == declared
+        # Declared to the clients of an older protocol too.
+        assert capabilities.extensions == {"io.modelcontextprotocol/skills": {}}
         assert capabilities.prompts is not None
         assert capabilities.resources is not None
         listing = await request(client, "skills/list")

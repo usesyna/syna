@@ -5,7 +5,7 @@ description = "Interface, helpers and test tools to build Syna connectors"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "httpx>=0.27",
+    "httpx>=0.29.0",
     "pydantic>=2.7",
 ]
 

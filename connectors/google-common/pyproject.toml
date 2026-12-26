@@ -5,7 +5,7 @@ description = "Google sign-in and API helpers shared by the Syna Google connecto
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "cryptography>=43",
+    "cryptography>=51.0.1",
     "syna-connector-sdk>=0.1,<0.2",
 ]
 

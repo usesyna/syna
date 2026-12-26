@@ -14505,6 +14505,7 @@ export interface components {
     Body_add_custom_emoji: {
       /**
        * Image
+       * Format: binary
        * @description PNG, GIF or WebP, small and square.
        */
       image: string
@@ -14516,7 +14517,10 @@ export interface components {
     }
     /** Body_create_import */
     Body_create_import: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       file: string
       /** @description Recognized from the archive when left out. */
       format?: components['schemas']['ImportFormat'] | null
@@ -14535,6 +14539,7 @@ export interface components {
     Body_import_skill: {
       /**
        * File
+       * Format: binary
        * @description A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 4 MB.
        */
       file: string
@@ -14548,6 +14553,7 @@ export interface components {
       expected_revision?: number | null
       /**
        * File
+       * Format: binary
        * @description A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 4 MB.
        */
       file: string
@@ -14561,13 +14567,17 @@ export interface components {
     Body_set_my_avatar: {
       /**
        * Image
+       * Format: binary
        * @description A PNG, JPEG or WebP image.
        */
       image: string
     }
     /** Body_upload_attachment */
     Body_upload_attachment: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       file: string
       /**
        * Level Rank
@@ -14594,17 +14604,26 @@ export interface components {
     }
     /** Body_upload_message_attachment */
     Body_upload_message_attachment: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       file: string
     }
     /** Body_upload_page_cover */
     Body_upload_page_cover: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       file: string
     }
     /** Body_upload_whiteboard_image */
     Body_upload_whiteboard_image: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       file: string
     }
     /** Bookmarklet */

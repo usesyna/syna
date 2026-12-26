@@ -11,7 +11,7 @@ dependencies = [
     "fastapi",
     "httpx",
     "markdown-it-py",
-    "mcp>=2.3",
+    "mcp>=2.4.0",
     "openai",
     "pillow>=13.0.0",
     # Its schema is applied by an Alembic revision: a new minor needs a new revision.
