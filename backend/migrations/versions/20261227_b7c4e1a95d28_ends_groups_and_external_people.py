@@ -28,8 +28,16 @@ def upgrade() -> None:
         pass
     op.execute("SET LOCAL lock_timeout = '2s'")
     op.add_column("groups", sa.Column("title", sa.String(length=60), nullable=True))
-    for table in WITH_END:
-        op.add_column(table, sa.Column("told_end", sa.DateTime(timezone=True), nullable=True))
+    op.add_column(
+        "invites",
+        sa.Column(
+            "group_ids",
+            postgresql.JSONB(astext_type=sa.Text()),
+            server_default=sa.text("'[]'::jsonb"),
+            nullable=False,
+        ),
+    )
+    _add_external("invites")
     op.add_column("project_members", sa.Column("added_by_id", sa.Uuid(), nullable=True))
     op.create_foreign_key(
         op.f("fk_project_members_added_by_id_users"),
@@ -39,22 +47,19 @@ def upgrade() -> None:
         ["id"],
         ondelete="SET NULL",
     )
-    for table in ("workspace_members", "invites"):
-        op.add_column(
-            table,
-            sa.Column("is_external", sa.Boolean(), server_default=sa.text("false"), nullable=False),
-        )
-        op.create_check_constraint(
-            op.f(f"ck_{table}_external_is_limited"), table, "NOT (is_external AND all_projects)"
-        )
+    # The members of the workspace last: every request reads them.
+    for table in reversed(WITH_END):
+        op.add_column(table, sa.Column("told_end", sa.DateTime(timezone=True), nullable=True))
+    _add_external("workspace_members")
+
+
+def _add_external(table: str) -> None:
     op.add_column(
-        "invites",
-        sa.Column(
-            "group_ids",
-            postgresql.JSONB(astext_type=sa.Text()),
-            server_default=sa.text("'[]'::jsonb"),
-            nullable=False,
-        ),
+        table,
+        sa.Column("is_external", sa.Boolean(), server_default=sa.text("false"), nullable=False),
+    )
+    op.create_check_constraint(
+        op.f(f"ck_{table}_external_is_limited"), table, "NOT (is_external AND all_projects)"
     )
 
 

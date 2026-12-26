@@ -27,18 +27,19 @@ def upgrade() -> None:
         pass
     op.execute("SET LOCAL lock_timeout = '2s'")
     op.add_column(
+        "groups",
+        sa.Column(
+            "people_duty_adds", sa.Boolean(), server_default=sa.text("false"), nullable=False
+        ),
+    )
+    # Last: every request reads them.
+    op.add_column(
         "workspace_members",
         sa.Column(
             "duties",
             postgresql.ARRAY(sa.String(length=16)),
             server_default=sa.text("'{}'"),
             nullable=False,
-        ),
-    )
-    op.add_column(
-        "groups",
-        sa.Column(
-            "people_duty_adds", sa.Boolean(), server_default=sa.text("false"), nullable=False
         ),
     )
 
