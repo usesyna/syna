@@ -16,6 +16,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.agents.models import AgentRun
 from syna.contradictions.models import FactContradiction, Relation
 from syna.contradictions.service import text_revision
 from syna.memory.content import Author, SourceItem
@@ -26,6 +27,7 @@ from . import test_claude_code as claude_code
 from . import test_exports as exports
 from . import test_skills as skills
 from . import test_synced_blocks as synced_blocks
+from .agents_support import create_agent
 from .bot_support import add_bot, bot_token, install_bot
 from .conftest import Actor, Api, World
 from .documents import make_zip
@@ -695,6 +697,40 @@ async def build_tools(world: LeakWorld, db: AsyncSession) -> None:
         f"/pages/{at['private']}/living-blocks",
         {"instruction": hidden.word("privliving", own), "trigger": {"type": "manual"}},
     )
+
+    # An agent, and a run of it that read a page of a level.
+    agent = await create_agent(
+        owner,
+        world.base,
+        on=False,
+        instructions=hidden.word("agentinstructions", MANAGERS),
+        max_level_rank=20,
+    )
+    at["agent"] = agent["id"]
+    run = AgentRun(
+        workspace_id=uuid.UUID(acme),
+        agent_id=uuid.UUID(agent["id"]),
+        status="succeeded",
+        trigger="manual",
+        project_ids=[uuid.UUID(general)],
+        provenance=[
+            {
+                "kind": "page",
+                "id": at["level_page"],
+                "workspace_id": acme,
+                "project_id": general,
+                "level_rank": 20,
+                "audience_id": None,
+                "project_private": False,
+            }
+        ],
+        answer=hidden.word("levelagentrun", {"owner", "admin", "author"}),
+        started_at=datetime.now(UTC),
+        finished_at=datetime.now(UTC),
+    )
+    db.add(run)
+    await db.commit()
+    at["agent_run"] = str(run.id)
 
     # Conversations: what each person keeps, plans and answers.
     channel, closed = {"id": at["channel"]}, {"id": at["closed_channel"]}

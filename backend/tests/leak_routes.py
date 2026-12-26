@@ -73,6 +73,8 @@ IDS = {
     "whiteboard_id": "board new_board",
     "attachment_id": "row_file deal_file given_file channel_file closed_file",
     "bot_id": "bot",
+    "agent_id": "agent",
+    "run_id": "agent_run",
     "item_id": "private_mirror row_mirror deal_mirror hub_mirror private_fact row_fact deal_fact "
     "fact note meeting imported_item secret_item event secret_file open_file",
     "export_id": "export_owner export_admin",
@@ -341,6 +343,9 @@ TOOLS: dict[str, list[dict]] = {
     "ask": [{"question": "dossier", "workspace_id": "@acme"}],
     "list_page_templates": [{"workspace_id": "@acme"}],
     "list_automations": [{}, {"database_id": "@cases deals"}],
+    "list_agents": [{"workspace_id": "@acme"}],
+    "list_agent_runs": [{"agent_id": "@agent"}],
+    "get_agent_run": [{"id": "@agent_run"}],
     "get_agent_guide": [{"project_id": "@general"}],
     "list_members": [{}, {"project_id": "@general"}],
     "list_project_templates": [{"workspace_id": "@acme"}],
@@ -464,6 +469,9 @@ COUNTED = (
 
 # The POST routes that write: they answer with what the caller made or changed.
 WRITES = """
+/agent-runs/{run_id}/changes/{index}/undo
+/agent-runs/{run_id}/stop
+/agents/{agent_id}/runs
 /ask/conversations/{conversation_id}/proposals/{proposal_id}/apply
 /ask/conversations/{conversation_id}/proposals/{proposal_id}/discard
 /ask/conversations/{conversation_id}/proposals/{proposal_id}/undo
@@ -708,6 +716,7 @@ WRITES = """
 /whiteboards/{whiteboard_id}/purge
 /whiteboards/{whiteboard_id}/restore
 /workspaces
+/workspaces/{workspace_id}/agents
 /workspaces/{workspace_id}/automation-rules
 /workspaces/{workspace_id}/automation-webhooks
 /workspaces/{workspace_id}/bots
