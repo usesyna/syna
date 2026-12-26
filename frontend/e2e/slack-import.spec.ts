@@ -28,12 +28,16 @@ const archive = {
     'users.json': JSON.stringify([
       { id: 'U1', name: 'ada', profile: { real_name: 'Ada L', email: ada.email } },
       { id: 'U2', name: 'charles', profile: { real_name: 'Charles B', email: 'c@example.org' } },
+      { id: 'U3', name: 'mary', profile: { real_name: 'Mary S', email: 'm@example.org' } },
     ]),
     'channels.json': JSON.stringify([
       { id: 'C1', name: 'engines', members: ['U1', 'U2'] },
       { id: 'C2', name: 'lunch', members: ['U2'] },
     ]),
-    'dms.json': JSON.stringify([{ id: 'D1', members: ['U1', 'U2'] }]),
+    'dms.json': JSON.stringify([
+      { id: 'D1', members: ['U1', 'U2'] },
+      { id: 'D2', members: ['U2', 'U3'] },
+    ]),
     'engines/2023-11-14.json': JSON.stringify([
       said('U2', 10, 'The *mill* is ready <@U1>', {
         reactions: [{ name: 'tada', users: ['U1', 'U2'], count: 2 }],
@@ -42,6 +46,7 @@ const archive = {
     ]),
     'lunch/2023-11-14.json': JSON.stringify([said('U2', 30, 'Pasta at one')]),
     'D1/2023-11-14.json': JSON.stringify([said('U2', 40, 'A word in private')]),
+    'D2/2023-11-14.json': JSON.stringify([said('U3', 50, 'A word about Ada')]),
   }),
 }
 
@@ -76,6 +81,13 @@ test('an admin chooses what comes in from an archive of Slack', async () => {
   await expect(page.getByRole('checkbox', { name: /Ada L, Charles B/ })).not.toBeChecked()
   await expect(page.getByLabel('Who Ada L is here')).toHaveValue(/.+/)
   await expect(page.getByLabel('Who Charles B is here')).toHaveValue('')
+  await expect(page.getByText('Gets in: Ada L', { exact: true })).toBeVisible()
+  await expect(page.getByText('Stays out: Charles B', { exact: true })).toBeVisible()
+  // Matching by hand opens nothing: the conversation of two others stays out.
+  await page.getByLabel('Who Mary S is here').selectOption({ label: ada.name })
+  await expect(page.getByLabel('Who Mary S is here')).toHaveValue(/.+/)
+  await expect(page.getByText(/^1 private conversation nobody can enter/)).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /Direct conversation/ })).toHaveCount(0)
 
   await page.getByRole('checkbox', { name: /lunch/ }).click()
   await page.getByRole('checkbox', { name: /Ada L, Charles B/ }).click()

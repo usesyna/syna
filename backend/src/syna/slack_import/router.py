@@ -41,22 +41,28 @@ class SlackPersonOut(BaseModel):
 class SlackChannelOut(BaseModel):
     id: str = Field(description="The id of the channel in Slack.")
     kind: Literal["public", "private", "group", "direct"]
-    name: str
+    name: str | None = Field(
+        description="Null for a private conversation the caller was not in, as its dates are."
+    )
     archived: bool
     messages: int
     replies: int
     files: int
     first_at: datetime | None
     last_at: datetime | None
-    matched_members: int = Field(description="How many of the people in it are matched.")
+    enters: list[str] = Field(
+        description="Of a private one, who was in it and will read it, by their id in Slack: "
+        "members whose account has the address Slack has for them, whoever they are matched to."
+    )
+    stays_out: list[str] = Field(description="Who was in it and will not read it.")
     place: SlackPlace | None = Field(description="Where it goes. Null: it is not imported.")
-    readers: int | None = Field(description="How many people will read it, once chosen.")
+    readers: int | None = Field(description="How many people will read a public one, once chosen.")
     conversation_id: uuid.UUID | None = Field(
         description="The conversation it became, once it is all there, if the caller reads it."
     )
     skipped: Literal["changed", "nobody"] | None = Field(
         description="Why a chosen channel is left out: the conversation an earlier import made "
-        "has other readers now, or nobody who was in it is matched."
+        "has other readers now, or nobody who was in it can enter."
     )
 
 
@@ -165,10 +171,11 @@ async def _out(
 ) -> SlackImportOut:
     analysis = None
     if row.analysis is not None:
-        waiting = row.state is SlackImportState.ANALYZED
-        readers = await service.readers_by_channel(session, row) if waiting else {}
-        opened = await service.opened(session, principal, row)
-        analysis = _analysis(row, readers, opened)
+        analysis = _analysis(
+            row,
+            await service.audiences(session, principal, row),
+            await service.opened(session, principal, row),
+        )
     summary = await _summary(session, principal, row)
     return SlackImportOut(
         **summary.model_dump(),
@@ -186,18 +193,23 @@ async def _out(
 
 
 def _analysis(
-    row: SlackImport, readers: dict[str, int], opened: dict[str, uuid.UUID]
+    row: SlackImport, audiences: dict[str, service.Audience], opened: dict[str, uuid.UUID]
 ) -> SlackAnalysisOut:
     people, places = row.choices["people"], row.choices["channels"]
     channels = []
     for channel in row.analysis["channels"]:
         key, target = channel["id"], row.targets.get(channel["id"], {})
+        audience = audiences[key]
+        shown = {name: value for name, value in channel.items() if name != "members"}
+        if not audience.named:
+            shown |= {"name": None, "first_at": None, "last_at": None, "archived": False}
         channels.append(
             SlackChannelOut(
-                **{name: value for name, value in channel.items() if name != "members"},
-                matched_members=len(service.matched_members(channel, people)),
+                **shown,
+                enters=audience.enters,
+                stays_out=audience.stays_out,
                 place=places.get(key),
-                readers=readers.get(key),
+                readers=audience.readers,
                 conversation_id=opened.get(key),
                 skipped=target.get("skipped"),
             )
@@ -246,7 +258,7 @@ async def list_slack_imports(
     access: AsAdmin, principal: SessionPrincipalDep, session: SessionDep
 ) -> list[SlackImportSummary]:
     """The imports of the workspace, newest first. What is in one is only for who uploaded
-    it: it may name private channels."""
+    it: it says who was in private conversations."""
     return [
         await _summary(session, principal, row)
         for row in await service.list_imports(session, access.workspace_id)

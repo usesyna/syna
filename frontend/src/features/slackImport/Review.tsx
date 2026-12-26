@@ -20,7 +20,11 @@ import type { SlackAnalysis, SlackChannel, SlackChoices, SlackImport, SlackPlace
 import { slackErrorMessage } from './words'
 
 const SHOWN = 100
-const PRIVATE = ['private', 'group', 'direct'] as const
+const NAMES = 6
+
+/** A private conversation no member can enter: it is counted among what stays out. */
+const closed = (channel: SlackChannel) =>
+  channel.kind !== 'public' && !channel.enters.length && !channel.place
 
 interface ReviewProps {
   row: SlackImport
@@ -37,7 +41,9 @@ export function Review({ row, analysis, workspace }: ReviewProps) {
   const confirm = useConfirmSlack(row.id)
   const cancel = useCancelSlack(row.id)
   const number = (value: number) => formatNumber(value, i18n.language)
-  const chosen = analysis.channels.filter((channel) => channel.place)
+  const chosen = analysis.channels.filter(
+    (channel) => channel.place && (channel.kind === 'public' || channel.enters.length),
+  )
   const messages = chosen.reduce((sum, channel) => sum + channel.messages, 0)
   const places = projects.data?.filter(
     (project) => canEditIn(project) && project.default_level_rank <= workspace.clearance_rank,
@@ -49,7 +55,10 @@ export function Review({ row, analysis, workspace }: ReviewProps) {
   const problem = confirm.error ?? choose.error ?? cancel.error
   const groups = [
     { key: 'public', channels: analysis.channels.filter((channel) => channel.kind === 'public') },
-    { key: 'private', channels: analysis.channels.filter((channel) => channel.kind !== 'public') },
+    {
+      key: 'private',
+      channels: analysis.channels.filter((item) => item.kind !== 'public' && !closed(item)),
+    },
   ] as const
 
   return (
@@ -61,6 +70,7 @@ export function Review({ row, analysis, workspace }: ReviewProps) {
             key={key}
             kind={key}
             channels={channels}
+            people={analysis.people}
             projects={places}
             levels={levels.data.filter((level) => level.rank <= workspace.clearance_rank)}
             start={place}
@@ -137,6 +147,7 @@ function Facts({ analysis }: { analysis: SlackAnalysis }) {
 function Channels({
   kind,
   channels,
+  people,
   projects,
   levels,
   start,
@@ -144,6 +155,7 @@ function Channels({
 }: {
   kind: 'public' | 'private'
   channels: SlackChannel[]
+  people: SlackAnalysis['people']
   projects: Project[]
   levels: Level[]
   /** Where a channel goes when it is ticked. */
@@ -153,6 +165,7 @@ function Channels({
   const { t } = useTranslation('slackImport')
   const id = useId()
   const on = channels.filter((channel) => channel.place).length
+  const names = useMemo(() => new Map(people.map(({ id, name }) => [id, name])), [people])
   return (
     <section aria-labelledby={id} className="grid gap-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -180,6 +193,7 @@ function Channels({
           <ChannelRow
             key={channel.id}
             channel={channel}
+            names={names}
             projects={projects}
             levels={levels}
             onChoose={(place) => onChoose({ [channel.id]: place })}
@@ -195,21 +209,31 @@ const ICONS = { public: Hash, private: Lock, group: MessagesSquare, direct: Mess
 
 function ChannelRow({
   channel,
+  names,
   projects,
   levels,
   start,
   onChoose,
 }: {
   channel: SlackChannel
+  names: Map<string, string>
   projects: Project[]
   levels: Level[]
   start: SlackPlace
   onChoose: (place: SlackPlace | null) => void
 }) {
   const { t, i18n } = useTranslation('slackImport')
+  const id = useId()
   const Icon = ICONS[channel.kind]
   const place = channel.place
   const hidden = channel.kind !== 'public'
+  const named = (people: string[]) => people.map((person) => names.get(person) ?? person)
+  const enters = named(channel.enters)
+  const out = named(channel.stays_out)
+  // Only who was in a private conversation sees what it is called.
+  const title =
+    channel.name ?? (channel.kind === 'public' ? channel.id : t(`review.kinds.${channel.kind}`))
+  const called = channel.name ?? `${title}, ${[...enters, ...out].slice(0, NAMES).join(', ')}`
   const notes = [
     t('review.messages', {
       count: channel.messages,
@@ -219,34 +243,38 @@ function ChannelRow({
       ? t('review.until', { date: formatDate(channel.last_at, i18n.language) })
       : null,
     channel.archived ? t('review.archived') : null,
-    hidden
-      ? channel.matched_members
-        ? t('review.matched', { count: channel.matched_members })
-        : t('review.nobody')
-      : place && channel.readers !== null
-        ? t('review.readers', { count: channel.readers })
-        : null,
+    place && channel.readers !== null ? t('review.readers', { count: channel.readers }) : null,
   ].filter(Boolean)
   return (
     <li className="grid gap-2 py-2.5 sm:grid-cols-[minmax(0,1fr)_22rem] sm:items-center sm:gap-4">
-      <Checkbox
-        className="items-start"
-        checked={Boolean(place)}
-        onCheckedChange={(checked) => onChoose(checked === true ? start : null)}
-        label={
-          <span className="grid min-w-0 gap-0.5 leading-snug">
-            <span className="flex min-w-0 items-center gap-1.5 font-medium">
-              <Icon aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
-              <span className="min-w-0 wrap-anywhere">{channel.name}</span>
+      <div className="grid min-w-0 gap-0.5">
+        <Checkbox
+          className="items-start"
+          aria-describedby={hidden ? id : undefined}
+          checked={Boolean(place)}
+          onCheckedChange={(checked) => onChoose(checked === true ? start : null)}
+          label={
+            <span className="grid min-w-0 gap-0.5 leading-snug">
+              <span className="flex min-w-0 items-center gap-1.5 font-medium">
+                <Icon aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
+                <span className="min-w-0 wrap-anywhere">{title}</span>
+              </span>
+              <span className="text-sm text-fg-muted">{notes.join(' · ')}</span>
             </span>
-            <span className="text-sm text-fg-muted">{notes.join(' · ')}</span>
-          </span>
-        }
-      />
+          }
+        />
+        {hidden ? (
+          <div id={id} className="grid gap-0.5 pl-6 text-sm leading-snug text-fg-muted">
+            {enters.length ? <Names text="enters" names={enters} /> : null}
+            {out.length ? <Names text="stays" names={out} /> : null}
+            {enters.length ? null : <p className="text-warning-text">{t('review.nobody')}</p>}
+          </div>
+        ) : null}
+      </div>
       {place ? (
         <span className="grid grid-cols-2 gap-2 pl-6 sm:pl-0">
           <Select
-            aria-label={t('review.project', { name: channel.name })}
+            aria-label={t('review.project', { name: called })}
             value={place.project_id}
             onChange={(event) => {
               const next = projects.find((item) => item.id === event.target.value)!
@@ -260,7 +288,7 @@ function ChannelRow({
             ))}
           </Select>
           <LevelChoice
-            label={t('review.level', { name: channel.name })}
+            label={t('review.level', { name: called })}
             levels={levels}
             value={place.level_rank}
             onChange={(level_rank) => onChoose({ ...place, level_rank })}
@@ -268,6 +296,30 @@ function ChannelRow({
         </span>
       ) : null}
     </li>
+  )
+}
+
+/** Who gets in or stays out: the first few, and everybody when asked. */
+function Names({ text, names }: { text: 'enters' | 'stays'; names: string[] }) {
+  const { t, i18n } = useTranslation('slackImport')
+  const [all, setAll] = useState(false)
+  const cut = !all && names.length > NAMES + 2
+  const listed = cut
+    ? `${names.slice(0, NAMES).join(', ')} ${t('review.more', { count: names.length - NAMES })}`
+    : new Intl.ListFormat(i18n.language).format(names)
+  return (
+    <p className="wrap-anywhere">
+      {t(`review.${text}`, { names: listed })}{' '}
+      {cut ? (
+        <button
+          type="button"
+          onClick={() => setAll(true)}
+          className="cursor-pointer rounded-xs text-secondary-text hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+        >
+          {t('review.showAll')}
+        </button>
+      ) : null}
+    </p>
   )
 }
 
@@ -398,8 +450,9 @@ function LeftOut({ analysis }: { analysis: SlackAnalysis }) {
     (reason) => analysis.left_out[reason],
   )
   const hidden = analysis.channels.filter(
-    (item) => !item.place && PRIVATE.some((k) => k === item.kind),
+    (item) => item.kind !== 'public' && !item.place && !closed(item),
   )
+  const nobody = analysis.channels.filter(closed)
   const files = analysis.channels.reduce((sum, item) => sum + (item.place ? item.files : 0), 0)
   const lines: ReactNode[] = [
     ...reasons.map((reason) =>
@@ -409,6 +462,7 @@ function LeftOut({ analysis }: { analysis: SlackAnalysis }) {
       }),
     ),
     hidden.length ? t('review.leftOut.private', { count: hidden.length }) : null,
+    nobody.length ? t('review.leftOut.nobody', { count: nobody.length }) : null,
     files
       ? t('review.leftOut.files', { count: files, formatted: formatNumber(files, i18n.language) })
       : null,

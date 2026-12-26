@@ -54,10 +54,17 @@
     "files_other": "{{formatted}} files came with them.",
     "filesMissing_one": "Of {{formatted}} file only the name is kept, because its link no longer answers or it is too large.",
     "filesMissing_other": "Of {{formatted}} files only the name is kept, because their links no longer answer or they are too large.",
-    "private": "Only the people who were in it can open it",
     "skipped": {
       "changed": "Left out: the people of the conversation made by an earlier import have changed",
-      "nobody": "Left out: nobody who was in it is matched"
+      "nobody": "Left out: nobody who was in it can enter"
+    },
+    "others": {
+      "private_one": "{{count}} private conversation you were not in: only its people can open it",
+      "private_other": "{{count}} private conversations you were not in: only their people can open them",
+      "nobody_one": "{{count}} private conversation left out, because nobody can enter it",
+      "nobody_other": "{{count}} private conversations left out, because nobody can enter them",
+      "changed_one": "{{count}} private conversation left out, because its people have changed since an earlier import",
+      "changed_other": "{{count}} private conversations left out, because their people have changed since an earlier import"
     }
   },
   "failed": {
@@ -87,23 +94,30 @@
     },
     "private": {
       "title": "Private channels and direct messages",
-      "help": "Tell the people involved before you bring these in. Each one becomes a private channel that only the matched people who were in it can open. If you were not in it, you cannot open it either."
+      "help": "Tell the people involved before you bring these in. Each one becomes a private channel, open only to who was in it and has an account here with the same email as in Slack. If you were not in it, you cannot open it, and here you see only its people and how many messages it holds."
     },
     "messages_one": "{{formatted}} message",
     "messages_other": "{{formatted}} messages",
     "until": "last on {{date}}",
     "archived": "archived in Slack",
-    "matched_one": "{{count}} matched person",
-    "matched_other": "{{count}} matched people",
-    "nobody": "nobody in it is matched, so it would be left out",
+    "kinds": {
+      "private": "Private channel",
+      "group": "Group conversation",
+      "direct": "Direct conversation"
+    },
+    "enters": "Gets in: {{names}}",
+    "stays": "Stays out: {{names}}",
+    "more": "and {{count}} more",
+    "showAll": "Show everybody",
+    "nobody": "Nobody who was in it reads content at this level, so it would be left out",
     "readers_one": "{{count}} person will read it",
     "readers_other": "{{count}} people will read it",
     "project": "Project of {{name}}",
     "level": "Level of {{name}}",
     "people": {
       "title": "Who is who",
-      "matched": "{{count}} of {{total}} are matched by their email.",
-      "help": "Nobody is invited and no account is created. The messages of the others keep their name, marked “from Slack”.",
+      "matched": "{{count}} of {{total}} are matched. Members with the same email as in Slack are proposed.",
+      "help": "Matching someone by hand puts their name on the messages and opens no private conversation. Nobody is invited and no account is created. The messages of the others keep their name, marked “from Slack”.",
       "search": "Find a person",
       "who": "Who {{name}} is here",
       "nobody": "Keep only the name",
@@ -124,6 +138,8 @@
       "repeated_other": "{{formatted}} messages found twice",
       "private_one": "{{count}} private conversation, unless you choose it above",
       "private_other": "{{count}} private conversations, unless you choose them above",
+      "nobody_one": "{{count}} private conversation nobody can enter: no one in it has an account here with the email Slack knows",
+      "nobody_other": "{{count}} private conversations nobody can enter: no one in them has an account here with the email Slack knows",
       "files_one": "The content of {{formatted}} file, if its link no longer answers: its name is kept",
       "files_other": "The content of {{formatted}} files, for those whose links no longer answer: their names are kept",
       "unknown_one": "{{count}} file that is not a part of an export",

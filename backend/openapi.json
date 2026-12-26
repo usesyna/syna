@@ -48732,6 +48732,14 @@
             "description": "The conversation it became, once it is all there, if the caller reads it.",
             "title": "Conversation Id"
           },
+          "enters": {
+            "description": "Of a private one, who was in it and will read it, by their id in Slack: members whose account has the address Slack has for them, whoever they are matched to.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Enters",
+            "type": "array"
+          },
           "files": {
             "title": "Files",
             "type": "integer"
@@ -48775,18 +48783,21 @@
             ],
             "title": "Last At"
           },
-          "matched_members": {
-            "description": "How many of the people in it are matched.",
-            "title": "Matched Members",
-            "type": "integer"
-          },
           "messages": {
             "title": "Messages",
             "type": "integer"
           },
           "name": {
-            "title": "Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a private conversation the caller was not in, as its dates are.",
+            "title": "Name"
           },
           "place": {
             "anyOf": [
@@ -48808,7 +48819,7 @@
                 "type": "null"
               }
             ],
-            "description": "How many people will read it, once chosen.",
+            "description": "How many people will read a public one, once chosen.",
             "title": "Readers"
           },
           "replies": {
@@ -48828,8 +48839,16 @@
                 "type": "null"
               }
             ],
-            "description": "Why a chosen channel is left out: the conversation an earlier import made has other readers now, or nobody who was in it is matched.",
+            "description": "Why a chosen channel is left out: the conversation an earlier import made has other readers now, or nobody who was in it can enter.",
             "title": "Skipped"
+          },
+          "stays_out": {
+            "description": "Who was in it and will not read it.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Stays Out",
+            "type": "array"
           }
         },
         "required": [
@@ -48842,7 +48861,8 @@
           "files",
           "first_at",
           "last_at",
-          "matched_members",
+          "enters",
+          "stays_out",
           "place",
           "readers",
           "conversation_id",
@@ -125382,7 +125402,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/slack-imports": {
       "get": {
-        "description": "The imports of the workspace, newest first. What is in one is only for who uploaded\nit: it may name private channels.",
+        "description": "The imports of the workspace, newest first. What is in one is only for who uploaded\nit: it says who was in private conversations.",
         "operationId": "list_slack_imports",
         "parameters": [
           {

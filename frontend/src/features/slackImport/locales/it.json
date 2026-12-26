@@ -54,10 +54,17 @@
     "files_other": "Con loro sono arrivati {{formatted}} file.",
     "filesMissing_one": "Di {{formatted}} file resta solo il nome, perché il suo link non risponde più o è troppo grande.",
     "filesMissing_other": "Di {{formatted}} file resta solo il nome, perché i loro link non rispondono più o sono troppo grandi.",
-    "private": "Può aprirla solo chi ne faceva parte",
     "skipped": {
       "changed": "Esclusa: le persone della conversazione creata da un'importazione precedente sono cambiate",
-      "nobody": "Esclusa: nessuno di chi ne faceva parte è abbinato"
+      "nobody": "Esclusa: nessuno di chi ne faceva parte può entrare"
+    },
+    "others": {
+      "private_one": "{{count}} conversazione privata di cui non facevi parte: può aprirla solo chi c'era",
+      "private_other": "{{count}} conversazioni private di cui non facevi parte: può aprirle solo chi c'era",
+      "nobody_one": "{{count}} conversazione privata esclusa, perché nessuno può entrarci",
+      "nobody_other": "{{count}} conversazioni private escluse, perché nessuno può entrarci",
+      "changed_one": "{{count}} conversazione privata esclusa, perché le sue persone sono cambiate da un'importazione precedente",
+      "changed_other": "{{count}} conversazioni private escluse, perché le loro persone sono cambiate da un'importazione precedente"
     }
   },
   "failed": {
@@ -87,23 +94,30 @@
     },
     "private": {
       "title": "Canali privati e messaggi diretti",
-      "help": "Avvisa le persone coinvolte prima di importarli. Ognuno diventa un canale privato che possono aprire solo le persone abbinate che ne facevano parte. Se tu non c'eri, non puoi aprirlo nemmeno tu."
+      "help": "Avvisa le persone coinvolte prima di importarli. Ognuno diventa un canale privato, aperto solo a chi ne faceva parte e ha qui un account con la stessa email di Slack. Se tu non c'eri non puoi aprirlo, e qui vedi solo chi c'era e quanti messaggi contiene."
     },
     "messages_one": "{{formatted}} messaggio",
     "messages_other": "{{formatted}} messaggi",
     "until": "ultimo il {{date}}",
     "archived": "archiviato in Slack",
-    "matched_one": "{{count}} persona abbinata",
-    "matched_other": "{{count}} persone abbinate",
-    "nobody": "nessuno di chi ne fa parte è abbinato, quindi resterebbe fuori",
+    "kinds": {
+      "private": "Canale privato",
+      "group": "Conversazione di gruppo",
+      "direct": "Conversazione diretta"
+    },
+    "enters": "Entra: {{names}}",
+    "stays": "Resta fuori: {{names}}",
+    "more": "e altre {{count}} persone",
+    "showAll": "Mostra tutti",
+    "nobody": "Nessuno di chi ne faceva parte legge i contenuti a questo livello, quindi resterebbe fuori",
     "readers_one": "lo leggerà {{count}} persona",
     "readers_other": "lo leggeranno {{count}} persone",
     "project": "Progetto di {{name}}",
     "level": "Livello di {{name}}",
     "people": {
       "title": "Chi è chi",
-      "matched": "{{count}} su {{total}} sono abbinate tramite l'email.",
-      "help": "Nessuno viene invitato e non si crea nessun account. I messaggi degli altri tengono il loro nome, con la scritta “da Slack”.",
+      "matched": "{{count}} su {{total}} sono abbinate. Vengono proposti i membri con la stessa email di Slack.",
+      "help": "Abbinare qualcuno a mano mette il suo nome sui messaggi e non apre nessuna conversazione privata. Nessuno viene invitato e non si crea nessun account. I messaggi degli altri tengono il loro nome, con la scritta “da Slack”.",
       "search": "Trova una persona",
       "who": "Chi è {{name}} qui",
       "nobody": "Tieni solo il nome",
@@ -124,6 +138,8 @@
       "repeated_other": "{{formatted}} messaggi trovati due volte",
       "private_one": "{{count}} conversazione privata, a meno che tu non la scelga qui sopra",
       "private_other": "{{count}} conversazioni private, a meno che tu non le scelga qui sopra",
+      "nobody_one": "{{count}} conversazione privata in cui nessuno può entrare: nessuno di chi c'era ha qui un account con l'email che conosce Slack",
+      "nobody_other": "{{count}} conversazioni private in cui nessuno può entrare: nessuno di chi c'era ha qui un account con l'email che conosce Slack",
       "files_one": "Il contenuto di {{formatted}} file, se il suo link non risponde più: il nome resta",
       "files_other": "Il contenuto dei file i cui link non rispondono più, su {{formatted}} in tutto: i nomi restano",
       "unknown_one": "{{count}} file che non fa parte di un'esportazione",

@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 
 from syna.imports.archive import ArchiveRejected, Limits
 from syna.memory.models import MemoryItem
+from syna.messaging.access import member_ids
 from syna.messaging.models import Conversation, Message, Notification
 from syna.slack_import import export as reading
 from syna.slack_import import run, service
@@ -38,6 +39,7 @@ from .slack_support import (
     channel,
     choose,
     export,
+    person,
     read,
     said,
     ts,
@@ -71,7 +73,10 @@ async def test_the_preview_says_what_is_inside_and_writes_nothing(world, db):
     # Nothing private is chosen unless the admin does.
     assert channel(found, BOARD)["place"] is None
     assert channel(found, DM)["place"] is None
-    assert channel(found, DM)["name"] == "Bruno Blu, Carla Neri"
+    # Of a conversation the admin was not in, who was; not what it is called, nor when.
+    assert channel(found, BOARD)["name"] == "board"
+    assert channel(found, DM)["name"] is None
+    assert channel(found, DM)["enters"] == [BRUNO, CARLA]
     assert found["analysis"]["left_out"]["service"] == 1
     assert await db.scalar(select(func.count()).select_from(Conversation)) == 0
     assert await db.scalar(select(func.count()).select_from(Message)) == 0
@@ -199,6 +204,101 @@ async def test_private_conversations_are_only_for_who_was_in_them(world, db, api
             memory = await client.get("/search", params={"q": word, "workspace_id": world.acme})
             assert memory.status_code == 200, memory.text
             assert (word in memory.text) == allowed, (actor.email, word)
+
+
+async def test_matching_by_hand_gives_an_author_and_opens_nothing(world, db):
+    # Bruno made the board in this export, and nobody here has his address.
+    data = export(
+        **{
+            "users.json": [
+                person(ANNA, "Anna Rossi", "OWNER@example.com"),
+                person(BRUNO, "Bruno Blu", "bruno@elsewhere.example"),
+                person(CARLA, "Carla Neri", None),
+                person(DINO, "Dino Away", "dino@elsewhere.example"),
+            ],
+            "groups.json": [
+                {"id": BOARD, "name": "board", "creator": BRUNO, "members": [ANNA, BRUNO]}
+            ],
+            "board/2023-11-14.json": [
+                said(BRUNO, 50, "merger secretissimo", thread_ts=ts(50), reply_count=1),
+                said(ANNA, 55, "secretissimo too", thread_ts=ts(50)),
+            ],
+            "board/2023-11-15.json": "not json",
+        }
+    )
+    found = await analyzed(world.admin, world.acme, data)
+    me = str(world.admin.id)
+    found = await choose(
+        world.admin, found, people={BRUNO: me, CARLA: me}, channels=everything(world)
+    )
+    board, direct = channel(found, BOARD), channel(found, DM)
+    # Who gets in is who has the address Slack knows, whatever was matched.
+    assert (board["enters"], board["stays_out"]) == ([ANNA], [BRUNO])
+    assert (direct["enters"], direct["stays_out"]) == ([], [BRUNO, CARLA])
+    # Counts and people, never what a private conversation is called.
+    for hidden in (board, direct, channel(found, DM_AWAY)):
+        assert [hidden[key] for key in ("name", "first_at", "last_at")] == [None] * 3
+    assert board["messages"] == 2
+    assert '"board' not in json.dumps(found)
+    assert found["analysis"]["skipped"] == [
+        {"path": f"{BOARD}/2023-11-15.json", "reason": "unreadable"}
+    ]
+
+    await act(world.admin, found, "confirm")
+    await run_jobs()
+    done = await read(world.admin, found)
+    assert done["state"] == "done", done["error"]
+    assert channel(done, DM)["skipped"] == "nobody"
+    assert (channel(done, BOARD)["skipped"], channel(done, BOARD)["name"]) == (None, None)
+    board = made(world, f"{BOARD}:{world.admin.id}")
+    direct = made(world, f"{DM}:{world.admin.id}")
+    assert await db.get(Conversation, uuid.UUID(direct)) is None
+    assert await member_ids(db, uuid.UUID(board)) == {world.owner.id}
+    root = await db.scalar(select(Message).where(Message.body == "merger secretissimo"))
+    assert root.author_id == world.admin.id
+
+    # The author who was matched by hand reaches it by no way, not even when it goes on.
+    answer = f"secretissimo [[user:{me}]]"
+    await post(world.owner, {"id": board}, answer, thread_root_id=str(root.id))
+    await remember()
+    client = world.admin.client
+    for url in (
+        f"/conversations/{board}",
+        f"/conversations/{board}/messages",
+        f"/messages/{root.id}",
+        f"/messages/{root.id}/thread",
+    ):
+        assert (await client.get(url)).status_code == 404, url
+    assert (await client.post(f"/conversations/{board}/join")).status_code == 404
+    assert (await client.delete(f"/messages/{root.id}")).status_code == 404
+    assert board not in await my_conversations(world.admin, world.acme)
+    for url, params in (
+        (f"/workspaces/{world.acme}/messages/search", {"q": "secretissimo"}),
+        ("/search", {"q": "secretissimo", "workspace_id": world.acme}),
+        ("/notifications", {}),
+        (f"/slack-imports/{found['id']}", {}),
+    ):
+        answer = await client.get(url, params=params)
+        assert answer.status_code == 200, (url, answer.text)
+        assert "secretissimo" not in answer.text, url
+        assert '"board"' not in answer.text, url
+    # In a public channel too, the creator matched by hand gets no role.
+    general = channel(done, GENERAL)["conversation_id"]
+    assert await member_ids(db, uuid.UUID(general)) == {world.owner.id}
+
+
+async def test_who_could_enter_and_left_before_it_runs_leaves_it_out(world, db):
+    found = await analyzed(world.owner, world.acme, export())
+    await choose(world.owner, found, channels=everything(world))
+    await act(world.owner, found, "confirm")
+    for actor in (world.editor, world.viewer):
+        gone = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{actor.id}")
+        assert gone.status_code == 204, gone.text
+    await run_jobs()
+    done = await read(world.owner, found)
+    assert (done["state"], channel(done, DM)["skipped"]) == ("done", "nobody")
+    assert channel(done, BOARD)["conversation_id"] is not None
+    assert "psst segretissimo" not in set(await db.scalars(select(Message.body)))
 
 
 async def test_a_private_conversation_nobody_is_matched_in_is_left_out(world, db):

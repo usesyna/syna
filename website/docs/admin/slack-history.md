@@ -15,10 +15,14 @@ In Slack, open the settings of the workspace, choose **Import/Export data** and 
 Open **Settings, Chat and calls**, then **Import** beside **History of Slack**, and drop the zip. Syna reads it in the background and writes nothing yet. You then see how many channels, people and messages there are, between which dates, and what will stay out.
 
 - **Public channels** are already chosen. Each one becomes a channel of the project and the [level](projects-and-levels.md) you pick, readable by whoever opens that project at that level. Beside each channel you see how many people that is.
-- **Private channels and direct messages** are not chosen. Tell the people involved before you bring one in. It becomes a private channel, and only the matched people who were in it can open it. You cannot open it unless you were in it. One with nobody matched is left out.
-- **Who is who** proposes the members with the same email. You can correct it. Nobody is invited and no account is created: the messages of the others keep the name they had, marked **from Slack**.
+- **Private channels and direct messages** are not chosen. Tell the people involved before you bring one in. It becomes a private channel, open only to the people who were in it and whose account here has the same email as in Slack. Beside each one you see who gets in and who stays out. If you were not in it, you cannot open it, and you see only its people and the number of messages, not its name. One that nobody can enter is left out, and the preview says how many there are.
+- **Who is who** proposes the members with the same email. You can correct it. Matching someone by hand puts their name on the messages and opens no private conversation, not even to them. Nobody is invited and no account is created: the messages of the others keep the name they had, marked **from Slack**.
 
-Only the person who uploaded an archive sees what is in it. The other admins see that the import exists, and can remove it.
+Only the person who uploaded an archive sees this preview. The other admins see that the import exists, and can remove it.
+
+If someone uses another email here than in Slack, they stay out of their old private conversations. To let them in, have them join with an account of the email they use in Slack before you import. Who gets in is checked again when the messages come in. After that, a manager of the channel can add people as in any private channel.
+
+An account belongs to whoever opened the invitation sent to its email. Send invitations by email rather than passing the link around, so that each person gets their own.
 
 ## What comes in
 
@@ -38,7 +42,7 @@ A channel opens to people once all its messages are in.
 
 ## If it stops, or if you do it twice
 
-An import that is interrupted goes on by itself. If it fails, the page says why, and **Resume** goes on from there. Importing the same archive again, or a later one of the same Slack workspace, adds only what is missing. The new messages take their place by date in the same channels. A conversation whose people have changed since, or that you can no longer open, is left as it is.
+An import that is interrupted goes on by itself. If it fails, the page says why, and **Resume** goes on from there. Importing the same archive again, or a later one of the same Slack workspace, adds only what is missing. The new messages take their place by date in the same channels. A conversation that someone else has joined since, or that you can no longer open, is left as it is.
 
 The uploaded zip is deleted when the import ends, when you discard it, or after 14 days without a choice.
 

@@ -13413,7 +13413,7 @@ export interface paths {
     /**
      * List Slack Imports
      * @description The imports of the workspace, newest first. What is in one is only for who uploaded
-     *     it: it may name private channels.
+     *     it: it says who was in private conversations.
      */
     get: operations['list_slack_imports']
     put?: never
@@ -33863,6 +33863,11 @@ export interface components {
        * @description The conversation it became, once it is all there, if the caller reads it.
        */
       conversation_id: string | null
+      /**
+       * Enters
+       * @description Of a private one, who was in it and will read it, by their id in Slack: members whose account has the address Slack has for them, whoever they are matched to.
+       */
+      enters: string[]
       /** Files */
       files: number
       /** First At */
@@ -33879,29 +33884,32 @@ export interface components {
       kind: 'public' | 'private' | 'group' | 'direct'
       /** Last At */
       last_at: string | null
-      /**
-       * Matched Members
-       * @description How many of the people in it are matched.
-       */
-      matched_members: number
       /** Messages */
       messages: number
-      /** Name */
-      name: string
+      /**
+       * Name
+       * @description Null for a private conversation the caller was not in, as its dates are.
+       */
+      name: string | null
       /** @description Where it goes. Null: it is not imported. */
       place: components['schemas']['SlackPlace'] | null
       /**
        * Readers
-       * @description How many people will read it, once chosen.
+       * @description How many people will read a public one, once chosen.
        */
       readers: number | null
       /** Replies */
       replies: number
       /**
        * Skipped
-       * @description Why a chosen channel is left out: the conversation an earlier import made has other readers now, or nobody who was in it is matched.
+       * @description Why a chosen channel is left out: the conversation an earlier import made has other readers now, or nobody who was in it can enter.
        */
       skipped: ('changed' | 'nobody') | null
+      /**
+       * Stays Out
+       * @description Who was in it and will not read it.
+       */
+      stays_out: string[]
     }
     /** SlackChoices */
     SlackChoices: {

@@ -120,6 +120,8 @@ class Export:
     people: dict[str, Person]
     channels: list[Channel]
     skipped: list[Issue]
+    # The folders of what is not public carry its name: the id to show in place of each.
+    private_folders: dict[str, str] = field(default_factory=dict)
     # Files that are not the history of a listed channel.
     unknown_files: int = 0
 
@@ -254,6 +256,8 @@ def open_export(source: IO[bytes], limits: Limits) -> Export:
                 continue
             # Direct conversations are filed under their id, the others under their name.
             folder = channel.id if kind == "direct" else str(raw.get("name") or channel.id)
+            if kind != "public":
+                export.private_folders[folder] = channel.id
             if folder in folders:
                 export.skip(folder, "same_folder")
                 continue

@@ -191,10 +191,19 @@ def _survey(export: Export) -> dict[str, Any]:
         "people": people,
         "channels": channels,
         "left_out": dict(left_out),
-        "skipped": [issue.as_dict() for issue in export.skipped[:MAX_ISSUES]],
+        "skipped": [
+            issue.as_dict() | {"path": _public_path(issue.path, export)}
+            for issue in export.skipped[:MAX_ISSUES]
+        ],
         "skipped_count": len(export.skipped),
         "unknown_files": export.unknown_files,
     }
+
+
+def _public_path(path: str, export: Export) -> str:
+    """A path of the archive without the names of private channels."""
+    names = export.private_folders
+    return names.get(path) or "/".join(names.get(part, part) for part in path.split("/"))
 
 
 def _title(channel: Channel, export: Export) -> str:
@@ -345,7 +354,8 @@ class _Run:
         target = self.targets[channel.id]
         if target["created"]:
             async with self.step(channel) as session:
-                await self._create(session, channel, target)
+                if not await self._create(session, channel, target):
+                    return
         messages = self.export.messages(channel, Counter())
         while batch := await asyncio.to_thread(_batch, messages):
             await self._write(channel, batch)
@@ -354,8 +364,14 @@ class _Run:
 
     async def _create(
         self, session: AsyncSession, channel: Channel, target: dict[str, Any]
-    ) -> None:
+    ) -> bool:
+        """False when who could enter a private one is gone since the choice: it is left out."""
         public = channel.kind == "public"
+        there = await session.get(Conversation, self.conversation_id(channel)) is not None
+        if not (public or there or await self._entering(session, channel, target)):
+            row = await session.get_one(SlackImport, self.import_id, populate_existing=True)
+            row.targets = {**row.targets, channel.id: {**target, "skipped": "nobody"}}
+            return False
         times = self.indexes[channel.id].times
         await session.execute(
             upsert(Conversation)
@@ -375,6 +391,7 @@ class _Run:
             )
             .on_conflict_do_nothing()
         )
+        return True
 
     async def _write(self, channel: Channel, batch: list[SlackMessage]) -> None:
         conversation_id = self.conversation_id(channel)
@@ -577,7 +594,7 @@ class _Run:
         await self._pin(session, channel, conversation)
         await self._remember(session, conversation, mine)
         if target["created"] and not target["done"]:
-            await self._open_to_members(session, channel, conversation)
+            await self._open_to_members(session, channel, conversation, target)
         else:
             await conversations.publish_updated(session, conversation)
         row = await session.get_one(SlackImport, self.import_id, populate_existing=True)
@@ -632,22 +649,16 @@ class _Run:
         await mirror.enqueue(session, conversation.id, prompt=False)
 
     async def _open_to_members(
-        self, session: AsyncSession, channel: Channel, conversation: Conversation
+        self,
+        session: AsyncSession,
+        channel: Channel,
+        conversation: Conversation,
+        target: dict[str, Any],
     ) -> None:
-        """The conversation is whole: the matched people who were in it join it."""
-        members = {uuid.UUID(self.people[m]) for m in channel.members if m in self.people}
-        members = await permissions.members_with_access(session, self.workspace_id, members)
-        if not conversation.is_private:
-            # A private one keeps all of them: who cannot open the project may be let in later.
-            members = await permissions.readers_of(
-                session,
-                self.workspace_id,
-                conversation.project_id,
-                conversation.level_rank,
-                members,
-            )
-        creator = self.people.get(channel.creator or "")
-        manager = uuid.UUID(creator) if creator else None
+        """The conversation is whole: who was in it, by the address of their account, joins."""
+        accounts = await self._accounts(session)
+        members = await self._entering(session, channel, target)
+        manager = accounts.get(channel.creator or "")
         if channel.kind == "private" and manager not in members:
             # Nobody outside can step in: somebody of it manages it.
             manager = min(members, default=None, key=str)
@@ -659,6 +670,22 @@ class _Run:
         await session.flush()
         await session.refresh(conversation)
         await conversations.announce_created(session, conversation)
+
+    async def _accounts(self, session: AsyncSession) -> dict[str, uuid.UUID]:
+        emails = {p.id: p.email for p in self.export.people.values() if not p.is_bot}
+        return await service.accounts_of(session, self.workspace_id, emails)
+
+    async def _entering(
+        self, session: AsyncSession, channel: Channel, target: dict[str, Any]
+    ) -> set[uuid.UUID]:
+        """Who was in it, by the address of their account, and reads what is at its level."""
+        return await permissions.readers_of(
+            session,
+            self.workspace_id,
+            uuid.UUID(target["project_id"]),
+            target["level_rank"],
+            service.insiders(channel.members, await self._accounts(session)),
+        )
 
     async def everything(self) -> None:
         for channel in self.channels:

@@ -129,6 +129,13 @@ function Done({ row, workspace }: { row: SlackImport; workspace: Workspace }) {
   const { t, i18n } = useTranslation('slackImport')
   const number = (value: number) => formatNumber(value, i18n.language)
   const chosen = row.analysis?.channels.filter((channel) => channel.place) ?? []
+  // What the reader was not in has no name to list: it is counted.
+  const others = (['private', 'nobody', 'changed'] as const).flatMap((end) => {
+    const count = chosen.filter(
+      (channel) => channel.name === null && (channel.skipped ?? 'private') === end,
+    ).length
+    return count ? [t(`done.others.${end}`, { count })] : []
+  })
   return (
     <div className="grid gap-8">
       <p className="max-w-(--measure) text-md">
@@ -147,30 +154,35 @@ function Done({ row, workspace }: { row: SlackImport; workspace: Workspace }) {
           : null}
       </p>
       <ul className="divide-y divide-border border-y border-border">
-        {chosen.map((channel) => (
-          <li key={channel.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2.5">
-            <span className="min-w-0 flex-1 font-medium wrap-anywhere">
-              {channel.conversation_id ? (
-                <Link
-                  to={paths.conversation(workspace.slug, channel.conversation_id)}
-                  className="rounded-xs hover:text-secondary-text focus-visible:shadow-focus focus-visible:outline-none"
-                >
-                  {channel.name}
-                </Link>
-              ) : (
-                channel.name
-              )}
-            </span>
-            <span className="text-sm text-fg-muted">
-              {channel.skipped
-                ? t(`done.skipped.${channel.skipped}`)
-                : channel.conversation_id
-                  ? t('review.messages', {
+        {chosen
+          .filter((channel) => channel.name !== null)
+          .map((channel) => (
+            <li key={channel.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2.5">
+              <span className="min-w-0 flex-1 font-medium wrap-anywhere">
+                {channel.conversation_id ? (
+                  <Link
+                    to={paths.conversation(workspace.slug, channel.conversation_id)}
+                    className="rounded-xs hover:text-secondary-text focus-visible:shadow-focus focus-visible:outline-none"
+                  >
+                    {channel.name}
+                  </Link>
+                ) : (
+                  channel.name
+                )}
+              </span>
+              <span className="text-sm text-fg-muted">
+                {channel.skipped
+                  ? t(`done.skipped.${channel.skipped}`)
+                  : t('review.messages', {
                       count: channel.messages,
                       formatted: number(channel.messages),
-                    })
-                  : t('done.private')}
-            </span>
+                    })}
+              </span>
+            </li>
+          ))}
+        {others.map((line) => (
+          <li key={line} className="py-2.5 text-sm text-fg-muted">
+            {line}
           </li>
         ))}
       </ul>

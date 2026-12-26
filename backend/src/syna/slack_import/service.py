@@ -1,12 +1,15 @@
 """Slack imports: upload, what is in the archive, the choices of the admin, confirm, remove.
 
-Who uploaded an archive reads what is in it, names of private channels included; another
-admin of the workspace sees that the import exists and may remove it, nothing of its
-content. Functions add and flush; the caller commits.
+Who uploaded an archive reads what is in it, but of a private conversation they were not in
+only how much and who; another admin of the workspace sees that the import exists and may
+remove it, nothing of its content. Matching a person of Slack to a member gives messages an
+author. Who gets into a conversation is told by the address of their account alone.
+Functions add and flush; the caller commits.
 """
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -157,19 +160,28 @@ async def get(
 # --- Choices ----------------------------------------------------------------
 
 
+async def accounts_of(
+    session: AsyncSession, workspace_id: uuid.UUID, emails: Mapping[str, str | None]
+) -> dict[str, uuid.UUID]:
+    """The members whose own account has the address Slack knows for a person, by the id of
+    that person in Slack. Both are kept in lower case."""
+    members = permissions.workspace_members_with_access(workspace_id).with_only_columns(
+        WorkspaceMember.user_id
+    )
+    rows = await session.execute(select(User.email, User.id).where(User.id.in_(members)))
+    by_email = {row.email: row.id for row in rows}
+    return {person: by_email[email] for person, email in emails.items() if email in by_email}
+
+
+async def _accounts(session: AsyncSession, row: SlackImport) -> dict[str, uuid.UUID]:
+    people = (row.analysis or {}).get("people", ())
+    emails = {person["id"]: person["email"] for person in people}
+    return await accounts_of(session, row.workspace_id, emails)
+
+
 async def propose(session: AsyncSession, row: SlackImport) -> dict[str, Any]:
     """The choices an analyzed import starts from: people by e-mail, the public channels in
     the default project at its default level, nothing private."""
-    emails = await session.execute(
-        select(User.id, func.lower(User.email)).where(
-            User.id.in_(
-                permissions.workspace_members_with_access(row.workspace_id).with_only_columns(
-                    WorkspaceMember.user_id
-                )
-            )
-        )
-    )
-    members = {email: str(user_id) for user_id, email in emails}
     project = (
         await session.execute(
             select(Project.id, Project.default_level_rank).where(
@@ -184,9 +196,7 @@ async def propose(session: AsyncSession, row: SlackImport) -> dict[str, Any]:
     )
     return {
         "people": {
-            person["id"]: members[person["email"]]
-            for person in row.analysis["people"]
-            if person["email"] in members
+            person: str(user_id) for person, user_id in (await _accounts(session, row)).items()
         },
         "channels": {
             channel["id"]: place
@@ -243,9 +253,9 @@ async def _check_places(
         permissions.ensure_can_assign_level(access, level_rank)
 
 
-def matched_members(channel: dict[str, Any], people: dict[str, str]) -> set[uuid.UUID]:
-    """The members who were in a channel of Slack."""
-    return {uuid.UUID(people[person]) for person in channel["members"] if person in people}
+def insiders(members: Iterable[str], accounts: Mapping[str, uuid.UUID]) -> set[uuid.UUID]:
+    """The accounts of who was in a channel of Slack."""
+    return {accounts[person] for person in members if person in accounts}
 
 
 async def _target(
@@ -254,14 +264,20 @@ async def _target(
     row: SlackImport,
     channel: dict[str, Any],
     place: dict[str, Any],
+    inside: set[uuid.UUID],
 ) -> dict[str, Any]:
     """Where a channel goes: a conversation of its own, or the one an earlier import made
     for it. That one is left alone (``skipped``) when it is not what it was: a public
     channel the admin does not read any more, or a private one with somebody in it who was
-    not in the one of Slack. A private one of which nobody is matched is left out too."""
+    not in the one of Slack. A private one nobody can enter is left out too."""
     private = channel["kind"] != "public"
-    if private and not matched_members(channel, row.choices["people"]):
-        # Nobody would read it.
+    if private and not await permissions.readers_of(
+        session,
+        row.workspace_id,
+        uuid.UUID(place["project_id"]),
+        place["level_rank"],
+        inside,
+    ):
         return {**place, "conversation_id": str(uuid.uuid4()), "skipped": "nobody"}
     # Of a private one, only the imports of the same person are known: another's say nothing.
     name = f"slack:{channel['id']}" + (f":{principal.user_id}" if private else "")
@@ -277,7 +293,7 @@ async def _target(
     )
     people = await member_ids(session, existing.id)
     if usable and private:
-        usable = people <= matched_members(channel, row.choices["people"])
+        usable = people <= inside
     elif usable:
         usable = await get_access(session, principal, existing.id) is not None
     # One that an import left half way is still to be opened to its people.
@@ -298,8 +314,16 @@ async def confirm(session: AsyncSession, principal: Principal, row: SlackImport)
     await _check_places(session, principal, row, chosen)
     if not row.targets:
         channels = {channel["id"]: channel for channel in row.analysis["channels"]}
+        accounts = await _accounts(session, row)
         row.targets = {
-            key: await _target(session, principal, row, channels[key], place)
+            key: await _target(
+                session,
+                principal,
+                row,
+                channels[key],
+                place,
+                insiders(channels[key]["members"], accounts),
+            )
             for key, place in chosen.items()
         }
     row.error = None
@@ -351,29 +375,57 @@ async def remove(session: AsyncSession, row: SlackImport) -> None:
 # --- What the admin is shown ------------------------------------------------
 
 
-async def readers_by_channel(session: AsyncSession, row: SlackImport) -> dict[str, int]:
-    """How many people will read each chosen channel."""
+@dataclass(frozen=True, slots=True)
+class Audience:
+    """Who will read a channel of the archive, for the admin to choose."""
+
+    # Of a public one that is chosen: how many people.
+    readers: int | None = None
+    # Of a private one: the people of Slack who were in it, by whether they get in.
+    enters: tuple[str, ...] = ()
+    stays_out: tuple[str, ...] = ()
+    # Whether the caller was in it: only then is it called by its name.
+    named: bool = True
+
+
+async def audiences(
+    session: AsyncSession, principal: Principal, row: SlackImport
+) -> dict[str, Audience]:
+    """Of each channel. A private one that is not chosen has no level yet: who has an
+    account counts as getting in. Once confirmed, only what is called by name matters."""
     from syna.memory.access import audience_size
 
-    people, counts = row.choices["people"], {}
+    analysis, waiting = row.analysis or {}, row.state is State.ANALYZED
+    accounts = await _accounts(session, row)
+    known = {person["id"] for person in analysis.get("people", ())}
+    everyone = set(accounts.values())
+    opened_to_caller = await opened(session, principal, row)
     sizes: dict[tuple[str, int], int] = {}
-    channels = {channel["id"]: channel for channel in (row.analysis or {}).get("channels", ())}
-    everyone: Collection[uuid.UUID] = {uuid.UUID(user_id) for user_id in people.values()}
     allowed: dict[tuple[str, int], set[uuid.UUID]] = {}
-    for key, place in row.choices["channels"].items():
-        where = (place["project_id"], place["level_rank"])
-        project_id = uuid.UUID(where[0])
-        if channels[key]["kind"] == "public":
-            if where not in sizes:
-                sizes[where] = await audience_size(session, row.workspace_id, project_id, where[1])
-            counts[key] = sizes[where]
-        else:
-            if where not in allowed:
-                allowed[where] = await permissions.readers_of(
-                    session, row.workspace_id, project_id, where[1], everyone
+    found = {}
+    for channel in analysis.get("channels", ()):
+        key = channel["id"]
+        place = row.choices["channels"].get(key) if waiting else None
+        where = (place["project_id"], place["level_rank"]) if place else None
+        if channel["kind"] == "public":
+            if where is not None and where not in sizes:
+                sizes[where] = await audience_size(
+                    session, row.workspace_id, uuid.UUID(where[0]), where[1]
                 )
-            counts[key] = len(matched_members(channels[key], people) & allowed[where])
-    return counts
+            found[key] = Audience(readers=sizes[where] if where else None)
+            continue
+        if where is not None and where not in allowed:
+            allowed[where] = await permissions.readers_of(
+                session, row.workspace_id, uuid.UUID(where[0]), where[1], everyone
+            )
+        readers = allowed[where] if where else everyone
+        members = [person for person in channel["members"] if person in known]
+        found[key] = Audience(
+            enters=tuple(m for m in members if accounts.get(m) in readers),
+            stays_out=tuple(m for m in members if accounts.get(m) not in readers),
+            named=principal.user_id in insiders(members, accounts) or key in opened_to_caller,
+        )
+    return found
 
 
 # --- Housekeeping -----------------------------------------------------------
