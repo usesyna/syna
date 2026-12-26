@@ -113,11 +113,11 @@ describe('timeline', () => {
     fetch.mockResolvedValueOnce({
       data: { items: [message(4), message(5)], has_older: true, has_newer: false },
       response: new Response(),
-    })
+    } as never)
     fetch.mockResolvedValueOnce({
       data: { items: [message(2), message(3)], has_older: true, has_newer: true },
       response: new Response(),
-    })
+    } as never)
     try {
       const mount = () =>
         renderHook(() => useTimeline('c', 'c'), {
