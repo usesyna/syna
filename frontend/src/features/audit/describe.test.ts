@@ -77,7 +77,7 @@ const PLAIN: Record<string, string> = {
     'create update approve reject verify unverify raise_level lower_level change_audience trash restore purge',
   memory_file: 'retry_extraction',
   memory_report: 'create resolve',
-  fact_contradiction: 'resolve',
+  fact_contradiction: 'resolve reopen',
   ask: 'review_unanswered',
   comment: 'delete',
   favourite: 'reorder',

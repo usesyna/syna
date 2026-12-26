@@ -31,6 +31,7 @@ import {
   statement,
   useContradictionCount,
   useContradictions,
+  wording,
 } from '@/features/review/contradictions'
 import type { Contradiction } from '@/features/review/contradictions'
 import {
@@ -589,7 +590,7 @@ function PairSection({
                   })}
                 </span>
                 <span className="mt-1 block text-xs text-fg-subtle">
-                  {t(`contradictions.relation.${pair.relation}`)} ·{' '}
+                  {t(`contradictions.relation.${pair.relation}`, { context: wording(pair) })} ·{' '}
                   {formatRelative(pair.created_at, i18n.language)}
                 </span>
               </span>

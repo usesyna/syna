@@ -149,8 +149,8 @@
     "goReview": "Apri la revisione",
     "contradiction": {
       "open": {
-        "contradict_one": "Un altro fatto approvato dice una cosa diversa sullo stesso argomento.",
-        "contradict_other": "Altri {{count}} fatti approvati dicono cose diverse sullo stesso argomento.",
+        "contradict_one": "Un altro fatto o un’altra fonte dice una cosa diversa sullo stesso argomento.",
+        "contradict_other": "Altri {{count}} fatti o fonti dicono cose diverse sullo stesso argomento.",
         "update_one": "Un altro fatto approvato potrebbe esserne una versione più recente o precedente.",
         "update_other": "Altri {{count}} fatti approvati potrebbero esserne versioni più recenti o precedenti.",
         "duplicate_one": "Un altro fatto approvato dice esattamente la stessa cosa.",

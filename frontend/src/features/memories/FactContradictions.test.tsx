@@ -78,7 +78,7 @@ function show(open: unknown[], resolved: unknown[], more = false) {
 it('says that another approved fact disagrees and links to the comparison', async () => {
   await i18n.changeLanguage('en')
   show([pair], [])
-  expect(await screen.findByText(/Another approved fact says something different/)).toBeVisible()
+  expect(await screen.findByText(/Another fact or source says something different/)).toBeVisible()
   expect(screen.getByRole('link', { name: 'Compare the facts' })).toHaveAttribute(
     'href',
     '/w/acme/review/contradictions?case=pair',

@@ -149,8 +149,8 @@
     "goReview": "Open the review inbox",
     "contradiction": {
       "open": {
-        "contradict_one": "Another approved fact says something different about the same subject.",
-        "contradict_other": "{{count}} other approved facts say something different about the same subject.",
+        "contradict_one": "Another fact or source says something different about the same subject.",
+        "contradict_other": "{{count}} other facts or sources say something different about the same subject.",
         "update_one": "Another approved fact may be a newer or older version of this one.",
         "update_other": "{{count}} other approved facts may be newer or older versions of this one.",
         "duplicate_one": "Another approved fact says exactly the same thing.",

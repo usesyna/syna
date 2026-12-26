@@ -92,73 +92,92 @@
   },
   "contradictions": {
     "title": "Contrasti",
-    "lead": "Fatti approvati che dicono cose diverse sullo stesso argomento. Decidi quale usare nelle risposte, una coppia alla volta.",
-    "historyLead": "Le decisioni prese sui fatti in contrasto, dalle più recenti.",
+    "lead": "Fatti e altre fonti che dicono cose diverse sullo stesso argomento. Decidi quale usare nelle risposte, una coppia alla volta.",
+    "historyLead": "Le decisioni prese su fatti e fonti in contrasto, dalle più recenti.",
     "showDecisions": "Vedi le decisioni",
     "showOpen": "Vedi quelli aperti",
     "earlier": "Decisioni precedenti",
     "noDecisions": "Ancora nessuna decisione",
-    "emptyBody": "Quando due fatti approvati non vanno d’accordo, li trovi qui uno accanto all’altro.",
+    "emptyBody": "Quando due fatti approvati non vanno d’accordo, o una risposta trova due fonti che dicono cose diverse, li trovi qui uno accanto all’altro.",
     "relation": {
       "contradict": "Due fatti in contrasto",
+      "contradict_source": "Due fonti dicono cose diverse",
       "update": "Un fatto potrebbe aggiornare l’altro",
       "duplicate": "Lo stesso fatto due volte"
     },
     "reason": {
       "contradict": "Entrambi i fatti sono approvati e dicono cose diverse sullo stesso argomento.",
+      "contradict_source": "Una risposta le ha usate entrambe, e dicono cose diverse sullo stesso argomento.",
       "update": "Il fatto più recente potrebbe sostituire quello precedente.",
       "duplicate": "I due fatti dicono esattamente la stessa cosa."
     },
     "recorded": "Decisione registrata. Qui sotto trovi i fatti e le fonti come sono stati confrontati.",
+    "recorded_source": "Decisione registrata. Qui sotto trovi le due fonti come sono state confrontate.",
     "recordedEarlier": "Decisione presa su una formulazione precedente: un fatto è stato modificato dopo. I testi qui sotto sono quelli attuali, non quelli su cui si è deciso.",
     "editedSince": "modificato dopo",
     "decided": "Deciso",
     "fact": "Fatto {{number}}",
+    "fact_source": "Fonte {{number}}",
     "state": {
       "chosen": "Scelto",
       "set_aside": "Scartato",
       "replaced": "Sostituito"
     },
     "openFact": "Apri il fatto",
+    "openFact_source": "Apri la fonte",
     "resolveLabel": "Risolvi il contrasto",
     "choose": {
       "keep": "Mantieni un fatto",
       "supersede": "Sostituisci con data",
+      "supersede_source": "Vale una, da una data",
       "both": "Mantieni entrambi",
-      "merge": "Unisci i fatti"
+      "both_source": "Valgono entrambe, in casi diversi",
+      "merge": "Unisci i fatti",
+      "none": "Non è un conflitto"
     },
     "help": {
       "keep": "Il fatto scelto sarà quello usato nelle risposte. L’altro resterà nelle fonti e nello storico come scartato da questa revisione.",
       "supersede": "Il fatto scelto varrà dalla data indicata. L’altro rimarrà nello storico e nelle pagine che lo citano.",
+      "supersede_source": "Le risposte useranno la fonte scelta, dalla data indicata, e diranno che ha sostituito l’altra. Nessuna fonte viene modificata.",
       "both": "Indica quando vale ciascun fatto, così le risposte distinguono i due casi.",
-      "merge": "Scrivi il fatto da tenere. Conserverà le fonti di entrambi e i due testi originali resteranno nello storico."
+      "both_source": "Indica quando vale ciascuna fonte, così le risposte distinguono i due casi. Nessuna fonte viene modificata.",
+      "merge": "Scrivi il fatto da tenere. Conserverà le fonti di entrambi e i due testi originali resteranno nello storico.",
+      "none": "Parlano di cose diverse, o si completano. Le risposte non diranno più che sono in contrasto."
     },
     "form": {
       "winner": "Fatto da usare",
+      "winner_source": "Fonte da usare",
       "date": "Valido dal",
       "context": "Quando vale il fatto {{number}}",
+      "context_source": "Quando vale la fonte {{number}}",
       "merged": "Testo del nuovo fatto"
     },
-    "audience": "La decisione è visibile a chi può leggere entrambi i fatti.",
+    "audience": "La decisione è visibile a chi può leggere entrambi i testi.",
     "save": "Salva decisione",
     "saved": "Decisione salvata",
     "changed": "Uno dei fatti è cambiato da quando l’hai aperto. Rileggili prima di decidere.",
+    "changed_source": "Una delle fonti è cambiata da quando l’hai aperta. Rileggile prima di decidere.",
     "editorsDecide": "La decisione spetta a chi modifica il progetto.",
-    "detected": "Rilevato il {{date}}, dopo un’approvazione",
+    "editorsDecide_source": "La decisione spetta a chi può modificare entrambe le fonti.",
+    "detected": "Rilevato il {{date}}",
+    "detected_source": "Rilevato il {{date}}, da una risposta",
     "decidedBy": "Decisione di {{name}} il {{date}}",
     "someone": "qualcuno",
     "outcome": {
       "keep": "Le risposte usano il {{fact}}; l’altro è scartato.",
       "supersede": "Il {{fact}} vale dal {{date}}; l’altro resta nello storico.",
-      "both": "Entrambi i fatti valgono, in casi diversi.",
+      "supersede_source": "La {{fact}} vale dal {{date}}, al posto dell’altra.",
       "bothWith": "Valgono entrambi: il primo quando {{first}}, il secondo quando {{second}}.",
-      "merge": "I due fatti sono stati uniti in uno nuovo."
+      "bothWith_source": "Valgono entrambe: la prima quando {{first}}, la seconda quando {{second}}.",
+      "merge": "I due fatti sono stati uniti in uno nuovo.",
+      "none": "Non è un conflitto: le due cose possono stare insieme."
     },
     "resolution": {
       "keep": "uno mantenuto",
       "supersede": "sostituito",
       "both": "entrambi mantenuti",
-      "merge": "uniti"
+      "merge": "uniti",
+      "none": "nessun conflitto"
     },
     "unavailable": {
       "title": "Questo confronto non è disponibile",
@@ -176,6 +195,11 @@
       "row": "{{first}} / {{second}}",
       "error": "Impossibile caricare i contrasti da rivedere.",
       "countError": "Impossibile contare i contrasti da rivedere."
-    }
+    },
+    "reopened": "Era già stato deciso, poi una delle due è cambiata e la decisione non vale più. Rileggile e decidi di nuovo.",
+    "decidedBefore": "Deciso in precedenza",
+    "noDate": "data non nota",
+    "undo": "Annulla la decisione",
+    "undone": "Decisione annullata, il confronto è di nuovo aperto"
   }
 }

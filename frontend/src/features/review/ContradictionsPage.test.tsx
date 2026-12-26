@@ -29,6 +29,11 @@ function fact(id: string, body: string, revision: string) {
     },
     body,
     evidence: [],
+    dated_at: null as string | null,
+    revision,
+    passage: null as string | null,
+    page_id: null as string | null,
+    whiteboard_id: null,
   }
 }
 
@@ -54,7 +59,34 @@ const pair = {
   decided_by_id: null,
   decided_at: null,
   can_resolve: true,
+  resolutions: ['keep', 'supersede', 'both', 'merge'],
+  reopened: false,
   current: true,
+}
+
+/** A page and a document an answer found to disagree. */
+const contract = fact('contract', 'This contract lasts two years. The', 'rc')
+const mail = fact('mail', 'Hello Marco. The penalty', 'rm')
+const sources = {
+  ...pair,
+  id: 'sources',
+  reason: null,
+  resolutions: ['supersede', 'both'],
+  facts: [
+    {
+      ...contract,
+      item: { ...contract.item, kind: 'item', title: 'Mail from Alfa', review_revision: null },
+      dated_at: '2026-03-05T09:00:00Z',
+      passage: 'The penalty is 3 percent.',
+    },
+    {
+      ...mail,
+      item: { ...mail.item, kind: 'item', title: 'Contract', review_revision: null },
+      dated_at: '2026-01-10T09:00:00Z',
+      passage: 'The penalty is 5 percent.',
+      page_id: 'page',
+    },
+  ],
 }
 
 function renderPage(entry = '/') {
@@ -402,4 +434,126 @@ it('says when a decision was taken on wording edited since', async () => {
   fireEvent.click(screen.getByRole('button', { name: /kept one · edited since/ }))
   expect(await screen.findByText(/Decision taken on earlier wording/)).toBeVisible()
   expect(screen.queryByText(/as they were compared/)).not.toBeInTheDocument()
+})
+
+it('decides on two sources with their words, the latest one chosen to begin with', async () => {
+  await i18n.changeLanguage('en')
+  const decisions: unknown[] = []
+  stubApi(async (request, pathname) => {
+    if (pathname === '/api/v1/memory/contradictions') {
+      return Response.json({ items: decisions.length ? [] : [sources], next_cursor: null })
+    }
+    if (pathname === '/api/v1/memory/contradictions/sources/resolve') {
+      decisions.push(await request.json())
+      return Response.json({ ...sources, status: 'resolved', resolution: 'supersede' })
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  renderPage()
+
+  expect(
+    await screen.findByRole('heading', { name: 'Two sources say different things' }),
+  ).toBeVisible()
+  const second = screen.getByRole('region', { name: 'Source 2' })
+  expect(within(second).getByText('The penalty is 5 percent.')).toBeVisible()
+  expect(within(second).getByRole('link', { name: 'Open the source' })).toHaveAttribute(
+    'href',
+    '/pages/page',
+  )
+  // Nothing of a source can be set aside or written again.
+  expect(screen.queryByRole('button', { name: /keep|merge/i })).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'One applies from a date' }))
+  expect(screen.getByRole('radio', { name: /Source 1/ })).toBeChecked()
+  fireEvent.change(screen.getByLabelText('Applies from'), { target: { value: '2026-03-01' } })
+  fireEvent.click(screen.getByRole('button', { name: /save decision/i }))
+  expect(await screen.findByRole('heading', { name: "You're all caught up" })).toBeVisible()
+  expect(decisions).toEqual([
+    {
+      resolution: 'supersede',
+      revisions: ['rc', 'rm'],
+      winner_id: 'contract',
+      effective_on: '2026-03-01',
+    },
+  ])
+})
+
+it('says that two sources do not contradict each other without asking for more', async () => {
+  await i18n.changeLanguage('it')
+  const decisions: unknown[] = []
+  stubApi(async (request, pathname) => {
+    if (pathname === '/api/v1/memory/contradictions') {
+      return Response.json({ items: decisions.length ? [] : [sources], next_cursor: null })
+    }
+    if (pathname === '/api/v1/memory/contradictions/sources/resolve') {
+      decisions.push(await request.json())
+      return Response.json({ ...sources, status: 'resolved', resolution: 'both' })
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  renderPage()
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Non è un conflitto' }))
+  fireEvent.click(screen.getByRole('button', { name: /salva decisione/i }))
+  await waitFor(() =>
+    expect(decisions).toEqual([{ resolution: 'both', revisions: ['rc', 'rm'], no_conflict: true }]),
+  )
+})
+
+it('undoes a decision, and shows the pair open again', async () => {
+  await i18n.changeLanguage('en')
+  const decided = {
+    ...sources,
+    status: 'resolved',
+    resolution: 'supersede',
+    winner_id: 'mail',
+    effective_on: '2026-03-01',
+    decided_at: '2026-11-21T10:00:00Z',
+  }
+  let undone = false
+  stubApi((request, pathname) => {
+    if (pathname === '/api/v1/memory/contradictions') {
+      const open = new URL(request.url).searchParams.get('status') === 'open'
+      const items = open === undone ? [undone ? sources : decided] : []
+      return Response.json({ items, next_cursor: null })
+    }
+    if (pathname === '/api/v1/memory/contradictions/sources/reopen') {
+      undone = true
+      return Response.json(sources)
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  renderPage('/?view=decisions')
+
+  expect(await screen.findByText(/Source 2 applies from/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Undo the decision' }))
+  expect(await screen.findByRole('button', { name: 'One applies from a date' })).toBeVisible()
+  expect(screen.queryByText(/Source 2 applies from/)).not.toBeInTheDocument()
+})
+
+it('says why a decided pair is to be decided again', async () => {
+  await i18n.changeLanguage('en')
+  stubApi((_request, pathname) => {
+    if (pathname === '/api/v1/memory/contradictions') {
+      return Response.json({
+        items: [
+          {
+            ...sources,
+            resolution: 'both',
+            decided_at: '2026-11-21T10:00:00Z',
+            reopened: true,
+            current: false,
+          },
+        ],
+        next_cursor: null,
+      })
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  renderPage()
+
+  expect(await screen.findByText(/the decision no longer counts/)).toBeVisible()
+  expect(screen.getByText('Decided before')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Undo the decision' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'One applies from a date' })).toBeVisible()
 })

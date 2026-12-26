@@ -19,7 +19,7 @@ export const contradictionKeys = {
 }
 
 /**
- * Facts that disagree, when the person can read both: the open ones they can resolve,
+ * Facts and other sources that disagree, when the person can read both: the open ones they can resolve,
  * or the decisions taken on them, newest first.
  */
 export function useContradictions(
@@ -113,6 +113,25 @@ export function resolveContradiction(id: string, decision: ContradictionDecision
       body: decision,
     }),
   )
+}
+
+/** Undoes the last decision on a pair, which is open again. */
+export function reopenContradiction(id: string) {
+  return unwrap(
+    api.POST('/api/v1/memory/contradictions/{contradiction_id}/reopen', {
+      params: { path: { contradiction_id: id } },
+    }),
+  )
+}
+
+/** The i18next context of a pair: facts by default, or sources when one is something else. */
+export function wording(pair: Contradiction): 'source' | undefined {
+  return pair.facts.every((fact) => fact.item.kind === 'fact') ? undefined : 'source'
+}
+
+/** Decided that the two do not contradict each other: both, without saying when each holds. */
+export function isNoConflict(pair: Contradiction): boolean {
+  return pair.resolution === 'both' && !pair.first_context && !pair.second_context
 }
 
 /** What a fact says, in one line: its title when it has one, else its text. */

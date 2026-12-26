@@ -8,6 +8,8 @@ import {
   GitCompareArrows,
   Layers,
   ShieldOff,
+  Undo2,
+  Unlink2,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -37,24 +39,37 @@ import { useToast } from '@/lib/toast'
 import { keywords } from './highlight'
 import {
   contradictionKeys,
+  isNoConflict,
+  reopenContradiction,
   resolveContradiction,
   statement,
   useContradiction,
   useContradictions,
+  wording,
 } from './contradictions'
 import type { Contradiction, ContradictionDecision, Resolution } from './contradictions'
 import { Evidence, ReviewSkeleton } from './ReviewPage'
 import { ReviewNav } from './ReviewNav'
 
-const choices: { key: Resolution; icon: typeof Check }[] = [
+/** "They do not contradict each other" is saved as both, with nothing to tell apart. */
+type Choice = Resolution | 'none'
+
+const choices: { key: Choice; icon: typeof Check }[] = [
   { key: 'keep', icon: Check },
   { key: 'supersede', icon: CalendarClock },
   { key: 'both', icon: ArrowLeftRight },
+  { key: 'none', icon: Unlink2 },
   { key: 'merge', icon: Layers },
 ]
 
+function offers(pair: Contradiction, choice: Choice): boolean {
+  // The same thing said twice does not contradict itself.
+  if (choice === 'none') return pair.relation !== 'duplicate'
+  return pair.resolutions.includes(choice)
+}
+
 /**
- * The review queue of facts that disagree, one pair at a time, and the decisions taken.
+ * The review queue of facts and other sources that disagree, one pair at a time, and the decisions taken.
  * Under review by default; knowledge health shows it with its own navigation and title.
  */
 export function ContradictionsPage({ nav, section }: { nav?: ReactNode; section?: string } = {}) {
@@ -81,7 +96,7 @@ export function ContradictionsPage({ nav, section }: { nav?: ReactNode; section?
   const elsewhere =
     explicit.data &&
     (explicit.data.workspace_id !== workspace.id ||
-      (scope !== null && explicit.data.project_id !== scope.id))
+      (scope !== null && !explicit.data.facts.some((fact) => fact.item.project_id === scope.id)))
       ? explicit.data
       : undefined
   const current = caseId ? (listed ?? (elsewhere ? undefined : explicit.data)) : all[0]
@@ -177,6 +192,7 @@ export function ContradictionsPage({ nav, section }: { nav?: ReactNode; section?
                 setRefused({ id: current.id, message })
               }}
               onStart={() => setRefused(null)}
+              onReopened={() => pick(current.id, false)}
             />
             {others.length ? (
               <section aria-labelledby="pair-list" className="mt-10">
@@ -272,7 +288,9 @@ function PairRow({ pair, onPick }: { pair: Contradiction; onPick: () => void }) 
       <span className="min-w-0 flex-1 truncate">{statement(pair.facts[0]!)}</span>
       <span className="shrink-0 text-xs text-fg-subtle">
         {[project?.name, formatDate(day, i18n.language)].filter(Boolean).join(' · ')}
-        {pair.resolution ? ` · ${t(`contradictions.resolution.${pair.resolution}`)}` : ''}
+        {pair.resolution
+          ? ` · ${t(`contradictions.resolution.${isNoConflict(pair) ? 'none' : pair.resolution}`)}`
+          : ''}
         {pair.resolution && !pair.current ? ` · ${t('contradictions.editedSince')}` : ''}
       </span>
     </button>
@@ -284,22 +302,25 @@ function CaseView({
   onResolved,
   onRefused,
   onStart,
+  onReopened,
 }: {
   pair: Contradiction
   onResolved: () => void
   /** A decision was refused (a 409): the page says why, whatever it shows next. */
   onRefused: (message: string) => void
   onStart?: () => void
+  onReopened: () => void
 }) {
   const { t, i18n } = useTranslation('review')
   const workspace = useCurrentWorkspace()
   const isPersonal = useIsPersonal()
   const names = usePeopleNames(workspace)
   const project = useProjects(workspace.id).data?.find((item) => item.id === pair.project_id)
-  const [action, setAction] = useState<Resolution | null>(null)
+  const [action, setAction] = useState<Choice | null>(null)
   const open = pair.status === 'open'
+  const context = wording(pair)
   // A decision is bound to the facts as shown: when they change, an open form starts over.
-  const revisions = pair.facts.map((fact) => fact.item.review_revision ?? '')
+  const revisions = pair.facts.map((fact) => fact.revision)
   const decidedBy = pair.decided_by_id ? names.get(pair.decided_by_id) : undefined
 
   return (
@@ -315,21 +336,33 @@ function CaseView({
           tabIndex={-1}
           className="mt-2 font-display text-2xl leading-snug font-semibold tracking-heading text-balance"
         >
-          {t(`contradictions.relation.${pair.relation}`)}
+          {t(`contradictions.relation.${pair.relation}`, { context })}
         </h2>
         <p className="mt-1 max-w-(--measure) text-sm text-fg-muted">
           {open
-            ? pair.reason || t(`contradictions.reason.${pair.relation}`)
+            ? pair.reopened
+              ? t('contradictions.reopened')
+              : pair.reason || t(`contradictions.reason.${pair.relation}`, { context })
             : pair.current
-              ? t('contradictions.recorded')
+              ? t('contradictions.recorded', { context })
               : t('contradictions.recordedEarlier')}
         </p>
       </header>
 
       {pair.resolution ? (
-        <Callout tone="decision" icon={<Check aria-hidden />} label={t('contradictions.decided')}>
-          <Outcome pair={pair} />
-        </Callout>
+        <div className="grid justify-items-start gap-2">
+          <Callout
+            tone={open ? 'note' : 'decision'}
+            icon={<Check aria-hidden />}
+            label={open ? t('contradictions.decidedBefore') : t('contradictions.decided')}
+            className="w-full"
+          >
+            <Outcome pair={pair} />
+          </Callout>
+          {!open && pair.current && pair.can_resolve ? (
+            <Undo pair={pair} onDone={onReopened} onRefused={onRefused} />
+          ) : null}
+        </div>
       ) : null}
 
       {/* One block, the two facts side by side, as the mockup compares them. */}
@@ -359,35 +392,80 @@ function CaseView({
             role="group"
             aria-label={t('contradictions.resolveLabel')}
           >
-            {choices.map(({ key, icon: Icon }) => (
-              <Button
-                key={key}
-                size="sm"
-                onClick={() => {
-                  onStart?.()
-                  setAction(key)
-                }}
-              >
-                <Icon aria-hidden />
-                {t(`contradictions.choose.${key}`)}
-              </Button>
-            ))}
+            {choices
+              .filter(({ key }) => offers(pair, key))
+              .map(({ key, icon: Icon }) => (
+                <Button
+                  key={key}
+                  size="sm"
+                  onClick={() => {
+                    onStart?.()
+                    setAction(key)
+                  }}
+                >
+                  <Icon aria-hidden />
+                  {t(`contradictions.choose.${key}`, { context })}
+                </Button>
+              ))}
           </div>
         )
       ) : open ? (
-        <p className="text-sm text-fg-subtle">{t('contradictions.editorsDecide')}</p>
+        <p className="text-sm text-fg-subtle">{t('contradictions.editorsDecide', { context })}</p>
       ) : null}
 
       <footer className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-fg-subtle">
         <Clock aria-hidden className={iconSm} />
-        {pair.decided_at
+        {pair.decided_at && !open
           ? t('contradictions.decidedBy', {
               name: decidedBy ?? t('contradictions.someone'),
               date: formatDate(pair.decided_at, i18n.language),
             })
-          : t('contradictions.detected', { date: formatDate(pair.created_at, i18n.language) })}
+          : t('contradictions.detected', {
+              date: formatDate(pair.created_at, i18n.language),
+              context,
+            })}
       </footer>
     </section>
+  )
+}
+
+/** Takes a decision back: the pair is open again. Refused as a decision is. */
+function Undo({
+  pair,
+  onDone,
+  onRefused,
+}: {
+  pair: Contradiction
+  onDone: () => void
+  onRefused: (message: string) => void
+}) {
+  const { t } = useTranslation('review')
+  const queryClient = useQueryClient()
+  const notify = useToast()
+  const [pending, setPending] = useState(false)
+
+  async function undo() {
+    setPending(true)
+    try {
+      await reopenContradiction(pair.id)
+      notify({ title: t('contradictions.undone') })
+      onDone()
+    } catch (caught) {
+      onRefused(errorMessage(caught))
+    } finally {
+      setPending(false)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: contradictionKeys.all }),
+        queryClient.invalidateQueries({ queryKey: memoryKeys.all }),
+      ])
+    }
+  }
+
+  return (
+    <Button size="sm" loading={pending} onClick={() => void undo()}>
+      <Undo2 aria-hidden />
+      {t('contradictions.undo')}
+    </Button>
   )
 }
 
@@ -400,6 +478,11 @@ function FactColumn({ pair, index }: { pair: Contradiction; index: number }) {
   const item = fact.item
   const words = useMemo(() => keywords(`${item.title ?? ''} ${fact.body}`), [item.title, fact.body])
   const title = statement(fact)
+  const context = wording(pair)
+  const isFact = item.kind === 'fact'
+  // What a source says about it, word for word; its beginning when that is not known.
+  const said = isFact ? (title !== fact.body.trim() ? fact.body : '') : fact.body
+  const day = isFact ? item.created_at : fact.dated_at
   const author = (item.author?.user_id && names.get(item.author.user_id)) || item.author?.name
   const state =
     pair.winner_id === item.id
@@ -411,13 +494,13 @@ function FactColumn({ pair, index }: { pair: Contradiction; index: number }) {
           : null
   return (
     <section
-      aria-label={t('contradictions.fact', { number: index + 1 })}
+      aria-label={t('contradictions.fact', { number: index + 1, context })}
       className="flex min-w-0 flex-col"
     >
       <div className="px-5 pt-4 pb-5">
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-fg-subtle">
           <span className="font-semibold text-fg-muted">
-            {t('contradictions.fact', { number: index + 1 })}
+            {t('contradictions.fact', { number: index + 1, context })}
           </span>
           {isPersonal ? null : <ItemLevel rank={item.level_rank} />}
           {state ? (
@@ -426,21 +509,27 @@ function FactColumn({ pair, index }: { pair: Contradiction; index: number }) {
             </span>
           ) : null}
         </p>
-        <h3 className="mt-2 font-display text-lg leading-snug font-semibold text-balance">
+        <h3 className="mt-2 font-display text-lg leading-snug font-semibold text-balance wrap-anywhere">
           {title}
         </h3>
-        {title !== fact.body.trim() ? (
+        {fact.passage ? (
+          <blockquote className="mt-2 border-l-2 border-border-strong pl-2.5 text-sm wrap-anywhere">
+            {fact.passage}
+          </blockquote>
+        ) : said ? (
           <div className="mt-2 text-sm">
-            <Markdown>{fact.body}</Markdown>
+            <Markdown>{said}</Markdown>
           </div>
         ) : null}
         <p className="mt-2 text-xs text-fg-subtle">
-          {[author, formatDate(item.created_at, i18n.language)].filter(Boolean).join(' · ')}
+          {[author, day ? formatDate(day, i18n.language) : t('contradictions.noDate')]
+            .filter(Boolean)
+            .join(' · ')}
         </p>
       </div>
       <div className="grid flex-1 content-start gap-2 border-t border-border bg-subtle px-5 py-4">
-        <h4 className="text-xs font-semibold text-fg-subtle">{t('evidence')}</h4>
-        {fact.evidence.length ? (
+        {isFact ? <h4 className="text-xs font-semibold text-fg-subtle">{t('evidence')}</h4> : null}
+        {!isFact ? null : fact.evidence.length ? (
           <ul className="grid gap-2">
             {fact.evidence.map((evidence, position) => (
               <li key={evidence.id ?? `${evidence.state}-${position}`}>
@@ -452,10 +541,16 @@ function FactColumn({ pair, index }: { pair: Contradiction; index: number }) {
           <p className="text-sm text-fg-subtle">{t('noEvidence')}</p>
         )}
         <Link
-          to={paths.memory(workspace.slug, item.id)}
+          to={
+            fact.page_id
+              ? `/pages/${fact.page_id}`
+              : fact.whiteboard_id
+                ? `/whiteboards/${fact.whiteboard_id}`
+                : paths.memory(workspace.slug, item.id)
+          }
           className="text-xs font-semibold text-secondary-text hover:underline"
         >
-          {t('contradictions.openFact')}
+          {t('contradictions.openFact', { context: isFact ? undefined : 'source' })}
         </Link>
       </div>
     </section>
@@ -464,8 +559,9 @@ function FactColumn({ pair, index }: { pair: Contradiction; index: number }) {
 
 function Outcome({ pair }: { pair: Contradiction }) {
   const { t, i18n } = useTranslation('review')
+  const context = wording(pair)
   const index = pair.facts.findIndex((fact) => fact.item.id === pair.winner_id)
-  const winner = index >= 0 ? t('contradictions.fact', { number: index + 1 }) : ''
+  const winner = index >= 0 ? t('contradictions.fact', { number: index + 1, context }) : ''
   switch (pair.resolution) {
     case 'keep':
       return t('contradictions.outcome.keep', { fact: winner })
@@ -473,14 +569,16 @@ function Outcome({ pair }: { pair: Contradiction }) {
       return t('contradictions.outcome.supersede', {
         fact: winner,
         date: pair.effective_on ? formatDate(`${pair.effective_on}T12:00:00`, i18n.language) : '',
+        context,
       })
     case 'both':
-      return [pair.first_context, pair.second_context].some(Boolean)
-        ? t('contradictions.outcome.bothWith', {
+      return isNoConflict(pair)
+        ? t('contradictions.outcome.none')
+        : t('contradictions.outcome.bothWith', {
             first: pair.first_context ?? '…',
             second: pair.second_context ?? '…',
+            context,
           })
-        : t('contradictions.outcome.both')
     case 'merge':
       return t('contradictions.outcome.merge')
     default:
@@ -497,9 +595,9 @@ function DecisionForm({
   onRefused,
 }: {
   pair: Contradiction
-  /** The review revision of each fact as shown. */
+  /** The revision of each of the two as shown. */
   revisions: string[]
-  action: Resolution
+  action: Choice
   onCancel: () => void
   onDone: () => void
   /** The pair changed or was decided meanwhile: it was read again, the form closes. */
@@ -508,7 +606,12 @@ function DecisionForm({
   const { t } = useTranslation('review')
   const queryClient = useQueryClient()
   const notify = useToast()
-  const [winner, setWinner] = useState(pair.facts[1]!.item.id)
+  const context = wording(pair)
+  // The latest of the two sources, when both dates are known; else the one added last.
+  const [first, second] = pair.facts
+  const firstIsLater =
+    context && first!.dated_at && second!.dated_at && first!.dated_at > second!.dated_at
+  const [winner, setWinner] = useState((firstIsLater ? first! : second!).item.id)
   const [date, setDate] = useState('')
   const [contexts, setContexts] = useState(['', ''])
   const [merged, setMerged] = useState('')
@@ -527,7 +630,11 @@ function DecisionForm({
   async function submit(event?: FormEvent) {
     event?.preventDefault()
     if (!ready || pending) return
-    const decision: ContradictionDecision = { resolution: action, revisions }
+    const decision: ContradictionDecision = {
+      resolution: action === 'none' ? 'both' : action,
+      revisions,
+      ...(action === 'none' ? { no_conflict: true } : {}),
+    }
     if (action === 'keep' || action === 'supersede') decision.winner_id = winner
     if (action === 'supersede') decision.effective_on = date
     if (action === 'both') {
@@ -550,7 +657,7 @@ function DecisionForm({
         // Said first: the pair read again may be gone, and this form with it.
         onRefused(
           caught.code === 'contradiction.changed'
-            ? t('contradictions.changed')
+            ? t('contradictions.changed', { context })
             : errorMessage(caught),
         )
         await queryClient.invalidateQueries({ queryKey: contradictionKeys.all })
@@ -565,7 +672,7 @@ function DecisionForm({
   const winnerField = (
     <fieldset className="grid gap-1.5">
       <legend className="mb-1 text-xs font-semibold text-fg-muted">
-        {t('contradictions.form.winner')}
+        {t('contradictions.form.winner', { context })}
       </legend>
       {pair.facts.map((fact, index) => (
         <label
@@ -583,7 +690,9 @@ function DecisionForm({
             onChange={() => setWinner(fact.item.id)}
             className="accent-(--color-secondary)"
           />
-          <span className="font-semibold">{t('contradictions.fact', { number: index + 1 })}</span>
+          <span className="shrink-0 font-semibold">
+            {t('contradictions.fact', { number: index + 1, context })}
+          </span>
           <span className="min-w-0 truncate text-fg-muted">{statement(fact)}</span>
         </label>
       ))}
@@ -607,10 +716,10 @@ function DecisionForm({
     >
       <div>
         <h3 className="font-display text-lg font-semibold">
-          {t(`contradictions.choose.${action}`)}
+          {t(`contradictions.choose.${action}`, { context })}
         </h3>
         <p className="mt-1 max-w-(--measure) text-sm text-fg-muted">
-          {t(`contradictions.help.${action}`)}
+          {t(`contradictions.help.${action}`, { context })}
         </p>
       </div>
       {action === 'keep' ? winnerField : null}
@@ -630,7 +739,7 @@ function DecisionForm({
               key={fact.item.id}
               className="grid content-start gap-1.5 text-xs font-semibold text-fg-muted"
             >
-              {t('contradictions.form.context', { number: index + 1 })}
+              {t('contradictions.form.context', { number: index + 1, context })}
               <Textarea
                 rows={2}
                 required
