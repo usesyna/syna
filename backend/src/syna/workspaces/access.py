@@ -263,7 +263,7 @@ async def set_group(
     )
     after = before if people is None else {place.user_id for place in people}
     # Before the rows of the group: who leaves the workspace takes them in this order too.
-    await _lock(session, group.workspace_id, before | after)
+    await lock_people(session, group.workspace_id, before | after)
     if gone := before - after:
         await session.execute(
             delete(GroupMember).where(
@@ -369,7 +369,7 @@ async def remove_group(session: AsyncSession, group: Group) -> set[uuid.UUID]:
         select(GroupMember.user_id).where(GroupMember.group_id == group.id)
     )
     people = people.all()
-    await _lock(session, group.workspace_id, people)
+    await lock_people(session, group.workspace_id, people)
     await session.delete(group)
     await session.flush()
     return await _work_out(session, group.workspace_id, people)
@@ -397,7 +397,7 @@ async def hold_group_people(session: AsyncSession, project_id: uuid.UUID) -> lis
     return list(await session.scalars(stmt))
 
 
-async def _lock(
+async def lock_people(
     session: AsyncSession, workspace_id: uuid.UUID, user_ids: Collection[uuid.UUID]
 ) -> None:
     await session.execute(
@@ -455,7 +455,7 @@ async def end(
     """Work out again what is left to these people after an end, and forget what ended."""
     for user_id in sorted(user_ids):
         await lock_token_owner_for_change(session, user_id)
-    await _lock(session, workspace_id, user_ids)
+    await lock_people(session, workspace_id, user_ids)
     await session.execute(
         update(ProjectMember)
         .where(

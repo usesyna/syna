@@ -176,6 +176,13 @@ async def _seen(
                     GroupMember.user_id == caller.user_id,
                     GroupMember.is_responsible,
                     access.not_ended(GroupMember.ends_at),
+                    # Never an external person, whatever is written.
+                    GroupMember.user_id.not_in(
+                        select(WorkspaceMember.user_id).where(
+                            WorkspaceMember.workspace_id == caller.workspace_id,
+                            WorkspaceMember.is_external,
+                        )
+                    ),
                 )
             )
         )
@@ -458,11 +465,13 @@ async def update(
         from syna.workspaces.service import ensure_level_exists
 
         await ensure_level_exists(session, caller.workspace_id, payload.clearance_rank)
+    affected = was.keys() | {place.user_id for place in people}
+    # From here on nobody becomes external, or leaves, until this is saved.
+    await access.lock_people(session, caller.workspace_id, affected)
     added = [place.user_id for place in people if place.user_id not in was]
     await _ensure_members(session, caller.workspace_id, added)
     await _ensure_can_be_responsible(session, group, people)
 
-    affected = was.keys() | {place.user_id for place in people}
     before = await _reach(session, caller.workspace_id, affected)
     _name(group, payload.name)
     group.role, group.clearance_rank = payload.role, payload.clearance_rank
