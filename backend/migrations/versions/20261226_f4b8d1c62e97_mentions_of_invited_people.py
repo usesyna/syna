@@ -61,10 +61,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # First and on its own, so that messages are never held. The rest is one transaction with
-    # the steps after it: one that refuses undoes them all, and leaves only the index out.
-    with op.get_context().autocommit_block():
-        op.execute("DROP INDEX CONCURRENTLY IF EXISTS ix_messages_invited")
+    # All the steps back are one transaction: one that refuses undoes them all. So the index
+    # stays, as taking it out would hold the messages or save the steps before this one. The
+    # version before does not mind it, and the way up makes it again.
     op.execute("SET LOCAL lock_timeout = '2s'")
     # A mention goes back to the reference it was written as, which names nobody.
     op.execute(
