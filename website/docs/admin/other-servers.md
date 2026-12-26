@@ -22,6 +22,8 @@ What the other server answers is treated as untrusted. Pages are reduced to the 
 
 This decides whether the people who have an account on your server can use it from elsewhere. A link gives no new access. It reaches a fixed list of routes, as that person, with their role, their level and their projects, and only the workspace they chose. It never reaches conversations, people, settings or sharing.
 
+What a person changes through a link starts the rules of the database, like any change of theirs. It does not start the [agents](agents.md) that wait for a row to change.
+
 The server on the other side sees what the person opens through it. If your content must stay on servers you run, leave this off.
 
 ## Ending links

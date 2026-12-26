@@ -23,7 +23,7 @@ The instructions of an example, and what the agent says when it cannot answer, a
 ## What it reaches
 
 - **Reads**: the projects it may read. It reaches no private page and no direct conversation.
-- **Writes by itself**: among those, the projects where it changes pages and rows and posts without asking. None at first. Anywhere else it proposes, and the person it works for decides in Ask. It also proposes on pages and databases that are public on the web, and when a relation would change a row outside these projects.
+- **Writes by itself**: among those, the projects where it changes pages and rows and posts without asking. None at first. Anywhere else it proposes, and the person it works for decides in Ask. It also proposes on pages and databases that are public on the web, with a link or in a published site, or given to single people, and when a relation would change a row outside these projects.
 - **Up to the level**: it reads and writes nothing above this level. A new agent takes the usual level of its projects, never above your own.
 - **What it uses**: pages, databases, whiteboards, channels, and whether it may write pages, write rows or post. With channels it reads the public ones of its projects, and the private ones it was added to.
 
@@ -38,7 +38,7 @@ Access is checked at every step. When that person stops being an admin of the wo
 ## When it starts
 
 - **On a schedule**: every day, week or month, at a time in a time zone.
-- **After something happens**: a page changes, a row is added or changes in a database, or something is added to the memory of a project. It waits two minutes, so that several changes start it once.
+- **After something happens**: a page changes, a row is added or changes in a database, or something is added to the memory of a project. It waits two minutes, so that several changes start it once. A change made from [another server](other-servers.md) starts rules, not agents.
 - **When mentioned**: people start it with `@` in its channels and in the comments of its projects. In channels it also needs **reads channels**.
 - **By hand**: **Start now** on its page.
 

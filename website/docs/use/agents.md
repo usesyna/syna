@@ -20,7 +20,7 @@ Not every agent answers: the admin decides it for each one.
 - **Every fact has its source.** What an agent writes carries numbered links to the pages and items it comes from. Open one to check.
 - **A second pass checks the result.** Before a run ends, its text is compared with the instructions and the sources. What could not be confirmed is listed under **Not verified**. The check is made by a language model too: it helps you decide where to look, it does not replace looking.
 - **It shows nothing from outside.** An agent cannot add images or embeds from the web, and links only to addresses it found in what it read.
-- **It asks where it was not allowed.** Outside the projects where it may write, on pages that are public on the web, and where a change would reach a row of another project, an agent only proposes: the admin it works for finds the proposal in Ask, with the same preview as any other, for seven days.
+- **It asks where it was not allowed.** Outside the projects where it may write, on pages that are public on the web or given to single people, and where a change would reach a row of another project, an agent only proposes: the admin it works for finds the proposal in Ask, with the same preview as any other, for seven days.
 
 An agent never deletes for good, never changes people, access, levels, settings, tokens or public links, and never sends mail.
 

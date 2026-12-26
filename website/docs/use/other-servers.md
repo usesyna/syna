@@ -24,6 +24,8 @@ A link belongs to you alone. Nobody else on your server can use it or see that i
 
 The name and the address of the server stay at the top of everything you open there. Syna never copies anything from one server to the other.
 
+A row you change from here is changed by you, so the [rules](rules.md) of that server start as they do for your other edits. The [agents](agents.md) that wait for a change in the database do not.
+
 Conversations, whiteboards, HTML pages, creating and deleting stay on the other server. So does live editing. Images from the web and embeds inside its pages appear as links.
 
 ## What each server can see
