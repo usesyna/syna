@@ -366,6 +366,8 @@ async def explain(sent: list[tuple[str, Any]], show: bool) -> tuple[float, float
     blocks = 0
     async with engine.connect() as conn:
         for statement, parameters in sent:
+            if statement.startswith("SET LOCAL"):
+                await conn.exec_driver_sql(statement)
             if not statement.lstrip().upper().startswith(("SELECT", "WITH")):
                 continue
             [[plan]] = (
