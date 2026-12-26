@@ -43,7 +43,6 @@ from syna.automations.living import human_hash
 from syna.automations.models import (
     AutomationBatchCursor,
     AutomationDeferredItem,
-    AutomationHeldItem,
     AutomationPageBlock,
     AutomationPreviewCount,
     AutomationRule,
@@ -86,6 +85,13 @@ logger = logging.getLogger("syna.automations")
 RULE_RUNS_PER_HOUR = 120
 WORKSPACE_RUNS_PER_MINUTE = 120
 DAILY_MODEL_CALLS = 1000
+
+
+def asked_budget() -> int:
+    """The calls of the day after which what someone asked for waits (``gradual``)."""
+    return min(gradual.ASKED_PER_DAY, DAILY_MODEL_CALLS)
+
+
 PAUSE_AFTER_FAILURES = 5
 RATE_LIMIT_DELAY = timedelta(minutes=5)
 INACTIVE_RETRY_DELAY = timedelta(days=30)
@@ -409,11 +415,14 @@ async def _batch(ctx: RunContext) -> list[MemoryItem]:
         .on_conflict_do_nothing()
     )
     pending = select(deferred.item_id).where(deferred.rule_id == rule.id)
-    held = select(AutomationHeldItem.item_id).where(AutomationHeldItem.rule_id == rule.id)
     stmt = (
-        # The items of a large import wait for someone to ask for them (``gradual``).
+        # The items of a large import wait for someone to ask for them, and a file for its
+        # whole text, which puts it ahead again (``gradual``).
         stmt.where(
-            or_(ahead, MemoryItem.id.in_(pending)), ~emptied(), MemoryItem.id.not_in(held)
+            or_(ahead, MemoryItem.id.in_(pending)),
+            ~emptied(),
+            ~gradual.set_aside(rule.id),
+            ~gradual.being_read(),
         )
         .order_by(MemoryItem.updated_at, MemoryItem.id)
         .limit(BATCH_SCAN)
@@ -536,6 +545,15 @@ async def _claim(
     return await session.get(AutomationRun, run_id, populate_existing=True)
 
 
+async def _running(session: AsyncSession, rule_id: uuid.UUID, dedupe_key: str) -> bool:
+    status = await session.scalar(
+        select(AutomationRun.status).where(
+            AutomationRun.rule_id == rule_id, AutomationRun.dedupe_key == dedupe_key[:200]
+        )
+    )
+    return status is RunStatus.RUNNING
+
+
 def _describe(exc: BaseException) -> tuple[str, bool]:
     """A plain reason for the run history, and whether to try again later."""
     if isinstance(exc, llm.ProviderError):
@@ -598,8 +616,10 @@ async def _context(
     *,
     ready: bool,
     dry_run: bool,
+    limit: int | None = None,
 ) -> RunContext:
-    budget = DAILY_MODEL_CALLS - await actions.model_calls_today(session, workspace.id)
+    limit = DAILY_MODEL_CALLS if limit is None else limit
+    budget = limit - await actions.model_calls_today(session, workspace.id)
     return RunContext(
         session=session,
         rule=rule,
@@ -609,7 +629,7 @@ async def _context(
         ceiling=get_settings(workspace).external_processing_max_rank,
         model_ready=ready,
         budget_left=max(budget, 0),
-        budget_limit=DAILY_MODEL_CALLS,
+        budget_limit=limit,
         dry_run=dry_run,
     )
 
@@ -785,11 +805,11 @@ async def _run_chunk(
         rule = await session.get(AutomationRule, rule_id)
         if rule is None:
             return
+        # What someone asked for stays held, for another minute, until it is done.
         asked = key == gradual.ASKED and item_id is not None
+        if asked and not await gradual.is_asked(session, rule, item_id):
+            return  # Stopped meanwhile, or done.
         if not rule.enabled or rule.paused_at is not None:
-            if asked:
-                await gradual.hold(session, rule, item_id, asked=True)
-                await session.commit()
             return
         current_revision = rule.definition_revision
         if revision is not None and current_revision != revision:
@@ -857,6 +877,19 @@ async def _run_chunk(
             )
             await session.commit()
             return
+        if item_id is not None and await session.scalar(select(gradual.being_read(item_id))):
+            await enqueue_run(
+                session,
+                rule,
+                trigger,
+                idempotency_key=gradual.reading_key(item_id)
+                + job_key(rule, trigger, item_id=item_id, key=key),
+                delay=gradual.READING_DELAY,
+                item_id=item_id,
+                key=key,
+            )
+            await session.commit()
+            return
         principal, code, reason = await owner_access(session, rule)
         if principal is None:
             await pause(session, rule, code, reason)
@@ -868,18 +901,26 @@ async def _run_chunk(
         row_event_parts: list[str] = []
         ready = await model_ready(session, workspace)
         if action in MODEL_ACTIONS and not ready:
-            if asked:
-                await gradual.hold(session, rule, item_id, asked=True)
-                await session.commit()
             return  # Waiting for a model: shown on the rule, nothing recorded.
 
         # What the run is about, and the key that makes it happen once.
         item: MemoryItem | None = None
         target_type, target_id = None, None
-        if trigger == "memory_item":
+
+        async def nothing_to_do() -> None:
+            if asked:
+                await gradual.let_go(session, item_id, [rule_id])
+                await session.commit()
+
+        if trigger == "memory_item" and key == gradual.REFRESH:
+            # For all the items that came in: the one that started it may be gone.
+            dedupe_key = f"refresh:{uuid.uuid4()}"
+        elif trigger == "memory_item":
             assert item_id is not None
             item = await session.get(MemoryItem, item_id)
             if not await item_starts_runs(session, item):
+                return await nothing_to_do()
+            if gradual.holds(rule) and await gradual.left_alone(session, rule, item_id):
                 return
             dedupe_key = f"item:{item.id}:{item.content_hash}"
             target_type, target_id = "memory_item", item.id
@@ -905,9 +946,9 @@ async def _run_chunk(
             dedupe_key = f"{trigger}:{key or uuid.uuid4()}"
         if item is not None:
             if not matches(rule, definition.conditions, item):
-                return
+                return await nothing_to_do()
             if action in ITEM_ACTIONS and actions.precondition(definition, item) is not None:
-                return
+                return await nothing_to_do()
 
         if action in ITEM_ACTIONS and item is None:
             # Restore and a manual/scheduled run may both find the same pending
@@ -988,11 +1029,21 @@ async def _run_chunk(
                     target_id=target_id,
                 )
             if run is None:
+                if asked and not await _running(session, rule_id, dedupe_key):
+                    await nothing_to_do()
                 return
             rule = await session.get(AutomationRule, rule_id, populate_existing=True)
             if rule is None:
                 return
-            ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=False)
+            ctx = await _context(
+                session,
+                rule,
+                principal,
+                workspace,
+                ready=ready,
+                dry_run=False,
+                limit=asked_budget() if asked else None,
+            )
             ctx.by_clock = trigger == "schedule"
         run_id = run.id
         ctx.run_id, ctx.lease = run_id, RUN_LEASE
@@ -1059,6 +1110,10 @@ async def _run_chunk(
             await session.commit()
             if retry and not paused:
                 raise RetryLater(message) from exc
+            if asked and not retry:
+                # The run says why: tried again only if someone asks, or it changes.
+                await gradual.let_go(session, item_id, [rule_id])
+                await session.commit()
             await _mark_blocks_failed(session, rule_id)
             return
         if not await permissions.lock_active_tenancy(session, workspace_id, project_id):
@@ -1113,10 +1168,11 @@ async def _run_chunk(
         if deadline:
             _save_deadline_scan(ctx, advance=not exhausted)
         if item is not None and gradual.holds(rule):
-            await gradual.let_go(session, item.id, [rule.id])
             if exhausted:
                 # Not lost: it waits, and the rule says so.
-                await gradual.hold(session, rule, item.id, asked=asked)
+                await gradual.hold(session, rule, item.id)
+            else:
+                await gradual.let_go(session, item.id, [rule.id])
         await _finish(session, run, ctx, status, None)
         await session.commit()
         return deadline and not exhausted and ctx.next_row_cursor is not None
@@ -1222,6 +1278,10 @@ async def recover_abandoned(session: AsyncSession) -> int:
             key = run.dedupe_key.split(":", 2)[-1]
         if run.trigger in ("schedule", "manual"):
             key = run.dedupe_key.split(":", 1)[1]
+        if item_id is not None and await gradual.is_asked(session, rule, item_id):
+            key = gradual.ASKED
+        if run.dedupe_key.startswith("refresh:"):
+            key = gradual.REFRESH
         if (
             run.definition_revision is not None
             and run.definition_revision != rule.definition_revision

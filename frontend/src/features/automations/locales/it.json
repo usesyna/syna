@@ -981,7 +981,7 @@
     "askConfirm_one": "Lavora su {{number}} elemento",
     "askConfirm_other": "Lavora su {{number}} elementi",
     "dropTitle": "Lasciare stare questi elementi?",
-    "dropBody": "La regola non ci lavorerà, a meno che uno di loro cambi. Restano nella ricerca e in Chiedi come adesso. Dopo non potrai più chiederle di lavorarci tutti insieme.",
+    "dropBody": "La regola non ci lavorerà, nemmeno con «Esegui ora» o all'orario previsto, a meno che il testo di uno di loro cambi. Restano nella ricerca e in Chiedi come adesso. Dopo non potrai più chiederle di lavorarci tutti insieme.",
     "row_one": "{{number}} elemento aspetta una tua decisione",
     "row_other": "{{number}} elementi aspettano una tua decisione",
     "rowAsked_one": "Lavora su {{number}} elemento in attesa",

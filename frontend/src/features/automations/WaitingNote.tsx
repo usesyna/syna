@@ -96,10 +96,8 @@ export function WaitingNote({ rule }: { rule: Rule }) {
         pending={ask.isPending}
         error={ask.error}
         onConfirm={() =>
-          ask.mutate(
-            { ruleId: rule.id, latest: picked ?? null },
-            { onSuccess: () => setOpen(null) },
-          )
+          // The number on the button, also for all of them: more may have come meanwhile.
+          ask.mutate({ ruleId: rule.id, latest: count }, { onSuccess: () => setOpen(null) })
         }
       >
         <div className="grid gap-3">

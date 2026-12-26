@@ -239,7 +239,7 @@ export function useRuleCommand(command: RuleCommand) {
 export function useAskWaiting() {
   const invalidate = useInvalidateRules()
   return useMutation({
-    mutationFn: ({ ruleId, latest }: { ruleId: string; latest: number | null }) =>
+    mutationFn: ({ ruleId, latest }: { ruleId: string; latest: number }) =>
       unwrap(
         api.PUT('/api/v1/automation-rules/{rule_id}/waiting-items', {
           params: { path: { rule_id: ruleId } },

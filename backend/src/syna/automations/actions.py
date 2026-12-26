@@ -29,7 +29,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, llm, permissions
-from syna.automations import envelope, living, shapes
+from syna.automations import envelope, gradual, living, shapes
 from syna.automations.models import (
     AutomationModelUsage,
     AutomationOutboundWrite,
@@ -1837,6 +1837,8 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
         MemoryItem.audience_id.is_(None),
         MemoryItem.updated_at >= since,
         ~emptied(),
+        # Told once the file is read to the end.
+        ~gradual.being_read(),
     )
     changed = list(
         await ctx.session.scalars(
@@ -2098,7 +2100,9 @@ async def digest(ctx: RunContext) -> None:
                 MemoryItem.external_id.in_(rows.with_only_columns(Page.id.cast(String))),
             )
         else:
-            query = query.where(MemoryItem.updated_at >= since, ~emptied())
+            query = query.where(
+                MemoryItem.updated_at >= since, ~emptied(), ~gradual.being_read()
+            )
         private = await private_projects(ctx.session, ctx.principal.user_id)
         query = query.where(
             MemoryItem.project_id.in_(projects),

@@ -981,7 +981,7 @@
     "askConfirm_one": "Run on {{number}} item",
     "askConfirm_other": "Run on {{number}} items",
     "dropTitle": "Leave these items alone?",
-    "dropBody": "The rule will not work on them, unless one of them changes. They stay in search and Ask as they are now. You will not be able to ask for all of them again later.",
+    "dropBody": "The rule will not work on them, not even with “Run now” or on its schedule, unless the text of one of them changes. They stay in search and Ask as they are now. You will not be able to ask for all of them again later.",
     "row_one": "{{number}} item waits for you to decide",
     "row_other": "{{number}} items wait for you to decide",
     "rowAsked_one": "Working on {{number}} waiting item",

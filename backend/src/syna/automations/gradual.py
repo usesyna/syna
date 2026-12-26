@@ -4,13 +4,17 @@ Every imported file can start a summary, the extraction of facts and labels: the
 of a folder would call the model thousands of times, on old things nobody asked about. While a
 connection brings in many items (:func:`importing`), the item rules that call the model do not
 run on them: each item is *held* for each rule (``AutomationHeldItem``). The rule says how many
-wait, and who can change it has it work on them, or on the latest ones only, or lets them go.
+wait, and who can change it has it work on them, or on the latest ones only, or leaves them:
+the rule then never works on that text of theirs, in a batch either (``left_revision``).
 Search and answers do not wait for anything.
 
 What was asked is worked on by :func:`release`, an item a minute for each rule, and never with
-the whole budget of the day: news come first. An item skipped because the budget was spent is
-held too, so nothing is left undone without a word. An item that changes later is news as
-always, and stops waiting once a rule has worked on it.
+the whole budget of the day: news come first. It stays held until it is done. An item skipped
+because the budget was spent is held too, so nothing is left undone without a word. An item that
+changes later is news as always, and stops waiting once a rule has worked on it.
+
+A file still being read is not worked on by any rule (:func:`being_read`): its runs wait for
+the whole text.
 """
 
 import contextlib
@@ -20,13 +24,16 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs, permissions
 from syna.automations.models import AutomationHeldItem, AutomationRule
 from syna.automations.schemas import ITEM_ACTIONS, MODEL_ACTIONS
+from syna.contradictions.service import text_revision
+from syna.files.extract import ExtractionState
+from syna.files.models import MemoryFile
 from syna.memory.models import MemoryItem
 from syna.workspaces.models import Workspace
 
@@ -41,6 +48,10 @@ RULES_AT_ONCE = 200
 REFRESH_DELAY = timedelta(hours=1)
 #: The ``key`` of a run someone asked for.
 ASKED = "asked"
+#: The ``key`` of a refresh for all the items that came in, whichever started it.
+REFRESH = "refresh"
+#: A run that waits for a file to be read looks again after this, if nobody woke it.
+READING_DELAY = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
@@ -83,6 +94,7 @@ async def refresh_later(session: AsyncSession, rule: AutomationRule, item_id: uu
         rule_id=rule.id,
         trigger="memory_item",
         item_id=item_id,
+        key=REFRESH,
         # No revision: a rule edited in the meantime runs as it is then.
     )
 
@@ -90,21 +102,90 @@ async def refresh_later(session: AsyncSession, rule: AutomationRule, item_id: uu
 async def hold(
     session: AsyncSession, rule: AutomationRule, item_id: uuid.UUID, *, asked: bool = False
 ) -> None:
-    """Have the item wait for the rule: for someone to ask, or for its turn when ``asked``."""
+    """Have the item wait for the rule: for someone to ask, or for its turn when ``asked``.
+    One left alone waits again only with another text."""
     held = insert(AutomationHeldItem).values(
         rule_id=rule.id, item_id=item_id, asked_at=func.now() if asked else None
     )
-    await session.execute(held.on_conflict_do_nothing(index_elements=["rule_id", "item_id"]))
+    now = select(text_revision()).where(MemoryItem.id == item_id).scalar_subquery()
+    await session.execute(
+        held.on_conflict_do_update(
+            index_elements=["rule_id", "item_id"],
+            set_={"left_revision": None, "asked_at": held.excluded.asked_at},
+            where=AutomationHeldItem.left_revision != now,
+        )
+    )
+
+
+def set_aside(rule_id: uuid.UUID) -> ColumnElement[bool]:
+    """The items (``MemoryItem``) the rule does not work on by itself: those that wait, and
+    those left alone whose text is still the same."""
+    held = AutomationHeldItem
+    return exists().where(
+        held.rule_id == rule_id,
+        held.item_id == MemoryItem.id,
+        or_(held.left_revision.is_(None), held.left_revision == text_revision()),
+    )
+
+
+async def left_alone(session: AsyncSession, rule: AutomationRule, item_id: uuid.UUID) -> bool:
+    """Whether someone left the item alone, as it reads now."""
+    held = AutomationHeldItem
+    found = await session.scalar(
+        select(held.id)
+        .join(MemoryItem, MemoryItem.id == held.item_id)
+        .where(
+            held.rule_id == rule.id, held.item_id == item_id, held.left_revision == text_revision()
+        )
+    )
+    return found is not None
+
+
+async def is_asked(session: AsyncSession, rule: AutomationRule, item_id: uuid.UUID) -> bool:
+    held = AutomationHeldItem
+    found = await session.scalar(
+        select(held.id).where(
+            held.rule_id == rule.id, held.item_id == item_id, held.asked_at.is_not(None)
+        )
+    )
+    return found is not None
 
 
 async def let_go(
     session: AsyncSession, item_id: uuid.UUID, rule_ids: Collection[uuid.UUID]
 ) -> None:
-    """The rules work on the item now: it waits no more."""
+    """The rules work on the item now: it waits no more. One left alone stays so."""
     held = AutomationHeldItem
     if not rule_ids:
         return
-    await session.execute(delete(held).where(held.item_id == item_id, held.rule_id.in_(rule_ids)))
+    now = select(text_revision()).where(MemoryItem.id == item_id).scalar_subquery()
+    await session.execute(
+        delete(held).where(
+            held.item_id == item_id,
+            held.rule_id.in_(rule_ids),
+            held.left_revision.is_distinct_from(now),
+        )
+    )
+
+
+def being_read(item_id=MemoryItem.id) -> ColumnElement[bool]:
+    """The item is a file whose text, or the one of its scanned pages, is not all there yet."""
+    return exists().where(
+        MemoryFile.item_id == item_id,
+        MemoryFile.extraction_state.in_((ExtractionState.QUEUED, ExtractionState.SCANNING)),
+    )
+
+
+def reading_key(item_id: uuid.UUID) -> str:
+    """How the keys of the runs that wait for a file begin."""
+    return f"automation:reading:{item_id}:"
+
+
+async def was_read(session: AsyncSession, item_id: uuid.UUID) -> None:
+    """The file is read to the end: the runs that waited for it start."""
+    from syna.automations.engine import RUN_TASK
+
+    await jobs.resume_deferred(session, RUN_TASK, reading_key(item_id))
 
 
 async def waiting(
@@ -116,23 +197,23 @@ async def waiting(
     asked = held.asked_at.is_not(None)
     rows = await session.execute(
         select(held.rule_id, func.count().filter(~asked), func.count().filter(asked))
-        .where(held.rule_id.in_(rule_ids), held.item_id.in_(readable))
+        .where(held.rule_id.in_(rule_ids), held.item_id.in_(readable), held.left_revision.is_(None))
         .group_by(held.rule_id)
     )
     return {rule_id: (still, coming) for rule_id, still, coming in rows}
 
 
-async def ask(session: AsyncSession, rule: AutomationRule, readable, latest: int | None) -> int:
-    """Have the rule work on the ``latest`` waiting items (None: all; 0: none any more)."""
+async def ask(session: AsyncSession, rule: AutomationRule, readable, latest: int) -> int:
+    """Have the rule work on the ``latest`` waiting items (0: none any more)."""
     held = AutomationHeldItem
+    mine = and_(held.rule_id == rule.id, held.item_id.in_(readable), held.left_revision.is_(None))
     chosen = (
         select(held.id)
         .join(MemoryItem, MemoryItem.id == held.item_id)
-        .where(held.rule_id == rule.id, held.item_id.in_(readable))
+        .where(mine)
         .order_by(MemoryItem.occurred_at.desc(), MemoryItem.id)
         .limit(latest)
     )
-    mine = and_(held.rule_id == rule.id, held.item_id.in_(readable))
     await session.execute(update(held).where(mine, held.id.not_in(chosen)).values(asked_at=None))
     asked = await session.execute(
         update(held)
@@ -143,16 +224,27 @@ async def ask(session: AsyncSession, rule: AutomationRule, readable, latest: int
 
 
 async def drop(session: AsyncSession, rule: AutomationRule, readable) -> int:
-    """Leave the waiting items alone: the rule works on them only if they change."""
+    """Leave the waiting items alone: the rule works on them only if their text changes."""
     held = AutomationHeldItem
     dropped = await session.execute(
-        delete(held).where(held.rule_id == rule.id, held.item_id.in_(readable))
+        update(held)
+        .where(
+            held.rule_id == rule.id,
+            held.item_id.in_(readable),
+            held.item_id == MemoryItem.id,
+            held.left_revision.is_(None),
+        )
+        .values(left_revision=text_revision(), asked_at=None)
+        .execution_options(synchronize_session=False)
     )
     return dropped.rowcount
 
 
 async def release(session: AsyncSession) -> int:
-    """Start the next asked item of each rule, within the share of the budget of the day."""
+    """Start the next asked item of each rule, within the share of the budget of the day.
+
+    It is still held until its run is done with it: one whose run waits is not started twice,
+    and the next one waits for it. The run counts its call against the same share."""
     from syna.automations import actions, engine
 
     held = AutomationHeldItem
@@ -176,17 +268,18 @@ async def release(session: AsyncSession) -> int:
             workspace = await session.get_one(Workspace, rule.workspace_id)
             ready = await engine.model_ready(session, workspace)
             used = await actions.model_calls_today(session, rule.workspace_id)
-            left[rule.workspace_id] = ASKED_PER_DAY - used if ready else 0
+            left[rule.workspace_id] = engine.asked_budget() - used if ready else 0
         if left[rule.workspace_id] <= 0:
             continue
         found = (
             await session.execute(
-                select(held.id, held.item_id)
+                select(held.item_id)
                 .join(MemoryItem, MemoryItem.id == held.item_id)
                 .where(
                     held.rule_id == rule.id,
                     held.asked_at.is_not(None),
                     MemoryItem.trashed_at.is_(None),
+                    ~being_read(),
                     or_(
                         MemoryItem.project_id.is_(None),
                         permissions.active_project(MemoryItem.project_id),
@@ -194,13 +287,11 @@ async def release(session: AsyncSession) -> int:
                 )
                 .order_by(MemoryItem.occurred_at.desc(), MemoryItem.id)
                 .limit(1)
-                .with_for_update(of=held, skip_locked=True)
             )
         ).one_or_none()
         if found is None:
             continue
-        await session.execute(delete(held).where(held.id == found.id))
-        await jobs.enqueue(
+        started = await jobs.enqueue(
             session,
             engine.RUN_TASK,
             idempotency_key=engine.job_key(rule, "memory_item", item_id=found.item_id),
@@ -209,6 +300,7 @@ async def release(session: AsyncSession) -> int:
             item_id=found.item_id,
             key=ASKED,
         )
-        left[rule.workspace_id] -= 1
-        released += 1
+        if started is not None:
+            left[rule.workspace_id] -= 1
+            released += 1
     return released

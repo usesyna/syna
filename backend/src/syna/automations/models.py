@@ -131,6 +131,9 @@ class AutomationHeldItem(Base):
     item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memory_items.id", ondelete="CASCADE"))
     # Someone asked the rule to work on it; None: it waits for that.
     asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Someone left it alone when its text was this one (``contradictions.text_revision``): it
+    # does not wait, and the rule does not work on it until the text changes.
+    left_revision: Mapped[str | None] = mapped_column(String(64))
 
 
 class RunStatus(enum.StrEnum):

@@ -36,7 +36,7 @@ from syna.automations.engine import (
 from syna.automations.models import AutomationDeferredItem, AutomationRule
 from syna.automations.origin import imported_echo, row_actor, row_chain, written_by_rule
 from syna.automations.schedule import next_run_at
-from syna.automations.schemas import MODEL_ACTIONS, RuleMemoryTrigger, RulePageTrigger
+from syna.automations.schemas import PAGE_ACTIONS, RuleMemoryTrigger, RulePageTrigger
 from syna.databases.properties import is_empty
 from syna.memory.models import MemoryItem
 from syna.memory.service import AUTOMATION_SOURCE_TYPE
@@ -138,9 +138,13 @@ async def on_memory_event(session: AsyncSession, event: events.Event) -> None:
             continue
         if trigger is None:
             continue
-        if large_import is not None and rule.action["type"] in MODEL_ACTIONS:
-            await gradual.refresh_later(session, rule, item_id)
-            continue
+        if rule.action["type"] in PAGE_ACTIONS:
+            # One run for all the items that come in: started only by one the rule is for.
+            if item is None or not matches(rule, definition_of(rule).conditions, item):
+                continue
+            if large_import is not None:
+                await gradual.refresh_later(session, rule, item_id)
+                continue
         await enqueue_run(
             session,
             rule,

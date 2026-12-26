@@ -264,7 +264,8 @@ async def ask_for_waiting_items(
 async def leave_waiting_items(
     rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> AutomationRuleOut:
-    """Leave the waiting items alone: the rule works on one of them only if it changes."""
+    """Leave the waiting items alone: the rule works on one of them, by itself or in a run
+    asked by hand, only once its text changes."""
     await service.drop_waiting(session, principal, rule_id)
     await session.commit()
     return await _out(session, principal, rule_id)

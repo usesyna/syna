@@ -1408,9 +1408,9 @@ async def run_now(session: AsyncSession, principal: Principal, rule_id: uuid.UUI
 
 
 async def ask_waiting(
-    session: AsyncSession, principal: Principal, rule_id: uuid.UUID, latest: int | None
+    session: AsyncSession, principal: Principal, rule_id: uuid.UUID, latest: int
 ) -> None:
-    """Have the rule work on the items that wait for it: the latest ones, all or none."""
+    """Have the rule work on the latest of the items that wait for it, or on none."""
     # It spends: a person decides it, not an agent.
     permissions.ensure_browser_session(principal)
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
@@ -1419,7 +1419,7 @@ async def ask_waiting(
 
 
 async def drop_waiting(session: AsyncSession, principal: Principal, rule_id: uuid.UUID) -> None:
-    """Leave alone the items that wait for the rule."""
+    """Leave alone, as they read now, the items that wait for the rule."""
     permissions.ensure_browser_session(principal)
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     dropped = await gradual.drop(session, rule, _readable_ids(principal, rule.workspace_id))

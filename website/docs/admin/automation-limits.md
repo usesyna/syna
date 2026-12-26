@@ -27,15 +27,15 @@ Connecting a source can bring in thousands of old files at once. Rules that call
 - **The first import of a connection, or a full one:** all its items wait.
 - **A later sync that brings many items:** the rules work on the first 50 at once, the others wait.
 - **Old scans** that Syna reads again at night wait too.
-- **Rules that rewrite a page** when something arrives do it at most once an hour while a large import goes on.
+- **Rules that rewrite a page**, digests included, when something arrives do it at most once an hour while a large import goes on.
 - **Agents** that start when an item is added do not start for the items of a large import.
 
 What is imported can be searched and used by Ask straight away. Only the summaries, facts and labels are missing.
 
 The list of rules and the page of each rule say how many items wait. Whoever can change the rule chooses there:
 
-- **Run on these too.** Choose the latest 100, the latest 1,000 or all of them. Before you confirm, Syna says how many model calls it takes (one for each item) and about how many days. The rule then works on one item a minute, the latest first. All rules together use up to 800 of the 1,000 calls of the day on this, so that new things are still worked on. Ten thousand files for one rule take about 13 days. **Stop** puts back what is not done yet.
-- **Leave them.** They no longer wait, and the rule works on one of them only if it changes.
+- **Run on these too.** Choose the latest 100, the latest 1,000 or all of them. Before you confirm, Syna says how many model calls it takes (one for each item) and about how many days. It never works on more than the number you confirmed, even if other items arrive meanwhile. The rule then works on one item a minute, the latest first. All rules together use up to 800 of the 1,000 calls of the day on this, so that new things are still worked on. Ten thousand files for one rule take about 13 days. **Stop** puts back what is not done yet.
+- **Leave them.** They no longer wait, and the rule does not work on them, not even with **Run now** or on its schedule, until their text changes. This cannot be undone.
 
 An item that changes in its source is new as always: the rules work on it at once and it waits no more. **Run now** and the schedule of a rule leave the waiting items alone. The count covers only the items you can read.
 

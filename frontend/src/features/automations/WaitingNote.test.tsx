@@ -44,6 +44,9 @@ it('tells the calls and the days before asking', async () => {
   expect(dialog).toHaveTextContent('about 10,000 model calls')
   expect(dialog).toHaveTextContent('about 13 days')
   expect(ask).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Run on 10,000 items' }))
+  // Never more than the number shown, even if others came meanwhile.
+  expect(ask).toHaveBeenLastCalledWith({ ruleId: 'rule', latest: 10000 }, expect.anything())
 
   await user.click(screen.getByRole('radio', { name: 'The latest 100' }))
   expect(dialog).toHaveTextContent('about 100 model calls')

@@ -782,10 +782,10 @@ class AutomationWaiting(BaseModel):
 
 
 class AutomationWaitingAsk(BaseModel):
-    latest: int | None = Field(
+    latest: int = Field(
         ge=0,
-        description="The rule works on this many of the waiting items, the latest first. Null: "
-        "on all. 0: on none, they go back to waiting.",
+        description="The rule works on this many of the waiting items, the latest first: never "
+        "on more than the person was told. 0: on none, they go back to waiting.",
     )
 
 
