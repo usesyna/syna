@@ -442,6 +442,17 @@ export const LINES = [
     keywords: 'rivedere scadenza giorni aggiornare salute review days outdated',
   },
   {
+    id: 'you.addServer',
+    page: 'servers',
+    keywords: 'collega altro server istanza community federazione link another instance connect',
+  },
+  {
+    id: 'you.servers',
+    page: 'servers',
+    list: true,
+    keywords: 'altri server collegati istanze rimuovi scollega linked instances unlink remove',
+  },
+  {
     id: 'server.accounts',
     page: 'users',
     list: true,
@@ -507,6 +518,18 @@ export const LINES = [
     keywords: 'elementi senza progetto regole routing inbox',
   },
   { id: 'server.deletedWorkspaces', page: 'sources', keywords: 'trash restore' },
+  {
+    id: 'server.linking',
+    page: 'links',
+    keywords:
+      'altri server istanze collegare federazione indirizzi link instances federation hosts',
+  },
+  {
+    id: 'server.acceptLinks',
+    page: 'links',
+    keywords:
+      'accettare altri server istanze ingresso collegamenti accept links instances incoming',
+  },
   { id: 'server.failedJobs', page: 'status', keywords: 'errors retry' },
   { id: 'server.worker', page: 'status', keywords: 'worker processi motore health' },
   { id: 'server.queue', page: 'status', keywords: 'coda lavori pending' },
@@ -725,7 +748,7 @@ export function findLines(
 
 // --- Pages -------------------------------------------------------------------
 
-export const YOU_PAGES: YouPage[] = ['profile', 'notifications', 'security', 'tokens']
+export const YOU_PAGES: YouPage[] = ['profile', 'notifications', 'security', 'tokens', 'servers']
 export const WORKSPACE_PAGES: WorkspacePage[] = [
   'general',
   'people',
@@ -734,7 +757,14 @@ export const WORKSPACE_PAGES: WorkspacePage[] = [
   'sharing',
   'activity',
 ]
-export const SERVER_PAGES: ServerPage[] = ['users', 'agents', 'appearance', 'sources', 'status']
+export const SERVER_PAGES: ServerPage[] = [
+  'users',
+  'agents',
+  'appearance',
+  'sources',
+  'links',
+  'status',
+]
 
 const PERSONAL_PAGES: WorkspacePage[] = ['general', 'models', 'sharing']
 /** Pages somebody who manages nothing finds in the index with a lock. */

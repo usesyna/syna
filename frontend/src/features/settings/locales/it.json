@@ -531,7 +531,9 @@
       "disconnected": "App scollegate",
       "skill": "Skill Syna per Claude",
       "serverGuide": "Cosa leggono gli assistenti",
-      "pushPhone": "Su questo telefono"
+      "pushPhone": "Su questo telefono",
+      "addServer": "Aggiungi un server",
+      "servers": "I tuoi altri server"
     },
     "ws": {
       "name": "Nome",
@@ -599,7 +601,9 @@
       "database": "Banca dati",
       "disk": "Spazio su disco",
       "cost": "Quanto costa l'AI",
-      "log": "Registro del server"
+      "log": "Registro del server",
+      "linking": "Collegare altri server",
+      "acceptLinks": "Collegamenti da altri server"
     },
     "project": {
       "name": "Nome",
@@ -643,7 +647,8 @@
       "profile": "Profilo e aspetto",
       "notifications": "Notifiche",
       "security": "Sicurezza",
-      "tokens": "Agenti e app"
+      "tokens": "Agenti e app",
+      "servers": "Altri server"
     },
     "ws": {
       "general": "Generali",
@@ -658,7 +663,8 @@
       "agents": "AI e agenti",
       "appearance": "Aspetto",
       "sources": "Fonti e spazi",
-      "status": "Stato e consumi"
+      "status": "Stato e consumi",
+      "links": "Altri server"
     },
     "project": {
       "project": "Impostazioni del progetto"
@@ -2719,6 +2725,84 @@
       "look_one": "Una cosa da guardare",
       "look_other": "{{count}} cose da guardare",
       "good": "Tutto a posto"
+    },
+    "servers": {
+      "none": "Nessuno collegato"
+    }
+  },
+  "youServers": {
+    "off": "Chi amministra questo server non ha attivato gli altri server.",
+    "goServer": "Attivali",
+    "add": {
+      "value": "Lavora su un altro Syna da questa finestra",
+      "label": "Indirizzo dell'altro server",
+      "help": "Accedi e dai il consenso su quel server: la sua password non passa mai da qui. Ciò che apri lì passa da questo server e non viene conservato.",
+      "action": "Continua lì",
+      "required": "Scrivi l'indirizzo dell'altro server."
+    },
+    "list": {
+      "title": "Server collegati",
+      "none": "Ancora nessuno"
+    },
+    "server": {
+      "as": "Come {{email}}",
+      "readOnly": "{{email}}, in sola lettura",
+      "ended": "Il collegamento è terminato",
+      "notAllowed": "Non più consentito da chi amministra questo server",
+      "address": "Indirizzo",
+      "account": "Il tuo account lì",
+      "access": "Da qui puoi",
+      "reads": "Leggere",
+      "writes": "Leggere, e modificare le righe dei database",
+      "since": "Collegato",
+      "name": "Nome qui",
+      "nameRequired": "Dagli un nome.",
+      "icon": "Icona",
+      "chooseIcon": "Scegli un'icona",
+      "removeIcon": "Togli l'icona",
+      "open": "Apri",
+      "check": "Controllalo ora",
+      "checked": "{{name}} risponde",
+      "again": "Collega di nuovo",
+      "remove": "Rimuovi"
+    },
+    "remove": {
+      "title": "Rimuovere {{name}}?",
+      "body": "Sparisce subito da questa finestra e Syna chiede a {{host}} di chiudere il collegamento. Su quel server non viene eliminato nulla.",
+      "done": "{{name}} rimosso",
+      "told": "Il collegamento è terminato anche lì.",
+      "later": "Non ha risposto: Syna continuerà a chiedergli di chiudere il collegamento. Puoi rimuoverlo anche lì, in Agenti e app."
+    },
+    "linked": "{{name}} è collegato",
+    "failed": "Non collegato"
+  },
+  "serverLinks": {
+    "linking": {
+      "off": "Nessuno",
+      "offHint": "I collegamenti esistenti terminano, qui e sugli altri server.",
+      "everyone": "Tutti, verso qualsiasi server",
+      "everyoneHint": "Solo in https e verso indirizzi pubblici.",
+      "hosts": "Tutti, ma solo verso i server che elenco",
+      "hostsHint": "I collegamenti verso altri server terminano.",
+      "value_one": "Solo verso {{count}} server",
+      "value_other": "Solo verso {{count}} server",
+      "help": "Chi è qui può lavorare su un altro Syna da questa finestra. Le richieste le fa questo server, che non conserva nulla di ciò che torna.",
+      "list": "Server, un indirizzo per riga",
+      "listHelp": "Per esempio syna.example.org. I sottodomini non sono compresi.",
+      "save": "Salva",
+      "required": "Scrivi almeno un indirizzo.",
+      "invalid": "“{{host}}” non è un indirizzo come syna.example.org.",
+      "stop": "Disattivare gli altri server?",
+      "stopBody": "Tutti i collegamenti delle persone di qui terminano subito. Riattivandoli non tornano.",
+      "stopConfirm": "Disattiva"
+    },
+    "accept": {
+      "on": "Accettati",
+      "off": "Non accettati",
+      "why": "Chi ha un account qui può usare questo server da un altro Syna, con ciò che può già vedere. Le sue conversazioni restano fuori.",
+      "title": "Non accettare più collegamenti?",
+      "body": "I collegamenti fatti da altri server terminano subito. Riattivandoli non tornano.",
+      "confirm": "Non accettare"
     }
   }
 }

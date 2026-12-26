@@ -7,6 +7,7 @@ import type { Workspace } from '@/api/hooks'
 import { useTokens } from '@/features/account/tokens'
 import { useInstanceUsers, useMcpFeedback } from '@/features/admin/api'
 import { readEvents } from '@/features/audit/events'
+import { useLinkedServers } from '@/features/linked/api'
 import { useNotificationSettings } from '@/features/notifications/api'
 import { activePause, toClock } from '@/features/notifications/preferences'
 import { useInvites } from '@/features/people/api'
@@ -74,6 +75,13 @@ function Apps() {
   const names = useTokens().data?.map((token) => token.name)
   if (!names) return null
   return names.length ? joinNames(names, i18n.language) : t('summary.apps.none')
+}
+
+function Servers() {
+  const { t, i18n } = useTranslation('settings')
+  const names = useLinkedServers().data?.map((server) => server.name)
+  if (!names) return null
+  return names.length ? joinNames(names, i18n.language) : t('summary.servers.none')
 }
 
 const General: Summary = function General({ workspace }) {
@@ -190,6 +198,7 @@ const SUMMARIES: Partial<Record<PageId, Summary>> = {
   'you.notifications': Notifications,
   'you.security': Security,
   'you.tokens': Apps,
+  'you.servers': Servers,
   'ws.general': General,
   'ws.people': People,
   'ws.models': Ai,

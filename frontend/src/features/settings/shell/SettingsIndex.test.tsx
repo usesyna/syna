@@ -105,7 +105,7 @@ describe('the index of Settings', () => {
   it('shows the server to who runs it', () => {
     const index = renderIndex('/settings/server/agents', true)
     expect(within(index).getByRole('heading', { name: 'Administration' })).toBeInTheDocument()
-    expect(within(index).getAllByRole('link')).toHaveLength(15)
+    expect(within(index).getAllByRole('link')).toHaveLength(16)
     expect(within(index).getByRole('link', { name: 'AI and agents' })).toHaveAttribute(
       'aria-current',
       'page',

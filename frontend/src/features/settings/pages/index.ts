@@ -8,6 +8,7 @@ export const PAGES: Record<PageId, ComponentType> = {
   'you.notifications': lazy(() => import('./NotificationsPage')),
   'you.security': lazy(() => import('./SecurityPage')),
   'you.tokens': lazy(() => import('./AppsPage')),
+  'you.servers': lazy(() => import('./ServersPage')),
   'ws.general': lazy(() => import('./GeneralPage')),
   'ws.people': lazy(() => import('./PeoplePage')),
   'ws.models': lazy(() => import('./AiPage')),
@@ -18,6 +19,7 @@ export const PAGES: Record<PageId, ComponentType> = {
   'server.agents': lazy(() => import('./ServerAgentsPage')),
   'server.appearance': lazy(() => import('./ServerAppearancePage')),
   'server.sources': lazy(() => import('./ServerSourcesPage')),
+  'server.links': lazy(() => import('./ServerLinksPage')),
   'server.status': lazy(() => import('./ServerStatusPage')),
   'project.project': lazy(() => import('./ProjectPage')),
 }

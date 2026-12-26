@@ -83,9 +83,9 @@ export type ProjectTab =
   | 'site'
   | 'settings'
 /** The pages of Settings about the whole server. */
-export type AdminSection = 'users' | 'agents' | 'appearance' | 'sources' | 'status'
+export type AdminSection = 'users' | 'agents' | 'appearance' | 'sources' | 'links' | 'status'
 /** The pages of Settings that apply only to the person, in every workspace. */
-export type YouSection = 'profile' | 'notifications' | 'security' | 'tokens'
+export type YouSection = 'profile' | 'notifications' | 'security' | 'tokens' | 'servers'
 
 /**
  * Settings, one place grouped by who a setting applies to: the person (`you`), the people

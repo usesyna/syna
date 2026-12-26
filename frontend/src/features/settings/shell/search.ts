@@ -2,6 +2,7 @@ import { useDeferredValue, useMemo } from 'react'
 import { hasCapability, useInstance, useMe } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { useGoogleAccount } from '@/features/google/api'
+import { useLinkingOn } from '@/features/linked/api'
 import { useLineName, usePageName } from '../lines/names'
 import {
   findLines,
@@ -36,6 +37,7 @@ export function useSettingsSearch(
   const offered = hasCapability(useInstance().data, 'google_sign_in')
   const connected = Boolean(useGoogleAccount(!offered).data?.connected)
   const google = offered || connected
+  const linking = useLinkingOn()
 
   const lines = useMemo<LineDef[]>(() => {
     if (!searchWords(query).length) return []
@@ -48,10 +50,11 @@ export function useSettingsSearch(
     ]
     return findLines(query, viewer, { line: lineName, page: pageName }, pages)
       .filter((line) => line.id !== 'you.google' || google)
+      .filter((line) => line.pageId !== 'you.servers' || linking)
       .sort((a, b) => pages.indexOf(a.pageId) - pages.indexOf(b.pageId))
     // The names change with the language, and with it the whole tree renders again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, workspace, project, instanceAdmin, google])
+  }, [query, workspace, project, instanceAdmin, google, linking])
 
   return useMemo(() => {
     const found = new Map<PageId, Set<LineId>>()

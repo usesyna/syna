@@ -531,7 +531,9 @@
       "disconnected": "Disconnected apps",
       "skill": "Syna skill for Claude",
       "serverGuide": "What assistants read",
-      "pushPhone": "On this phone"
+      "pushPhone": "On this phone",
+      "addServer": "Add a server",
+      "servers": "Your other servers"
     },
     "ws": {
       "name": "Name",
@@ -599,7 +601,9 @@
       "database": "Database",
       "disk": "Disk space",
       "cost": "What AI costs",
-      "log": "Server log"
+      "log": "Server log",
+      "linking": "Linking other servers",
+      "acceptLinks": "Links from other servers"
     },
     "project": {
       "name": "Name",
@@ -643,7 +647,8 @@
       "profile": "Profile and appearance",
       "notifications": "Notifications",
       "security": "Security",
-      "tokens": "Agents and apps"
+      "tokens": "Agents and apps",
+      "servers": "Other servers"
     },
     "ws": {
       "general": "General",
@@ -658,7 +663,8 @@
       "agents": "AI and agents",
       "appearance": "Appearance",
       "sources": "Sources and workspaces",
-      "status": "Status and usage"
+      "status": "Status and usage",
+      "links": "Other servers"
     },
     "project": {
       "project": "Project settings"
@@ -2719,6 +2725,84 @@
       "look_one": "One thing to look at",
       "look_other": "{{count}} things to look at",
       "good": "All good"
+    },
+    "servers": {
+      "none": "None linked"
+    }
+  },
+  "youServers": {
+    "off": "The admin of this server has not turned on other servers.",
+    "goServer": "Turn it on",
+    "add": {
+      "value": "Work on another Syna from this window",
+      "label": "Address of the other server",
+      "help": "You sign in and allow it on that server: its password never passes through here. What you open there passes through this server and is not kept.",
+      "action": "Continue there",
+      "required": "Write the address of the other server."
+    },
+    "list": {
+      "title": "Linked servers",
+      "none": "None yet"
+    },
+    "server": {
+      "as": "As {{email}}",
+      "readOnly": "{{email}}, to read only",
+      "ended": "The link has ended",
+      "notAllowed": "No longer allowed by the admin of this server",
+      "address": "Address",
+      "account": "Your account there",
+      "access": "From here you can",
+      "reads": "Read",
+      "writes": "Read, and change the rows of databases",
+      "since": "Linked",
+      "name": "Name here",
+      "nameRequired": "Give it a name.",
+      "icon": "Icon",
+      "chooseIcon": "Choose an icon",
+      "removeIcon": "Remove the icon",
+      "open": "Open",
+      "check": "Check it now",
+      "checked": "{{name}} answers",
+      "again": "Link again",
+      "remove": "Remove"
+    },
+    "remove": {
+      "title": "Remove {{name}}?",
+      "body": "It leaves this window right away, and Syna tells {{host}} to end the link. Nothing on that server is deleted.",
+      "done": "{{name}} removed",
+      "told": "The link has ended there too.",
+      "later": "It did not answer: Syna will keep telling it to end the link. You can also remove it there, in Agents and apps."
+    },
+    "linked": "{{name}} is linked",
+    "failed": "Not linked"
+  },
+  "serverLinks": {
+    "linking": {
+      "off": "No one",
+      "offHint": "Links that exist end, here and on the other servers.",
+      "everyone": "Everyone, to any server",
+      "everyoneHint": "Only over https and at public addresses.",
+      "hosts": "Everyone, but only to the servers I list",
+      "hostsHint": "Links to other servers end.",
+      "value_one": "Only to {{count}} server",
+      "value_other": "Only to {{count}} servers",
+      "help": "People here can work on another Syna from this window. This server makes the requests for them and keeps nothing of what comes back.",
+      "list": "Servers, one address per line",
+      "listHelp": "Such as syna.example.org. Subdomains are not included.",
+      "save": "Save",
+      "required": "Write at least one address.",
+      "invalid": "“{{host}}” is not an address such as syna.example.org.",
+      "stop": "Turn off other servers?",
+      "stopBody": "Every link of the people here ends right away. Turning it on again does not bring them back.",
+      "stopConfirm": "Turn off"
+    },
+    "accept": {
+      "on": "Accepted",
+      "off": "Not accepted",
+      "why": "People with an account here can use this server from another Syna, with what they can already see. Their conversations are left out.",
+      "title": "Stop accepting links?",
+      "body": "Links made from other servers end right away. Turning it on again does not bring them back.",
+      "confirm": "Stop"
     }
   }
 }

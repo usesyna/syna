@@ -18,6 +18,7 @@ import { SearchField } from '@/components/ui/Input'
 import { rowClasses } from '@/features/shell/Sidebar'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
+import { useLinkingOn } from '@/features/linked/api'
 import { paths, settingsPaths } from '@/lib/paths'
 import type { AdminSection, SettingsSection, YouSection } from '@/lib/paths'
 import { usePageName } from '../lines/names'
@@ -144,6 +145,7 @@ function IndexGroups({
   const me = useMe().data!.user
   const { pathname } = useLocation()
   const place = settingsPlace(pathname)
+  const linking = useLinkingOn()
   const current = place?.scope === 'page' && !phone ? place.page : null
   const row = (page: PageId, to: string, locked = false) => (
     <Entry
@@ -167,7 +169,9 @@ function IndexGroups({
           note={t('menu.youOnly')}
         />
         <div className={rows(phone)}>
-          {YOU_PAGES.map((page) => row(`you.${page}`, settingsPaths.you(page as YouSection)))}
+          {YOU_PAGES.filter((page) => page !== 'servers' || linking).map((page) =>
+            row(`you.${page}`, settingsPaths.you(page as YouSection)),
+          )}
         </div>
       </div>
       <div className={gap}>
