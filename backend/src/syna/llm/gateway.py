@@ -142,8 +142,18 @@ async def complete(
         model_config,
         CompletionRequest(messages, system, max_tokens, json_schema, tools, tool_choice),
     )
-    await _finish(call, Usage(completion.model, completion.input_tokens, completion.output_tokens))
+    await _finish(call, _usage(completion))
     return completion
+
+
+def _usage(completion: Completion) -> Usage:
+    return Usage(
+        completion.model,
+        completion.input_tokens,
+        completion.output_tokens,
+        cache_read=completion.cache_read,
+        cache_written=completion.cache_written,
+    )
 
 
 class CompletionStream:
@@ -207,7 +217,7 @@ async def _stream_events(
             if isinstance(event, Completion):
                 completion = dataclasses.replace(event, text="".join(parts))
                 recorded = True
-                await _record(call, Usage(event.model, event.input_tokens, event.output_tokens))
+                await _record(call, _usage(event))
                 yield completion
             elif isinstance(event, ToolInput):
                 tool_input.append(event.fragment)

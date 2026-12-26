@@ -45,7 +45,7 @@ from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.instance import settings as instance_settings
 from syna.llm import settings as llm_settings
-from syna.llm.pricing import PRICES, estimate_cost
+from syna.llm.pricing import CACHE_WRITE, PRICES, estimate_cost
 from syna.mcp import tools as mcp_tools
 from syna.messaging import messages
 from syna.messaging.access import ConversationAccess
@@ -271,8 +271,10 @@ class AgentWork(AgentTurn):
         self.model = model.model
         await self.session.rollback()
         price_in, price_out = price_of(model.model)
+        # All of it may be written to the provider's cache, which costs more than sending it.
         most = (
-            most_tokens(messages, system, tools, schema) * price_in + max_tokens * price_out
+            most_tokens(messages, system, tools, schema) * price_in * CACHE_WRITE
+            + max_tokens * price_out
         ) / Decimal(1_000_000)
         month = this_month()
         async with SessionLocal() as session:
@@ -330,7 +332,13 @@ class AgentWork(AgentTurn):
             or (completion.output_tokens <= 0 and (completion.text or completion.tool_calls))
         ):
             return
-        cost = estimate_cost(completion.model, completion.input_tokens, completion.output_tokens)
+        cost = estimate_cost(
+            completion.model,
+            completion.input_tokens,
+            completion.output_tokens,
+            cache_read=completion.cache_read,
+            cache_written=completion.cache_written,
+        )
         if cost is None:
             price_in, price_out = price_of(self.model or completion.model)
             cost = (

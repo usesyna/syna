@@ -83,6 +83,9 @@ class Completion:
     data: Any = None
     # The tools the model asked to run, in order; set when ``stop_reason`` is ``tool_use``.
     tool_calls: tuple[ToolUse, ...] = ()
+    # Of ``input_tokens``, those read from the provider's cache and those written to it.
+    cache_read: int = 0
+    cache_written: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +132,8 @@ class Usage:
     model: str
     input_tokens: int
     output_tokens: int
+    cache_read: int = 0
+    cache_written: int = 0
 
 
 class LlmError(Exception):

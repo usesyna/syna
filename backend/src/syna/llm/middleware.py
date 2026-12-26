@@ -69,7 +69,13 @@ class LedgerMiddleware:
                     cost_usd=(
                         Decimal(0)
                         if call.operation == "tool"
-                        else estimate_cost(usage.model, usage.input_tokens, usage.output_tokens)
+                        else estimate_cost(
+                            usage.model,
+                            usage.input_tokens,
+                            usage.output_tokens,
+                            cache_read=usage.cache_read,
+                            cache_written=usage.cache_written,
+                        )
                     ),
                 )
             )

@@ -189,21 +189,24 @@ def _anthropic_params(
         ]
         if request.tool_choice:
             params["tool_choice"] = {"type": request.tool_choice}
+        # A loop of tools sends all it read again at each step: the cache makes that cheap.
+        # Only at Anthropic itself, as other servers may refuse the field.
+        if config.base_url is None:
+            params["cache_control"] = {"type": "ephemeral"}
     return params
 
 
 def _anthropic_completion(message: Any) -> Completion:
     usage = message.usage
-    input_tokens = (
-        usage.input_tokens
-        + (usage.cache_creation_input_tokens or 0)
-        + (usage.cache_read_input_tokens or 0)
-    )
+    cache_written = usage.cache_creation_input_tokens or 0
+    cache_read = usage.cache_read_input_tokens or 0
     return Completion(
         text="".join(block.text for block in message.content if block.type == "text"),
         model=message.model,
-        input_tokens=input_tokens,
+        input_tokens=usage.input_tokens + cache_written + cache_read,
         output_tokens=usage.output_tokens,
+        cache_read=cache_read,
+        cache_written=cache_written,
         stop_reason=_ANTHROPIC_STOP.get(message.stop_reason, "other"),
         tool_calls=tuple(
             ToolUse(block.id, block.name, block.input)

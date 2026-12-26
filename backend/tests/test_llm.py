@@ -52,6 +52,8 @@ class FakeProviders:
         self.dimensions = DIMENSIONS
         # Tool calls of the next answers, as (id, name, input).
         self.tool_calls: list[tuple[str, str, dict]] = []
+        # What Anthropic says of its cache.
+        self.cache: dict[str, int] = {}
 
     def bodies(self) -> list[dict]:
         return [json.loads(request.content) for request in self.requests]
@@ -98,12 +100,12 @@ class FakeProviders:
             "content": [{"type": "text", "text": text}, *uses],
             "stop_reason": "tool_use" if uses else "end_turn",
             "stop_sequence": None,
-            "usage": {"input_tokens": 1000, "output_tokens": 500},
+            "usage": {"input_tokens": 1000, "output_tokens": 500, **self.cache},
         }
         if not body.get("stream"):
             return httpx2.Response(200, json=message)
         start = {**message, "content": [], "stop_reason": None}
-        start["usage"] = {"input_tokens": 1000, "output_tokens": 1}
+        start["usage"] = {"input_tokens": 1000, "output_tokens": 1, **self.cache}
         events = [
             {"type": "message_start", "message": start},
             {
@@ -973,6 +975,30 @@ async def test_anthropic_streams_tool_calls_and_takes_their_results_back(
     assert [row.operation for row in await ledger(db)] == ["completion", "completion"]
 
 
+async def test_a_loop_of_tools_reads_what_it_sent_before_from_the_cache(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(anthropic_api_key="sk-ant")
+    fake.cache = {"cache_creation_input_tokens": 2000, "cache_read_input_tokens": 100_000}
+
+    stream = await llm.stream(
+        [llm.Message("user", "Open risks?")],
+        feature="agents.run",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.acme),
+        tools=[SEARCH],
+    )
+    _ = [text async for text in stream]
+
+    assert fake.bodies()[0]["cache_control"] == {"type": "ephemeral"}
+    assert stream.completion is not None
+    assert stream.completion.input_tokens == 103_000
+    [row] = await ledger(db)
+    assert row.input_tokens == 103_000
+    # At 4 and 20 dollars: 1,000 sent, 2,000 written at 1.25, 100,000 read at 0.05, 500 out.
+    assert row.cost_usd == Decimal("0.044")
+
+
 async def test_anthropic_completion_without_tools_sends_none(
     world: World, fake: FakeProviders, environment
 ) -> None:
@@ -985,6 +1011,7 @@ async def test_anthropic_completion_without_tools_sends_none(
     assert (completion.stop_reason, completion.tool_calls) == ("end", ())
     body = fake.bodies()[0]
     assert "tools" not in body
+    assert "cache_control" not in body
     assert body["messages"] == [{"role": "user", "content": "hi"}]
 
 

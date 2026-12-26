@@ -89,7 +89,7 @@ In the app, **What it costs** shows the requests and the estimated cost of the l
 
 Each line has the number of calls, the input and output tokens, the estimated cost in US dollars, and `unpriced_calls`.
 
-The cost is an estimate from public list prices per million tokens. It ignores discounts, caching and long-context surcharges. A call on a model that Syna has no price for is counted in `unpriced_calls` and adds nothing to the cost, so when that number is above zero, the real cost is higher than shown. Only calls that the provider answered are recorded.
+The cost is an estimate from public list prices per million tokens. It ignores discounts and long-context surcharges. With Claude, assistants and agents use the prompt cache of the provider, so what they already read costs much less at each further step, and the estimate counts it. A call on a model that Syna has no price for is counted in `unpriced_calls` and adds nothing to the cost, so when that number is above zero, the real cost is higher than shown. Only calls that the provider answered are recorded.
 
 The features you will see are:
 
