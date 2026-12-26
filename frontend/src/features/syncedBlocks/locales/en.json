@@ -70,6 +70,7 @@
     "retry": "Try again",
     "failed": "Changes not saved. Your draft is still here. Try again.",
     "conflict": "Someone changed the block meanwhile. Copy your draft, then cancel to see the latest version.",
+    "locked": "The original page is locked. Your draft is still here: unlock the page, then try again.",
     "denied": "You can no longer edit the original. Your draft is still here."
   },
   "detach": {

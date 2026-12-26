@@ -70,6 +70,7 @@
     "retry": "Riprova",
     "failed": "Modifiche non salvate. La bozza è ancora qui. Riprova.",
     "conflict": "Qualcuno ha cambiato il blocco nel frattempo. Copia la tua bozza, poi annulla per vedere l’ultima versione.",
+    "locked": "La pagina originale è bloccata. La bozza è ancora qui: sblocca la pagina, poi riprova.",
     "denied": "Non puoi più modificare l’originale. La bozza è ancora qui."
   },
   "detach": {

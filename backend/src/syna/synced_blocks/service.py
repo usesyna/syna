@@ -11,7 +11,7 @@ from syna import permissions
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.files.library import _credential_holds
-from syna.pages import dependencies, document
+from syna.pages import dependencies, document, locking, reading, verification
 from syna.pages import service as pages
 from syna.pages.models import (
     DOCUMENT_KINDS,
@@ -53,10 +53,12 @@ def require_enabled() -> None:
 class Found:
     block: SyncedBlock
     source: pages.PageAccess
+    # An editor locked the original: its content stays as it is, this block included.
+    locked: bool
 
     @property
     def can_edit(self) -> bool:
-        return self.source.access.role.at_least(Role.EDITOR)
+        return not self.locked and self.source.access.role.at_least(Role.EDITOR)
 
 
 def _too_long() -> ApiError:
@@ -97,7 +99,7 @@ async def find(
     statement = (
         pages.visible_pages(principal)
         .select_from(Page)
-        .add_columns(SyncedBlock)
+        .add_columns(SyncedBlock, Page.locked_at.is_not(None).label("locked"))
         .join(SyncedBlock, SyncedBlock.source_page_id == Page.id)
         .where(SyncedBlock.id == block_id, Page.trashed_at.is_(None))
         .execution_options(populate_existing=True)
@@ -111,7 +113,8 @@ async def find(
     access = permissions.ProjectAccess(
         principal.user_id, page.workspace_id, page.project_id, row.role, row.clearance_rank
     )
-    return Found(row.SyncedBlock, pages.PageAccess(page, access, row.has_children, principal))
+    source = pages.PageAccess(page, access, row.has_children, principal)
+    return Found(row.SyncedBlock, source, row.locked)
 
 
 async def keep_placements(session: AsyncSession, page_id: uuid.UUID, doc: Any) -> bool:
@@ -168,11 +171,18 @@ async def _for_change(session: AsyncSession, principal: Principal, block_id: uui
         raise ApiError(401, "auth.required", "Not authenticated")
     # Read before the wait: the page read again after it is the same object, refreshed.
     project_id = found.source.page.project_id
+    page_id = found.source.page.id
     await _lock_source(session, principal, found.source.page)
+    # As any edit of the original (``realtime.rooms.write``): not while an editor locked it
+    # or part of it is out of reach. The row is held, so a lock comes before or after.
+    await reading.lock_sources(session, page_id)
+    await session.execute(select(Page.id).where(Page.id == page_id).with_for_update(key_share=True))
     fresh = await find(session, principal, block_id, lock=True)
     _editable(fresh)
     if fresh.source.page.project_id != project_id:
         raise _moved()
+    await reading.require_writable(session, page_id)
+    await locking.require_unlocked(session, page_id)
     return fresh
 
 

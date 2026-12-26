@@ -455,7 +455,9 @@ function SyncedForm({
   const save = useUpdateSyncedBlock(block.id)
   const failure = save.error
     ? isApiError(save.error, 409)
-      ? t('form.conflict')
+      ? save.error.code === 'page.locked'
+        ? t('form.locked')
+        : t('form.conflict')
       : isApiError(save.error, 403) || isApiError(save.error, 404)
         ? t('form.denied')
         : t('form.failed')
@@ -507,7 +509,7 @@ function SyncedForm({
           {t('form.cancel')}
         </Button>
         <Button type="submit" variant="primary" loading={save.isPending}>
-          {failure && !isApiError(save.error, 409) ? t('form.retry') : t('form.save')}
+          {failure && failure !== t('form.conflict') ? t('form.retry') : t('form.save')}
         </Button>
       </div>
     </form>
