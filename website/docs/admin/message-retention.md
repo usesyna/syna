@@ -54,6 +54,8 @@ If you [import the history of Slack](slack-history.md) into a workspace with a r
 
 Only owners and admins are told about the hold. The others see that messages are kept and, when they try to delete something, that nothing can be deleted for now. People can still edit what they wrote. Messages and pages keep their earlier versions; snippets and templates do not.
 
+Who may not read a page must not read it in an answer either. So what Ask or an automation wrote from a page, a message or a file still leaves the places it was written in when that source goes to the trash or closes to more people. During a hold Syna first keeps a copy that nobody sees in the app. Whoever runs the instance finds it in the `held_copies` table of the database, and it is deleted in the first night after the hold ends.
+
 The hold does not cover what is not in the workspace yet or only sets it up: what somebody captured and did not file belongs to that person alone, drafts and messages scheduled for later can be thrown away before they are sent, and automations, bots and webhooks can be removed.
 
 Turning the hold on or off is recorded in the audit log, and it can be turned off only from the browser, not with an access token. When it ends, the rules and the trash go on from the next night.

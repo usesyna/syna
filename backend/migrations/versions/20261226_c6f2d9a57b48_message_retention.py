@@ -1,4 +1,4 @@
-"""How long the messages of a workspace or of a conversation are kept.
+"""How long the messages of a workspace or of a conversation are kept, and what a hold keeps.
 
 Revision ID: c6f2d9a57b48
 Revises: a4e8b1c93d27
@@ -8,6 +8,7 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 revision: str = "c6f2d9a57b48"
 down_revision: str | Sequence[str] | None = "a4e8b1c93d27"
@@ -66,7 +67,25 @@ def upgrade() -> None:
         unique=True,
         postgresql_where=sa.text("conversation_id IS NULL"),
     )
+    op.create_table(
+        "held_copies",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("workspace_id", sa.Uuid(), nullable=False),
+        sa.Column("table_name", sa.String(length=63), nullable=False),
+        sa.Column("row_id", sa.Uuid(), nullable=False),
+        sa.Column("content", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        _now("created_at"),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"],
+            ["workspaces.id"],
+            name=op.f("fk_held_copies_workspace_id_workspaces"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_held_copies")),
+    )
+    op.create_index(op.f("ix_held_copies_workspace_id"), "held_copies", ["workspace_id"])
 
 
 def downgrade() -> None:
+    op.drop_table("held_copies")
     op.drop_table("message_retention")

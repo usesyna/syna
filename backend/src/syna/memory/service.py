@@ -67,6 +67,7 @@ from syna.memory.models import (
 from syna.memory.types import AudienceChange, ReviewDecision, UpsertOutcome
 from syna.pages.models import Page
 from syna.permissions import Principal, ProjectAccess, Role
+from syna.retention import copies
 from syna.whiteboards.models import MirrorState, Whiteboard
 from syna.workspaces import hold
 from syna.workspaces.models import FactReviewMode, Project
@@ -476,6 +477,16 @@ async def _delete(session: AsyncSession, item_ids: Collection[uuid.UUID], reason
     items = list(await session.scalars(select(MemoryItem).where(MemoryItem.id.in_(item_ids))))
     for item in items:
         await _emit(session, "purge", item, reason=reason)
+    # Facts go with what they were found in, notes with what they were written from. A mirror
+    # is a copy already: its page or its messages are kept.
+    kept = defaultdict(list)
+    for item in items:
+        if item.kind is MemoryKind.FACT or (
+            item.kind is MemoryKind.SOURCE and reason == "source_withdrawn"
+        ):
+            kept[item.workspace_id].append(item.id)
+    for workspace_id, ids in kept.items():
+        await copies.keep(session, workspace_id, (MemoryItem, MemoryItem.id.in_(ids)))
     await derivations.sources_removed(session, item_ids)
     await session.execute(delete(MemoryItem).where(MemoryItem.id.in_(item_ids)))
     return len(items)

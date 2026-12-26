@@ -2,16 +2,23 @@
 of it goes on once the hold ends."""
 
 import asyncio
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
+from syna.pages import document
+from syna.pages import service as pages
+from syna.pages.markdown import markdown_to_page_content
+from syna.pages.models import ContentDependency
+from syna.retention import tasks as retention
+from syna.retention.models import HeldCopy
 from syna.storage import service as storage
 from syna.storage.models import Attachment
 from syna.whiteboards import service as whiteboards
@@ -21,6 +28,7 @@ from syna.workspaces.models import Project
 
 from .conftest import Api, World
 from .database_support import create_database
+from .messaging import create_channel, post
 from .search_support import note
 from .test_comments import open_thread
 from .test_emoji import png
@@ -28,6 +36,7 @@ from .test_gifs import gif
 from .test_pages import create as create_page
 from .test_sharing import upload
 from .test_whiteboards import create as create_board
+from .test_whiteboards import label, put_scene
 
 LONG_AGO = datetime.now(UTC) - timedelta(days=400)
 
@@ -148,6 +157,99 @@ async def test_deleting_for_good_is_refused(world: World, api: Api) -> None:
     assert member.status_code == 403
     await hold(world, False)
     assert (await owner.delete(f"/comments/{comment_id}")).is_success
+
+
+async def test_what_a_source_takes_with_it_is_hidden_and_kept_until_the_hold_ends(
+    world: World, db: AsyncSession
+) -> None:
+    """Content written from a page that closes leaves the places it was written in, as ever.
+    On hold a copy that nobody reads stays, until the hold ends."""
+    owner = world.owner
+    source = await create_page(owner, world.general, "Source")
+    doc = document.load(None)
+    document.append_content(doc, markdown_to_page_content("Derived words\n\nOwn words"))
+    plain, snapshot = document.derive(doc)
+    page = await create_page(owner, world.general, "Page")
+    page_id = uuid.UUID(page["id"])
+    await pages.store_content(
+        db, page_id, state=doc.get_update(), text=plain, snapshot=snapshot, editor_id=None
+    )
+    board = await create_board(owner, world.general, "Board")
+    await put_scene(owner, board, [label("theirs", "Derived drawing"), label("own", "Own drawing")])
+    room = await create_channel(owner, world.general, "room")
+    message = await post(owner, room, "Derived answer")
+    item_id = (await note(db, owner, world.general, "Note", "Derived note")).id
+    written = {
+        "page_blocks": (page_id, [snapshot["content"][0]["content"][0]["attrs"]["id"]]),
+        "whiteboard": (uuid.UUID(board["id"]), ["theirs"]),
+        "message": (uuid.UUID(message["id"]), None),
+        "memory_item": (item_id, None),
+    }
+    for kind, (target, elements) in written.items():
+        db.add(
+            ContentDependency(
+                workspace_id=uuid.UUID(world.acme),
+                target_kind=kind,
+                target_id=target,
+                source_ids=[uuid.UUID(source["id"])],
+                element_ids=elements,
+            )
+        )
+    await db.commit()
+    await hold(world, True)
+    assert (await owner.client.delete(f"/pages/{source['id']}")).is_success
+
+    async def shown() -> str:
+        found = [
+            await owner.client.get(path)
+            for path in (
+                f"/pages/{page_id}/content",
+                f"/whiteboards/{board['id']}/scene",
+                f"/conversations/{room['id']}/messages",
+                f"/memory/items/{item_id}",
+            )
+        ]
+        assert [answer.status_code for answer in found] == [200, 200, 200, 404]
+        return " ".join(answer.text for answer in found)
+
+    assert "Derived" not in await shown()
+    assert "Own words" in await shown()
+    kept = list(await db.scalars(select(HeldCopy)))
+    assert {copy.workspace_id for copy in kept} == {uuid.UUID(world.acme)}
+    texts = {(copy.table_name, copy.row_id): json.dumps(copy.content) for copy in kept}
+    for key, words in (
+        (("pages", page_id), "Derived words"),
+        (("whiteboards", uuid.UUID(board["id"])), "Derived drawing"),
+        (("messages", uuid.UUID(message["id"])), "Derived answer"),
+        (("memory_items", item_id), "Derived note"),
+    ):
+        assert words in texts[key]
+    # The whole document is there, not only its text.
+    [state] = [c.content["state"] for c in kept if c.table_name == "pages"]
+    assert state == "\\x" + doc.get_update().hex()
+
+    await retention.nightly.func()
+    assert await db.scalar(select(func.count()).select_from(HeldCopy)) == len(kept)
+    await hold(world, False)
+    await retention.nightly.func()
+    assert await db.scalar(select(func.count()).select_from(HeldCopy)) == 0
+
+
+async def test_nothing_is_copied_without_a_hold(world: World, db: AsyncSession) -> None:
+    source = await create_page(world.owner, world.general, "Source")
+    item = await note(db, world.owner, world.general, "Note", "Derived note")
+    db.add(
+        ContentDependency(
+            workspace_id=uuid.UUID(world.acme),
+            target_kind="memory_item",
+            target_id=item.id,
+            source_ids=[uuid.UUID(source["id"])],
+        )
+    )
+    await db.commit()
+    assert (await world.owner.client.delete(f"/pages/{source['id']}")).is_success
+    assert (await world.owner.client.get(f"/memory/items/{item.id}")).status_code == 404
+    assert await db.scalar(select(func.count()).select_from(HeldCopy)) == 0
 
 
 async def test_what_people_keep_to_use_again_stays_too(world: World) -> None:

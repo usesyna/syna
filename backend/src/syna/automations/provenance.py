@@ -35,6 +35,7 @@ from syna.pages import dependencies, document
 from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.pages.realtime import STORED_CHANNEL
+from syna.retention import copies
 
 # A source item changed: the blocks generated from it are checked.
 SOURCE_EVENTS = (
@@ -114,6 +115,7 @@ async def blank(
         return
     doc = await _document(session, binding.page_id)
     if document.blank_living_blocks(doc, {str(binding.rule_id)}):
+        await copies.keep(session, binding.workspace_id, (Page, Page.id == binding.page_id))
         await _store(session, binding.page_id, doc)
         await memory.remove_page_mirror(
             session, binding.page_id, purge=True, reason="source_withdrawn"

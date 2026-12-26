@@ -1,10 +1,35 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, UpdatedAtMixin
+
+
+class HeldCopy(Base):
+    """A row as it was before what it was written from took it away, while its workspace is on
+    legal hold. Nothing reads it; it goes in the first night after the hold."""
+
+    __tablename__ = "held_copies"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    table_name: Mapped[str] = mapped_column(String(63))
+    row_id: Mapped[uuid.UUID] = mapped_column()
+    content: Mapped[dict[str, Any]] = mapped_column(JSONB)
 
 
 class MessageRetention(UpdatedAtMixin, Base):

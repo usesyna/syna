@@ -2,12 +2,13 @@ import uuid
 
 from syna import jobs
 from syna.db import SessionLocal
-from syna.retention import run
+from syna.retention import copies, run
 
 
 @jobs.periodic("retention.nightly", cron="7 2 * * *")
 async def nightly() -> None:
     async with SessionLocal() as session:
+        await copies.forget(session)
         for workspace_id in await run.workspaces(session):
             await jobs.enqueue(
                 session,

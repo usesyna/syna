@@ -31,6 +31,7 @@ from syna.pages.schemas import (
     PagePrivacyPreview,
     PrivatePagePerson,
 )
+from syna.retention import copies
 from syna.sharing.content import attachment_ids
 from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
@@ -394,10 +395,16 @@ async def withdraw_records(session, records, derived):
             await memory.purge_item(session, dep.target_id, reason="source_withdrawn")
         elif dep.target_kind == "message":
             from syna.messaging import messages
-            from syna.messaging.models import Message
+            from syna.messaging.models import Message, MessageRevision
 
             msg = await session.get(Message, dep.target_id, with_for_update=True)
             if msg is not None and msg.deleted_at is None:
+                await copies.keep(
+                    session,
+                    dep.workspace_id,
+                    (Message, Message.id == msg.id),
+                    (MessageRevision, MessageRevision.message_id == msg.id),
+                )
                 await messages.remove_content(
                     session, await session.get_one(Conversation, msg.conversation_id), msg
                 )
@@ -477,6 +484,12 @@ async def _withdraw_page_blocks(session: AsyncSession, dep: ContentDependency) -
     )
     if state is None:
         return
+    await copies.keep(
+        session,
+        dep.workspace_id,
+        (Page, Page.id == dep.target_id),
+        (PageRevision, PageRevision.page_id == dep.target_id),
+    )
     blocks = set(dep.element_ids or ())
     doc = document.load(state)
     if document.remove_blocks(doc, blocks):
@@ -523,6 +536,7 @@ async def _withdraw_board_write(session, dep):
     if row is None:
         return
     board, state = row
+    await copies.keep(session, dep.workspace_id, (Whiteboard, Whiteboard.id == board.id))
     if dep.element_ids is None:
         board.title = ""
         # Earlier data migrations also withdraw writes, before the icon column exists.
