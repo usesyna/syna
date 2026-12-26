@@ -12,25 +12,29 @@ import sys
 import time
 import uuid
 from collections.abc import AsyncIterator
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from sqlalchemy import select
 
-from syna import net
+from syna import crypto, net
 from syna.config import get_settings
 from syna.db import SessionLocal
-from syna.linked import client
+from syna.linked import client, service
 from syna.linked import router as linked_router
 from syna.linked.document import MAX_DEPTH, safe_document
 from syna.linked.models import LinkedServer, LinkedServerRevocation
+from syna.oauth import LINK_CALLBACK_PATH
 
 from .conftest import BACKEND_DIR, World
 from .linked_support import (
     Hostile,
     allow_linking,
+    come_back,
     hostile_server,
     http_answer,
     link_hostile,
+    start,
 )
 
 SERVER = uuid.UUID(int=7)
@@ -523,6 +527,57 @@ async def test_a_server_that_does_not_fit_is_not_linked(
     response = await world.editor.client.post("/linked-servers", json={"address": hostile.origin})
     assert response.json()["code"] == code
     assert [path for _, path, _, _ in hostile.seen] == ["/api/v1/linked/hello"]
+
+
+@pytest.mark.parametrize(
+    ("me", "tokens"),
+    [
+        ({"name": "Mal\x00lory"}, {}),
+        ({"email": "m\x00@hostile.example"}, {}),
+        ({"abilities": ["browse", "pa\x00ges"]}, {}),
+        ({"name": "Mal\nlory"}, {}),
+        # Tokens that cannot be used are tokens all the same.
+        ({}, {"scope": "mcp"}),
+        ({}, {"expires_in": "soon"}),
+    ],
+)
+async def test_a_link_that_cannot_be_kept_is_given_back(
+    world: World, hostile: Hostile, monkeypatch: pytest.MonkeyPatch, me: dict, tokens: dict
+) -> None:
+    await allow_linking(monkeypatch, world.owner)
+    account = {"name": "Mallory", "email": "m@hostile.example", "read_only": False}
+    hostile.json("/api/v1/linked/me", hostile.hello(**account | me))
+    hostile.json("/api/v1/oauth/token", hostile.tokens(**tokens))
+    assert await _link_error(world, hostile) == "invalid"
+    await _given_back("refresh-token-one")
+
+
+async def test_a_link_this_server_fails_to_keep_is_given_back(
+    world: World, hostile: Hostile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await allow_linking(monkeypatch, world.owner)
+
+    async def fail(*_: object, **__: object) -> None:
+        raise RuntimeError("the audit log is full")
+
+    monkeypatch.setattr(service, "_record", fail)
+    with pytest.raises(RuntimeError):
+        await _link_error(world, hostile)
+    await _given_back("refresh-token-one")
+
+
+async def _link_error(world: World, hostile: Hostile) -> str | None:
+    url = await start(world.editor, hostile.origin)
+    state = parse_qs(urlsplit(url).query)["state"][0]
+    back = f"http://home{LINK_CALLBACK_PATH}?code=c&state={state}&iss={hostile.origin}"
+    return (await come_back(world.editor, back)).get("link_error")
+
+
+async def _given_back(refresh: str) -> None:
+    async with SessionLocal() as session:
+        assert list(await session.scalars(select(LinkedServer.id))) == []
+        [stored] = await session.scalars(select(LinkedServerRevocation.refresh_token))
+    assert crypto.decrypt(stored) == refresh
 
 
 async def test_a_newer_server_offers_what_both_know(

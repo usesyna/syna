@@ -196,9 +196,7 @@ async def complete_linking_server(
     except ApiError as refused:
         await session.rollback()
         return _back(link_error=refused.code.removeprefix("linked."))
-    linked = str(server.id)
-    await session.commit()
-    return _back(linked=linked)
+    return _back(linked=str(server.id))
 
 
 class LinkedServerChange(BaseModel):

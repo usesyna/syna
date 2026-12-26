@@ -6,15 +6,16 @@ transaction open while the other server is asked something: it may take its time
 
 import asyncio
 import re
+import unicodedata
 import uuid
 from collections.abc import Collection, Coroutine
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, TypeGuard
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import status
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationError
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -152,17 +153,28 @@ async def ensure_permitted(session: AsyncSession, origin: str) -> None:
 # --- What the other server says of itself -------------------------------------
 
 
+def _one_line(value: str) -> str:
+    """Text to keep and show on one line: a control character is refused, also the one the
+    database cannot store."""
+    if any(unicodedata.category(char) == "Cc" for char in value):
+        raise ValueError("Control characters are not text")
+    return value
+
+
+type _Line = Annotated[str, AfterValidator(_one_line)]
+
+
 class _Hello(BaseModel):
     product: Literal["syna"]
     issuer: str
     protocol: int = Field(ge=1, le=10_000)
     oldest_protocol: int = Field(ge=1, le=10_000)
-    abilities: list[str] = Field(max_length=100)
+    abilities: list[_Line] = Field(max_length=100)
 
 
 class _Me(_Hello):
-    name: str
-    email: str
+    name: _Line
+    email: _Line
     read_only: bool
 
 
@@ -325,16 +337,18 @@ class _Tokens:
     expires_at: datetime
 
 
+def _is_token(value: object) -> TypeGuard[str]:
+    return isinstance(value, str) and re.fullmatch(r"[\x21-\x7e]{16,512}", value) is not None
+
+
 def _tokens(answer: Answer) -> _Tokens:
     body = answer.body if isinstance(answer.body, dict) else {}
     access, refresh = body.get("access_token"), body.get("refresh_token")
     lifetime = body.get("expires_in")
     if (
         answer.status != 200
-        or not all(
-            isinstance(t, str) and re.fullmatch(r"[\x21-\x7e]{16,512}", t)
-            for t in (access, refresh)
-        )
+        or not _is_token(access)
+        or not _is_token(refresh)
         or body.get("scope") != LINK_SCOPE
         or not isinstance(lifetime, int)
     ):
@@ -359,42 +373,57 @@ async def complete(
     attempt: Attempt,
     code: str,
 ) -> LinkedServer:
-    """Exchange the code and keep the link, for a person still signed in and still allowed."""
+    """Exchange the code and keep the link, for a person still signed in and still allowed.
+
+    Commits: once that server has given its tokens, they are kept or given back."""
     await ensure_permitted(session, attempt.origin)
     await session.commit()
-    tokens = _tokens(
-        await client.call(
-            attempt.origin,
-            "POST",
-            TOKEN_PATH,
-            form={
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": _callback_url(),
-                "client_id": attempt.client_id,
-                "code_verifier": attempt.verifier,
-                "resource": f"{attempt.origin}/api/v1",
-            },
-        )
+    answer = await client.call(
+        attempt.origin,
+        "POST",
+        TOKEN_PATH,
+        form={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": _callback_url(),
+            "client_id": attempt.client_id,
+            "code_verifier": attempt.verifier,
+            "resource": f"{attempt.origin}/api/v1",
+        },
     )
     try:
-        answer = await client.call(attempt.origin, "GET", ME_PATH, token=tokens.access)
-        if answer.status != 200:
-            raise LinkFailure("invalid")
-        me = _parsed(_Me, answer.body)
-        _compatible(me)
-        # Read again now: the other server took its time, and what ends links takes this lock.
-        active = await session.scalar(
-            select(User.is_active).where(User.id == user_id).with_for_update()
-        )
-        signed_in = await principal_of_session(session, session_id, lock=True)
-        if not active or signed_in is None or signed_in.user_id != user_id:
-            raise failure("ended")
-        await ensure_permitted(session, attempt.origin)
-    except (LinkFailure, ApiError):
-        await give_back(session, attempt.origin, attempt.client_id, crypto.encrypt(tokens.refresh))
+        server = await _keep(session, user_id, session_id, attempt, _tokens(answer))
         await session.commit()
+    except Exception:
+        await session.rollback()
+        given = answer.body.get("refresh_token") if isinstance(answer.body, dict) else None
+        if _is_token(given):
+            await give_back(session, attempt.origin, attempt.client_id, crypto.encrypt(given))
+            await session.commit()
         raise
+    return server
+
+
+async def _keep(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    attempt: Attempt,
+    tokens: _Tokens,
+) -> LinkedServer:
+    answer = await client.call(attempt.origin, "GET", ME_PATH, token=tokens.access)
+    if answer.status != 200:
+        raise LinkFailure("invalid")
+    me = _parsed(_Me, answer.body)
+    _compatible(me)
+    # Read again now: the other server took its time, and what ends links takes this lock.
+    active = await session.scalar(
+        select(User.is_active).where(User.id == user_id).with_for_update()
+    )
+    signed_in = await principal_of_session(session, session_id, lock=True)
+    if not active or signed_in is None or signed_in.user_id != user_id:
+        raise failure("ended")
+    await ensure_permitted(session, attempt.origin)
     previous = await session.scalar(
         select(LinkedServer)
         .where(LinkedServer.user_id == user_id, LinkedServer.origin == attempt.origin)
