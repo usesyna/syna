@@ -9,6 +9,7 @@ import uuid
 from dataclasses import dataclass, field
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.search import service as search_service
@@ -282,6 +283,33 @@ async def test_what_the_reader_cannot_read_never_weighs_on_the_ranking(
         passage.item_id
         for passage in await search_service.retrieve(db, world.owner.principal, question, k=20)
     }
+
+
+async def test_a_note_about_the_word_comes_before_a_long_one_that_names_it(
+    db: AsyncSession, world: World
+) -> None:
+    """Both have every word: how often it occurs, and in how much text, tells them apart."""
+    aside = "The canteen, the garden and the bicycle room are open to all. " * 12
+    passing = await note(
+        db, world.owner, world.general, "House rules", f"{aside}A kestrel nests here. {aside}"
+    )
+    about = await note(
+        db,
+        world.owner,
+        world.general,
+        "Birds",
+        "The kestrel hunts by hovering. A kestrel nests in April and a kestrel lays five eggs.",
+    )
+    for number in range(6):
+        await note(db, world.owner, world.general, f"Filler {number}", "Nothing here.")
+    await run_jobs()
+
+    passages = await search_service.retrieve(
+        db, world.owner.principal, "Where can I see the kestrel?", k=8
+    )
+    assert [passage.item_id for passage in passages] == [about.id, passing.id]
+    # The search tells the planner what matching a text costs, for itself only.
+    assert await db.scalar(text("SHOW cpu_operator_cost")) == "0.0025"
 
 
 async def test_the_search_box_keeps_every_word(db: AsyncSession, world: World) -> None:
