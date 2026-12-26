@@ -10,6 +10,8 @@ from syna.errors import ApiError
 from syna.workspaces.models import Workspace
 from syna.workspaces.settings import get_settings
 
+MAX_DAYS = 3660
+
 
 def zone_of(workspace: Workspace) -> ZoneInfo:
     return ZoneInfo(get_settings(workspace).time_zone)
@@ -18,7 +20,9 @@ def zone_of(workspace: Workspace) -> ZoneInfo:
 def last_day(ends_at: datetime | None, zone: ZoneInfo) -> date | None:
     if ends_at is None:
         return None
-    return (ends_at.astimezone(zone) - timedelta(microseconds=1)).date()
+    # Taken away before the clocks of the place have a say: where midnight is skipped, the
+    # day after begins at one.
+    return (ends_at.astimezone(UTC) - timedelta(microseconds=1)).astimezone(zone).date()
 
 
 def end_of(ends_on: date | None, zone: ZoneInfo, *, now: datetime | None = None) -> datetime | None:
@@ -26,7 +30,7 @@ def end_of(ends_on: date | None, zone: ZoneInfo, *, now: datetime | None = None)
     if ends_on is None:
         return None
     today = (now or datetime.now(UTC)).astimezone(zone).date()
-    if ends_on < today or ends_on > today + timedelta(days=3660):
+    if ends_on < today or ends_on > today + timedelta(days=MAX_DAYS):
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "access.invalid_end",
