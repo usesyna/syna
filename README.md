@@ -50,18 +50,21 @@ Your Home offers a sample company to explore, which you can remove in one click.
 
 | | |
 | --- | --- |
-| **Pages** | Realtime editing, sub-pages, comments and suggested edits, history, locked pages, embeds, tabs, dates with reminders, print |
-| **Databases** | Table, board, list, calendar, gallery, timeline, feed, map, chart and form; relations, rollups, formulas, dependencies, sub-items, colors, templates, rows that repeat |
-| **Team chat** | Channels, direct messages, threads, polls, voice messages, scheduled messages, guests, bots and webhooks; calls through Jitsi, your own room or Google Meet |
+| **Pages** | Realtime editing, sub-pages, comments and suggested edits, history, locked pages, embeds, tabs, dates with reminders, synced blocks, two pages side by side, print |
+| **Databases** | Table, board, list, calendar, gallery, timeline, feed, map, chart and form; relations, rollups, formulas, dependencies, sub-items, colors, templates, rows that repeat, dashboards, pull requests on their rows |
+| **Team chat** | Channels, direct messages, threads, polls, voice messages, scheduled messages, clips, GIFs, keyword alerts, translation, guests, bots and webhooks; calls through Jitsi, your own room or Google Meet |
 | **Ask Syna** | Answers with numbered sources, built only from what the person asking may read |
-| **Agents** | An MCP server at `/mcp` for Claude, ChatGPT, Cursor and any MCP client, with OAuth 2.1 or tokens limited to some projects and a maximum level |
+| **Agents in the workspace** | Members that work on their own, when mentioned or on a schedule, only where you allow it; every run is recorded and can be undone |
+| **Agents of your own** | An MCP server at `/mcp` for Claude, ChatGPT, Cursor and any MCP client, with OAuth 2.1 or tokens limited to some projects and a maximum level |
 | **Skills** | Versioned instructions for agents: editors draft, an admin approves, agents get only the approved version |
 | **Connectors** | GitHub, Git, Jira, Linear, YouTrack, Confluence, Slack, Gmail, Google Drive, Google Calendar, IMAP, meeting transcripts and webhooks |
 | **Confidentiality** | Roles per workspace and project, a level on every item, a clearance for every person; the same check for search, answers and agents |
 | **Automations** | Rules that run on a change or on a schedule, and page blocks that keep themselves up to date |
 | **Whiteboards** | Excalidraw boards next to pages, and inside them |
-| **Sharing** | Read-only public links, projects published as a site, public forms |
-| **Import and export** | Notion with its databases, Obsidian, Markdown, CSV; export a workspace at any time |
+| **Sharing** | Single pages for guests, read-only public links, projects published as a site, public forms |
+| **Import and export** | Notion with its databases, Obsidian, Markdown, CSV and the history of Slack; export a workspace at any time |
+| **Retention** | Messages that expire after the time you choose, and a legal hold that stops every permanent deletion |
+| **Other servers** | Work on another Syna server where you have an account, from your own |
 | **Sign-in** | Passkeys, two-step verification, single sign-on |
 | **Languages** | English and Italian |
 
