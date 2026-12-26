@@ -239,6 +239,18 @@ async def test_a_failed_run_whose_work_was_asked_again_leaves_it_to_the_waiting_
     assert await overview.failed_jobs(db) == []
 
 
+async def test_the_same_work_counts_as_waiting_when_it_has_just_started(db: AsyncSession) -> None:
+    again = {"idempotency_key": "again", "run": "first", "twin": "first"}
+    job_id = await jobs.enqueue(db, asked_again, **again)
+    await db.execute(text("UPDATE procrastinate_jobs SET status = 'failed'"))
+    twin = await jobs.enqueue(db, asked_again, **again)
+    started = text("UPDATE procrastinate_jobs SET status = 'doing' WHERE id = :id")
+    await db.execute(started, {"id": twin})
+    assert await jobs.same_work_waits(db, job_id) is True
+    await jobs.enqueue(db, asked_again, idempotency_key="again", run="first", twin="other")
+    assert await jobs.same_work_waits(db, job_id) is False
+
+
 async def test_a_failed_run_is_kept_when_the_waiting_job_would_do_something_else(
     db: AsyncSession,
 ) -> None:

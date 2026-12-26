@@ -104,14 +104,17 @@ def _conninfo() -> str:
 
 async def same_work_waits(session: AsyncSession, job_id: int) -> bool:
     """Whether a job waits with the queueing lock, the task and the arguments of this one.
-    The lock alone does not tell: two AI fills of a cell share it, whoever asked and how."""
+    The lock alone does not tell: two AI fills of a cell share it, whoever asked and how.
+    One that waited a moment ago may have just started: it counts when none waits now."""
     return bool(
         await session.scalar(
             text(
                 "SELECT EXISTS (SELECT 1 FROM procrastinate_jobs this "
                 "JOIN procrastinate_jobs other ON other.queueing_lock = this.queueing_lock "
                 "AND other.task_name = this.task_name AND other.args = this.args "
-                "WHERE this.id = :id AND other.id <> this.id AND other.status = 'todo')"
+                "WHERE this.id = :id AND other.id <> this.id AND (other.status = 'todo' "
+                "OR other.status = 'doing' AND NOT EXISTS (SELECT 1 FROM procrastinate_jobs next "
+                "WHERE next.queueing_lock = this.queueing_lock AND next.status = 'todo')))"
             ),
             {"id": job_id},
         )
