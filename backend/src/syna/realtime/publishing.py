@@ -14,7 +14,7 @@ subject whose content was replaced or deleted, as the stored events are.
 
 import json
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -50,12 +50,12 @@ def on_publish(hook: PublishHook) -> PublishHook:
     return hook
 
 
-ForgetHook = Callable[[AsyncSession, str], Awaitable[None]]
+ForgetHook = Callable[[AsyncSession, Collection[str]], Awaitable[None]]
 _forget_hooks: list[ForgetHook] = []
 
 
 def on_forget(hook: ForgetHook) -> ForgetHook:
-    """Call ``hook`` with every subject :func:`forget` removes, in its transaction."""
+    """Call ``hook`` with the subjects :func:`forget` removes, in its transaction."""
     _forget_hooks.append(hook)
     return hook
 
@@ -145,12 +145,12 @@ async def order_publication(session: AsyncSession) -> None:
     await session.execute(select(func.pg_advisory_xact_lock(_PUBLISH_LOCK)))
 
 
-async def forget(session: AsyncSession, subject: str) -> None:
-    """Remove the stored events of a subject: its content was deleted or replaced and
+async def forget(session: AsyncSession, *subjects: str) -> None:
+    """Remove the stored events of these subjects: their content was deleted or replaced and
     must not be replayed to a client that resumes. Publish what happened to it afterwards."""
-    await session.execute(delete(RealtimeEvent).where(RealtimeEvent.subject == subject))
+    await session.execute(delete(RealtimeEvent).where(RealtimeEvent.subject.in_(subjects)))
     for hook in _forget_hooks:
-        await hook(session, subject)
+        await hook(session, subjects)
 
 
 async def publish_ephemeral(

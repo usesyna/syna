@@ -47,6 +47,7 @@ is deactivated and when its address changes, and checked again when it is sent.
 import json
 import time
 import uuid
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -418,12 +419,12 @@ events.subscribe(_drop_on_leave, actions=("conversation_bot.remove", "bot.deacti
 
 
 @on_forget
-async def _drop_forgotten(session: AsyncSession, subject: str) -> None:
+async def _drop_forgotten(session: AsyncSession, subjects: Collection[str]) -> None:
     """Drop the waiting deliveries carrying content that was just replaced or deleted. One
     being sent at this moment is left to its attempt, which is never waited for."""
     waiting = (
         select(BotDelivery.id)
-        .where(BotDelivery.subject == subject, BotDelivery.status == BotDeliveryStatus.PENDING)
+        .where(BotDelivery.subject.in_(subjects), BotDelivery.status == BotDeliveryStatus.PENDING)
         .with_for_update(skip_locked=True)
     )
     await session.execute(
