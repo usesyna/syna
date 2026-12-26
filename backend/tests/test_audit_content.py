@@ -359,6 +359,10 @@ async def test_entries_naming_a_page_purged_since_say_nothing_to_who_could_not_r
 # saved project template is listed to who may use it, like a project, and what it carries
 # is checked when it is used).
 NAMES_NO_CONTENT = {
+    # Taken out before the event is written: they only tell what an assistant added.
+    "derived", "derived_within",
+    # The address of a server a person linked, and that a session is one of a link.
+    "linked", "server",
     # Who was given a page or is let into a database, never what is in it.
     "access", "guest", "include_inside", "people", "people_before",
     "abilities", "actions", "agent_id", "template", "write_projects",
