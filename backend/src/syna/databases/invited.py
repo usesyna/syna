@@ -54,15 +54,18 @@ async def labels(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, st
 
 
 async def joined_among(
-    session: AsyncSession, ids: Collection[uuid.UUID]
+    session: AsyncSession, workspace_id: Any, ids: Collection[uuid.UUID]
 ) -> dict[uuid.UUID, uuid.UUID]:
-    """The accounts of the invitations among ``ids`` accepted since: what a client that read
-    the rows before still sends, or a filter kept elsewhere still says."""
+    """The accounts of the invitations to a workspace (its id, or a query of it) among ``ids``
+    accepted since: what a client that read the rows before still sends, or a filter kept
+    elsewhere still says."""
     if not ids:
         return {}
     found = await session.execute(
         select(Invite.id, Invite.accepted_by_id).where(
-            matches_ids(Invite.id, ids), Invite.accepted_by_id.is_not(None)
+            matches_ids(Invite.id, ids),
+            Invite.workspace_id == workspace_id,
+            Invite.accepted_by_id.is_not(None),
         )
     )
     return dict(found.tuples().all())
@@ -84,7 +87,7 @@ async def settle(
             )
         )
     )
-    joined = await joined_among(session, set(ids) - waiting)
+    joined = await joined_among(session, workspace_id, set(ids) - waiting)
     members = set(
         await session.scalars(
             select(WorkspaceMember.user_id).where(

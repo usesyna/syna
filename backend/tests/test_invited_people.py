@@ -1048,6 +1048,77 @@ def test_the_notification_says_how_many_outside_syna_too() -> None:
     assert _subject("en", "Acme", KIND, None, 1, 3) == "You have 3 things assigned"
 
 
+async def test_an_invitation_accepted_elsewhere_names_nobody_here(world: World) -> None:
+    made = await world.owner.client.post(
+        f"/workspaces/{world.other}/invites",
+        json={"email": world.viewer.email, "role": "editor", "clearance_rank": 0},
+    )
+    assert made.status_code == 201, made.text
+    done = await world.viewer.client.post(f"/auth/invites/{made.json()['token']}/accept", json={})
+    assert done.status_code == 200, done.text
+    work, owner = await table(world)
+    await create_row(world.owner, work, "Theirs", values={owner: [str(world.viewer.id)]})
+    elsewhere = made.json()["id"]
+    refused = await world.owner.client.post(
+        f"/databases/{work['id']}/rows", json={"title": "No", "values": {owner: [elsewhere]}}
+    )
+    assert refused.status_code == 422, refused.text
+    leaf = {"property": owner, "operator": "contains", "value": elsewhere}
+    assert await titles(world.owner, work, filter={"and": [leaf]}) == []
+
+
+async def test_sorting_reads_the_invitations_of_the_workspace_only(world: World) -> None:
+    from sqlalchemy import event
+
+    from syna.db import engine
+
+    work, owner = await table(world)
+    await create_row(world.owner, work, "Brief", values={owner: [(await invite(world)).id]})
+    said: list[str] = []
+
+    def note(_conn, _cursor, statement, *_rest) -> None:
+        if "jsonb_object_agg" in statement:
+            said.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", note)
+    try:
+        await run_query(world.owner, work, sorts=[{"property": owner}])
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", note)
+    assert said
+    assert all("invites.workspace_id" in statement for statement in said)
+
+
+async def test_an_exported_invited_person_is_nobody_else_when_imported(
+    api: Api, world: World
+) -> None:
+    async def member(email: str, name: str) -> Actor:
+        return await accept(api, await invite(world, email), email, name)
+
+    namesake = await member("namesake@example.com", "Invited person")
+    first = await member("a1@example.com", "Andrea Rossi")
+    await member("a2@example.com", "Andrea Rossi")
+    invited = await invite(world)
+    work, owner = await table(world)
+    await create_row(world.owner, work, "Alone", values={owner: [invited.id]})
+    await create_row(
+        world.owner, work, "Mixed", values={owner: [invited.id, str(first.id), str(world.owner.id)]}
+    )
+    base = f"/databases/{work['id']}"
+    exported = (await world.owner.client.get(f"{base}/export")).text
+    copy, copied = await table(world, "Copy")
+    done = await world.owner.client.post(
+        f"/databases/{copy['id']}/import", json={"csv": exported, "dry_run": False}
+    )
+    assert done.status_code == 200, done.text
+    rows = {row["title"]: row for row in (await run_query(world.owner, copy))["rows"]}
+    assert str(namesake.id) not in json.dumps(rows["Alone"]["values"])
+    # A cell with someone unknown is left empty, and said: here it named two people exactly.
+    assert not rows["Mixed"]["values"].get(copied)
+    assert str(first.id) in exported
+    assert "Andrea Rossi" not in exported
+
+
 async def test_an_id_of_another_workspace_is_refused(world: World) -> None:
     made = await world.owner.client.post(
         f"/workspaces/{world.other}/invites",

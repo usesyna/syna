@@ -62,6 +62,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from syna.auth.models import User
 from syna.change_history import stamp
@@ -661,6 +662,11 @@ class _Context:
     zone: tzinfo = UTC
     computed: dict[str, set[uuid.UUID]] = field(default_factory=dict)
     readable_targets: set[str] = field(default_factory=set)
+
+
+def _workspace_of(database_id: uuid.UUID) -> ScalarSelect[uuid.UUID]:
+    place = aliased(Page)
+    return select(place.workspace_id).where(place.id == database_id).scalar_subquery()
 
 
 def _bool(expression: ColumnElement[Any]) -> ColumnElement[bool]:
@@ -1576,7 +1582,9 @@ async def plan(
     )
 
 
-async def _joined(session: AsyncSession, schema: Schema, tree: Any) -> dict[str, str]:
+async def _joined(
+    session: AsyncSession, database: Database, schema: Schema, tree: Any
+) -> dict[str, str]:
     """The accounts of the invitations a filter names that were accepted since: filters kept
     out of the views, in a page or by a client, still say who was invited."""
     named = {
@@ -1587,7 +1595,7 @@ async def _joined(session: AsyncSession, schema: Schema, tree: Any) -> dict[str,
         and isinstance(leaf.get("value"), str)
         and leaf["value"] != "me"
     }
-    found = await invited.joined_among(session, named)
+    found = await invited.joined_among(session, _workspace_of(database.id), named)
     return {str(old): str(new) for old, new in found.items()}
 
 
@@ -1666,7 +1674,7 @@ async def plan_for_reader(
         if spec.narrow:
             filters.append(clean_filter({"and": [*spec.narrow]}, schema))
     tree = {"and": filters} if filters else None
-    if tree and (joined := await _joined(session, schema, tree)):
+    if tree and (joined := await _joined(session, database, schema, tree)):
         tree = invited.renamed(tree, joined)
     nowhere = False
     if tree is not None and any(_stands_for_page(leaf, schema) for leaf in _leaves(tree)):
