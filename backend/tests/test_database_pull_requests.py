@@ -211,6 +211,29 @@ async def test_agents_read_and_set_them(api: Api, db: AsyncSession, world: World
     assert config["merged_option_id"] == option_id(status, "Done")
 
 
+async def _status(world: World, status: dict, row: dict) -> str:
+    value = (await get_row(world.editor, row))["values"][status["id"]]
+    return next(o["name"] for o in status["config"]["options"] if o["id"] == value)
+
+
+async def test_a_merge_counts_from_when_it_happened(db: AsyncSession, world: World) -> None:
+    connection = await _connection(db, world)
+    database, status, _ = await _tasks(world, merged_option_id="Done")
+    row = await create_row(world.editor, database, "Task 1")
+    old = datetime.now(UTC) - timedelta(days=3)
+    merged = {"state": "closed", "merged": True}
+    # Merged long before the setting: only its description changed now.
+    long_ago = {**merged, "merged_at": old.isoformat()}
+    await _pull(db, world, connection, 7, "TASK-1 login", created_at=old, metadata=long_ago)
+    assert await _status(world, status, row) == "Not started"
+    # Imported before the time of a merge was kept: nobody knows when.
+    await _pull(db, world, connection, 8, "TASK-1 page", created_at=old, metadata=merged)
+    assert await _status(world, status, row) == "Not started"
+    now = {**merged, "merged_at": datetime.now(UTC).isoformat()}
+    await _pull(db, world, connection, 9, "TASK-1 end", created_at=old, metadata=now)
+    assert await _status(world, status, row) == "Done"
+
+
 async def test_a_copied_database_moves_nothing_until_someone_asks(
     db: AsyncSession, world: World
 ) -> None:

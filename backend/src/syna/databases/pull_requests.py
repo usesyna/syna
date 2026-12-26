@@ -115,6 +115,16 @@ def state_of(meta: Mapping[str, Any]) -> str:
     return "draft" if meta.get("draft") else "open"
 
 
+def merged_at(meta: Mapping[str, Any]) -> datetime | None:
+    """When it merged. Its last change says nothing of it; what was imported before this was
+    kept does not tell."""
+    try:
+        when = datetime.fromisoformat(meta["merged_at"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return when if when.tzinfo is not None else when.replace(tzinfo=UTC)
+
+
 async def load(
     session: AsyncSession, reader: "Reader", row_ids: Iterable[uuid.UUID]
 ) -> dict[uuid.UUID, list[MemoryItem]]:
@@ -381,7 +391,7 @@ async def _settle(
     before, entry.state = entry.state, state
     await session.flush()
     moment = "merged_option_id" if state == "merged" else "opened_option_id"
-    happened = item.source_updated_at if state == "merged" else item.source_created_at
+    happened = merged_at(item.meta or {}) if state == "merged" else item.source_created_at
     # A draft made ready opened once already; one closed and opened again opens again.
     new = state == "merged" or (state != "closed" and before in (None, "closed"))
     if new and happened is not None:

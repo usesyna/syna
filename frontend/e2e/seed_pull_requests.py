@@ -61,6 +61,8 @@ async def main(workspace_id: str, project_id: str, user_id: str, given: str) -> 
             session.add(connection)
             await session.flush()
         for pull in json.loads(given):
+            if pull.get("merged"):
+                pull["merged_at"] = now.isoformat()
             number, title = pull.pop("number"), pull.pop("title")
             await service.upsert_source_item(
                 session,

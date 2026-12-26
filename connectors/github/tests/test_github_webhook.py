@@ -186,6 +186,7 @@ async def test_pull_request_event_matches_the_pulled_item():
     (event,) = pushed.events
     assert event.item.type == "pull_request"
     assert event.item.metadata["merged"] is True
+    assert event.item.metadata["merged_at"]
     assert event.item == pulled.upserts[0]
 
 

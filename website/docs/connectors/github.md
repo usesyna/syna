@@ -81,7 +81,7 @@ Code is large, changes on every commit and is rarely what people look for in Syn
 | Item | Identifier | Notes |
 | --- | --- | --- |
 | Issue | `<repository id>#<number>` | State, labels, assignees and milestone are kept. |
-| Pull request | `<repository id>#<number>` | The same, plus merged and draft, and the branch when a webhook sent it. |
+| Pull request | `<repository id>#<number>` | The same, plus merged and when, draft, and the branch when a webhook sent it. |
 | Comment | `<repository id>#comment-<comment id>` | Child of its issue or pull request. |
 | File | `<repository id>:file:<path>` | Type `document`, or `code` for source files. One item per file. |
 | Release | `<repository id>:release:<release id>` | Name, tag, notes, publication date and link. Drafts are left out. |
