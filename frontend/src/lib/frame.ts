@@ -26,6 +26,19 @@ if (framed) {
   window.history.replaceState(window.history.state, '', url)
 }
 
+let covered = false
+/**
+ * Whether a person can see this page. The half beside stays in the window, hidden, while
+ * there is room for one: its document does not know.
+ */
+export const onScreen = () => !covered && document.visibilityState === 'visible'
+export function setOnScreen(shown: boolean): void {
+  if (covered === !shown) return
+  covered = !shown
+  // Who waits for the tab to come back waits for this too.
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
 /** Loads the app again, in this half only when it is one. */
 export function reloadApp(): void {
   if (!framed) window.location.reload()

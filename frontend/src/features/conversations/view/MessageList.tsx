@@ -8,6 +8,7 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { mayAskSyna } from '../composer/syna'
 import { setReading } from '../events'
 import { MessageRow } from '../message/MessageRow'
+import { onScreen } from '@/lib/frame'
 import { CatchUp, WORTH_SUMMING_UP } from './CatchUp'
 import { DayMenu } from './DayMenu'
 import type { Place } from './DayMenu'
@@ -345,8 +346,7 @@ export function MessageList({
   }, [])
 
   const readIfAtEnd = useCallback(() => {
-    const reading =
-      active && atBottom.current && !timeline.hasNewer && document.visibilityState === 'visible'
+    const reading = active && atBottom.current && !timeline.hasNewer && onScreen()
     setReading(conversationId, reading && document.hasFocus())
     if (!reading) return
     onReadToEnd()

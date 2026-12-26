@@ -16,6 +16,7 @@ import { useFileDrag } from '@/features/files/FileDrop'
 import { useSetRead } from '@/features/notifications/api'
 import { DockedPanel } from '@/features/shell/DockedPanel'
 import { ToolPage } from '@/features/shell/ToolPage'
+import { onScreen } from '@/lib/frame'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
@@ -321,7 +322,7 @@ export function ConversationView({
 
   const markRead = useCallback(
     (observed: Record<string, number>) => {
-      if (document.visibilityState !== 'visible') return
+      if (!onScreen()) return
       const positions: Record<string, number> = {}
       for (const { conversation_id: id, last_read_seq } of thread.sources) {
         const seq = observed[id]

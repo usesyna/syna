@@ -1,7 +1,7 @@
 import i18n from 'i18next'
 import { useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { framed } from '@/lib/frame'
+import { framed, setOnScreen } from '@/lib/frame'
 import { focusHere, rememberFocus } from './focus'
 import { listenForClicks } from './open'
 import { onTold, tell } from './store'
@@ -42,6 +42,7 @@ export function useBesideFrame(userId: string, title: string) {
           void navigate(message.path)
           focusHere(true)
         } else if (message.type === 'focus') focusHere()
+        else if (message.type === 'shown') setOnScreen(message.shown)
       }),
     ]
     const onKeyDown = (event: KeyboardEvent) => {

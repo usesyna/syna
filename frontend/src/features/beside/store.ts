@@ -29,6 +29,8 @@ export type BesideMessage =
   | { type: 'open'; path: string }
   /** Brings the keyboard to the half that gets the message. */
   | { type: 'focus' }
+  /** Whether the half beside is on the screen, or waits for room. */
+  | { type: 'shown'; shown: boolean }
 
 let beside: Beside | null = null
 const listeners = new Set<() => void>()

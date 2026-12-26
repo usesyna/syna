@@ -148,6 +148,10 @@ function Half({
     return () => clearTimeout(timer)
   }, [state])
 
+  useEffect(() => {
+    if (state === 'ready') tell({ type: 'shown', shown: visible })
+  }, [state, visible])
+
   /** The share of the first half with the line at `x`, within what each half needs. */
   const shareAt = (x: number) => {
     const sheet = document.querySelector('[data-shell-sheet]')?.getBoundingClientRect()

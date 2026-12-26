@@ -15,6 +15,7 @@ import { Count } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { onScreen } from '@/lib/frame'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { useMessageActions } from '../actions'
@@ -195,7 +196,7 @@ function Talk({ conversation, workspace }: { conversation: Conversation; workspa
   const joined = list.data?.some((item) => item.id === id)
   const lastSeq = last && !last.outgoing ? last.seq : undefined
   const readUpTo = useCallback(() => {
-    if (joined && lastSeq !== undefined && document.visibilityState === 'visible')
+    if (joined && lastSeq !== undefined && onScreen())
       void readGlobalMessages(id, { [id]: lastSeq })
   }, [id, joined, lastSeq])
   useEffect(readUpTo, [readUpTo])

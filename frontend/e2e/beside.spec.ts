@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, FrameLocator, Page, TestInfo } from '@playwright/test'
-import { attemptSuffix, createWorkspace, signInAdmin } from './support'
+import { addMember, attemptSuffix, createWorkspace, signedIn, signInAdmin } from './support'
 
 // Two halves of the window, each the whole app: a page, a row, a database or a conversation.
 
@@ -20,7 +20,7 @@ async function start(page: Page, testInfo: TestInfo) {
   await signInAdmin(request)
   const slug = `beside${testInfo.line}${attemptSuffix(testInfo)}`
   const workspace = await createWorkspace(request, 'Beside Lab', slug)
-  const project = await create<{ id: string; slug: string }>(
+  const project = await create<{ id: string; slug: string; workspace_id: string }>(
     request,
     `workspaces/${workspace.id}/projects`,
     { name: 'Launch', visibility: 'workspace', default_level_rank: 10, fact_review_mode: 'auto' },
@@ -183,6 +183,49 @@ test('a row and a conversation open beside, and links cross over', async ({ page
   await expect(page).toHaveURL(new RegExp(notes))
   await expect(editor(page).getByText('Notes starts here.')).toBeVisible()
   await expect(composer).toBeVisible()
+})
+
+test('a conversation that waits for room marks nothing as read', async ({
+  page,
+  browser,
+}, testInfo) => {
+  const { request, project, at, plan } = await start(page, testInfo)
+  const channel = await create<{ id: string }>(request, `projects/${project.id}/channels`, {
+    name: 'news',
+  })
+  const bob = {
+    name: 'Bob',
+    email: `bob${testInfo.line}${testInfo.retry}@example.com`,
+    password: 'difference-engine',
+  }
+  await addMember(request, browser, project.workspace_id, bob)
+  const other = await signedIn(browser, bob)
+  await create(other.request, `conversations/${channel.id}/join`, {})
+  const say = (body: string) =>
+    create(other.request, `conversations/${channel.id}/messages`, { body })
+  const unread = async () => {
+    const answer = await request.get(`/api/v1/conversations/${channel.id}`)
+    return ((await answer.json()) as { membership: { unread_count: number } }).membership
+      .unread_count
+  }
+  await page.goto(at(plan))
+  await page
+    .getByRole('link', { name: /news/ })
+    .first()
+    .click({ modifiers: ['Alt'] })
+  await say('Seen at once')
+  await expect(beside(page).getByText('Seen at once')).toBeVisible()
+  await expect.poll(unread).toBe(0)
+
+  await page.setViewportSize({ width: 900, height: 900 })
+  await expect(page.locator('[data-beside]')).toBeHidden()
+  await say('Nobody sees this')
+  await page.waitForTimeout(3000)
+  expect(await unread()).toBe(1)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(beside(page).getByText('Nobody sees this')).toBeVisible()
+  await expect.poll(unread).toBe(0)
+  await other.close()
 })
 
 test('only the pages of the app may be framed, and only by itself', async ({ request }) => {
