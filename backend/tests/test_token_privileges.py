@@ -116,10 +116,12 @@ async def test_a_token_never_invites_nor_renews_an_invitation_link(api: Api, wor
         "plain@example.com",
     ]
 
-    # A browser session invites and renews; a token still revokes, which narrows access.
+    # A browser session invites and renews; a token does not withdraw either,
+    # as what is assigned to the person can be beyond what it reaches.
     renewed = await world.owner.client.post(f"{invites}/{privileged.json()['id']}/regenerate")
     assert renewed.status_code == 200, renewed.text
-    revoked = await token.delete(f"{invites}/{plain.json()['id']}")
+    await refused(await token.delete(f"{invites}/{plain.json()['id']}"))
+    revoked = await world.owner.client.delete(f"{invites}/{plain.json()['id']}")
     assert revoked.status_code == 204, revoked.text
 
 
