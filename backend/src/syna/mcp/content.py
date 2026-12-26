@@ -7,7 +7,8 @@ database shown in it ``[title](syna://database/<id>)`` or, with a saved view,
 ``[title](syna://database/<id>/views/<view id>)``. An HTML embed reads
 ``[title](syna://html-page/<id>)``, optionally with ``/height/<pixels>``. A synced block
 reads ``[synced block](syna://synced-block/<id>)``: its address only, never its title or
-content. A date reads ``[2026-12-24 09:00](syna://date/2026-12-24T09:00+01:00)``, with
+content, which ``get_synced_block`` reads. A date reads
+``[2026-12-24 09:00](syna://date/2026-12-24T09:00+01:00)``, with
 ``?remind=<user id>`` when it reminds a person (``syna.pages.dates``). Markdown written
 by an agent turns those links back into citations, mentions and embedded blocks (a
 paragraph holding nothing but the link), so reading a page and writing it back
