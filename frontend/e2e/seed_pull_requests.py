@@ -26,6 +26,7 @@ if os.environ.get("SYNA_E2E_DATABASE"):
     ).render_as_string(hide_password=False)
 
 import syna.connections.engine  # noqa: F401  (first: the domains import each other)
+import syna.databases.pull_requests  # noqa: F401  (follows what is imported)
 from syna.connections.models import Connection, ConnectionScope, ConnectionState
 from syna.db import SessionLocal
 from syna.memory import service

@@ -18,7 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.contradictions.models import FactContradiction, Relation
 from syna.contradictions.service import text_revision
+from syna.memory.content import Author, SourceItem
 from syna.memory.models import MemoryItem, MemoryKind
+from syna.memory.service import upsert_source_item
 
 from . import test_claude_code as claude_code
 from . import test_exports as exports
@@ -809,6 +811,35 @@ async def build_outside(world: LeakWorld, db: AsyncSession) -> None:
         at["imported_item" if item.title == "Imported" else "secret_item"] = str(item.id)
     hidden.word("secretitem", MANAGERS)
     hidden.id("secret_item", at["secret_item"], MANAGERS)
+    # A pull request of the private project names a task everyone reads, and that task
+    # mentions pages they do not.
+    await property_of(author, at["tasks"], "Key", "unique_id", prefix="TASK")
+    at["tasks_pulls"] = await property_of(author, at["tasks"], "Pull requests", "pull_requests")
+    at["tasks_about"] = await property_of(author, at["tasks"], "About", "mention")
+    await edit_row(author, at["task"], {at["tasks_about"]: [at["private"], at["row"]]})
+    pull = await upsert_source_item(
+        db,
+        connection_id=connection,
+        project_id=uuid.UUID(at["secret"]),
+        level_rank=10,
+        source_type="github",
+        item=SourceItem(
+            external_id="acme/closed#7",
+            type="pull_request",
+            title=f"TASK-1 {hidden.word('secretpull', MANAGERS)}",
+            body="",
+            url=f"https://github.com/acme/{hidden.word('secretrepo', MANAGERS)}/pull/7",
+            author=Author(name="ada"),
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
+            metadata={"repository": "acme/closed", "number": 7, "state": "open"},
+        ),
+    )
+    at["secret_pull"] = hidden.id("secret_pull", str(pull.item.id), MANAGERS)
+    await db.commit()
+    await run_jobs()
+    shown = await send(owner, "GET", f"/database-rows/{at['task']}")
+    assert len(shown["values"][at["tasks_pulls"]]) == 1
 
     captured = await send(author, "POST", "/capture", {"text": hidden.word("captured", {"author"})})
     at["capture"] = hidden.id("capture", captured["id"], {"author"})

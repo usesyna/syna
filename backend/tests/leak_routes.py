@@ -205,6 +205,7 @@ POSTS: dict[str, list[dict]] = {
     "/databases/{database_id}/query": [
         {},
         {"search": WORD},
+        {"narrow": [{"property": "@tasks_about", "operator": "is_not_empty"}]},
         {"group_by": "@tasks_case cases_owner cases_status"},
         {"view_id": "@task_view case_view", "page_id": "@hub"},
     ],
@@ -239,7 +240,14 @@ POSTS: dict[str, list[dict]] = {
     ],
     "/connections/{connection_id}/routing-rules/preview": [{"conditions": {"labels": ["ops"]}}],
     "/ask": [{"question": "dossier", "workspace_id": "@acme"}],
-    "/ask/stream": [{"question": "dossier", "workspace_id": "@acme"}],
+    "/ask/stream": [
+        {"question": "dossier", "workspace_id": "@acme"},
+        {
+            "question": "dossier",
+            "workspace_id": "@acme",
+            "database": {"id": "@tasks cases", "unsaved": {"filter": None}},
+        },
+    ],
     "/ask/intro": [{}],
     "/me/home/briefing/summary": [{}],
     "/global-messages/conversations/{conversation_id}/catch-up": [
@@ -256,7 +264,10 @@ TOOLS: dict[str, list[dict]] = {
     "list_projects": [{}],
     "search": [{"query": w} for w in ("dossier", "zqprivtextzq", "zqrowtextzq", "zqprivfactzq")],
     "get_memory_item": [
-        {"id": "@private_mirror row_mirror private_fact row_fact fact note meeting secret_item"},
+        {
+            "id": "@private_mirror row_mirror private_fact row_fact fact note meeting secret_item "
+            "secret_pull"
+        },
         {"ids": ["@private_mirror", "@row_mirror", "@hub_mirror"]},
     ],
     "list_pages": [{}, {"project_id": "@general"}, {"parent_id": "@hub private row"}],
@@ -384,6 +395,7 @@ COUNTED = (
 WRITES = """
 /ask/conversations/{conversation_id}/proposals/{proposal_id}/apply
 /ask/conversations/{conversation_id}/proposals/{proposal_id}/discard
+/ask/conversations/{conversation_id}/proposals/{proposal_id}/undo
 /ask/conversations/{conversation_id}/turns/{turn_id}/actions
 /attachments/{attachment_id}/restore
 /auth/invites/{token}/accept
