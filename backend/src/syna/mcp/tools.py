@@ -62,6 +62,7 @@ from sqlalchemy.orm import undefer, with_expression
 from syna import crypto, events, permissions
 from syna.ask import router as ask_router
 from syna.ask import service as ask_service
+from syna.ask import who
 from syna.auth.models import User
 from syna.auth.principal import still_valid
 from syna.automations.origin import rule_writes
@@ -2884,6 +2885,50 @@ _ASK_HEADERS = {
 }
 
 
+_DID = {
+    who.Did.DECIDED: "decided",
+    who.Did.ANSWERS_FOR: "answers for",
+    who.Did.VERIFIED: "verified",
+    who.Did.WROTE: "wrote",
+    who.Did.ADDED: "added",
+    who.Did.TOOK_PART: "took part in",
+}
+
+
+async def _people(call: Call, found: Sequence[who.Person]) -> Outcome:
+    """Who to ask, each with why; the sources are read again as they are now."""
+    readable = await _readable_items(call.session, call.principal, who.item_ids(found))
+    people, lines = [], []
+    for person in found:
+        reasons = [reason for reason in person.reasons if reason.item_id in readable]
+        if not reasons and not person.ask_about:
+            continue
+        why = [
+            {
+                "did": reason.did.value,
+                "id": reason.item_id,
+                "title": readable[reason.item_id].title,
+                "link": content.page_link(reason.page_id)
+                if reason.page_id
+                else content.memory_link(reason.item_id),
+            }
+            for reason in reasons
+        ]
+        people.append({"name": person.name, "ask_about": person.ask_about, "reasons": why})
+        said = [
+            f"{_DID[r.did]} {e['title'] or '(untitled)'} {e['link']}"
+            for r, e in zip(reasons, why, strict=True)
+        ]
+        if person.ask_about:
+            said.insert(0, f"says to ask them about: {person.ask_about}")
+        lines.append(f"- {person.name}: {'; '.join(said)}")
+    header = "People to ask:" if lines else "I found nobody in what this token can read."
+    return Outcome(
+        {"outcome": "people", "people": people, "untrusted": True, "saved": False},
+        "\n".join([header, *lines]),
+    )
+
+
 @tool(
     "ask",
     Ask,
@@ -2893,7 +2938,9 @@ _ASK_HEADERS = {
         "read, citing sources by number like [1] (each with id, title, kind, link). "
         "disagreements: the numbers of cited sources that say different things. Outcome "
         "not_covered: the knowledge does not cover it, no answer from general knowledge; "
-        "withheld: access changed while it was written, no answer. Nothing is kept or logged."
+        "withheld: access changed while it was written, no answer. Where the owner allows it, "
+        '"who knows about ..." or "who should I ask about ..." gives outcome people: up to '
+        "three, each with why, from what this token reads. Nothing is kept or logged."
     ),
 )
 async def ask(call: Call, args: Ask) -> Outcome:
@@ -2931,6 +2978,8 @@ async def ask(call: Call, args: Ask) -> Outcome:
         {*result.item_ids, *(source.passage.item_id for source in result.sources)},
     )
     outcome = result.outcome
+    if outcome == "people":
+        return await _people(call, result.people)
     if outcome == "answered" and not set(result.item_ids) <= depended.keys():
         outcome = "withheld"
     shown = [source for source in result.sources if source.passage.item_id in depended]
