@@ -66,7 +66,7 @@ class Stored(Protocol):
     size_bytes: int
 
 
-def _content_disposition(file_name: str, inline: bool) -> str:
+def content_disposition(file_name: str, inline: bool) -> str:
     fallback = file_name.encode("ascii", "ignore").decode().replace('"', "") or "file"
     kind = "inline" if inline else "attachment"
     return f"{kind}; filename=\"{fallback}\"; filename*=UTF-8''{quote(file_name, safe='')}"
@@ -98,7 +98,7 @@ async def content_response(attachment: Stored, wanted: str | None = None) -> Str
             **({"Content-Range": f"bytes {part[0]}-{part[1]}/{size}"} if part else {}),
             "Accept-Ranges": "bytes",
             "Content-Length": str(length),
-            "Content-Disposition": _content_disposition(attachment.file_name, inline),
+            "Content-Disposition": content_disposition(attachment.file_name, inline),
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",
             "Cache-Control": "private, no-store",
