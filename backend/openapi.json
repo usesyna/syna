@@ -152,6 +152,19 @@
             "title": "Email",
             "type": "string"
           },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their last day in the workspace.",
+            "title": "Ends On"
+          },
           "given_clearance_rank": {
             "description": "2147483647 for owners, whose clearance is unlimited.",
             "title": "Given Clearance Rank",
@@ -169,6 +182,11 @@
             },
             "title": "Groups",
             "type": "array"
+          },
+          "is_external": {
+            "description": "From outside the company: sees only the people of their projects and conversations.",
+            "title": "Is External",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -205,6 +223,8 @@
           "all_projects",
           "given_role",
           "given_clearance_rank",
+          "is_external",
+          "ends_on",
           "groups",
           "projects"
         ],
@@ -18773,6 +18793,44 @@
         "title": "EmailTestResult",
         "type": "object"
       },
+      "EndingAccess": {
+        "description": "What ends, for the kind `access_end`.",
+        "properties": {
+          "ends_on": {
+            "format": "date",
+            "title": "Ends On",
+            "type": "string"
+          },
+          "of": {
+            "enum": [
+              "workspace",
+              "project",
+              "group"
+            ],
+            "title": "Of",
+            "type": "string"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose access it is. Null: the caller's own.",
+            "title": "Person"
+          }
+        },
+        "required": [
+          "of",
+          "person",
+          "ends_on"
+        ],
+        "title": "EndingAccess",
+        "type": "object"
+      },
       "ErrorResponse": {
         "description": "The body of every error response.",
         "properties": {
@@ -23132,6 +23190,16 @@
             "title": "Created At",
             "type": "string"
           },
+          "ending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EndingAccess"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "excerpt": {
             "anyOf": [
               {
@@ -23251,6 +23319,7 @@
           "count",
           "mentions",
           "places",
+          "ending",
           "created_at",
           "read_at",
           "project_id"
@@ -24524,6 +24593,16 @@
             "title": "Created At",
             "type": "string"
           },
+          "ending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EndingAccess"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "excerpt": {
             "anyOf": [
               {
@@ -24630,6 +24709,7 @@
           "count",
           "mentions",
           "places",
+          "ending",
           "created_at",
           "read_at",
           "actor"
@@ -26463,6 +26543,11 @@
             "title": "Group Ids",
             "type": "array"
           },
+          "is_external": {
+            "description": "An external person knows only the people of their projects and conversations: a viewer or an editor limited to some projects.",
+            "title": "Is External",
+            "type": "boolean"
+          },
           "projects": {
             "items": {
               "$ref": "#/components/schemas/InviteProjectInput"
@@ -26532,6 +26617,11 @@
             "maxItems": 100,
             "title": "Group Ids",
             "type": "array"
+          },
+          "is_external": {
+            "description": "An external person knows only the people of their projects and conversations: a viewer or an editor limited to some projects.",
+            "title": "Is External",
+            "type": "boolean"
           },
           "projects": {
             "items": {
@@ -26618,6 +26708,11 @@
             ],
             "title": "Invited By Name"
           },
+          "is_external": {
+            "default": false,
+            "title": "Is External",
+            "type": "boolean"
+          },
           "link": {
             "description": "Invitation link, `<public base URL>/invite/<token>`.",
             "title": "Link",
@@ -26647,6 +26742,7 @@
           "projects",
           "group_ids",
           "all_projects",
+          "is_external",
           "conversation_ids",
           "invited_by_name",
           "created_at",
@@ -26691,6 +26787,12 @@
             ],
             "title": "Invited By Name"
           },
+          "is_external": {
+            "default": false,
+            "description": "They will see only the people of their projects and conversations.",
+            "title": "Is External",
+            "type": "boolean"
+          },
           "open_projects": {
             "default": 0,
             "description": "How many other projects the role opens: those open to the whole workspace, or all of them for an admin.",
@@ -26731,6 +26833,7 @@
           "projects",
           "open_projects",
           "all_projects",
+          "is_external",
           "invited_by_name",
           "expires_at",
           "account_exists"
@@ -26829,6 +26932,11 @@
             ],
             "title": "Invited By Name"
           },
+          "is_external": {
+            "default": false,
+            "title": "Is External",
+            "type": "boolean"
+          },
           "projects": {
             "items": {
               "$ref": "#/components/schemas/InviteProject"
@@ -26848,6 +26956,7 @@
           "projects",
           "group_ids",
           "all_projects",
+          "is_external",
           "conversation_ids",
           "invited_by_name",
           "created_at",
@@ -29585,6 +29694,12 @@
             "title": "Email",
             "type": "string"
           },
+          "is_external": {
+            "default": false,
+            "description": "From outside the company: sees only the people of their projects and conversations.",
+            "title": "Is External",
+            "type": "boolean"
+          },
           "joined_at": {
             "format": "date-time",
             "title": "Joined At",
@@ -29617,9 +29732,55 @@
           "status",
           "account_active",
           "all_projects",
+          "is_external",
           "joined_at"
         ],
         "title": "MemberOut",
+        "type": "object"
+      },
+      "MemberProject": {
+        "description": "A project a person is added to.",
+        "properties": {
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day, in the time zone of the workspace: from the midnight after it, nothing is given any more. Null takes the end away; omit it to leave what is there.",
+            "title": "Ends On"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "admin",
+                  "editor",
+                  "viewer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null keeps the workspace role inside the project.",
+            "title": "Role"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "MemberProject",
         "type": "object"
       },
       "MemberReach": {
@@ -29640,7 +29801,7 @@
           },
           "projects": {
             "items": {
-              "$ref": "#/components/schemas/InviteProjectInput"
+              "$ref": "#/components/schemas/MemberProject"
             },
             "title": "Projects",
             "type": "array"
@@ -29690,11 +29851,36 @@
             "description": "Rank of an existing level.",
             "title": "Clearance Rank"
           },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day, in the time zone of the workspace: from the midnight after it, nothing is given any more. Null takes the end away; omit it to leave what is there.",
+            "title": "Ends On"
+          },
+          "is_external": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From outside the company: limited to some projects, and sees only the people of those and of their own conversations.",
+            "title": "Is External"
+          },
           "projects": {
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/InviteProjectInput"
+                  "$ref": "#/components/schemas/MemberProject"
                 },
                 "type": "array"
               },
@@ -32280,6 +32466,16 @@
             "title": "Created At",
             "type": "string"
           },
+          "ending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EndingAccess"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "excerpt": {
             "anyOf": [
               {
@@ -32386,6 +32582,7 @@
           "count",
           "mentions",
           "places",
+          "ending",
           "created_at",
           "read_at"
         ],
@@ -37677,6 +37874,19 @@
       },
       "ProjectMemberAdd": {
         "properties": {
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day, in the time zone of the workspace: from the midnight after it, nothing is given any more. Null takes the end away; omit it to leave what is there.",
+            "title": "Ends On"
+          },
           "role": {
             "anyOf": [
               {
@@ -37780,6 +37990,19 @@
       },
       "ProjectMemberUpdate": {
         "properties": {
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day, in the time zone of the workspace: from the midnight after it, nothing is given any more. Null takes the end away; omit it to leave what is there.",
+            "title": "Ends On"
+          },
           "role": {
             "anyOf": [
               {
@@ -107171,7 +107394,7 @@
         ]
       },
       "patch": {
-        "description": "Change the role of a project member; a higher role needs a browser session.",
+        "description": "Change the role of who was added to the project, or until when they are in it; a higher\nrole, or another last day, needs a browser session.",
         "operationId": "update_project_member",
         "parameters": [
           {
@@ -124488,7 +124711,7 @@
         ]
       },
       "patch": {
-        "description": "Change the role, the clearance or the status (active or suspended) of a member.\n\nMaking someone an admin or owner, raising their clearance or changing their\nprojects needs a browser session.",
+        "description": "Change the role, the clearance or the status (active or suspended) of a member.\n\nMaking someone an admin or owner, raising their clearance, or changing their projects,\ntheir last day or whether they are external needs a browser session.",
         "operationId": "update_member",
         "parameters": [
           {

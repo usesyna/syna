@@ -239,6 +239,15 @@ GroupIds = Annotated[
 ]
 
 
+IsExternal = Annotated[
+    bool,
+    Field(
+        description="An external person knows only the people of their projects and "
+        "conversations: a viewer or an editor limited to some projects."
+    ),
+]
+
+
 class InviteCreate(BaseModel):
     email: Email
     role: Role
@@ -250,6 +259,7 @@ class InviteCreate(BaseModel):
         description="False: the person reaches only `projects` and those of their groups, not "
         "every project open to the workspace. Owners and admins always reach them all.",
     )
+    is_external: IsExternal = False
 
 
 class InviteBulkCreate(BaseModel):
@@ -263,6 +273,7 @@ class InviteBulkCreate(BaseModel):
         description="False: the person reaches only `projects` and those of their groups, not "
         "every project open to the workspace. Owners and admins always reach them all.",
     )
+    is_external: IsExternal = False
 
 
 class InviteOut(BaseModel):

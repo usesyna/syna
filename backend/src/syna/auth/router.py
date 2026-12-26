@@ -55,7 +55,6 @@ from syna.security import hash_token
 from syna.workspaces import invites
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, ProjectVisibility, Role, Workspace
-from syna.workspaces.schemas import InviteProject
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -759,7 +758,7 @@ async def inspect_invite(token: str, session: SessionDep) -> InviteInfo:
     workspace = await session.get_one(Workspace, invite.workspace_id)
     inviter = await session.get(User, invite.invited_by_id) if invite.invited_by_id else None
     # Projects deleted since the invite was sent are left out.
-    granted = [InviteProject.model_validate(entry) for entry in invite.project_memberships]
+    granted = await invites.opened(session, invite)
     names = dict(
         (
             await session.execute(
@@ -782,6 +781,7 @@ async def inspect_invite(token: str, session: SessionDep) -> InviteInfo:
             others = others.where(false())
     return InviteInfo(
         all_projects=invite.all_projects and invite.role is not Role.GUEST,
+        is_external=invite.is_external,
         open_projects=0 if invite.role is Role.GUEST else await session.scalar(others) or 0,
         workspace_id=workspace.id,
         workspace_slug=workspace.slug,

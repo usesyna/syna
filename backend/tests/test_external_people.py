@@ -1,0 +1,179 @@
+"""People from outside the company: some projects, and only the people of those."""
+
+import uuid
+
+import httpx
+import pytest
+
+from syna import realtime
+from syna.db import SessionLocal
+from syna.messaging import presence
+from syna.permissions import Principal
+from syna.workspaces import people
+
+from .conftest import Actor, Api, World
+from .messaging import create_channel, open_direct
+from .test_ends import add, update_member
+from .test_groups import change, new_group, opens, person
+from .test_mcp import connect, ok, token
+
+
+@pytest.fixture
+async def external(world: World, api: Api) -> Actor:
+    """In Secret with the editor; the viewer of the workspace is not there."""
+    assert (await add(world, world.editor, world.secret)).status_code == 201
+    made = await api.join(world.owner, world.acme, "ext@partner.example.com", clearance_rank=10)
+    answer = await update_member(
+        world,
+        made,
+        all_projects=False,
+        projects=[{"project_id": world.secret, "role": None}],
+        is_external=True,
+    )
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["is_external"] is True
+    return made
+
+
+async def members(actor: Actor, workspace_id: str) -> set[str]:
+    found = await actor.client.get(f"/workspaces/{workspace_id}/members")
+    assert found.status_code == 200, found.text
+    return {one["user_id"] for one in found.json()}
+
+
+def ids(*actors: Actor) -> set[str]:
+    return {str(actor.id) for actor in actors}
+
+
+def code(response: httpx.Response) -> tuple[int, str]:
+    return response.status_code, response.json()["code"]
+
+
+async def test_only_who_is_limited_to_some_projects_is_external(
+    world: World, external: Actor
+) -> None:
+    refused = (409, "member.external_limited")
+    assert code(await update_member(world, world.editor, is_external=True)) == refused
+    assert code(await update_member(world, external, all_projects=True)) == refused
+    assert code(await update_member(world, external, role="admin")) == refused
+    group = await new_group(world, "Partners", external)
+    answer = await world.owner.client.put(
+        f"/workspaces/{world.acme}/groups/{group['id']}",
+        json={
+            "name": group["name"],
+            "people": [person(external, is_responsible=True)],
+            "projects": [],
+            "revision": group["revision"],
+        },
+    )
+    assert code(answer) == (422, "group.external_responsible")
+
+
+async def test_they_know_the_people_of_their_projects_and_no_other(
+    world: World, api: Api, external: Actor
+) -> None:
+    known = ids(world.owner, world.admin, world.editor, external)
+    assert await members(external, world.acme) == known
+    present = await external.client.get(f"/workspaces/{world.acme}/presence")
+    assert {one["user_id"] for one in present.json()} <= known
+    credential = await token(api, external, workspace_id=world.acme, read_only=True)
+    async with connect(credential) as client:
+        listed = await ok(client, "list_members", workspace_id=world.acme)
+    assert {one["id"] for one in listed.data["members"]} == known
+    # Everybody else goes on seeing them all.
+    assert await members(world.viewer, world.acme) == known | ids(world.viewer)
+
+    # Whoever comes into the project is known, and is no more when they leave it.
+    assert (await add(world, world.viewer, world.secret)).status_code == 201
+    assert ids(world.viewer) <= await members(external, world.acme)
+    left = await world.owner.client.delete(f"/projects/{world.secret}/members/{world.viewer.id}")
+    assert left.status_code == 204
+    assert await members(external, world.acme) == known
+
+
+async def test_they_write_to_nobody_they_do_not_know(world: World, external: Actor) -> None:
+    url = f"/workspaces/{world.acme}/direct-conversations"
+    refused = await external.client.post(url, json={"user_ids": [str(world.viewer.id)]})
+    nobody = await external.client.post(
+        url, json={"user_ids": ["00000000-0000-4000-8000-000000000001"]}
+    )
+    # As for an id that belongs to nobody.
+    assert code(refused) == code(nobody)
+    assert await open_direct(external, world.acme, world.editor)
+
+    # Who writes to them first is a person of their conversations.
+    await open_direct(world.viewer, world.acme, external)
+    assert ids(world.viewer) <= await members(external, world.acme)
+
+
+async def test_a_group_opens_people_with_the_project(world: World, external: Actor) -> None:
+    group = await new_group(world, "Partners", external)
+    await change(world, group, projects=[opens(world.general)])
+    # General is open to everyone: its people are all of them.
+    assert ids(world.viewer) <= await members(external, world.acme)
+
+
+async def test_presence_and_the_runs_of_agents_follow_the_same_rule(
+    world: World, external: Actor
+) -> None:
+    acme = uuid.UUID(world.acme)
+    async with SessionLocal() as session:
+        both = {external.id, world.owner.id}
+        for actor, told in ((world.viewer, {world.owner.id}), (world.editor, both)):
+            to = realtime.to_person(acme, actor.id)
+            assert set(await presence._people_who_see(session, to, both)) == told
+        # An agent that works for them knows no more than they do.
+        agent = Principal(user_id=world.owner.id, asked_by_id=external.id)
+        found = await people.seen(session, agent, acme)
+        assert found is not None
+        assert world.viewer.id not in found
+        assert await people.seen(session, Principal(user_id=world.owner.id), acme) is None
+
+
+async def test_they_mention_nobody_they_do_not_know(world: World, external: Actor) -> None:
+    channel = await create_channel(world.owner, world.secret, "partners")
+    assert (await external.client.post(f"/conversations/{channel['id']}/join")).is_success
+    said = await external.client.post(
+        f"/conversations/{channel['id']}/messages",
+        json={"body": f"[[user:{world.viewer.id}]] look", "client_id": "1"},
+    )
+    # The id stays as they wrote it: it has no name for them, and reaches nobody.
+    assert said.status_code == 201, said.text
+    assert "viewer" not in said.text.lower()
+    told = await world.viewer.client.get("/notifications")
+    assert told.json()["items"] == []
+
+
+async def test_an_invitation_says_it_and_keeps_it(world: World, api: Api) -> None:
+    body = {
+        "email": "nora@partner.example.com",
+        "role": "editor",
+        "clearance_rank": 10,
+        "is_external": True,
+    }
+    url = f"/workspaces/{world.acme}/invites"
+    refused = await world.owner.client.post(url, json=body)
+    assert code(refused) == (422, "invite.external_limited")
+    body |= {"all_projects": False, "projects": [{"project_id": world.secret}]}
+    refused = await world.owner.client.post(url, json=body | {"role": "admin"})
+    assert code(refused) == (422, "invite.external_limited")
+    made = await world.owner.client.post(url, json=body)
+    assert made.status_code == 201, made.text
+    client = api.client()
+    shown = await client.get(f"/auth/invites/{made.json()['token']}")
+    assert shown.json()["is_external"] is True
+    joined = await client.post(
+        f"/auth/invites/{made.json()['token']}/accept",
+        json={"name": "Nora", "password": "a long enough password"},
+    )
+    assert joined.is_success, joined.text
+    found = await client.get(f"/workspaces/{world.acme}/members")
+    assert str(world.viewer.id) not in found.text
+    listed = await world.owner.client.get(f"/workspaces/{world.acme}/members")
+    assert [one["name"] for one in listed.json() if one["is_external"]] == ["Nora"]
+
+
+async def test_no_longer_external_they_see_everybody(world: World, external: Actor) -> None:
+    answer = await update_member(world, external, is_external=False)
+    assert answer.status_code == 200, answer.text
+    assert ids(world.viewer) <= await members(external, world.acme)

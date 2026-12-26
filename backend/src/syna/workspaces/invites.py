@@ -180,6 +180,10 @@ _TEXT = {
             "You will only see the projects you are added to, and nothing of the others. "
             "When you open the link you find their names and what you can do in each."
         ),
+        "external": (
+            "You will only see the projects you are added to, and the people who work there "
+            "with you. When you open the link you find their names and what you can do in each."
+        ),
     },
     "it": {
         "subject": "{who} ti ha invitato in {workspace}",
@@ -226,6 +230,10 @@ _TEXT = {
             "Vedrai solo i progetti a cui vieni aggiunto, e niente degli altri. "
             "Aprendo il link trovi i loro nomi e cosa puoi fare in ognuno."
         ),
+        "external": (
+            "Vedrai solo i progetti a cui vieni aggiunto e le persone che ci lavorano con te. "
+            "Aprendo il link trovi i nomi dei progetti e cosa puoi fare in ognuno."
+        ),
     },
 }
 
@@ -250,7 +258,7 @@ def invitation_email(
     who = inviter.name.split()[0] if inviter and inviter.name.split() else text["someone"]
     heading, allows = text["roles"][invite.role]
     if not invite.all_projects and invite.role in (Role.EDITOR, Role.VIEWER):
-        allows = text["some_projects"]
+        allows = text["external" if invite.is_external else "some_projects"]
     date = mail.format_date(invite.expires_at, language)
     return mail.compose(
         invite.email,
@@ -313,6 +321,7 @@ def _invite_out(invite: Invite, invited_by_name: str | None) -> InviteOut:
         projects=[InviteProject.model_validate(entry) for entry in invite.project_memberships],
         group_ids=[uuid.UUID(value) for value in invite.group_ids],
         all_projects=invite.all_projects,
+        is_external=invite.is_external,
         conversation_ids=[uuid.UUID(value) for value in invite.conversation_ids],
         invited_by_name=invited_by_name,
         created_at=invite.created_at,
@@ -375,6 +384,7 @@ async def create_invites(
     clearance_rank: int,
     projects: list[InviteProject],
     all_projects: bool = True,
+    is_external: bool = False,
     group_ids: Collection[uuid.UUID] = (),
     conversation_ids: list[uuid.UUID] | None = None,
     private_conversation_ids: Sequence[uuid.UUID] = (),
@@ -429,6 +439,12 @@ async def create_invites(
             "invite.no_project",
             "Choose at least one project, or give access to every open project",
         )
+    if is_external and not limited:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "invite.external_limited",
+            "An external person is a viewer or an editor of some projects only",
+        )
     if set(known) != project_ids:
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -472,6 +488,7 @@ async def create_invites(
         invite.role = role
         invite.clearance_rank = clearance_rank
         invite.all_projects = all_projects
+        invite.is_external = is_external
         invite.project_memberships = [entry.model_dump(mode="json") for entry in projects]
         invite.group_ids = [str(value) for value in group_ids]
         invite.conversation_ids = [str(value) for value in conversation_ids or ()]
@@ -494,6 +511,7 @@ async def create_invites(
                 "clearance_rank": clearance_rank,
                 "project_ids": sorted(str(project_id) for project_id in project_ids),
                 "all_projects": all_projects,
+                **({"external": True} if is_external else {}),
                 **({"group_ids": sorted(group_ids)} if group_ids else {}),
                 # Guests: how many channels they join, never which.
                 **({"channels": len(conversation_ids)} if conversation_ids is not None else {}),
@@ -679,6 +697,22 @@ def _groups_of(invite: Invite) -> Select[tuple[uuid.UUID]]:
     )
 
 
+async def opened(session: AsyncSession, invite: Invite) -> list[InviteProject]:
+    """The projects the invitation gives, by itself and with its groups."""
+    granted = [InviteProject.model_validate(entry) for entry in invite.project_memberships]
+    known = {entry.project_id for entry in granted}
+    by_group = await session.execute(
+        select(GroupProject.project_id, GroupProject.role)
+        .where(GroupProject.group_id.in_(_groups_of(invite).order_by(None)))
+        .order_by(GroupProject.project_id)
+    )
+    best: dict[uuid.UUID, Role] = {}
+    for project_id, role in by_group.all():
+        if project_id not in known and (project_id not in best or role.at_least(best[project_id])):
+            best[project_id] = role
+    return granted + [InviteProject(project_id=key, role=role) for key, role in best.items()]
+
+
 async def _groups_to_join(session: AsyncSession, invite: Invite) -> list[uuid.UUID]:
     """Locked, without those that were given a clearance above that of who invited since."""
     if not invite.group_ids:
@@ -734,6 +768,7 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
                 role=invite.role,
                 clearance_rank=invite.clearance_rank,
                 all_projects=invite.all_projects,
+                is_external=invite.is_external,
             )
     elif member.role is Role.GUEST and member.status is MembershipStatus.ACTIVE:
         # As in a conversion: nothing left from before comes with it.
@@ -744,6 +779,7 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
             role=invite.role,
             clearance_rank=max(member.given_clearance_rank, invite.clearance_rank),
             all_projects=invite.all_projects,
+            is_external=invite.is_external,
         )
     else:
         raise _already_member()
@@ -859,6 +895,7 @@ async def create_invite(
         clearance_rank=payload.clearance_rank,
         projects=payload.projects,
         all_projects=payload.all_projects,
+        is_external=payload.is_external,
         group_ids=payload.group_ids,
     )
     if result.skipped:
@@ -883,6 +920,7 @@ async def create_invites_in_bulk(
         clearance_rank=payload.clearance_rank,
         projects=payload.projects,
         all_projects=payload.all_projects,
+        is_external=payload.is_external,
         group_ids=payload.group_ids,
     )
     await session.commit()

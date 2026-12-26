@@ -189,6 +189,10 @@ class InviteInfo(BaseModel):
         default=True,
         description="False when the person will reach only the projects listed here.",
     )
+    is_external: bool = Field(
+        default=False,
+        description="They will see only the people of their projects and conversations.",
+    )
     invited_by_name: str | None
     expires_at: datetime
     account_exists: bool = Field(

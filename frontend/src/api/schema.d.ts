@@ -9786,7 +9786,8 @@ export interface paths {
     head?: never
     /**
      * Update Project Member
-     * @description Change the role of a project member; a higher role needs a browser session.
+     * @description Change the role of who was added to the project, or until when they are in it; a higher
+     *     role, or another last day, needs a browser session.
      */
     patch: operations['update_project_member']
     trace?: never
@@ -13000,8 +13001,8 @@ export interface paths {
      * Update Member
      * @description Change the role, the clearance or the status (active or suspended) of a member.
      *
-     *     Making someone an admin or owner, raising their clearance or changing their
-     *     projects needs a browser session.
+     *     Making someone an admin or owner, raising their clearance, or changing their projects,
+     *     their last day or whether they are external needs a browser session.
      */
     patch: operations['update_member']
     trace?: never
@@ -13842,6 +13843,11 @@ export interface components {
       /** Email */
       email: string
       /**
+       * Ends On
+       * @description Their last day in the workspace.
+       */
+      ends_on: string | null
+      /**
        * Given Clearance Rank
        * @description 2147483647 for owners, whose clearance is unlimited.
        */
@@ -13854,6 +13860,11 @@ export interface components {
        * @default []
        */
       groups: components['schemas']['AccessPlace'][]
+      /**
+       * Is External
+       * @description From outside the company: sees only the people of their projects and conversations.
+       */
+      is_external: boolean
       /** Name */
       name: string
       /**
@@ -21413,6 +21424,27 @@ export interface components {
       sent: boolean
     }
     /**
+     * EndingAccess
+     * @description What ends, for the kind `access_end`.
+     */
+    EndingAccess: {
+      /**
+       * Ends On
+       * Format: date
+       */
+      ends_on: string
+      /**
+       * Of
+       * @enum {string}
+       */
+      of: 'workspace' | 'project' | 'group'
+      /**
+       * Person
+       * @description Whose access it is. Null: the caller's own.
+       */
+      person: string | null
+    }
+    /**
      * ErrorResponse
      * @description The body of every error response.
      */
@@ -23214,6 +23246,7 @@ export interface components {
        * Format: date-time
        */
       created_at: string
+      ending: components['schemas']['EndingAccess'] | null
       /**
        * Excerpt
        * @description The start of the message or comment.
@@ -23835,6 +23868,7 @@ export interface components {
        * Format: date-time
        */
       created_at: string
+      ending: components['schemas']['EndingAccess'] | null
       /**
        * Excerpt
        * @description The start of the message or comment.
@@ -24651,6 +24685,11 @@ export interface components {
        * @description The groups the person is put in when they accept.
        */
       group_ids?: string[]
+      /**
+       * Is External
+       * @description An external person knows only the people of their projects and conversations: a viewer or an editor limited to some projects.
+       */
+      is_external?: boolean
       /** Projects */
       projects?: components['schemas']['InviteProjectInput'][]
       role: components['schemas']['Role']
@@ -24684,6 +24723,11 @@ export interface components {
        * @description The groups the person is put in when they accept.
        */
       group_ids?: string[]
+      /**
+       * Is External
+       * @description An external person knows only the people of their projects and conversations: a viewer or an editor limited to some projects.
+       */
+      is_external?: boolean
       /** Projects */
       projects?: components['schemas']['InviteProjectInput'][]
       role: components['schemas']['Role']
@@ -24734,6 +24778,11 @@ export interface components {
       /** Invited By Name */
       invited_by_name: string | null
       /**
+       * Is External
+       * @default false
+       */
+      is_external: boolean
+      /**
        * Link
        * @description Invitation link, `<public base URL>/invite/<token>`.
        */
@@ -24769,6 +24818,12 @@ export interface components {
       expires_at: string
       /** Invited By Name */
       invited_by_name: string | null
+      /**
+       * Is External
+       * @description They will see only the people of their projects and conversations.
+       * @default false
+       */
+      is_external: boolean
       /**
        * Open Projects
        * @description How many other projects the role opens: those open to the whole workspace, or all of them for an admin.
@@ -24842,6 +24897,11 @@ export interface components {
       id: string
       /** Invited By Name */
       invited_by_name: string | null
+      /**
+       * Is External
+       * @default false
+       */
+      is_external: boolean
       /** Projects */
       projects: components['schemas']['InviteProject'][]
       role: components['schemas']['Role']
@@ -26019,6 +26079,12 @@ export interface components {
       /** Email */
       email: string
       /**
+       * Is External
+       * @description From outside the company: sees only the people of their projects and conversations.
+       * @default false
+       */
+      is_external: boolean
+      /**
        * Joined At
        * Format: date-time
        */
@@ -26035,6 +26101,27 @@ export interface components {
       user_id: string
     }
     /**
+     * MemberProject
+     * @description A project a person is added to.
+     */
+    MemberProject: {
+      /**
+       * Ends On
+       * @description The last day, in the time zone of the workspace: from the midnight after it, nothing is given any more. Null takes the end away; omit it to leave what is there.
+       */
+      ends_on?: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Role
+       * @description Null keeps the workspace role inside the project.
+       */
+      role?: ('admin' | 'editor' | 'viewer') | null
+    }
+    /**
      * MemberReach
      * @description The projects a person is added to, and whether they reach the open ones too.
      */
@@ -26047,7 +26134,7 @@ export interface components {
        */
       open_projects?: string[]
       /** Projects */
-      projects: components['schemas']['InviteProjectInput'][]
+      projects: components['schemas']['MemberProject'][]
     }
     /** MemberUpdate */
     MemberUpdate: {
@@ -26064,10 +26151,20 @@ export interface components {
        */
       clearance_rank?: number | null
       /**
+       * Ends On
+       * @description The last day, in the time zone of the workspace: from the midnight after it, nothing is given any more. Null takes the end away; omit it to leave what is there.
+       */
+      ends_on?: string | null
+      /**
+       * Is External
+       * @description From outside the company: limited to some projects, and sees only the people of those and of their own conversations.
+       */
+      is_external?: boolean | null
+      /**
        * Projects
        * @description Replaces the projects the person is added to, with their role in each.
        */
-      projects?: components['schemas']['InviteProjectInput'][] | null
+      projects?: components['schemas']['MemberProject'][] | null
       role?: components['schemas']['Role'] | null
       status?: components['schemas']['MembershipStatus'] | null
     }
@@ -27111,6 +27208,7 @@ export interface components {
        * Format: date-time
        */
       created_at: string
+      ending: components['schemas']['EndingAccess'] | null
       /**
        * Excerpt
        * @description The start of the message or comment.
@@ -29340,6 +29438,11 @@ export interface components {
     }
     /** ProjectMemberAdd */
     ProjectMemberAdd: {
+      /**
+       * Ends On
+       * @description The last day, in the time zone of the workspace: from the midnight after it, nothing is given any more. Null takes the end away; omit it to leave what is there.
+       */
+      ends_on?: string | null
       /** Role */
       role?: ('admin' | 'editor' | 'viewer') | null
       /**
@@ -29386,6 +29489,11 @@ export interface components {
     }
     /** ProjectMemberUpdate */
     ProjectMemberUpdate: {
+      /**
+       * Ends On
+       * @description The last day, in the time zone of the workspace: from the midnight after it, nothing is given any more. Null takes the end away; omit it to leave what is there.
+       */
+      ends_on?: string | null
       /** Role */
       role: ('admin' | 'editor' | 'viewer') | null
     }
