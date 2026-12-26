@@ -20,6 +20,7 @@ import type { DatabaseContextValue } from '../context'
 import type { Database, Property, Row, RowDetail } from '../model/types'
 import { cellValue } from '../model/values'
 import type { PasteContext } from '../model/values'
+import { useLiveRow } from '../live'
 import { useDatabaseActions } from '../useDatabaseActions'
 import { databaseUndoScope } from '../context'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
@@ -279,6 +280,7 @@ export function RowPageProperties({
     <RowDatabaseProvider workspace={workspace} project={project} database={database.data}>
       <div
         data-undo-scope={databaseUndoScope(database.data.id)}
+        data-row-properties
         className="mt-6 border-b border-border pb-4"
       >
         {showDatabaseLink ? (
@@ -322,6 +324,7 @@ function RowDatabaseProvider({
   const me = useMe().data!.user
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const actions = useDatabaseActions(database)
+  useLiveRow(database.id)
   useHistoryShortcut(databaseUndoScope(database.id), actions.historyAction, {
     enabled: roleCanEdit(database.role) && !database.trashed_at,
     fallback: true,

@@ -13,6 +13,7 @@ import {
   knownRowVersion,
   mergeSpreadsheetRow,
 } from './api'
+import type { RowDetail } from './model/types'
 
 /** What a burst of events asks for: these rows, or the whole open view. */
 export interface Batch {
@@ -97,12 +98,54 @@ export function isTypingInRows(): boolean {
   if (!(active instanceof HTMLElement)) return false
   return (
     active.matches(TEXT_FIELD) &&
-    Boolean(active.closest('[data-database-scroller], [data-row-peek]'))
+    Boolean(active.closest('[data-database-scroller], [data-row-peek], [data-row-properties]'))
   )
+}
+
+/** Reads again the rows of a database that are open one by one. */
+function refreshOpenRows(queryClient: QueryClient, databaseId: string) {
+  void queryClient.invalidateQueries({
+    queryKey: ['databases', 'row'],
+    predicate: ({ state }) => (state.data as RowDetail | undefined)?.database_id === databaseId,
+  })
+}
+
+/** Reads again who the members and the people invited are, after some joined or were withdrawn. */
+export function refreshPeople(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({
+    predicate: ({ queryKey: [scope, , kind] }) =>
+      scope === 'workspaces' && (kind === 'members' || kind === 'invites'),
+  })
+}
+
+/** Keeps a row open on a page of its own in step when many rows change at once, once nobody
+ * is typing in it. */
+export function useLiveRow(databaseId: string) {
+  const queryClient = useQueryClient()
+  const refresher = useRef<ReturnType<typeof createRefresher> | null>(null)
+  useEffect(() => {
+    const instance = createRefresher({
+      delay: 600,
+      maxWait: 3000,
+      busy: isTypingInRows,
+      refresh: () => refreshOpenRows(queryClient, databaseId),
+    })
+    refresher.current = instance
+    return () => {
+      instance.dispose()
+      refresher.current = null
+    }
+  }, [queryClient, databaseId])
+  useRealtime<{ database_id: string }>('database_rows.changed', (event) => {
+    if (event.database_id !== databaseId) return
+    refresher.current?.all()
+    refreshPeople(queryClient)
+  })
 }
 
 /** What to read again for a burst: the open rows, and the lists of the view. */
 export function refreshBatch(queryClient: QueryClient, databaseId: string, batch: Batch) {
+  if (batch.all) refreshOpenRows(queryClient, databaseId)
   for (const id of batch.rows) {
     void queryClient.invalidateQueries({ queryKey: databaseKeys.row(id) })
     void queryClient.invalidateQueries({ queryKey: rowAutomationHistoryKey(id) })
@@ -227,9 +270,7 @@ export function useLiveRows(databaseId: string) {
   useRealtime<{ database_id: string }>('database_rows.changed', (event) => {
     if (event.database_id !== databaseId) return
     refresher.current?.all()
-    void queryClient.invalidateQueries({
-      predicate: ({ queryKey }) => queryKey[0] === 'workspaces' && queryKey[2] === 'members',
-    })
+    refreshPeople(queryClient)
   })
   // After a gap the stream could not replay, anything may have changed.
   useRealtime(RESYNC, () => refresher.current?.all())

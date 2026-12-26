@@ -2,8 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 import { meQuery } from '@/api/hooks'
 import type { Me } from '@/api/hooks'
+import { peopleKeys } from '@/features/people/api'
 import { databaseKeys, fetchRow } from './api'
-import { createRefresher, INDEXING_MS, isIndexing, markIndexing, showInPlace } from './live'
+import {
+  createRefresher,
+  INDEXING_MS,
+  isIndexing,
+  markIndexing,
+  refreshBatch,
+  refreshPeople,
+  showInPlace,
+} from './live'
 import type { Batch } from './live'
 import type { RowDetail } from './model/types'
 
@@ -141,6 +150,27 @@ describe('what others change while someone writes', () => {
     answer()
     await done
     expect(shown()).toBe('Mine')
+  })
+})
+
+describe('many rows changed at once', () => {
+  const row = (id: string, database_id: string) => ({ id, database_id }) as unknown as RowDetail
+
+  it('reads again the rows open one by one, of that database only', () => {
+    const client = new QueryClient()
+    client.setQueryData(databaseKeys.row('r1'), row('r1', 'db'))
+    client.setQueryData(databaseKeys.row('r2'), row('r2', 'other'))
+    refreshBatch(client, 'db', { rows: new Set(), all: true })
+    expect(client.getQueryState(databaseKeys.row('r1'))?.isInvalidated).toBe(true)
+    expect(client.getQueryState(databaseKeys.row('r2'))?.isInvalidated).toBe(false)
+  })
+
+  it('asks again who the members and the people invited are', () => {
+    const client = new QueryClient()
+    const keys = [peopleKeys.members('w1'), [...peopleKeys.invites('w1'), 'choices']]
+    for (const key of keys) client.setQueryData(key, [])
+    refreshPeople(client)
+    for (const key of keys) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
   })
 })
 
