@@ -21,14 +21,13 @@ from datetime import UTC, datetime, time, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import and_, delete, exists, func, literal, or_, select, update
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import events, realtime
 from syna.audiences import service as audiences
 from syna.memory import service as memory
-from syna.messaging import conversations, mirror
+from syna.messaging import conversations, messages, mirror
 from syna.messaging.access import readers_now
 from syna.messaging.integration_models import AssistantRequest
 from syna.messaging.models import (
@@ -166,12 +165,7 @@ async def _remove_copies(
         )
     )
     await storage.purge_attachments(session, files)
-    await session.execute(
-        update(Message)
-        .where(Message.forwarded_from_id.in_(ids))
-        .values(forwarded=Message.forwarded.op("||")(literal({"body": None}, JSONB)))
-        .execution_options(synchronize_session=False)
-    )
+    await messages.forget_quotes(session, ids)
     await session.execute(
         delete(Notification).where(
             Notification.source_id == conversation.id,

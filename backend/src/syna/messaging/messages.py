@@ -1536,6 +1536,30 @@ async def delete_message(
     await remove_content(session, conversation, message)
 
 
+async def forget_quotes(session: AsyncSession, message_ids: Collection[uuid.UUID]) -> None:
+    """The quotes of these messages in other conversations lose their text, there and in the
+    events and deliveries kept of them."""
+    quoting = await session.scalars(
+        update(Message)
+        .where(Message.forwarded_from_id.in_(message_ids))
+        .values(forwarded=Message.forwarded.op("||")(literal({"body": None}, JSONB)))
+        .returning(Message.id)
+        .execution_options(synchronize_session=False)
+    )
+    ids = [id for id in quoting if id not in message_ids]
+    if not ids:
+        return
+    await realtime.forget(session, *(f"message:{id}" for id in ids))
+    quotes = await session.scalars(
+        select(Message)
+        .where(Message.id.in_(ids), Message.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
+    )
+    for quote in quotes.all():
+        conversation = await session.get_one(Conversation, quote.conversation_id)
+        await publish_update(session, conversation, quote)
+
+
 async def remove_content(
     session: AsyncSession, conversation: Conversation, message: Message
 ) -> None:
@@ -1569,13 +1593,7 @@ async def remove_content(
     ):
         await session.execute(delete(table).where(table.message_id == message.id))
     await notifications.forget_reminder(session, conversation.id, message.id)
-    # The quotes of it in other conversations lose their text too.
-    await session.execute(
-        update(Message)
-        .where(Message.forwarded_from_id == message.id)
-        .values(forwarded=Message.forwarded.op("||")(literal({"body": None}, JSONB)))
-        .execution_options(synchronize_session=False)
-    )
+    await forget_quotes(session, [message.id])
     # The files are hidden at once and deleted by the blob store, blob first.
     files = await session.scalars(
         select(MessageAttachment.attachment_id).where(MessageAttachment.message_id == message.id)

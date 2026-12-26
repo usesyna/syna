@@ -14,6 +14,7 @@ from syna.memory.models import MemoryItem
 from syna.messaging import tasks as messaging_tasks
 from syna.messaging.models import Message, Notification, SavedMessage
 from syna.pages.models import ContentDependency
+from syna.realtime.models import RealtimeEvent
 from syna.retention import run, tasks
 from syna.retention.models import MessageRetention
 from syna.storage.models import Attachment
@@ -316,6 +317,37 @@ async def test_saving_what_was_just_deleted_is_not_found(
         await asyncio.sleep(0.5)
         await deleting.commit()
     assert [(await answer).status_code for answer in asked] == [404, 404]
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+async def test_a_deleted_text_leaves_the_events_of_what_forwards_it(
+    world: World, db: AsyncSession, room: dict, by_hand: bool
+) -> None:
+    other = await create_channel(world.owner, world.general, "other", level_rank=0)
+    old = await post(world.editor, room, "secretissimo")
+    forward = await world.editor.client.post(
+        f"/messages/{old['id']}/forward", json={"conversation_id": other["id"], "body": "look"}
+    )
+    assert forward.status_code == 201, forward.text
+
+    async def stored() -> list[str]:
+        events = await db.scalars(select(RealtimeEvent).order_by(RealtimeEvent.seq))
+        return [event.type for event in events if "secretissimo" in str(event.payload)]
+
+    assert await stored()
+    if by_hand:
+        await world.editor.client.delete(f"/messages/{old['id']}")
+    else:
+        await age(db, old)
+        await turn_on(world, db)
+        await nightly()
+    assert await stored() == []
+    # Who has it open reads it again without the quote.
+    subject = f"message:{forward.json()['id']}"
+    [told] = await db.scalars(select(RealtimeEvent).where(RealtimeEvent.subject == subject))
+    assert told.type == "message.updated"
+    assert told.payload["message"]["forwarded"]["body"] is None
+    assert await bodies(world.viewer, other) == ["look"]
 
 
 async def test_a_conversation_has_a_rule_of_its_own(
