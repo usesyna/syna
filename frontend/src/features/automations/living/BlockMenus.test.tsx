@@ -7,14 +7,13 @@ import type * as Api from '../api'
 import { MoreMenu, ShapeMenu } from './BlockMenus'
 import { setBlockUi, useBlockDialog, useBlockUi } from './uiState'
 
-const { mutate, notify } = vi.hoisted(() => ({ mutate: vi.fn(), notify: vi.fn() }))
+const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }))
 
 vi.mock('../api', async (original) => ({
   ...(await original<typeof Api>()),
   useSetBlockShape: () => ({ mutate }),
   usePendingBlockShape: () => undefined,
 }))
-vi.mock('@/lib/toast', () => ({ useToast: () => notify }))
 
 function Refreshing() {
   const [ui] = useBlockUi('rule')
@@ -36,7 +35,6 @@ function shapeMenu(runs = true) {
 
 beforeEach(() => {
   mutate.mockReset()
-  notify.mockReset()
   setBlockUi('rule', { menu: null, refresh: null })
 })
 
@@ -58,7 +56,7 @@ describe('the shape of a living block', () => {
     expect(screen.getByRole('menuitemradio', { name: 'Automatic' })).toBeChecked()
 
     await user.click(screen.getByRole('menuitemradio', { name: 'Table' }))
-    expect(mutate).toHaveBeenCalledWith({ shape: 'table', run: true }, expect.any(Object))
+    expect(mutate).toHaveBeenCalledWith({ shape: 'table', run: true })
     expect(screen.getByRole('status')).toHaveTextContent('refreshing')
   })
 
@@ -75,21 +73,7 @@ describe('the shape of a living block', () => {
     shapeMenu(false)
     await user.click(screen.getByRole('button', { name: 'Shape: Automatic' }))
     await user.click(screen.getByRole('menuitemradio', { name: 'Columns' }))
-    expect(mutate).toHaveBeenCalledWith({ shape: 'columns', run: false }, expect.any(Object))
-    expect(screen.getByRole('status')).toHaveTextContent('still')
-  })
-
-  it('says so when the shape could not be changed, and stops waiting', async () => {
-    mutate.mockImplementation((_: unknown, options: { onError: (error: Error) => void }) =>
-      options.onError(new Error('no')),
-    )
-    const user = userEvent.setup()
-    shapeMenu()
-    await user.click(screen.getByRole('button', { name: 'Shape: Automatic' }))
-    await user.click(screen.getByRole('menuitemradio', { name: 'Numbers' }))
-    expect(notify).toHaveBeenCalledWith(
-      expect.objectContaining({ tone: 'error', title: "The shape couldn't be changed" }),
-    )
+    expect(mutate).toHaveBeenCalledWith({ shape: 'columns', run: false })
     expect(screen.getByRole('status')).toHaveTextContent('still')
   })
 })

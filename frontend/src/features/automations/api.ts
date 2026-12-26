@@ -233,7 +233,8 @@ export function useRuleCommand(command: RuleCommand) {
   })
 }
 
-export function useRunNow() {
+/** `onError` is heard also when the component that asked is gone, unlike the one of `mutate`. */
+export function useRunNow({ onError }: { onError?: (error: Error) => void } = {}) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (ruleId: string) =>
@@ -242,6 +243,7 @@ export function useRunNow() {
           params: { path: { rule_id: ruleId } },
         }),
       ),
+    onError,
     onSettled: (_, __, ruleId) =>
       queryClient.invalidateQueries({ queryKey: automationKeys.rule(ruleId) }),
   })
@@ -356,8 +358,15 @@ export function usePendingBlockShape(ruleId: string): BlockShape | undefined {
   }).at(-1)
 }
 
-/** Changes the shape of a living block and, when its rule runs, asks it to write again. */
-export function useSetBlockShape(ruleId: string) {
+/**
+ * Changes the shape of a living block and, when its rule runs, asks it to write again. What to
+ * do of a failure is given here and not to `mutate`, whose callbacks are lost when the editor
+ * draws the block afresh meanwhile.
+ */
+export function useSetBlockShape(
+  ruleId: string,
+  failed: { onError: (error: Error) => void; onRefreshError: (error: unknown) => void },
+) {
   const invalidate = useInvalidateRules()
   return useMutation({
     mutationKey: shapeChange(ruleId),
@@ -379,6 +388,10 @@ export function useSetBlockShape(ruleId: string) {
         return { refreshError: error }
       }
     },
+    onSuccess: ({ refreshError }) => {
+      if (refreshError) failed.onRefreshError(refreshError)
+    },
+    onError: failed.onError,
     // Kept pending until the block's own data says the new shape.
     onSettled: () => invalidate(),
   })

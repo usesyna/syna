@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import '@/i18n'
+import { useRunNow } from '../api'
 import { ShapeMenu } from './BlockMenus'
-import { setBlockUi } from './uiState'
+import { setBlockUi, useBlockUi } from './uiState'
 
 const { requests, notify } = vi.hoisted(() => ({
   requests: { GET: vi.fn(), PATCH: vi.fn(), POST: vi.fn() },
@@ -20,6 +21,16 @@ const RULE = '/api/v1/automation-rules/{rule_id}'
 const RUN = '/api/v1/automation-rules/{rule_id}/run'
 const params = { path: { rule_id: 'rule' } }
 const done = { data: {}, response: new Response() }
+
+const refused = () => ({
+  error: { detail: 'No', code: 'other' },
+  response: new Response(null, { status: 500 }),
+})
+
+function Refreshing() {
+  const [ui] = useBlockUi('rule')
+  return <output>{ui.refresh ? 'refreshing' : 'still'}</output>
+}
 
 function show(client = new QueryClient()) {
   return render(
@@ -83,14 +94,53 @@ describe('changing the shape of a living block', () => {
     { failing: 'PATCH' as const, title: "The shape couldn't be changed", runs: 0 },
     { failing: 'POST' as const, title: "The block couldn't be refreshed", runs: 1 },
   ])('says what failed when $failing fails', async ({ failing, title, runs }) => {
-    requests[failing].mockResolvedValue({
-      error: { detail: 'No', code: 'other' },
-      response: new Response(null, { status: 500 }),
-    })
+    requests[failing].mockResolvedValue(refused())
     show()
+    render(<Refreshing />)
     await choose('Table')
     await waitFor(() => expect(notify).toHaveBeenCalled())
     expect(notify.mock.calls).toEqual([[expect.objectContaining({ tone: 'error', title })]])
     expect(requests.POST).toHaveBeenCalledTimes(runs)
+    expect(screen.getByRole('status')).toHaveTextContent('still')
+  })
+
+  it.each([
+    { failing: 'PATCH' as const, title: "The shape couldn't be changed" },
+    { failing: 'POST' as const, title: "The block couldn't be refreshed" },
+  ])('says it also when the block is gone before $failing fails', async ({ failing, title }) => {
+    let fail: (answer: object) => void = () => undefined
+    requests[failing].mockReturnValueOnce(new Promise((resolve) => (fail = resolve)))
+    const block = show()
+    await choose('Table')
+    await waitFor(() => expect(requests[failing]).toHaveBeenCalled())
+    block.unmount()
+    render(<Refreshing />)
+    expect(screen.getByRole('status')).toHaveTextContent('refreshing')
+
+    fail(refused())
+    await waitFor(() =>
+      expect(notify.mock.calls).toEqual([[expect.objectContaining({ tone: 'error', title })]]),
+    )
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('still'))
+  })
+})
+
+describe('asking a living block to write again', () => {
+  it('hears that it failed also when the block is gone meanwhile', async () => {
+    let fail: (answer: object) => void = () => undefined
+    requests.POST.mockReturnValueOnce(new Promise((resolve) => (fail = resolve)))
+    const onError = vi.fn()
+    const client = new QueryClient()
+    const block = renderHook(() => useRunNow({ onError }), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    })
+    act(() => block.result.current.mutate('rule'))
+    await waitFor(() => expect(requests.POST).toHaveBeenCalled())
+    block.unmount()
+
+    fail(refused())
+    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1))
   })
 })

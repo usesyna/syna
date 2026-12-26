@@ -123,8 +123,14 @@ function LivingBlockView({
   const canEdit = references?.canEdit ?? false
   const { data: blocks } = useLivingBlocks(pageId, updatedAt, status === 'pending' && canEdit)
   const info = blocks?.find((item) => item.rule_id === ruleId)
-  const { mutate: runRule } = useRunNow()
   const [ui, setUi] = useBlockUi(ruleId)
+  const { mutate: runRule } = useRunNow()
+  const { mutate: askRefresh } = useRunNow({
+    onError: (error) => {
+      setUi({ refresh: null })
+      notify({ tone: 'error', title: t('block.refreshFailed'), description: errorMessage(error) })
+    },
+  })
   // A refresh lasts until the rule writes, or gives up quietly when nothing changed.
   const asked = ui.refresh
   const refreshing =
@@ -167,12 +173,7 @@ function LivingBlockView({
 
   const refresh = () => {
     setUi({ refresh: { at: Date.now(), from: updatedAt } })
-    runRule(ruleId, {
-      onError: (error) => {
-        setUi({ refresh: null })
-        notify({ tone: 'error', title: t('block.refreshFailed'), description: errorMessage(error) })
-      },
-    })
+    askRefresh(ruleId)
   }
 
   const count = sourceCount(sources)

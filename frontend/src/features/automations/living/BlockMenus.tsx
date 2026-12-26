@@ -36,7 +36,14 @@ export function ShapeMenu({
   const { t } = useTranslation('automations')
   const notify = useToast()
   const [ui, setUi] = useBlockUi(ruleId)
-  const { mutate } = useSetBlockShape(ruleId)
+  const failed = (title: string, error: unknown) => {
+    setUi({ refresh: null })
+    notify({ tone: 'error', title, description: errorMessage(error) })
+  }
+  const { mutate } = useSetBlockShape(ruleId, {
+    onError: (error) => failed(t('shape.failed'), error),
+    onRefreshError: (error) => failed(t('block.refreshFailed'), error),
+  })
   // The choice shows at once, and the next one waits for it: two on their way could be
   // saved in the other order.
   const pending = usePendingBlockShape(ruleId)
@@ -45,24 +52,7 @@ export function ShapeMenu({
   const choose = (next: BlockShape) => {
     if (pending || next === current) return
     if (runs) setUi({ refresh: { at: Date.now(), from: updatedAt } })
-    mutate(
-      { shape: next, run: runs },
-      {
-        onSuccess: ({ refreshError }) => {
-          if (!refreshError) return
-          setUi({ refresh: null })
-          notify({
-            tone: 'error',
-            title: t('block.refreshFailed'),
-            description: errorMessage(refreshError),
-          })
-        },
-        onError: (error) => {
-          setUi({ refresh: null })
-          notify({ tone: 'error', title: t('shape.failed'), description: errorMessage(error) })
-        },
-      },
-    )
+    mutate({ shape: next, run: runs })
   }
   return (
     <DropdownMenu
