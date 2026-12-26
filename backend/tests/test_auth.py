@@ -271,6 +271,7 @@ async def test_invited_person_creates_an_account_and_joins(
         "projects": [],
         "open_projects": 1,
         "all_projects": True,
+        "is_external": False,
         "invited_by_name": "Olivia Owner",
         "expires_at": info.json()["expires_at"],
         "account_exists": False,
