@@ -14,7 +14,7 @@ from alembic.operations import Operations
 from sqlalchemy import Connection, event, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
+from syna import events, permissions
 from syna.databases.models import DatabaseRow
 from syna.db import engine
 from syna.extensions import registry
@@ -249,6 +249,28 @@ async def test_the_pages_of_a_large_branch_are_one_parameter(
     await pages._detach_outside(db, page, many, [])
     assert list(await db.scalars(pages._cover_images(many))) == []
     await mirror._mirror_pages(db, many, UNKNOWN_WRITER)
+
+
+@pytest.mark.parametrize(
+    "action", ["page.trash", "page.restore", "page.change_level", "page.change_privacy"]
+)
+async def test_a_change_of_many_pages_is_followed(
+    world: World, db: AsyncSession, action: str
+) -> None:
+    database = await create_database(world.owner, world.general, "Deals")
+    page = await db.get_one(Page, uuid.UUID(database["id"]))
+    await events.emit(
+        db,
+        action,
+        workspace_id=page.workspace_id,
+        target_type="page",
+        target_id=page.id,
+        metadata={
+            "page.change_level": {"from": 20, "to": 10},
+            "page.change_privacy": {"private": True},
+        }.get(action, {}),
+        payload={"page_ids": [page.id, *(uuid.uuid4() for _ in range(70_000))]},
+    )
 
 
 async def test_many_rows_restored_together_return_to_the_memory_shortly(

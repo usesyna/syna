@@ -41,6 +41,7 @@ from syna.databases.properties import (
     clean_value,
     is_empty,
 )
+from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.notifications import registry
 from syna.pages import service as pages
@@ -719,7 +720,7 @@ async def _on_page_change(session: AsyncSession, event: events.Event) -> None:
     if not affected:
         return
     form_ids = select(DatabaseView.id).where(
-        DatabaseView.database_id.in_([uuid.UUID(str(page_id)) for page_id in affected])
+        matches_ids(DatabaseView.database_id, [uuid.UUID(str(page_id)) for page_id in affected])
     )
     await session.execute(
         update(DatabaseForm)

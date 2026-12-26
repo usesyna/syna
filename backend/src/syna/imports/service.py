@@ -26,7 +26,7 @@ from syna.databases import service as databases
 from syna.databases.access import DatabaseAccess
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import TITLE_ID, is_empty
-from syna.db import SessionLocal
+from syna.db import SessionLocal, matches_ids
 from syna.errors import ApiError
 from syna.files.extract import detect
 from syna.imports import tables
@@ -931,7 +931,11 @@ async def _follow_pages(session: AsyncSession, event: events.Event) -> None:
         ),
     ]
     page_ids = event.payload.get("page_ids")
-    pages_of_event = [Page.id.in_(page_ids)] if page_ids is not None else []
+    pages_of_event = (
+        [matches_ids(Page.id, [uuid.UUID(str(page_id)) for page_id in page_ids])]
+        if page_ids is not None
+        else []
+    )
     conditions.extend(pages_of_event)
     lowered_from = event.metadata.get("from")
     lowering = (

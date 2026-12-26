@@ -51,6 +51,7 @@ from syna.databases.properties import (
     writing_synced,
 )
 from syna.databases.schemas import DatabaseSourceOut, SyncableSource, SyncedDatabaseCreate
+from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.memory.access import readable_items
 from syna.memory.models import MemoryItem, MemoryKind
@@ -844,11 +845,11 @@ async def _on_page_restored(session: AsyncSession, event: events.Event) -> None:
         return
     restored = [uuid.UUID(str(item)) for item in event.payload["page_ids"]]
     withdrawn = select(DatabaseSourceRow.id).where(
-        DatabaseSourceRow.id.in_(restored), DatabaseSourceRow.withdrawn
+        matches_ids(DatabaseSourceRow.id, restored), DatabaseSourceRow.withdrawn
     )
     if await session.scalar(withdrawn.limit(1)) is not None:
         raise _from_source()
-    databases = select(DatabaseSource.id).where(DatabaseSource.id.in_(restored))
+    databases = select(DatabaseSource.id).where(matches_ids(DatabaseSource.id, restored))
     await _withdraw_now(session, databases)
     await enqueue(session, list(await session.scalars(databases)))
 

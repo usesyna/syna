@@ -28,6 +28,7 @@ from syna.automations.actions import inputs_in_scope, page_scope
 from syna.automations.engine import enqueue_run
 from syna.automations.models import AutomationPageBlock, AutomationRule
 from syna.automations.origin import rule_writes
+from syna.db import matches_ids
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages import dependencies, document
@@ -214,7 +215,9 @@ async def on_privacy_change(session: AsyncSession, event: events.Event) -> None:
     mirrors = await session.scalars(
         select(MemoryItem.id).where(
             MemoryItem.kind == MemoryKind.PAGE,
-            MemoryItem.external_id.in_([str(i) for i in event.payload.get("page_ids") or []]),
+            matches_ids(
+                MemoryItem.external_id, [str(i) for i in event.payload.get("page_ids") or []]
+            ),
         )
     )
     bindings = await session.scalars(

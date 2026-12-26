@@ -51,6 +51,7 @@ from syna.comments.schemas import (
     MyCommentThreadPage,
 )
 from syna.comments.targets import Target
+from syna.db import matches_ids
 from syna.errors import ApiError, raise_on_unique
 from syna.memory import access
 from syna.memory.models import MemoryItem, MemoryKind
@@ -1210,7 +1211,7 @@ async def forget(session: AsyncSession, target_type: str, target_ids: Iterable[A
     if ids:
         await session.execute(
             delete(CommentThread).where(
-                CommentThread.target_type == target_type, CommentThread.target_id.in_(ids)
+                CommentThread.target_type == target_type, matches_ids(CommentThread.target_id, ids)
             )
         )
 

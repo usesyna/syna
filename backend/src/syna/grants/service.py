@@ -33,6 +33,7 @@ from syna import events, permissions, realtime
 from syna.audiences.models import Audience
 from syna.auth.models import User, avatar_url
 from syna.databases.models import Database
+from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.grants.models import GrantAccess, PageGrant
 from syna.grants.schemas import (
@@ -406,7 +407,7 @@ def _above(page_ids: Collection[uuid.UUID] | Select):
     """``(start, id, depth)``: these pages and every page they are inside of."""
     tree = (
         select(Page.id.label("start"), Page.id, Page.parent_id, literal(0).label("depth"))
-        .where(Page.id.in_(page_ids))
+        .where(matches_ids(Page.id, page_ids))
         .cte("above", recursive=True)
     )
     parent = aliased(Page)
