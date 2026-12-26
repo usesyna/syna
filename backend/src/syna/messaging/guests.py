@@ -383,10 +383,33 @@ async def _hold_grant(session: AsyncSession, invite: Invite) -> None:
     )
 
 
+async def _remember_conversations(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID
+) -> None:
+    """The private conversations a former guest is in now include them in what they have in
+    memory."""
+    private = await session.scalars(
+        select(Conversation.audience_id)
+        .join(ConversationMember, ConversationMember.conversation_id == Conversation.id)
+        .where(
+            ConversationMember.user_id == user_id,
+            Conversation.workspace_id == workspace_id,
+            Conversation.is_private,
+            Conversation.audience_id.is_not(None),
+        )
+    )
+    for audience_id in private.all():
+        await audiences.add_audience_members(session, audience_id, [user_id])
+
+
 async def _on_invite_accept(session: AsyncSession, event: events.Event) -> None:
     """A guest who accepts joins the channels and groups of the invitation that are still
     open to them."""
-    if event.metadata.get("role") != Role.GUEST or event.actor_user_id is None:
+    if event.actor_user_id is None:
+        return
+    if event.metadata.get("role") != Role.GUEST:
+        if event.workspace_id is not None:
+            await _remember_conversations(session, event.workspace_id, event.actor_user_id)
         return
     invite = await session.get(Invite, uuid.UUID(str(event.target_id)))
     if invite is None:
@@ -537,6 +560,8 @@ async def convert(
     Always a person at a browser: the conversion gives projects, a token never grants that.
     """
     permissions.ensure_browser_session(principal)
+    if payload.confirm:
+        await invites.hold_as_member(session, actor.workspace_id, user_id)
     gain = await conversion_preview(
         session, actor, user_id, role=payload.role, clearance_rank=payload.clearance_rank
     )
@@ -559,20 +584,9 @@ async def convert(
     member.role = payload.role
     member.clearance_rank = payload.clearance_rank
     await session.flush()
-    # The private conversations they are in now include them in what they have in memory.
-    private = await session.scalars(
-        select(Conversation.audience_id)
-        .join(ConversationMember, ConversationMember.conversation_id == Conversation.id)
-        .where(
-            ConversationMember.user_id == user_id,
-            Conversation.workspace_id == actor.workspace_id,
-            Conversation.is_private,
-            Conversation.audience_id.is_not(None),
-        )
-    )
-    for audience_id in private.all():
-        await audiences.add_audience_members(session, audience_id, [user_id])
-    email = await session.scalar(select(User.email).where(User.id == user_id))
+    await _remember_conversations(session, actor.workspace_id, user_id)
+    user = await session.get_one(User, user_id)
+    invite = await invites.close_as_member(session, actor.workspace_id, user)
     await events.emit(
         session,
         "member.convert_guest",
@@ -580,7 +594,7 @@ async def convert(
         target_type="user",
         target_id=user_id,
         metadata={
-            "email": email,
+            "email": user.email,
             "from": Role.GUEST,
             "to": payload.role,
             "clearance_rank": payload.clearance_rank,
@@ -588,6 +602,10 @@ async def convert(
             "pages": gain.pages,
         },
     )
+    if invite is not None:
+        from syna.databases import handover
+
+        await handover.announce(session, *invite)
     await realtime.publish_ephemeral(
         session,
         "access.changed",

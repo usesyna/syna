@@ -296,24 +296,29 @@ async def _replace_in_rules(
 
 
 async def accepted(session: AsyncSession, invite: Invite, user: User) -> list[uuid.UUID]:
-    """Give the new member what was assigned to their invitation, and to the ones of the same
-    address it took the place of; returns the rows. Call it once they are a member, before
+    """Give the new member what was assigned to their invitation, and to the other ones of the
+    same address, which it closes; returns the rows. One as a guest closes no other: who
+    invites guests holds its link, and need not be an admin. Call it once they are a member, before
     ``invite.accept`` settles who reads the rows limited to their people."""
     invite.accepted_by_id = user.id
     await session.flush()
-    earlier = await session.scalars(
-        update(Invite)
-        .where(
-            Invite.workspace_id == invite.workspace_id,
-            func.lower(Invite.email) == invite.email.lower(),
-            Invite.accepted_at.is_(None),
-            Invite.id != invite.id,
+    closed = (
+        []
+        if invite.role is Role.GUEST
+        else await session.scalars(
+            update(Invite)
+            .where(
+                Invite.workspace_id == invite.workspace_id,
+                func.lower(Invite.email) == invite.email.lower(),
+                Invite.accepted_at.is_(None),
+                Invite.id != invite.id,
+            )
+            .values(accepted_at=func.now(), accepted_by_id=user.id)
+            .returning(Invite.id)
+            .execution_options(synchronize_session=False)
         )
-        .values(accepted_at=func.now(), accepted_by_id=user.id)
-        .returning(Invite.id)
-        .execution_options(synchronize_session=False)
     )
-    changed = await replace(session, invite.workspace_id, [invite.id, *earlier], user.id)
+    changed = await replace(session, invite.workspace_id, [invite.id, *closed], user.id)
     return [row_id for rows in changed.values() for row_id in rows]
 
 

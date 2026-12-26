@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import and_, delete, exists, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, Select, and_, delete, exists, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -31,6 +31,7 @@ from syna.security import hash_token, new_token
 from syna.workspaces import service
 from syna.workspaces.models import (
     Invite,
+    MembershipStatus,
     Project,
     ProjectMember,
     Role,
@@ -316,6 +317,20 @@ def _invite_out(invite: Invite, invited_by_name: str | None) -> InviteOut:
     )
 
 
+def _made_anew_by(actor: WorkspaceAccess) -> ColumnElement[bool]:
+    """The pending invites of an address that a new one of ``actor`` takes the place of: for an
+    admin those of admins, for who only brings guests in their own."""
+    own = Invite.invited_by_id == actor.user_id
+    if not actor.role.at_least(Role.ADMIN):
+        return and_(Invite.role == Role.GUEST, own)
+    by_admin = exists().where(
+        WorkspaceMember.workspace_id == Invite.workspace_id,
+        WorkspaceMember.user_id == Invite.invited_by_id,
+        WorkspaceMember.role.in_((Role.OWNER, Role.ADMIN)),
+    )
+    return or_(Invite.role != Role.GUEST, own, by_admin)
+
+
 async def create_invites(
     session: AsyncSession,
     actor: WorkspaceAccess,
@@ -398,14 +413,16 @@ async def create_invites(
             result.skipped.append(InviteSkipped(email=email, reason="already_member"))
             continue
         # The invite nobody accepted is made anew and keeps its id: rows may be assigned to it.
+        # Who invites guests without being an admin never learns of another one.
         invite = await session.scalar(
             select(Invite)
             .where(
                 Invite.workspace_id == actor.workspace_id,
                 Invite.email == email,
                 Invite.accepted_at.is_(None),
+                _made_anew_by(actor),
             )
-            .order_by(Invite.expires_at.desc(), Invite.id)
+            .order_by(Invite.role == Role.GUEST, Invite.expires_at.desc(), Invite.id)
             .limit(1)
             .with_for_update()
             .execution_options(populate_existing=True)
@@ -460,18 +477,21 @@ async def create_invites(
 
 async def list_pending_invites(session: AsyncSession, workspace_id: uuid.UUID) -> list[InviteOut]:
     """The invites nobody accepted: an expired one is still there to renew or withdraw, unless
-    the address joined or was invited again otherwise."""
+    the address joined or was invited again otherwise. Being a guest, or invited as one, does
+    not take the place of an invite as a member."""
     newer = aliased(Invite)
     replaced = exists().where(
         newer.workspace_id == workspace_id,
         newer.email == Invite.email,
         newer.accepted_at.is_(None),
         tuple_(newer.expires_at, newer.id) > tuple_(Invite.expires_at, Invite.id),
+        or_(newer.role != Role.GUEST, Invite.role == Role.GUEST),
     )
     joined = exists().where(
         WorkspaceMember.workspace_id == workspace_id,
         WorkspaceMember.user_id == User.id,
         User.email == func.lower(Invite.email),
+        or_(WorkspaceMember.role != Role.GUEST, Invite.role == Role.GUEST),
     )
     inviter = aliased(User)
     rows = await session.execute(
@@ -594,7 +614,10 @@ async def get_pending_invite(session: AsyncSession, token: str, *, lock: bool = 
 
 
 async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> None:
-    """Make ``user`` a member with what the invite grants. The invite is for one email only."""
+    """Make ``user`` a member with what the invite grants. The invite is for one email only.
+
+    It grants what it says and nothing of other invites of the same address, whose links are in
+    other hands. A guest who accepts another one keeps the better of the two."""
     if user.email != invite.email.lower():
         raise ApiError(
             status.HTTP_403_FORBIDDEN,
@@ -612,22 +635,36 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
         raise ApiError(
             status.HTTP_404_NOT_FOUND, "invite.not_found", "This invitation is no longer valid"
         )
-    already_member = await session.scalar(
-        select(WorkspaceMember.id).where(
+    member = await session.scalar(
+        select(WorkspaceMember)
+        .where(
             WorkspaceMember.workspace_id == invite.workspace_id, WorkspaceMember.user_id == user.id
         )
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    if already_member is not None:
-        raise _already_member()
-    session.add(
-        WorkspaceMember(
-            workspace_id=invite.workspace_id,
-            user_id=user.id,
-            role=invite.role,
-            clearance_rank=invite.clearance_rank,
-            all_projects=invite.all_projects,
+    if member is None:
+        session.add(
+            WorkspaceMember(
+                workspace_id=invite.workspace_id,
+                user_id=user.id,
+                role=invite.role,
+                clearance_rank=invite.clearance_rank,
+                all_projects=invite.all_projects,
+            )
         )
-    )
+    elif member.role is Role.GUEST and member.status is MembershipStatus.ACTIVE:
+        member.role = invite.role
+        member.clearance_rank = max(member.clearance_rank, invite.clearance_rank)
+        member.all_projects = invite.all_projects
+        # As in a conversion: nothing left from before comes with it.
+        await session.execute(
+            delete(ProjectMember).where(
+                ProjectMember.workspace_id == invite.workspace_id, ProjectMember.user_id == user.id
+            )
+        )
+    else:
+        raise _already_member()
     # Two invites of the same person can be accepted at the same time.
     with raise_on_unique({"uq_workspace_members_workspace_id_user_id": _already_member}):
         await session.flush()
@@ -668,6 +705,46 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
         },
     )
     await handover.announce(session, invite, user, assigned)
+
+
+def _waiting_as_member(workspace_id: uuid.UUID, user_id: uuid.UUID) -> Select[tuple[Invite]]:
+    """The invites as a member still open for the address of a guest, the latest first."""
+    return (
+        select(Invite)
+        .where(
+            Invite.workspace_id == workspace_id,
+            Invite.email == select(User.email).where(User.id == user_id).scalar_subquery(),
+            Invite.accepted_at.is_(None),
+            Invite.role != Role.GUEST,
+        )
+        .order_by(Invite.expires_at.desc(), Invite.id)
+        .limit(1)
+    )
+
+
+async def hold_as_member(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID
+) -> None:
+    """Before any other lock: what is assigned to the invite :func:`close_as_member` settles is
+    about to change hands."""
+    from syna.databases import handover
+
+    if await session.scalar(_waiting_as_member(workspace_id, user_id)) is not None:
+        await handover.hold_writers(session, workspace_id)
+
+
+async def close_as_member(
+    session: AsyncSession, workspace_id: uuid.UUID, user: User
+) -> tuple[Invite, User, list[uuid.UUID]] | None:
+    """An admin made a guest a member while an invite as a member waited for them: it is
+    settled as if accepted. Returns what ``handover.announce`` needs."""
+    from syna.databases import handover
+
+    invite = await session.scalar(_waiting_as_member(workspace_id, user.id).with_for_update())
+    if invite is None:
+        return None
+    invite.accepted_at = datetime.now(UTC)
+    return invite, user, await handover.accepted(session, invite, user)
 
 
 # --- Endpoints for owners and admins ----------------------------------------

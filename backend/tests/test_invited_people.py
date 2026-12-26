@@ -29,6 +29,7 @@ from .database_support import (
     update_row,
 )
 from .mcp_support import call, connect, ok
+from .messaging import create_channel
 from .test_mcp import token as mcp_token
 from .test_sso import FakeIdentityProvider, add_provider, idp, sign_in, sso_error  # noqa: F401
 
@@ -1146,3 +1147,155 @@ async def test_a_member_who_leaves_stays_as_before(api: Api, world: World) -> No
     again = await invite(world)
     assert again.id != invited.id
     assert (await get_row(world.owner, row))["values"][owner] == [str(joined.id)]
+
+
+# --- Two invitations for one address -----------------------------------------------------
+
+
+async def _bring(world: World, *emails: str, title: str = "mine") -> tuple[dict, list[Invited]]:
+    """Guests invited by the manager of a channel, who is not an admin."""
+    allowed = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"guests": "managers"}
+    )
+    assert allowed.status_code == 200, allowed.text
+    channel = await create_channel(world.editor, world.general, title)
+    made = await world.editor.client.post(
+        f"/workspaces/{world.acme}/guests",
+        json={"emails": list(emails), "conversation_ids": [channel["id"]]},
+    )
+    assert made.status_code == 201, made.text
+    return channel, [Invited(item["id"], item["token"]) for item in made.json()["invites"]]
+
+
+async def _role(world: World, person: Actor) -> tuple[str, int]:
+    listed = await world.owner.client.get(f"/workspaces/{world.acme}/members")
+    assert listed.status_code == 200, listed.text
+    found = next(item for item in listed.json() if item["user_id"] == str(person.id))
+    return found["role"], found["clearance_rank"]
+
+
+async def _channels(person: Actor, world: World) -> set[str]:
+    listed = await person.client.get(f"/workspaces/{world.acme}/conversations")
+    assert listed.status_code == 200, listed.text
+    return {item["id"] for item in listed.json()}
+
+
+async def test_inviting_a_guest_neither_tells_nor_touches_the_invitation_of_an_admin(
+    api: Api, world: World
+) -> None:
+    invited = await invite(world)
+    work, owner = await table(world)
+    row = await create_row(world.owner, work, "Brief", values={owner: [invited.id]})
+    _, [_, guest] = await _bring(world, "nobody@partner.example", EMAIL)
+    assert guest.id != invited.id
+    # Nor the other way round: an admin who invites them again leaves the guest one alone.
+    again = await invite(world)
+    assert again.id == invited.id
+    assert (await get_row(world.editor, row))["values"][owner] == [invited.id]
+    for token, role in ((again.token, "editor"), (guest.token, "guest")):
+        seen = await api.client().get(f"/auth/invites/{token}")
+        assert (seen.status_code, seen.json()["role"]) == (200, role)
+    # Their own is still made anew: one link at a time.
+    _, [renewed] = await _bring(world, EMAIL, title="other")
+    assert renewed.id == guest.id
+
+
+async def test_a_guest_link_gives_no_more_than_it_says_and_the_admins_link_all_of_it(
+    api: Api, world: World
+) -> None:
+    invited = await invite(world)
+    work, owner = await table(world)
+    row = await create_row(world.owner, work, "Brief", values={owner: [invited.id]})
+    channel, [guest] = await _bring(world, EMAIL)
+    luca = await accept(api, guest)
+    # Who brought the guest holds that link too: it opens the channel, not the work.
+    assert (await _role(world, luca))[0] == "guest"
+    assert (await get_row(world.owner, row))["values"][owner] == [invited.id]
+    waiting = await world.owner.client.get(f"/workspaces/{world.acme}/invites")
+    assert invited.id in {item["id"] for item in waiting.json()}
+    done = await luca.client.post(f"/auth/invites/{invited.token}/accept", json={})
+    assert done.status_code == 200, done.text
+    assert await _role(world, luca) == ("editor", 10)
+    assert (await get_row(world.owner, row))["values"][owner] == [str(luca.id)]
+    assert await tasks(luca) == {"Brief"}
+    assert channel["id"] in await _channels(luca, world)
+
+
+async def test_the_admins_link_first_closes_the_guest_one(api: Api, world: World) -> None:
+    invited = await invite(world)
+    work, owner = await table(world)
+    row = await create_row(world.owner, work, "Brief", values={owner: [invited.id]})
+    _, [guest] = await _bring(world, EMAIL)
+    luca = await accept(api, invited)
+    assert await _role(world, luca) == ("editor", 10)
+    assert (await get_row(world.owner, row))["values"][owner] == [str(luca.id)]
+    late = await luca.client.post(f"/auth/invites/{guest.token}/accept", json={})
+    assert late.status_code == 404, late.text
+    assert await _role(world, luca) == ("editor", 10)
+
+
+async def test_a_guest_made_a_member_takes_what_waited_for_them(api: Api, world: World) -> None:
+    invited = await invite(world)
+    work, owner = await table(world)
+    row = await create_row(world.owner, work, "Brief", values={owner: [invited.id]})
+    _, [guest] = await _bring(world, EMAIL)
+    luca = await accept(api, guest)
+    made = await world.owner.client.post(
+        f"/workspaces/{world.acme}/guests/{luca.id}/conversion",
+        json={"role": "editor", "clearance_rank": 10, "confirm": True},
+    )
+    assert made.status_code == 200, made.text
+    assert (await get_row(world.owner, row))["values"][owner] == [str(luca.id)]
+    assert await tasks(luca) == {"Brief"}
+    waiting = await world.owner.client.get(f"/workspaces/{world.acme}/invites")
+    assert invited.id not in {item["id"] for item in waiting.json()}
+
+
+async def test_single_sign_on_with_both_invitations_gives_the_better(
+    api: Api,
+    world: World,
+    idp: FakeIdentityProvider,  # noqa: F811
+) -> None:
+    provider = await add_provider(world.owner)
+    invited = await invite(world)
+    work, owner = await table(world)
+    row = await create_row(world.owner, work, "Brief", values={owner: [invited.id]})
+    await _bring(world, EMAIL)
+    client = api.client()
+    assert sso_error(await sign_in(client, provider["id"], idp, email=EMAIL)) is None
+    me = await client.get("/auth/me")
+    assert me.status_code == 200, me.text
+    luca = Actor(client, uuid.UUID(me.json()["user"]["id"]), EMAIL)
+    assert await _role(world, luca) == ("editor", 10)
+    assert (await get_row(world.owner, row))["values"][owner] == [str(luca.id)]
+
+
+@pytest.mark.parametrize("passed", [True, False], ids=["passed on", "left unassigned"])
+async def test_withdrawing_needs_a_browser_and_is_recorded_with_the_choice(
+    api: Api, world: World, db: AsyncSession, passed: bool
+) -> None:
+    invited = await invite(world)
+    work, owner = await table(world)
+    row = await create_row(world.owner, work, "High", level_rank=10, values={owner: [invited.id]})
+    made = await world.owner.client.post(
+        "/auth/tokens", json={"name": "low", "max_level_rank": 0, "workspace_id": world.acme}
+    )
+    assert made.status_code == 201, made.text
+    client = api.client()
+    client.headers["Authorization"] = f"Bearer {made.json()['token']}"
+    choice = {"reassign_to": str(world.editor.id)} if passed else {"assignments": "clear"}
+    for asked in ({}, choice):
+        refused = await client.delete(
+            f"/workspaces/{world.acme}/invites/{invited.id}", params=asked
+        )
+        assert refused.status_code == 403, refused.text
+    assert (await get_row(world.owner, row))["values"][owner] == [invited.id]
+    assert (await withdraw(world.owner, world, invited, **choice)).status_code == 204
+    [said] = (
+        await db.scalars(text("SELECT metadata FROM audit_events WHERE action = 'invite.revoke'"))
+    ).all()
+    assert said == {"email": EMAIL} | (
+        {"assignments": "reassign", "reassign_to": str(world.editor.id)}
+        if passed
+        else {"assignments": "clear"}
+    )

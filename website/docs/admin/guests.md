@@ -29,6 +29,8 @@ Open the channel, then **Details**, **Members**, **Invite a guest**:
 
 The person opens the link and creates an account with a name and a password. A link works once. An invitation stops working if the channel became private, guests were switched off, or the person who invited can no longer invite guests.
 
+An address can be invited as a member too. Each link gives what it says and nothing more: the guest link opens the channels, and anything assigned to the person waits until they accept the invitation as a member, or until an admin makes them a member.
+
 ### Who can invite guests
 
 Owners and admins choose it in **Settings, People and access**, **Who can invite guests**. The line also lists the guests there are now, with their channels.
