@@ -1020,10 +1020,9 @@ def _cover_kind(page: Page) -> str | None:
 
 def _cover_images(page_ids: Sequence[uuid.UUID] | Select) -> Select:
     """Ids of the attachments that are the image cover of some pages."""
-    among = (
-        Page.id.in_(page_ids) if isinstance(page_ids, Select) else matches_ids(Page.id, page_ids)
+    return select(Page.cover_attachment_id).where(
+        matches_ids(Page.id, page_ids), Page.cover_attachment_id.is_not(None)
     )
-    return select(Page.cover_attachment_id).where(among, Page.cover_attachment_id.is_not(None))
 
 
 async def _follow_covers(session: AsyncSession, page_ids: Sequence[uuid.UUID]) -> None:

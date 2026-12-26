@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 
 from fastapi import status
 from sqlalchemy import (
+    Select,
     Text,
     and_,
     case,
@@ -243,7 +244,7 @@ def ensure_not_deciding(database: Database, property_id: str) -> None:
         )
 
 
-def _tree(row_ids: Collection[uuid.UUID], *, private: bool = True):
+def _tree(row_ids: Collection[uuid.UUID] | Select, *, private: bool = True):
     """``(id, row_id)`` of the rows and of everything below them; without ``private``, not
     the pages somebody keeps for themselves or for some people."""
     tree = (

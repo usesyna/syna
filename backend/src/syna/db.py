@@ -27,6 +27,7 @@ from sqlalchemy import (
     DefaultClause,
     Enum,
     MetaData,
+    Select,
     Table,
     Uuid,
     any_,
@@ -58,9 +59,13 @@ NAMING_CONVENTION = {
 }
 
 
-def matches_ids(column: Any, ids: Collection[uuid.UUID] | Collection[str]) -> ColumnElement[bool]:
+def matches_ids(
+    column: Any, ids: Collection[uuid.UUID] | Collection[str] | Select
+) -> ColumnElement[bool]:
     """Whether a column is one of these ids, as one array: a statement takes at most 65,535
-    parameters, and a database may have more rows than that."""
+    parameters, and a database may have more rows than that. A query is matched as it is."""
+    if isinstance(ids, Select):
+        return column.in_(ids)
     return column == any_(bindparam(None, list(ids), type_=ARRAY(column.type)))
 
 
