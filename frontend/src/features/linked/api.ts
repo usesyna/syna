@@ -172,7 +172,7 @@ const rowsKey = (serverId: string, databaseId: string) =>
 export function useLinkedRows(
   serverId: string,
   databaseId: string,
-  { view, search }: { view?: string; search: string },
+  { view, search, enabled }: { view?: string; search: string; enabled: boolean },
 ) {
   return useInfiniteQuery({
     ...once,
@@ -189,6 +189,7 @@ export function useLinkedRows(
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next_cursor ?? undefined,
     placeholderData: (previous) => previous,
+    enabled,
   })
 }
 

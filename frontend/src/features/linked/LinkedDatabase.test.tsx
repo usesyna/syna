@@ -1,0 +1,51 @@
+import { screen } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import i18n from '@/i18n'
+import { showLinked } from './testLinked'
+
+const database = {
+  id: 'd1',
+  title: 'Plots',
+  icon: null,
+  workspace_id: 'w1',
+  project_id: 'p1',
+  level_rank: 0,
+  breadcrumbs: [],
+  can_edit: true,
+  properties: [
+    { id: 'title', name: 'Name', type: 'title', options: [], editable: true },
+    { id: 'note', name: 'Note', type: 'text', options: [], editable: true },
+  ],
+  views: [
+    { id: 'v1', name: 'Open' },
+    { id: 'v2', name: 'Done' },
+  ],
+}
+const row = (id: string, title: string, version = 1) => ({
+  id,
+  database_id: 'd1',
+  title,
+  icon: null,
+  level_rank: 0,
+  version,
+  cells: { note: { text: 'south wall' } },
+  people: {},
+})
+const rows = (...list: object[]) => ({ rows: list, total: list.length, next_cursor: null })
+const ROWS = 'GET linked-servers/s1/databases/d1/rows'
+
+beforeEach(() => i18n.changeLanguage('en'))
+afterEach(() => vi.unstubAllGlobals())
+
+it('asks for the rows of the view it says it shows', async () => {
+  const { asked } = showLinked('databases/d1', {
+    'GET linked-servers/s1/databases/d1': database,
+    [ROWS]: rows(row('r1', 'Plot 1')),
+  })
+  await screen.findByRole('button', { name: 'Plot 1' })
+  expect(screen.getByRole('combobox', { name: 'View' })).toHaveValue('v1')
+  const views = asked
+    .filter((call) => call.path.endsWith('/rows'))
+    .map((c) => c.query.get('view_id'))
+  expect(views).toEqual(['v1'])
+})

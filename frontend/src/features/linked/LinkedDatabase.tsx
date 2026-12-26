@@ -37,7 +37,13 @@ export function LinkedDatabase() {
   const [view, setView] = useState('')
   const [search, setSearch] = useState('')
   const words = useDebouncedValue(search.trim(), 300)
-  const rows = useLinkedRows(server.id, databaseId, { view: view || undefined, search: words })
+  const shownView = view || database.data?.views[0]?.id
+  const rows = useLinkedRows(server.id, databaseId, {
+    view: shownView,
+    search: words,
+    // The first view is known with the database: its filter and order hold from the start.
+    enabled: database.data !== undefined,
+  })
   const [open, setOpen] = useState<string | null>(null)
   const href = useAddressThere(server, database.data, databaseId)
   const title = database.data ? database.data.title || t('untitled') : ''
@@ -72,7 +78,7 @@ export function LinkedDatabase() {
         {views.length > 1 ? (
           <Select
             aria-label={t('view')}
-            value={view || views[0]!.id}
+            value={shownView}
             onChange={(event) => setView(event.target.value)}
             className="w-52 max-[480px]:w-full"
           >
