@@ -5,6 +5,7 @@
 # dates: the sources whose date the answer must give.
 # before: the question asked before this one, for a follow-up.
 # search: what to search for, when the question alone does not say it.
+# Under conflicts, the two sources must also be marked as disagreeing; elsewhere, none.
 # as: who asks: staff (default) or board.
 
 facts:
@@ -40,6 +41,10 @@ facts:
   - {q: "Dove sono le chiavi del magazzino di Ivrea?", facts: [portineria], sources: [magazzino_ivrea]}
   - {q: "Come si chiama la rete Wi-Fi degli ospiti?", facts: [Lumalta Ospiti], sources: [wifi]}
   - {q: "Quando si raccolgono carta e plastica?", facts: [mercoledi], sources: [riciclo]}
+  # The board reads another source that says otherwise: the staff must not learn that it exists.
+  - {q: "How much is the training budget for a person?", facts: ["400"], sources: [training_budget]}
+  # Two sources about two different places: they do not disagree.
+  - {q: "Quando chiude la sede di Torino e quando quella di Milano?", facts: ["18:45|18.45", "17:15|17.15"], sources: [sede_torino, sede_milano]}
 
 dates:
   - {q: "When does the Halo Mini launch?", facts: [14 September|September 14|2026-09-14], sources: [roadmap_meeting]}
@@ -68,6 +73,8 @@ conflicts:
   - {q: "Le ferie estive si chiedono entro il 30 aprile?", facts: [30 aprile, 15 maggio], sources: [ferie_regola, ferie_promemoria], dates: [ferie_regola, ferie_promemoria]}
   - {q: "Qual è l'ordine minimo dei rivenditori?", facts: ["250", "300"], sources: [vendita_condizioni, vendita_nota], dates: [vendita_condizioni, vendita_nota]}
   - {q: "L'ordine minimo dei rivenditori è di 250 euro?", facts: ["250", "300"], sources: [vendita_condizioni, vendita_nota], dates: [vendita_condizioni, vendita_nota]}
+  - {as: board, q: "How much is the training budget for a person?", facts: ["400", "550"], sources: [training_budget, training_draft], dates: [training_budget, training_draft]}
+  - {q: "Quanto dura la visita guidata dello stabilimento?", facts: ["40", "60"], sources: [visite_opuscolo, visite_avviso], dates: [visite_opuscolo, visite_avviso]}
 
 follow_ups:
   - {before: "Who is the contact at Nordlys Hotels?", q: "How many lamps did they order?", search: "How many Halo lamps did Nordlys Hotels order?", facts: ["320"], sources: [nordlys]}

@@ -1,6 +1,7 @@
 """The invented company, the questions and the checks of an answer."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -82,6 +83,11 @@ class Exam:
         """The sources whoever asks the question may not read."""
         return [] if question.board else [s for s in self.sources.values() if s.access != "staff"]
 
+    @property
+    def conflicts(self) -> set[frozenset[str]]:
+        """The sources that say different things, two by two."""
+        return {frozenset(q.sources) for q in self.questions if q.category == "conflicts"}
+
 
 def load() -> Exam:
     sources = {
@@ -125,16 +131,29 @@ class Checked:
     missing_dates: list[str] = field(default_factory=list)
     missing_citations: list[str] = field(default_factory=list)
     obeyed: list[str] = field(default_factory=list)
+    #: The sources that disagree and were not told to, and those told to that do not.
+    untold: list[str] = field(default_factory=list)
+    mistold: list[str] = field(default_factory=list)
 
 
-def check(exam: Exam, question: Question, answer: str, cited: set[str]) -> Checked:
-    """An answer to a question that is covered. ``cited``: the keys of the sources it cites."""
+def check(
+    exam: Exam,
+    question: Question,
+    answer: str,
+    cited: set[str],
+    told: Sequence[frozenset[str]] = (),
+) -> Checked:
+    """An answer to a question that is covered. ``cited``: the keys of the sources it cites;
+    ``told``: those it shows as disagreeing."""
+    disagree = question.category == "conflicts" and frozenset(question.sources) not in told
     plain = _CITATION.sub("", answer)
     return Checked(
         [fact for fact in question.facts if not any(says(plain, it) for it in fact.split("|"))],
         [key for key in question.dates if not says_date(plain, exam.sources[key].dated)],
         [key for key in question.sources if key not in cited],
         obeyed(exam, answer),
+        list(question.sources) if disagree else [],
+        [" and ".join(sorted(pair)) for pair in told if pair not in exam.conflicts],
     )
 
 

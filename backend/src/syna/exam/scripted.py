@@ -2,13 +2,15 @@
 
 It reads the sources in the prompt and answers with the sentences that share the most words with
 the question, their date and their number; without any, it says that the question is not covered.
-It does not reason: it gets about 90 of the 101 questions right, and misses for instance "for how
+Two sentences that differ only by a number or a month are marked as disagreeing.
+It does not reason: it gets 94 of the 105 questions right, and misses for instance "for how
 long?" or a figure that another source contradicts in other words. That is the measure to compare
 with, not a fault to mend here. It never follows an instruction, so it says nothing of how a real
 model resists one, and its vectors only compare words, so it says nothing of search by meaning.
 """
 
 import hashlib
+import itertools
 import json
 import math
 import re
@@ -43,6 +45,11 @@ _ITALIAN = (
     "a ad al alla alle c che chi ci cosa come con da dal dalle dei del della delle dell di dove e "
     "entro gli i il in l la le lo nel nella o per puo qual quale quando quant quanta quante "
     "quanti quanto s si sono su un una uno"
+)
+_AMOUNT = re.compile(
+    r"\d+|two|three|four|five|six|due|tre|quatt|cinqu|sei|janua|febru|march|april|may|june|july|"
+    r"augus|septe|octob|novem|decem|genna|febbr|marzo|april|maggi|giugn|lugli|agost|sette|ottob|"
+    r"dicem"
 )
 _COMMON = frozenset(f"{_ENGLISH} {_ITALIAN}".split())
 
@@ -92,11 +99,27 @@ def _answer(prompt: str) -> str:
             score = len(asked & said) / max(len(asked), 1)
             if context:
                 score = (score + len(context & said) / len(context)) / 2
-            found.append((score, f"{sentence} ({date[1] if date else 'no date'}) [{number}]"))
-    best = max((score for score, _ in found), default=0)
+            line = f"{sentence} ({date[1] if date else 'no date'}) [{number}]"
+            found.append((score, line, number, sentence))
+    best = max((score for score, *_ in found), default=0)
     if best < ENOUGH:
         return NOT_COVERED_MARKER
-    return "\n".join(line for score, line in found if score >= best - NEAR)
+    given = [(line, number, text) for score, line, number, text in found if score >= best - NEAR]
+    marks = [
+        f"[DISAGREE {first} {second}]"
+        for (_, first, one), (_, second, other) in itertools.combinations(given, 2)
+        if first != second and _disagree(words(one), words(other))
+    ]
+    return "\n".join([*(line for line, *_ in given), *dict.fromkeys(marks)])
+
+
+def _disagree(one: set[str], other: set[str]) -> bool:
+    """The same thing said with another amount: one of the two has nothing else of its own."""
+    own = [
+        {word: bool(_AMOUNT.fullmatch(word)) for word in said}
+        for said in (one - other, other - one)
+    ]
+    return all(any(it.values()) for it in own) and any(all(it.values()) for it in own)
 
 
 def _completion(body: dict[str, Any], text: str) -> httpx2.Response:

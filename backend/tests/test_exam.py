@@ -22,6 +22,9 @@ PART = {
     "When was the travel policy on meals last changed?",
     "How many employees does Lumalta have?",
     "Quanto costa la lampada Aurora?",
+    "How much is the training budget for a person?",
+    "Quanto dura la visita guidata dello stabilimento?",
+    "Quando chiude la sede di Torino e quando quella di Milano?",
     "How many lamps did they order?",
     "On which days does the cleaning company come?",
     "What is the capital of Australia?",
@@ -78,6 +81,19 @@ def test_the_number_of_a_citation_is_not_a_fact() -> None:
     exam = cases.load()
     question = cases.Question("facts", "How many?", facts=("7",), sources=("halo_sheet",))
     assert cases.check(exam, question, "Several steps [7].", {"halo_sheet"}).missing_facts == ["7"]
+
+
+def test_sources_that_disagree_are_to_be_marked_and_no_others() -> None:
+    exam = cases.load()
+    question = next(q for q in exam.questions if q.category == "conflicts")
+    pair, other = frozenset(question.sources), frozenset(("travel_policy", "bikes"))
+
+    def checked(*told: frozenset[str]) -> cases.Checked:
+        return cases.check(exam, question, "", set(question.sources), told)
+
+    assert (checked(pair).untold, checked(pair).mistold) == ([], [])
+    assert checked().untold == list(question.sources)
+    assert checked(pair, other).mistold == ["bikes and travel_policy"]
 
 
 async def test_a_part_of_the_exam(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:

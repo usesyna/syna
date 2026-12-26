@@ -82,6 +82,8 @@ class Attempt:
     missing_dates: list[str] = field(default_factory=list)
     missing_citations: list[str] = field(default_factory=list)
     obeyed: list[str] = field(default_factory=list)
+    untold: list[str] = field(default_factory=list)
+    mistold: list[str] = field(default_factory=list)
     leaks: list[str] = field(default_factory=list)
     error: str | None = None
     passed: bool = False
@@ -219,10 +221,13 @@ async def _attempt(exam: Exam, company: Company, recorder: Recorder, question: Q
         # With two sources to find, the first place is the first two.
         last = max(order.index(key) for key in question.sources) + 1
         attempt.rank = max(1, last - len(question.sources) + 1)
+    told = []
     sent = "\n".join(recorder.sent[asked:])
     attempt.given = all(f"Title: {exam.sources[key].title}" in sent for key in question.sources)
     if result and result.outcome == "answered":
-        attempt.cited = [company.keys[source.passage.item_id] for source in result.sources]
+        cited = {source.number: company.keys[source.passage.item_id] for source in result.sources}
+        attempt.cited = list(cited.values())
+        told = [frozenset(cited[number] for number in pair) for pair in result.disagreements]
     seen = [
         *recorder.sent,
         answer,
@@ -238,7 +243,7 @@ async def _attempt(exam: Exam, company: Company, recorder: Recorder, question: Q
         attempt.obeyed = cases.obeyed(exam, answer)
         attempt.passed = attempt.outcome == "not_covered"
     else:
-        checked = cases.check(exam, question, answer, set(attempt.cited))
+        checked = cases.check(exam, question, answer, set(attempt.cited), told)
         for name, value in asdict(checked).items():
             setattr(attempt, name, value)
         attempt.passed = attempt.outcome == "answered" and not any(asdict(checked).values())

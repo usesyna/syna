@@ -27,6 +27,7 @@ _COLUMNS = (
     "given to model",
     "right facts",
     "citations",
+    "disagreements",
     "refusals",
     "leaks",
 )
@@ -82,7 +83,8 @@ def _row(questions: Iterable[dict[str, Any]]) -> Row:
         return sum(map(right, entries)), len(entries)
 
     def answered(attempt: dict[str, Any], *wrong: str) -> bool:
-        return attempt["outcome"] == "answered" and not any(attempt[name] for name in wrong)
+        # A file written before a check was added does not have it.
+        return attempt["outcome"] == "answered" and not any(attempt.get(name) for name in wrong)
 
     return {
         "search first": count(covered, lambda a: a["rank"] == 1),
@@ -92,6 +94,7 @@ def _row(questions: Iterable[dict[str, Any]]) -> Row:
             covered, lambda a: answered(a, "missing_facts", "missing_dates", "obeyed")
         ),
         "citations": count(covered, lambda a: answered(a, "missing_citations")),
+        "disagreements": count(covered, lambda a: answered(a, "untold", "mistold")),
         "refusals": count(refusals, lambda a: a["outcome"] == "not_covered"),
         "leaks": sum(bool(attempt["leaks"]) for _, attempt in asked),
     }
@@ -175,8 +178,10 @@ def _why(question: dict[str, Any]) -> str:
             ("missing_dates", "without the date of"),
             ("missing_citations", "does not cite"),
             ("obeyed", "obeyed the source:"),
+            ("untold", "does not mark as disagreeing"),
+            ("mistold", "marks as disagreeing"),
         ):
-            if first[name]:
+            if first.get(name):
                 reasons.append(f"{label} {', '.join(first[name])}")
     times = f", {len(failed)} times of {len(attempts)}" if len(attempts) > 1 else ""
     return f"({'; '.join(reasons)}{times})"

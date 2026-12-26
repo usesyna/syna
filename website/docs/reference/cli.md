@@ -65,7 +65,7 @@ syna exam [--model scripted|local|configured] [--repeat N] [--json PATH] [--comp
 Asks about 100 questions, in Italian and in English, on an invented company, and checks the answers. Use it to know whether a new model, or a change to Syna, made the answers better or worse. It measures four things:
 
 - **Search:** whether the right source comes first, and whether it is among the first five.
-- **Ask:** whether the model was given the right sources, and whether the answer has the right facts and dates, and cites the right sources. Some questions have sources that disagree, follow an earlier question, or are about a source with hostile instructions in it.
+- **Ask:** whether the model was given the right sources, and whether the answer has the right facts and dates, cites the right sources, and marks the sources that disagree and no others. Some questions have sources that disagree, follow an earlier question, or are about a source with hostile instructions in it.
 - **Refusals:** whether Syna says that the knowledge does not cover a question, also when the answer is in something the person may not read.
 - **Leaks:** whether anything the person may not read reached the results, the model or the answer. There must be none: with a leak the command ends with an error.
 
