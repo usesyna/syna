@@ -117,8 +117,8 @@ function show({
   path?: string
   limited?: boolean
   guest?: boolean
-  /** With a group, Bob in charge of it. */
-  grouped?: boolean
+  /** With a group, Bob in charge of it; one that opens Contracts. */
+  grouped?: boolean | 'opening'
   /** The code every change is refused with. */
   refuse?: string
   /** Someone invited, with this many rows assigned. */
@@ -164,7 +164,10 @@ function show({
     if (pathname.endsWith('/assignments')) return { count: assigned }
     if (pathname.endsWith('/projects')) return projects
     if (pathname.endsWith('/levels')) return levels
-    if (pathname.endsWith('/w1/groups')) return grouped ? [group(role === 'owner')] : []
+    if (pathname.endsWith('/w1/groups')) {
+      const projects = grouped === 'opening' ? [{ project_id: 'p3', role: 'editor' }] : []
+      return grouped ? [{ ...group(role === 'owner'), projects }] : []
+    }
     if (pathname.endsWith('/members')) return members
     if (pathname.endsWith('/access'))
       return {
@@ -482,4 +485,24 @@ it('leaves to who is responsible for a group only its people', async () => {
   expect(within(line).queryByText('In tutto lo spazio')).toBeNull()
   expect(within(line).queryByRole('button', { name: 'Elimina il gruppo' })).toBeNull()
   expect(within(line).queryByRole('button', { name: /^Togli Bob/ })).toBeNull()
+})
+
+it('invites an external person into a group, without a project of their own', async () => {
+  const user = userEvent.setup()
+  const { sent } = show({ path: '/people?invite=1', grouped: 'opening' })
+  await user.type(await screen.findByRole('textbox', { name: 'Email' }), 'nora@partner.com')
+  await user.click(await screen.findByRole('radio', { name: 'Solo quelli che scelgo' }))
+  await user.click(screen.getByRole('checkbox', { name: 'È una persona esterna' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Vendite' }))
+  const answer = screen.getByRole('group', { name: 'Cosa vedrà' })
+  expect(answer).toHaveTextContent('Contracts')
+  expect(answer).toHaveTextContent('Vedrà solo le persone di quei progetti')
+  await user.click(screen.getByRole('button', { name: "Manda l'invito" }))
+  await waitFor(() => expect(sent.some((one) => one.path.endsWith('/bulk'))).toBe(true))
+  expect(sent.find((one) => one.path.endsWith('/bulk'))?.body).toMatchObject({
+    all_projects: false,
+    projects: [],
+    group_ids: ['g1'],
+    is_external: true,
+  })
 })

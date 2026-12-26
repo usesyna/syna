@@ -101,12 +101,12 @@ function InviteForm({
   const general = useProjects(workspace.id).data?.find((project) => project.is_default)
   const members = useMembers(workspace.id).data
   const groups = useGroups(workspace.id).data ?? []
-  const inGroups = groups.filter((group) => groupIds.includes(group.id))
   const [emails, setEmails] = useState('')
   const [left, setLeft] = useState(false)
   const [role, setRole] = useState<InviteRole>('editor')
   const [reach, setReach] = useState<Reach>(NEW_REACH)
   const [groupIds, setGroupIds] = useState<string[]>([])
+  const inGroups = groups.filter((group) => groupIds.includes(group.id))
   const [isExternal, setExternal] = useState(false)
   const [chosenRank, setRank] = useState<number | null>(null)
   const [advanced, setAdvanced] = useState(false)
