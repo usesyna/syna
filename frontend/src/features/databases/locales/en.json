@@ -1297,5 +1297,25 @@
     },
     "above_one": "{{count}} item stays out: it is above the level of this database.",
     "above_other": "{{count}} items stay out: they are above the level of this database."
+  },
+  "ask": {
+    "open": "Ask",
+    "title": "Ask this database",
+    "placeholder": "Ask about these rows",
+    "send": "Send",
+    "stop": "Stop",
+    "new": "New question",
+    "close": "Close",
+    "openInAsk": "Open in Ask",
+    "selected_one": "{{count}} selected row goes with the question",
+    "selected_other": "{{count}} selected rows go with the question",
+    "intro": "Ask in your own words. Syna answers from the rows you can read, can show them in the table, and proposes changes you confirm.",
+    "starter": {
+      "attention": "Which rows need attention, and why?",
+      "group": "Group by {{name}}",
+      "selected": "Summarise the rows I selected"
+    },
+    "question": "Question",
+    "rate": "Too many questions in a short time: try again in a moment."
   }
 }

@@ -29,13 +29,26 @@ export function proposedIcon(proposal: AskProposal): string | null {
   return string(proposal.arguments?.icon)
 }
 
+/** The names of what a change of rows gives by id, as the preview has them. */
+type Names = ReadonlyMap<string, string>
+
+function namesOf(proposal: AskProposal): Names {
+  const preview = proposal.preview
+  return new Map([
+    ...Object.entries(preview?.names ?? {}),
+    ...(preview?.linked ?? []).map((item): [string, string] => [item.id, item.name ?? '']),
+  ])
+}
+
 /** A value a row or a change sets, as one line of text; null when it empties the value. */
-export function valueText(value: unknown): string | null {
+export function valueText(value: unknown, names?: Names): string | null {
   if (value === null || value === undefined) return null
-  if (typeof value === 'string') return value.trim() ? value : null
+  if (typeof value === 'string') return value.trim() ? names?.get(value) || value : null
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   if (Array.isArray(value)) {
-    const items = value.map(valueText).filter((item): item is string => item !== null)
+    const items = value
+      .map((item) => valueText(item, names))
+      .filter((item): item is string => item !== null)
     return items.length ? items.join(', ') : null
   }
   if (typeof value === 'object') {
@@ -51,11 +64,11 @@ export function valueText(value: unknown): string | null {
 }
 
 /** The values a row sets, by the property id or name the proposal gives, in its order. */
-function valuesOf(values: unknown): Array<[string, string | null]> {
+function valuesOf(values: unknown, names: Names): Array<[string, string | null]> {
   if (!values || typeof values !== 'object' || Array.isArray(values)) return []
   return Object.entries(values as Record<string, unknown>).map(([key, value]) => [
-    key,
-    valueText(value),
+    names.get(key) ?? key,
+    valueText(value, names),
   ])
 }
 
@@ -67,11 +80,27 @@ export interface ProposedRow {
 
 /** Every row a proposal adds, whole: its title, every value it sets and its body. */
 export function proposedRows(proposal: AskProposal): ProposedRow[] {
+  const names = namesOf(proposal)
   return records(proposal.arguments?.rows).map((row) => ({
     title: string(row.title),
-    values: valuesOf(row.values),
+    values: valuesOf(row.values, names),
     body: string(row.body),
   }))
+}
+
+/** Every row `update_rows` changes: the title it has, or the new one, and the values set. */
+export function changedRows(proposal: AskProposal): ProposedRow[] {
+  const names = namesOf(proposal)
+  const titles = new Map((proposal.preview?.rows ?? []).map((row) => [row.id, row.name]))
+  return records(proposal.arguments?.rows).map((row) => {
+    const title = titles.get(String(row.row_id)) ?? null
+    const next = string(row.title)
+    return {
+      title: next && next !== title ? `${title ?? ''} → ${next}` : title,
+      values: valuesOf(row.values, names),
+      body: null,
+    }
+  })
 }
 
 export type RowChange =
@@ -87,7 +116,8 @@ export function rowChanges(proposal: AskProposal): RowChange[] {
     const before = proposal.preview?.target?.title ?? null
     changes.push({ kind: 'title', before, after: args.title })
   }
-  for (const [key, after] of valuesOf(args.values)) changes.push({ kind: 'value', key, after })
+  for (const [key, after] of valuesOf(args.values, namesOf(proposal)))
+    changes.push({ kind: 'value', key, after })
   return changes
 }
 

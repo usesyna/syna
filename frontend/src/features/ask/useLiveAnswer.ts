@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isApiError } from '@/api/client'
 import { getConversation } from './api'
-import type { AskProposal, AskRequest, AskSource, AskTurn } from './api'
+import type { AskProposal, AskRequest, AskSource, AskTurn, ShownRows } from './api'
 import { askStream, StreamBroken } from './stream'
 import type { AskStart, AskToolEvent } from './stream'
 
@@ -26,6 +26,8 @@ export interface LiveTurn {
   steps: LiveStep[]
   /** Agent mode: the changes proposed so far. */
   proposals: AskProposal[]
+  /** Asked from a database: the rows last shown in its table. */
+  shown?: ShownRows | null
 }
 
 export interface LiveStep {
@@ -103,6 +105,8 @@ interface Options {
   onResult: (turn: AskTurn, live: LiveTurn, request: AskRequest) => void
   /** The question could not be asked: give it back to the person, with where it was asked. */
   onRestore: (question: string, request: AskRequest) => void
+  /** Asked from a database: rows to show in its table, as soon as they are known. */
+  onView?: (view: ShownRows) => void
 }
 
 let nextKey = 1
@@ -133,7 +137,7 @@ async function waitForSavedTurn(
 }
 
 /** One question at a time, followed as it is answered. */
-export function useLiveAnswer({ onResult, onRestore }: Options) {
+export function useLiveAnswer({ onResult, onRestore, onView }: Options) {
   const [live, setLive] = useState<LiveTurn | null>(null)
   const [notice, setNotice] = useState<AskNotice | null>(null)
   const [saving, setSaving] = useState(false)
@@ -142,9 +146,9 @@ export function useLiveAnswer({ onResult, onRestore }: Options) {
     abort: AbortController
     recovery: AbortController
   } | null>(null)
-  const callbacks = useRef({ onResult, onRestore })
+  const callbacks = useRef({ onResult, onRestore, onView })
   useEffect(() => {
-    callbacks.current = { onResult, onRestore }
+    callbacks.current = { onResult, onRestore, onView }
   })
 
   // Text arrives in many small pieces: it is shown once per frame, not once per piece.
@@ -229,6 +233,11 @@ export function useLiveAnswer({ onResult, onRestore }: Options) {
             },
             onProposal: (proposal) => {
               if (mine()) update(key, (live) => withProposal(live, proposal))
+            },
+            onView: (view) => {
+              if (!mine()) return
+              update(key, (live) => ({ ...live, shown: view }))
+              callbacks.current.onView?.(view)
             },
           },
           abort.signal,

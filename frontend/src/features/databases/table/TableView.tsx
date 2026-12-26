@@ -109,6 +109,7 @@ import { databaseHistory, latestLocalRow, recordHistory, writeHistoryCells } fro
 import type { HistoryChange, HistoryStep } from './history'
 import { CalculationsRow } from './CalculationsRow'
 import { SelectionBar } from './SelectionBar'
+import { useReportSelection } from '../ask/selection'
 import { usePlaceInView } from '../properties/AddProperty'
 import { PasteGhostRows, PastePopover } from './PastePreview'
 import type { PastePlan } from './PastePreview'
@@ -1443,6 +1444,7 @@ export function TableView({
   // --- Render -----------------------------------------------------------------
 
   const selectedRows = useMemo(() => rows.filter((row) => selected.has(row.id)), [rows, selected])
+  useReportSelection(useMemo(() => selectedRows.map((row) => row.id), [selectedRows]))
   const allSelected = rows.length > 0 && selectedRows.length === rows.length
   const gridStyle = {
     '--cols': template,

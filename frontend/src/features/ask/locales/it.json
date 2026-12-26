@@ -83,7 +83,8 @@
     "searchedFor": "Cercato:",
     "answer": "Risposta {{index}} di {{count}}",
     "sourcesOnlyAsked": "Solo fonti, nessuna risposta scritta",
-    "model": "Modello {{model}}"
+    "model": "Modello {{model}}",
+    "showRows": "Mostra nella tabella"
   },
   "steps": {
     "title": "Passaggi",
@@ -156,7 +157,10 @@
       "add_favourite": "Proposta l’aggiunta di un preferito",
       "remove_favourite": "Proposta la rimozione di un preferito",
       "reorder_favourites": "Proposto un nuovo ordine dei preferiti",
-      "remember_about_me": "Proposto di ricordare qualcosa di te"
+      "remember_about_me": "Proposto di ricordare qualcosa di te",
+      "show_rows": "Mostrate righe nella tabella",
+      "update_rows": "Proposte modifiche a più righe",
+      "create_view": "Proposta una vista"
     }
   },
   "proposal": {
@@ -179,7 +183,9 @@
       "add_favourite": "Aggiungi ai preferiti",
       "remove_favourite": "Rimuovi dai preferiti",
       "reorder_favourites": "Riordina i preferiti",
-      "remember_about_me": "Ricorda di te:"
+      "remember_about_me": "Ricorda di te:",
+      "update_rows": "Modifica righe in",
+      "create_view": "Salva una vista in"
     },
     "in": "in {{place}}",
     "readers_one": "leggibile da {{count}} persona",
@@ -210,7 +216,8 @@
     "failedBody": "Non è stato possibile applicare la modifica, quindi non è stato scritto nulla.",
     "error": {
       "belowFloor": "Il livello non può essere più basso di quello dei contenuti da cui è stata creata.",
-      "editRefused": "Questa modifica qui non è possibile: scegli un altro progetto, livello o titolo."
+      "editRefused": "Questa modifica qui non è possibile: scegli un altro progetto, livello o titolo.",
+      "undo": "Non è stato possibile annullare: qualcosa è cambiato nel frattempo. Non è stato scritto nulla."
     },
     "trashSubtree": "Tutto ciò che contiene finisce nel cestino insieme.",
     "trashRows": "Ogni riga finisce nel cestino con ciò che contiene.",
@@ -263,7 +270,10 @@
     "title": "Titolo",
     "project": "Progetto",
     "level": "Livello",
-    "floor": "I livelli più bassi di quello dei contenuti di partenza non sono disponibili."
+    "floor": "I livelli più bassi di quello dei contenuti di partenza non sono disponibili.",
+    "undo": "Annulla",
+    "undone": "Annullata",
+    "viewHelp": "Una nuova vista di nome {{name}}, per chiunque apra il database."
   },
   "answerActions": {
     "label": "Salva come pagina, attività o fatto",

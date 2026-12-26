@@ -83,7 +83,8 @@
     "searchedFor": "Searched for",
     "answer": "Answer {{index}} of {{count}}",
     "sourcesOnlyAsked": "Sources only, no written answer",
-    "model": "Model {{model}}"
+    "model": "Model {{model}}",
+    "showRows": "Show in the table"
   },
   "steps": {
     "title": "Steps",
@@ -156,7 +157,10 @@
       "add_favourite": "Proposed adding a favourite",
       "remove_favourite": "Proposed removing a favourite",
       "reorder_favourites": "Proposed reordering favourites",
-      "remember_about_me": "Proposed remembering something about you"
+      "remember_about_me": "Proposed remembering something about you",
+      "show_rows": "Showed rows in the table",
+      "update_rows": "Proposed row edits",
+      "create_view": "Proposed a view"
     }
   },
   "proposal": {
@@ -179,7 +183,9 @@
       "add_favourite": "Pin to favourites",
       "remove_favourite": "Remove from favourites",
       "reorder_favourites": "Reorder favourites",
-      "remember_about_me": "Remember about you:"
+      "remember_about_me": "Remember about you:",
+      "update_rows": "Edit rows in",
+      "create_view": "Save a view in"
     },
     "in": "in {{place}}",
     "readers_one": "readable by {{count}} person",
@@ -210,7 +216,8 @@
     "failedBody": "The change could not be made, so nothing was written.",
     "error": {
       "belowFloor": "The level cannot be lower than the level of what it was made from.",
-      "editRefused": "That change is not possible here: pick another project, level or title."
+      "editRefused": "That change is not possible here: pick another project, level or title.",
+      "undo": "This could not be undone: something changed since. Nothing was written."
     },
     "trashSubtree": "Everything under it goes to the trash with it.",
     "trashRows": "Each row goes to the trash with what is inside it.",
@@ -263,7 +270,10 @@
     "title": "Title",
     "project": "Project",
     "level": "Level",
-    "floor": "Levels below what it was made from are not offered."
+    "floor": "Levels below what it was made from are not offered.",
+    "undo": "Undo",
+    "undone": "Undone",
+    "viewHelp": "A new view named {{name}}, for everyone who opens the database."
   },
   "answerActions": {
     "label": "Save as a page, task or fact",

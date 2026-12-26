@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AskProposal } from './api'
 import {
+  changedRows,
   diffHunks,
   firstLines,
   lineDiff,
@@ -131,4 +132,26 @@ describe('proposals', () => {
     ).toEqual({ kind: 'conversation', conversationId: 'c9', messageId: 'm1' })
     expect(resultLink(applied('trash_page', { in_trash: true }))).toBeNull()
   })
+})
+
+it('changed rows show the names of what is given by id', () => {
+  const rows = changedRows({
+    tool: 'update_rows',
+    arguments: { rows: [{ row_id: 'r1', values: { p1: ['o1', 'x1'], Notes: 'As said' } }] },
+    preview: {
+      rows: [{ id: 'r1', name: 'Rossi' }],
+      names: { p1: 'State', o1: 'Late' },
+      linked: [{ id: 'x1', name: 'Order 7' }],
+    },
+  } as unknown as AskProposal)
+  expect(rows).toEqual([
+    {
+      title: 'Rossi',
+      values: [
+        ['State', 'Late, Order 7'],
+        ['Notes', 'As said'],
+      ],
+      body: null,
+    },
+  ])
 })

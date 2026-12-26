@@ -33,7 +33,7 @@ import { AnswerActions } from './AnswerActions'
 import type { AnswerActionsTarget } from './AnswerActions'
 import { AnswerText } from './AnswerText'
 import { citedNumbers, plainAnswer } from './answer'
-import type { AskProposal, AskSource, AskTurn, Vote } from './api'
+import type { AskProposal, AskSource, AskTurn, ShownRows, Vote } from './api'
 import { useFeedback } from './api'
 import { askPaths } from './paths'
 import { useSourceTargets } from './sourceLinks'
@@ -56,6 +56,8 @@ export interface TurnView {
   steps?: StepView[]
   /** The changes proposed in this turn, by the assistant or from the answer's actions. */
   proposals?: AskProposal[]
+  /** Asked from a database: the rows this answer showed in its table. */
+  shown?: ShownRows | null
 }
 
 export interface TurnContext {
@@ -75,6 +77,8 @@ export interface TurnContext {
   onRephrase: (question: string) => void
   onWiden: (question: string) => void
   onOpenSource: (source: AskSource) => void
+  /** Beside a database: puts the rows of an answer in its table again. */
+  onShowRows?: (view: ShownRows) => void
 }
 
 /** The id of a turn's answer, which the keyboard moves between. */

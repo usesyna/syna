@@ -4,6 +4,7 @@ import {
   FolderInput,
   Link2,
   Lock,
+  MessageCircle,
   RotateCw,
   SmilePlus,
   Trash2,
@@ -47,7 +48,10 @@ import { TopBarSlot } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { useAskAvailability } from '@/features/ask/api'
+import type { ShownRows } from '@/features/ask/api'
 import { useDatabase } from './api'
+import { SelectedRowsContext } from './ask/selection'
 import { useDatabaseRules } from './automation/api'
 import { AutomationPreviewContext, EMPTY_AUTOMATION_PREVIEW } from './automation/preview'
 import type { PreviewRow } from './automation/rules'
@@ -93,6 +97,9 @@ import { AdhocBar } from './view/AdhocBar'
 import { LayoutBody } from './view/LayoutBody'
 
 const ImportDialog = lazyWithRecovery(() => import('./csv/ImportDialog'))
+const DatabaseAsk = lazyWithRecovery(() =>
+  import('./ask/DatabaseAsk').then(({ DatabaseAsk }) => ({ default: DatabaseAsk })),
+)
 const DatabaseAutomations = lazyWithRecovery(() =>
   import('./automation/DatabaseAutomations').then(({ DatabaseAutomations }) => ({
     default: DatabaseAutomations,
@@ -512,6 +519,37 @@ function DatabaseView({
       next.delete('q')
     }, false)
   }
+  // --- Asking in plain words -----------------------------------------------------
+
+  const asks = useAskAvailability(workspace.id, !trashed && database.role !== 'guest')
+  const [asking, setAsking] = useState(false)
+  const [selectedRows, setSelectedRows] = useState<string[]>([])
+  const askOpen = asking && asks.data?.agent === true
+  /** Puts what an answer showed in the table, as unsaved changes; Back returns to before. */
+  const showRows = (shown: ShownRows) => {
+    const target = views.find((item) => item.id === shown.view_id) ?? view
+    const filter = shown.filter as FilterNode | null | undefined
+    const patch: Adhoc = {
+      ...(shown.changes.includes('filter')
+        ? { filter: filter && 'property' in filter ? { and: [filter] } : (filter ?? null) }
+        : {}),
+      ...(shown.changes.includes('sorts') ? { sorts: shown.sorts as unknown as Sort[] } : {}),
+      ...(shown.changes.includes('group_by') ? { group_by: shown.group_by ?? null } : {}),
+    }
+    updateParams((next) => {
+      if (target.id !== view.id) {
+        next.set('v', target.id)
+        next.delete('a')
+      }
+      next.delete('q')
+      const encoded = updateAdhoc(viewConfig(target), next.get('a'), patch, {
+        ...draftContext,
+        filterRevision: target.filter_revision,
+      })
+      if (encoded) next.set('a', encoded)
+      else next.delete('a')
+    }, false)
+  }
   const chartSettingsOpen = canEdit && chartSettingsView === view.id
   const closeChartSettings = () => setChartSettingsView(null)
 
@@ -657,6 +695,17 @@ function DatabaseView({
                         <div className="min-w-0 flex-1">
                           <ViewTabs view={view} onSelect={selectView} />
                         </div>
+                        {asks.data?.agent ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-pressed={askOpen}
+                            onClick={() => setAsking(!askOpen)}
+                          >
+                            <MessageCircle aria-hidden className="size-4" />
+                            {t('ask.open')}
+                          </Button>
+                        ) : null}
                         {activeAutomations !== undefined && (activeAutomations > 0 || canEdit) && (
                           <Button
                             size="sm"
@@ -709,14 +758,16 @@ function DatabaseView({
                           <AutomationPreviewContext.Provider
                             value={automationMode ? previewByRow : EMPTY_AUTOMATION_PREVIEW}
                           >
-                            <LayoutBody
-                              scroller={scroller}
-                              layout={view.layout}
-                              chartSettings={{
-                                open: chartSettingsOpen,
-                                onClose: closeChartSettings,
-                              }}
-                            />
+                            <SelectedRowsContext.Provider value={setSelectedRows}>
+                              <LayoutBody
+                                scroller={scroller}
+                                layout={view.layout}
+                                chartSettings={{
+                                  open: chartSettingsOpen,
+                                  onClose: closeChartSettings,
+                                }}
+                              />
+                            </SelectedRowsContext.Provider>
                           </AutomationPreviewContext.Provider>
                         </OpenRowContext.Provider>
                       </RevealRowContext.Provider>
@@ -738,6 +789,16 @@ function DatabaseView({
                 onStep={stepRow}
                 onClose={closeRow}
               />
+            ) : null}
+            {askOpen ? (
+              <Suspense fallback={null}>
+                <DatabaseAsk
+                  viewId={view.id}
+                  selected={selectedRows}
+                  onShow={showRows}
+                  onClose={() => setAsking(false)}
+                />
+              </Suspense>
             ) : null}
             {moving ? (
               <MoveDialog

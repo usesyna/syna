@@ -1297,5 +1297,25 @@
     },
     "above_one": "{{count}} elemento resta fuori: è più riservato di questo database.",
     "above_other": "{{count}} elementi restano fuori: sono più riservati di questo database."
+  },
+  "ask": {
+    "open": "Chiedi",
+    "title": "Chiedi a questo database",
+    "placeholder": "Chiedi di queste righe",
+    "send": "Invia",
+    "stop": "Ferma",
+    "new": "Nuova domanda",
+    "close": "Chiudi",
+    "openInAsk": "Apri in Chiedi",
+    "selected_one": "{{count}} riga selezionata accompagna la domanda",
+    "selected_other": "{{count}} righe selezionate accompagnano la domanda",
+    "intro": "Chiedi con parole tue. Syna risponde dalle righe che puoi leggere, può mostrarle nella tabella e propone modifiche che confermi tu.",
+    "starter": {
+      "attention": "Quali righe richiedono attenzione, e perché?",
+      "group": "Raggruppa per {{name}}",
+      "selected": "Riassumi le righe che ho selezionato"
+    },
+    "question": "Domanda",
+    "rate": "Troppe domande in poco tempo: riprova tra un momento."
   }
 }

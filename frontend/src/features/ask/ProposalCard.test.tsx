@@ -46,6 +46,9 @@ function preview(readers = 14): ProposalPreview {
     base_version: null,
     trashed: null,
     evidence: [],
+    rows: [],
+    names: {},
+    linked: [],
     thread: null,
   }
 }
@@ -66,6 +69,8 @@ function proposal(change: Partial<AskProposal> = {}): AskProposal {
     },
     preview: preview(),
     editable: ['project', 'level', 'title'],
+    can_undo: false,
+    undone: false,
     level_floor: 20,
     result: null,
     expires_at: new Date(Date.now() + 3_600_000).toISOString(),

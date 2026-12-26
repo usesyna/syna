@@ -24,6 +24,8 @@ Choose where to ask:
 - one workspace;
 - every workspace you belong to.
 
+You can also ask from a database, beside its rows: see [Ask a database in plain words](databases.md#ask-a-database-in-plain-words).
+
 A question has up to 2,000 characters. You can narrow the sources the same way as a search: by kind, by source type, by date (since and until), or to verified facts only.
 
 For a project, Syna can suggest topics to ask about: the project's recently updated pages.
@@ -103,6 +105,8 @@ All routes are under `/api/v1`. See [API](../develop/api.md).
 | --- | --- |
 | `POST /ask` | Ask and receive the saved answer as one JSON response. |
 | `POST /ask/stream` | Ask and receive server-sent events: `start` (the sources), `token` (pieces of the answer), then `result` (the saved turn), or `error`. |
+| `GET /workspaces/{workspace_id}/ask/availability` | Whether questions there can be answered with tools, which asking a database needs. |
+| `POST /ask/conversations/{conversation_id}/proposals/{proposal_id}/undo` | Take a confirmed change of rows or a new view back. |
 | `GET /ask/conversations` | Your saved conversations. |
 | `PUT /ask/conversations/{conversation_id}/turns/{turn_id}/feedback` | Vote `up` or `down`, or `null` to clear. |
 | `GET /ask/preferences` | Your `log_questions` preference; `PUT` changes it. |

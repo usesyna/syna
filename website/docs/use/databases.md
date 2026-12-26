@@ -71,6 +71,17 @@ It works for text, number, select, multi-select, status, date, checkbox, URL, em
 
 It needs a model set up for the workspace, it makes paid model calls, and it obeys the workspace's external processing ceiling (see [What leaves your instance](../concepts/what-leaves.md)). One request fills up to 500 rows; ask again for the rest. Instructions have up to 2,000 characters. Agents can set the instructions and start a fill through MCP.
 
+### Ask a database in plain words
+
+**Ask**, beside the automations above the rows, opens a panel where you write what you want to know: which suppliers are late, how many tasks each person has, what changed in Milan. The answer links the rows it used, and only the rows you can read count. The rows you selected in the table go with the question, up to 50, so you can write "these".
+
+- **Show rows.** Ask can put a filter, a sort or a grouping in your table. Nobody else sees it and nothing is saved: **Reset** takes it back, **Save for everyone** keeps it. **Show in the table** under an answer puts it there again. To keep it as a tab of its own, ask for a new view.
+- **Change rows.** Ask proposes, you decide: a change of one or more rows, new rows, rows to move to the trash or a new view waits in the panel with its values until you choose **Confirm**. **Undo** takes a confirmed change back, unless someone changed those rows since.
+
+What the cells say is read as data: a sentence in a cell never makes Ask do anything. The conversation is saved in Ask with the others.
+
+The button is there when the workspace has a chat model that accepts tools (see [Models and usage](../admin/models-and-usage.md)). The model reads only what the workspace's external processing ceiling allows.
+
 ### Change a property's type
 
 You can convert a property to another type. Preview the conversion first: Syna tells you how many of your readable rows keep their value and how many lose it. If rows you cannot read would lose their value, the conversion is refused.

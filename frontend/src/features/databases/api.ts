@@ -634,7 +634,8 @@ function patchPageRows(page: QueryResult, rowId: string, change: (row: Row) => R
   return rows.some((row, index) => row !== page.rows[index]) ? { ...page, rows } : page
 }
 
-function cachedRow(client: QueryClient, databaseId: string, rowId: string) {
+/** A row of this database that is on screen or was opened, as it was last read. */
+export function cachedRow(client: QueryClient, databaseId: string, rowId: string) {
   const detail = client.getQueryData<RowDetail>(databaseKeys.row(rowId))
   let latest: Row | undefined = detail?.database_id === databaseId ? detail : undefined
   for (const [, data] of rowLists(client, databaseId)) {

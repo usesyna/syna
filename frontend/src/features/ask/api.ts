@@ -17,6 +17,7 @@ export type AskStep = Schemas['AskStepOut']
 export type AskProposal = Schemas['AskProposalOut']
 export type ProposalPreview = Schemas['AskProposalPreview']
 export type ProposalEdits = Schemas['AskProposalEdits']
+export type ShownRows = Schemas['AskShownRows']
 export type AnswerAction = Schemas['AskAnswerAction']
 
 export const askKeys = {
@@ -26,6 +27,7 @@ export const askKeys = {
   /** Whether a workspace holds an answer with a readable source; not a list of conversations. */
   verifiedAnswer: (workspaceId: string) => ['ask', 'verified-answer', workspaceId] as const,
   preferences: ['ask', 'preferences'] as const,
+  availability: (workspaceId: string) => ['ask', 'availability', workspaceId] as const,
   unanswered: (workspaceId: string) => ['ask', 'unanswered', workspaceId] as const,
 }
 
@@ -190,6 +192,14 @@ export function storeProposal(
   )
 }
 
+/** A change was written or taken back: the tables it may be in are read again. */
+function storeWritten(queryClient: QueryClient, proposal: AskProposal) {
+  storeProposal(queryClient, proposal)
+  if (/row|view/.test(proposal.tool)) {
+    void queryClient.invalidateQueries({ queryKey: ['databases'] })
+  }
+}
+
 /** Confirms a proposal, with the changes the person made to it. */
 export function useApplyProposal() {
   const queryClient = useQueryClient()
@@ -203,7 +213,39 @@ export function useApplyProposal() {
           body: { edits },
         }),
       ),
-    onSuccess: (proposal) => storeProposal(queryClient, proposal),
+    onSuccess: (proposal) => storeWritten(queryClient, proposal),
+  })
+}
+
+/** Takes an applied change back. */
+export function useUndoProposal() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (proposal: AskProposal) =>
+      unwrap(
+        api.POST('/api/v1/ask/conversations/{conversation_id}/proposals/{proposal_id}/undo', {
+          params: {
+            path: { conversation_id: proposal.conversation_id, proposal_id: proposal.id },
+          },
+        }),
+      ),
+    onSuccess: (proposal) => storeWritten(queryClient, proposal),
+  })
+}
+
+/** Whether questions here can be answered with tools: what a database needs to be asked. */
+export function useAskAvailability(workspaceId: string, enabled = true) {
+  return useQuery({
+    queryKey: askKeys.availability(workspaceId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/ask/availability', {
+          params: { path: { workspace_id: workspaceId } },
+        }),
+      ),
+    enabled,
+    staleTime: 5 * 60_000,
+    retry: false,
   })
 }
 

@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Table2 } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
 import { ProposalCard } from './ProposalCard'
 import { answerId, canCopy, Turn, useCopyAnswer } from './Turn'
 import type { TurnContext, TurnView } from './Turn'
@@ -33,6 +36,7 @@ function belongsElsewhere(target: EventTarget | null): boolean {
  * answer the keyboard is on, and C copies it.
  */
 export function Thread({ views, context }: { views: TurnView[]; context: TurnContext }) {
+  const { t } = useTranslation('ask')
   const [selected, setSelected] = useState<string | null>(null)
   const copy = useCopyAnswer()
   const threadRef = useRef<HTMLDivElement>(null)
@@ -106,11 +110,24 @@ export function Thread({ views, context }: { views: TurnView[]; context: TurnCon
           position={{ index: index + 1, count: views.length }}
           tabbable={view.key === current}
           extra={
-            view.proposals?.length
-              ? view.proposals.map((proposal) => (
+            view.proposals?.length || (view.shown && context.onShowRows) ? (
+              <div className="@container">
+                {view.shown && context.onShowRows ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="mt-2.5"
+                    onClick={() => context.onShowRows?.(view.shown!)}
+                  >
+                    <Table2 aria-hidden />
+                    {t('turn.showRows')}
+                  </Button>
+                ) : null}
+                {view.proposals?.map((proposal) => (
                   <ProposalCard key={proposal.id} proposal={proposal} locked={!view.turn} />
-                ))
-              : null
+                ))}
+              </div>
+            ) : null
           }
         />
       ))}

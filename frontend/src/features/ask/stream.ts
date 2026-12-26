@@ -1,5 +1,5 @@
 import { api, unwrap } from '@/api/client'
-import type { AskProposal, AskRequest, AskSource, AskTurn } from './api'
+import type { AskProposal, AskRequest, AskSource, AskTurn, ShownRows } from './api'
 
 export interface SseEvent {
   event: string
@@ -83,6 +83,8 @@ export interface AskHandlers {
   onSources?: (sources: AskSource[]) => void
   /** Agent mode: a change proposed for the person to confirm or discard. */
   onProposal?: (proposal: AskProposal) => void
+  /** Asked from a database: rows to show in its table. */
+  onView?: (view: ShownRows) => void
 }
 
 /**
@@ -108,6 +110,9 @@ export function dispatchEvent(
       return
     case 'proposal':
       handlers.onProposal?.(JSON.parse(data) as AskProposal)
+      return
+    case 'view':
+      handlers.onView?.(JSON.parse(data) as ShownRows)
       return
     case 'result':
       return JSON.parse(data) as AskTurn

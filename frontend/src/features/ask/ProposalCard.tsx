@@ -7,6 +7,7 @@ import {
   Lightbulb,
   MessageSquare,
   Rows3,
+  Table2,
   Trash2,
   TriangleAlert,
   UserRound,
@@ -28,9 +29,10 @@ import { canEdit } from '@/features/pages/roles'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { storeProposal, useApplyProposal, useDiscardProposal } from './api'
+import { storeProposal, useApplyProposal, useDiscardProposal, useUndoProposal } from './api'
 import type { AskProposal, ProposalEdits, ProposalPreview } from './api'
 import {
+  changedRows,
   diffHunks,
   draftOf,
   drawnElements,
@@ -71,6 +73,8 @@ export function focusProposalWhenShown(id: string) {
 const ICONS: Record<string, typeof FilePlus2> = {
   update_page: FilePen,
   update_row: FilePen,
+  update_rows: Rows3,
+  create_view: Table2,
   add_fact: Lightbulb,
   create_rows: Rows3,
   post_message: MessageSquare,
@@ -84,6 +88,8 @@ const KNOWN_TOOLS = [
   'create_note',
   'create_rows',
   'update_row',
+  'update_rows',
+  'create_view',
   'create_whiteboard',
   'add_whiteboard_elements',
   'add_whiteboard_diagram',
@@ -119,6 +125,7 @@ export function ProposalCard({
   const queryClient = useQueryClient()
   const apply = useApplyProposal()
   const discard = useDiscardProposal()
+  const undo = useUndoProposal()
   const [open, setOpen] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [draft, setDraft] = useState<ProposalDraft>(() => draftOf(proposal))
@@ -221,6 +228,21 @@ export function ProposalCard({
     })
   }
 
+  const takeBack = () => {
+    undo.mutate(proposal, {
+      onSuccess: () => {
+        setNotice(null)
+        setAnnouncement(t('proposal.undone'))
+        rowRef.current?.focus()
+      },
+      onError: (error) =>
+        setNotice({
+          kind: 'error',
+          message: isApiError(error, 409) ? t('proposal.error.undo') : errorMessage(error),
+        }),
+    })
+  }
+
   const onKeyDown = (event: KeyboardEvent) => {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault()
@@ -314,11 +336,18 @@ export function ProposalCard({
               </Kbd>
             </Button>
           </>
-        ) : state === 'applied' && link ? (
+        ) : state === 'applied' && proposal.undone ? (
+          <span className="text-xs text-fg-subtle">{t('proposal.undone')}</span>
+        ) : state === 'applied' && (link || proposal.can_undo) ? (
           <span className="inline-flex items-center gap-2 text-xs text-fg-muted">
             <CircleCheck aria-hidden className={cn(iconSm, 'text-success-text')} />
             {t('proposal.state.applied')}
-            <ResultLink link={link} />
+            {link ? <ResultLink link={link} /> : null}
+            {proposal.can_undo ? (
+              <Button size="sm" variant="ghost" loading={undo.isPending} onClick={takeBack}>
+                {t('proposal.undo')}
+              </Button>
+            ) : null}
           </span>
         ) : (
           <StateText state={state} />
@@ -380,11 +409,11 @@ function Row({ ref, id, icon: Icon, label, labelledBy, main, status, below, onKe
       aria-roledescription={label}
       tabIndex={-1}
       onKeyDown={onKeyDown}
-      className="mt-2.5 grid grid-cols-[1.125rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-md bg-subtle px-3 py-2.5 text-sm leading-snug shadow-[inset_0_0_0_1px_var(--color-border-strong)] outline-none focus-visible:shadow-focus sm:grid-cols-[1.125rem_minmax(0,1fr)_auto]"
+      className="mt-2.5 grid grid-cols-[1.125rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-md bg-subtle px-3 py-2.5 text-sm leading-snug shadow-[inset_0_0_0_1px_var(--color-border-strong)] outline-none focus-visible:shadow-focus @md:grid-cols-[1.125rem_minmax(0,1fr)_auto]"
     >
-      <Icon aria-hidden className="size-4.5 self-start text-secondary-text sm:self-center" />
+      <Icon aria-hidden className="size-4.5 self-start text-secondary-text @md:self-center" />
       <div className="min-w-0">{main}</div>
-      <div className="col-span-2 flex flex-wrap items-center justify-end gap-1.5 sm:col-span-1">
+      <div className="col-span-2 flex flex-wrap items-center justify-end gap-1.5 @md:col-span-1">
         {status}
       </div>
       {below ? <div className="col-span-full grid gap-2 empty:hidden">{below}</div> : null}
@@ -537,6 +566,18 @@ function PreviewBody({ proposal }: { proposal: AskProposal }) {
     case 'update_row': {
       const changes = rowChanges(proposal)
       return changes.length ? <RowChanges changes={changes} /> : noText
+    }
+    case 'update_rows': {
+      const rows = changedRows(proposal)
+      return rows.length ? <RowsPreview rows={rows} /> : noText
+    }
+    case 'create_view': {
+      const name = proposal.arguments?.name
+      return typeof name === 'string' ? (
+        <p className="text-xs text-fg-muted">{t('proposal.viewHelp', { name })}</p>
+      ) : (
+        noText
+      )
     }
     case 'add_whiteboard_elements': {
       const elements = drawnElements(proposal)
