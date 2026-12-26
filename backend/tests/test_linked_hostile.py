@@ -299,8 +299,8 @@ async def test_a_refusal_is_told_in_words_of_this_server(
     # Not a 401 of this server either: that is a session that ended.
     hostile.json("/api/v1/workspaces", {"code": "auth.invalid_token"}, "401 No")
     response = await world.editor.client.get(f"{linked}/workspaces")
-    assert response.status_code == 409
-    assert response.json()["code"] == "linked.ended"
+    assert response.status_code == 502
+    assert response.json()["code"] == "linked.invalid"
 
 
 # --- What it receives and what comes back -------------------------------------
