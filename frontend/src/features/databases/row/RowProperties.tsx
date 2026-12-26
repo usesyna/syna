@@ -11,12 +11,13 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { pagePaths } from '@/features/pages/paths'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
 import { useMembers } from '@/features/people/api'
+import { useInvitedPeople } from '@/features/people/invited'
 import { DockedPanel } from '@/features/shell/DockedPanel'
 import { useShell } from '@/features/shell/ShellContext'
 import { useDatabase, useRow } from '../api'
 import { DatabaseContext, useDatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
-import type { Database, Property, Row } from '../model/types'
+import type { Database, Property, Row, RowDetail } from '../model/types'
 import { cellValue } from '../model/values'
 import type { PasteContext } from '../model/values'
 import { useDatabaseActions } from '../useDatabaseActions'
@@ -51,7 +52,11 @@ export function RowProperties({
   stacked?: boolean
 }) {
   const { t } = useTranslation('databases')
-  const { database, actions, openRow, canEdit } = useDatabaseContext()
+  const { database, actions, openRow, canEdit, learnUsers } = useDatabaseContext()
+  const users = (row as Partial<RowDetail>).users
+  useEffect(() => {
+    if (users?.length) learnUsers(users)
+  }, [users, learnUsers])
   const [showEmpty, setShowEmpty] = useState(false)
   const all = database.properties.filter((prop) => prop.type !== 'title')
   const highlighted = all.filter((prop) => prop.on_page === 'highlight')
@@ -322,15 +327,22 @@ function RowDatabaseProvider({
     fallback: true,
   })
   const memberList = useMemo(() => members.data ?? [], [members.data])
+  const {
+    choices: invitedPeople,
+    learn: learnUsers,
+    invited,
+    invitedName,
+  } = useInvitedPeople(workspace)
   const cells = useMemo<PasteContext>(() => {
     const names = new Map(memberList.map((member) => [member.user_id, member.name]))
     names.set(me.id, me.name)
     return {
       locale: i18n.language,
-      userName: (id) => names.get(id),
+      userName: (id) => names.get(id) ?? invitedName(id),
+      invited,
       userIdByName: () => undefined,
     }
-  }, [memberList, me.id, me.name, i18n.language])
+  }, [memberList, invited, invitedName, me.id, me.name, i18n.language])
   const openRow = useCallback(
     (target: Pick<Row, 'id'>) =>
       void navigate(pagePaths.page(workspace.slug, project.slug, target.id)),
@@ -345,12 +357,25 @@ function RowDatabaseProvider({
       actions,
       me: { id: me.id, name: me.name },
       members: memberList,
+      invitedPeople,
       cells,
       openRow,
-      learnUsers: () => undefined,
+      learnUsers,
       propertyById: (id) => database.properties.find((prop) => prop.id === id),
     }),
-    [workspace, project, database, actions, me.id, me.name, memberList, cells, openRow],
+    [
+      workspace,
+      project,
+      database,
+      actions,
+      me.id,
+      me.name,
+      memberList,
+      invitedPeople,
+      cells,
+      openRow,
+      learnUsers,
+    ],
   )
   return <DatabaseContext.Provider value={value}>{children}</DatabaseContext.Provider>
 }

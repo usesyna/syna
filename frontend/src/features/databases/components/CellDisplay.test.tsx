@@ -218,3 +218,24 @@ describe('author cells', () => {
     expect(container.textContent).not.toContain('via')
   })
 })
+
+it('shows who has not joined yet in grey, with what is known of them', async () => {
+  await i18n.changeLanguage('it')
+  const invited = {
+    a: { id: 'a', state: 'pending', email: 'luca@partner.example', user_id: null },
+    b: { id: 'b', state: 'expired', email: 'anna@partner.example', user_id: null },
+    c: { id: 'c', state: 'invited', email: null, user_id: null },
+  } as const
+  const who = (id: string) => invited[id as 'a' | 'b' | 'c']
+  const people = {
+    locale: 'it',
+    userName: (id: string) => who(id).email ?? 'Persona invitata',
+    invited: who,
+  }
+  const { container } = render(
+    <CellDisplay prop={prop('person')} value={['a', 'b', 'c']} ctx={people} />,
+  )
+  expect(container).toHaveTextContent('luca@partner.exampleIn attesa')
+  expect(container).toHaveTextContent('anna@partner.exampleInvito scaduto')
+  expect(screen.getByText('Persona invitata').parentElement).toHaveTextContent(/^Persona invitata$/)
+})

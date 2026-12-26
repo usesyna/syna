@@ -26,6 +26,7 @@ import { uploadAttachment } from '@/features/pages/page/upload'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { databaseKeys, linkablePages, queryPickerRows } from '../api'
+import { InvitedTag } from '@/features/people/invited'
 import { useDatabaseContext } from '../context'
 import { useMentionChoices } from '../mentions'
 import type { MentionChoice } from '../mentions'
@@ -313,6 +314,9 @@ export function InlineEditor({
 const itemClasses =
   'flex h-(--row-height) cursor-pointer items-center gap-2 rounded-xs px-2 text-sm font-medium select-none data-[selected=true]:bg-muted'
 
+const groupClasses =
+  '[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-fg-subtle'
+
 function PickerShell({
   label,
   search,
@@ -472,11 +476,7 @@ export function OptionEditor({
       {options.length === 0 && !query ? <Hint>{t('picker.noOptions')}</Hint> : null}
       {groups.map((group) =>
         group.items.length || (group.label && !query) ? (
-          <Command.Group
-            key={group.key}
-            heading={group.label}
-            className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-fg-subtle"
-          >
+          <Command.Group key={group.key} heading={group.label} className={groupClasses}>
             {group.items.map((option) => (
               <Command.Item
                 key={option.id}
@@ -516,7 +516,8 @@ export function PersonEditor({
   onClose,
 }: EditorProps) {
   const { t } = useTranslation('databases')
-  const { members, me } = useDatabaseContext()
+  const { t: tPeople } = useTranslation('people')
+  const { members, me, invitedPeople = [], cells } = useDatabaseContext()
   const selected = stringList(value)
   const [search, setSearch] = useState(initial?.trim() ?? '')
   const people = useMemo(() => {
@@ -531,6 +532,14 @@ export function PersonEditor({
   const shown = people.filter((person) =>
     [person.name, person.email].some((text) => text.toLocaleLowerCase().includes(query)),
   )
+  const waiting = invitedPeople.filter((person) =>
+    person.email?.toLocaleLowerCase().includes(query),
+  )
+  const toggle = (id: string) => {
+    const current = stringList(getCurrentValue())
+    onChange(current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
+    setSearch('')
+  }
   return (
     <PickerShell
       label={prop.name}
@@ -549,14 +558,24 @@ export function PersonEditor({
         }
       }}
       chips={selected.map((id) => {
-        const name = people.find((person) => person.id === id)?.name ?? t('cell.someone')
+        const invited = cells.invited?.(id)
+        const name =
+          people.find((person) => person.id === id)?.name ??
+          (invited && cells.userName(id)) ??
+          t('cell.someone')
         return (
           <span
             key={id}
-            className="inline-flex h-6 items-center gap-1 rounded-xs bg-muted pr-1 pl-0.5 text-xs font-medium"
+            className="inline-flex h-6 max-w-full items-center gap-1 rounded-xs bg-muted pr-1 pl-0.5 text-xs font-medium"
           >
-            <Avatar name={name} userId={id} size="xs" decorative />
-            {name}
+            {invited ? (
+              <InvitedTag person={invited} name={name} />
+            ) : (
+              <>
+                <Avatar name={name} userId={id} size="xs" decorative />
+                {name}
+              </>
+            )}
             <button
               type="button"
               aria-label={t('picker.remove', { name })}
@@ -573,15 +592,7 @@ export function PersonEditor({
         <Command.Item
           key={person.id}
           value={person.id}
-          onSelect={() => {
-            const current = stringList(getCurrentValue())
-            onChange(
-              current.includes(person.id)
-                ? current.filter((id) => id !== person.id)
-                : [...current, person.id],
-            )
-            setSearch('')
-          }}
+          onSelect={() => toggle(person.id)}
           className={itemClasses}
         >
           <Avatar name={person.name} userId={person.id} size="xs" decorative />
@@ -600,7 +611,26 @@ export function PersonEditor({
           ) : null}
         </Command.Item>
       ))}
-      {!shown.length ? <Hint>{t('picker.noMatch')}</Hint> : null}
+      {waiting.length ? (
+        <Command.Group heading={tPeople('invited.group')} className={groupClasses}>
+          {waiting.map((person) => (
+            <Command.Item
+              key={person.id}
+              value={person.id}
+              onSelect={() => toggle(person.id)}
+              className={itemClasses}
+            >
+              <span className="flex min-w-0 flex-1">
+                <InvitedTag person={person} name={person.email ?? ''} />
+              </span>
+              {selected.includes(person.id) ? (
+                <Check aria-hidden className="size-3.5 text-secondary-text" />
+              ) : null}
+            </Command.Item>
+          ))}
+        </Command.Group>
+      ) : null}
+      {!shown.length && !waiting.length ? <Hint>{t('picker.noMatch')}</Hint> : null}
     </PickerShell>
   )
 }

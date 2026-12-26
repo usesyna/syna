@@ -11,11 +11,13 @@ import {
   DropdownMenuTrigger,
   menuItemClasses,
 } from '@/components/ui/DropdownMenu'
+import { InvitedTag } from '@/features/people/invited'
+import type { InvitedPerson } from '@/features/people/invited'
 import { useDatabaseContext } from '../context'
 import { optionsOf } from '../model/types'
 import type { Property, PropertyType } from '../model/types'
 
-type Destination = { id: string; name: string; email?: string }
+type Destination = { id: string; name: string; email?: string; invited?: InvitedPerson }
 
 function MappingRow({
   source,
@@ -71,7 +73,7 @@ function MappingRow({
           {open && destinations.length > 0 ? (
             <>
               <DropdownMenuSeparator />
-              {destinations.map(({ id, name, email }) => (
+              {destinations.map(({ id, name, email, invited }) => (
                 <MenuPrimitive.CheckboxItem
                   key={id}
                   className={menuItemClasses}
@@ -89,7 +91,7 @@ function MappingRow({
                   }
                 >
                   <span className="min-w-0 flex-1 truncate">
-                    {name}
+                    {invited ? <InvitedTag person={invited} name={name} /> : name}
                     {email ? <span className="block text-xs text-fg-subtle">{email}</span> : null}
                   </span>
                   <MenuPrimitive.ItemIndicator>
@@ -119,13 +121,16 @@ export function ConversionMapping({
   onChange: (mapping: Record<string, string[]>) => void
 }) {
   const { t } = useTranslation('databases')
-  const { workspace, members, me } = useDatabaseContext()
+  const { workspace, members, me, invitedPeople = [] } = useDatabaseContext()
   const sources = optionsOf(prop)
-  const people = members
+  const people: Destination[] = members
     .filter(
       (member) => member.status === 'active' && member.account_active && member.role !== 'guest',
     )
     .map((member) => ({ id: member.user_id, name: member.name, email: member.email }))
+  for (const person of invitedPeople) {
+    people.push({ id: person.id, name: person.email ?? '', invited: person })
+  }
   const destinations = type !== 'person' ? sources : workspace.kind === 'personal' ? [me] : people
 
   if (sources.length === 0) return null

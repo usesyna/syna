@@ -5,6 +5,7 @@ import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/Avatar'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { InvitedTag } from '@/features/people/invited'
 import { attachmentUrl } from '@/features/pages/page/upload'
 import { cn } from '@/lib/cn'
 import { parsePlace, placeLabel } from '../model/places'
@@ -314,13 +315,17 @@ export const CellDisplay = memo(function CellDisplay({
           defaultClassName={cn('flex min-w-0 items-center gap-2', wrap && 'flex-wrap')}
           className={className}
         >
-          {people.map(({ id, name }) => (
-            <span key={id} className="inline-flex min-w-0 items-center gap-1.5 text-fg-muted">
-              <Avatar name={name} userId={id} size="xs" decorative />
-              <span className="truncate">{name}</span>
-              {via ? <span className="truncate text-fg-subtle">{via}</span> : null}
-            </span>
-          ))}
+          {people.map(({ id, name }) => {
+            const waiting = ctx.invited?.(id)
+            if (waiting) return <InvitedTag key={id} person={waiting} name={name} />
+            return (
+              <span key={id} className="inline-flex min-w-0 items-center gap-1.5 text-fg-muted">
+                <Avatar name={name} userId={id} size="xs" decorative />
+                <span className="truncate">{name}</span>
+                {via ? <span className="truncate text-fg-subtle">{via}</span> : null}
+              </span>
+            )
+          })}
         </ChipList>
       )
     }

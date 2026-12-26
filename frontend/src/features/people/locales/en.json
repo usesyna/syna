@@ -57,5 +57,11 @@
   },
   "summary": {
     "archived": "{{name}} (archived)"
+  },
+  "invited": {
+    "name": "Invited person",
+    "group": "Invited",
+    "pending": "Pending",
+    "expired": "Invitation expired"
   }
 }

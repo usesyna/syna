@@ -1,3 +1,4 @@
+import type { InvitedPerson } from '@/features/people/invited'
 import { daysBetween, isDayString, parseIso, startOfDay, toIsoDay, toIsoInstant } from './dates'
 import { REFERENCE_TYPES, optionsOf } from './types'
 import type {
@@ -44,6 +45,8 @@ function relativeFormat(
 export interface CellContext {
   locale: string
   userName: (id: string) => string | undefined
+  /** Who has not joined yet, when the id is the one of an invitation. */
+  invited?: (id: string) => InvitedPerson | undefined
 }
 
 const CURRENCIES: Partial<Record<NumberFormat, string>> = {

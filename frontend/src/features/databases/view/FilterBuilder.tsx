@@ -10,6 +10,7 @@ import { pageKeys } from '@/features/pages/api'
 import { dateLabel } from '@/features/pages/editor/typedDates'
 import { cn } from '@/lib/cn'
 import { databaseKeys, linkablePages, linkablePagesById, queryPickerRows } from '../api'
+import { InvitedOptions } from '../components/InvitedOptions'
 import { useDatabaseContext } from '../context'
 import { useMentionChoices } from '../mentions'
 import {
@@ -481,6 +482,7 @@ function ValueField({
                 {memberLabel(member, members)}
               </option>
             ))}
+          <InvitedOptions held={value} />
         </Select>
       )
     case 'relation':

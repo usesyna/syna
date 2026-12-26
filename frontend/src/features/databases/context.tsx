@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { Project, Workspace } from '@/api/hooks'
 import type { Member } from '@/features/people/api'
+import type { InvitedPerson } from '@/features/people/invited'
 import type { CellContext, PasteContext } from './model/values'
 import type { Database, Property, Row } from './model/types'
 import type { ShownIn } from './model/filters'
@@ -21,11 +22,13 @@ export interface DatabaseContextValue {
   actions: DatabaseActions
   me: { id: string; name: string }
   members: Member[]
+  /** People invited who can be chosen too: only for who sees the invitations. */
+  invitedPeople?: InvitedPerson[]
   cells: PasteContext
   /** Opens a row beside the view, or as a full page. */
   openRow: (row: Pick<Row, 'id'>, mode?: 'peek' | 'page') => void
   /** Remembers names of people seen in query results. */
-  learnUsers: (users: { id: string; name: string }[]) => void
+  learnUsers: (users: { id: string; name: string; invited?: boolean }[]) => void
   propertyById: (id: string) => Property | undefined
 }
 

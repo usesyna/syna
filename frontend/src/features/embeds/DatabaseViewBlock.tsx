@@ -75,6 +75,7 @@ import { pagePaths } from '@/features/pages/paths'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
 import { PageIcon } from '@/features/pages/PageIcon'
 import { useMembers } from '@/features/people/api'
+import { useInvitedPeople } from '@/features/people/invited'
 import { usePage, useRestorePage } from '@/features/pages/api'
 import { cn } from '@/lib/cn'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
@@ -370,24 +371,36 @@ export function EmbeddedView({
   // --- People, as the database's page knows them ----------------------------------
 
   const [learned, setLearned] = useState<Map<string, string>>(() => new Map())
-  const learnUsers = useCallback((users: { id: string; name: string }[]) => {
-    setLearned((current) => {
-      if (users.every((user) => current.get(user.id) === user.name)) return current
-      const next = new Map(current)
-      for (const user of users) next.set(user.id, user.name)
-      return next
-    })
-  }, [])
+  const {
+    choices: invitedPeople,
+    learn: learnInvited,
+    invited,
+    invitedName,
+  } = useInvitedPeople(workspace)
+  const learnUsers = useCallback(
+    (users: { id: string; name: string; invited?: boolean }[]) => {
+      learnInvited(users)
+      setLearned((current) => {
+        if (users.every((user) => current.get(user.id) === user.name)) return current
+        const next = new Map(current)
+        for (const user of users) next.set(user.id, user.name)
+        return next
+      })
+    },
+    [learnInvited],
+  )
   const memberList = useMemo(() => members.data ?? [], [members.data])
   const cells = useMemo<PasteContext>(() => {
     const directory = new Map(memberList.map((member) => [member.user_id, member.name]))
     if (workspace.kind === 'personal') directory.set(me.id, me.name)
     return {
       locale: i18n.language,
-      userName: (id) => directory.get(id) ?? (id === me.id ? me.name : learned.get(id)),
+      userName: (id) =>
+        directory.get(id) ?? (id === me.id ? me.name : (invitedName(id) ?? learned.get(id))),
+      invited,
       userIdByName: personNameLookup(directory),
     }
-  }, [learned, memberList, me.id, me.name, workspace.kind, i18n.language])
+  }, [learned, invited, invitedName, memberList, me.id, me.name, workspace.kind, i18n.language])
 
   // --- The view shown and its unsaved changes, kept per block ----------------------
 
@@ -623,6 +636,7 @@ export function EmbeddedView({
       actions,
       me: { id: me.id, name: me.name },
       members: memberList,
+      invitedPeople,
       cells,
       openRow,
       learnUsers,
@@ -640,6 +654,7 @@ export function EmbeddedView({
       me.id,
       me.name,
       memberList,
+      invitedPeople,
       cells,
       openRow,
       learnUsers,

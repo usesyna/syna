@@ -15,6 +15,7 @@ import { useMembers } from '@/features/people/api'
 import { memberLabel } from '@/features/people/rules'
 import { hasCapability, sourceKeys, useConnections } from '@/features/sources/api'
 import { useDatabase, useWorkspaceDatabases } from '../api'
+import { InvitedOptions } from '../components/InvitedOptions'
 import { optionsOf } from '../model/types'
 import type { Database, DateValue, Property } from '../model/types'
 import {
@@ -81,6 +82,7 @@ function ValueField({
             onChange(Array.from(event.target.selectedOptions, (option) => option.value))
           }
         >
+          {property.type === 'person' ? <InvitedOptions held={value} /> : null}
           {property.type === 'person'
             ? people.data?.map((person) => (
                 <option key={person.user_id} value={person.user_id}>

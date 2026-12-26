@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next'
 import { FileText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/Avatar'
+import { InvitedTag } from '@/features/people/invited'
 import { useDatabaseContext } from '../context'
 import { dateGroupName } from '../model/groups'
 import { DATE_TYPES } from '../model/types'
@@ -28,6 +29,8 @@ export function GroupLabel({ prop, group }: { prop: Property; group: QueryGroup 
     return <span className="text-fg-muted">{name}</span>
   }
   if (prop.type === 'person') {
+    const waiting = cells.invited?.(key)
+    if (waiting) return <InvitedTag person={waiting} name={name} />
     return (
       <span className="inline-flex items-center gap-1.5">
         <Avatar name={name} userId={key} size="xs" decorative />
