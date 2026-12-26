@@ -1768,6 +1768,9 @@
       "check": "Checking what changes…",
       "same": "Nobody will see more or less.",
       "again": "Something changed meanwhile. Read above again, then save.",
+      "changed": "Somebody else changed this group meanwhile. You can add your changes to theirs.",
+      "merge": "Add mine",
+      "drop": "Keep theirs",
       "effect": {
         "project": {
           "more_one": "{{who}} will open {{projects}} and be able to {{able}}.",

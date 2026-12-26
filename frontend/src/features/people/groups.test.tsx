@@ -72,6 +72,18 @@ describe('changes on a group somebody else saved meanwhile', () => {
     const now = { ...base, people: [person('sara', '2027-03-31')] }
     expect(onto({ base, state }, now).people).toEqual([person('sara', '2027-03-31')])
   })
+
+  it('takes out who is taken out here, also when the other let them stay longer', () => {
+    const state = { ...base, people: [person('luca')], projects: [] }
+    const now = {
+      ...base,
+      people: [person('sara', '2027-03-31'), person('luca')],
+      projects: [{ project_id: 'p', role: 'editor' as const }],
+    }
+    const both = onto({ base, state }, now)
+    expect(both.people).toEqual([person('luca')])
+    expect(both.projects).toEqual([])
+  })
 })
 
 describe('what a change does', () => {

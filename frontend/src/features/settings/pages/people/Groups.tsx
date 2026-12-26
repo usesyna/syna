@@ -172,7 +172,11 @@ const same = (a: GroupState, b: GroupState) => {
   return key(a) === key(b)
 }
 
-function preview(workspaceId: string, group: PeopleGroup, state: GroupState) {
+function preview(
+  workspaceId: string,
+  group: Pick<PeopleGroup, 'id' | 'revision'>,
+  state: GroupState,
+) {
   return unwrap(
     api.POST('/api/v1/workspaces/{workspace_id}/groups/{group_id}/preview', {
       params: { path: { workspace_id: workspaceId, group_id: group.id } },
@@ -200,13 +204,17 @@ function GroupPanel({
   const projects = useReachProjects(workspace.id).data ?? []
   const [deleting, setDeleting] = useState(false)
   const now = stateOf(group)
-  // Somebody else may have saved the group since: their changes stay under these.
-  const state = kept ? onto(kept, now) : now
-  const draft = same(state, now) ? undefined : state
+  // What the changes began from: the group may have been saved by somebody else since.
+  const base = kept?.base ?? now
+  const state = kept?.state ?? now
   const all = group.manages === 'all'
   const change = (part: Partial<GroupState>) => {
     const next = { ...state, ...part }
-    onDraft(same(next, now) ? undefined : { base: now, state: next })
+    onDraft(
+      same(next, base)
+        ? undefined
+        : { base, revision: kept?.revision ?? group.revision, state: next },
+    )
   }
 
   const known = new Map(group.people.map((one) => [one.user_id, one]))
@@ -342,7 +350,7 @@ function GroupPanel({
               people: [
                 ...state.people,
                 // Put back, they keep the place they had.
-                now.people.find((one) => one.user_id === user_id) ?? {
+                base.people.find((one) => one.user_id === user_id) ?? {
                   user_id,
                   is_responsible: false,
                   ends_on: null,
@@ -484,9 +492,9 @@ function GroupPanel({
         </>
       ) : null}
 
-      {draft ? (
+      {kept ? (
         <Pair>
-          <Changes group={group} state={draft} nameOf={nameOf} levels={levels} onDraft={onDraft} />
+          <Changes group={group} draft={kept} nameOf={nameOf} levels={levels} onDraft={onDraft} />
         </Pair>
       ) : all ? (
         <Pair>
@@ -546,16 +554,16 @@ function AddOne({
 
 function Changes({
   group,
-  state,
+  draft,
   nameOf,
   levels,
   onDraft,
 }: {
   group: PeopleGroup
-  state: GroupState
+  draft: GroupDraft
   nameOf: (userId: string) => string | undefined
   levels: Level[]
-  onDraft: (draft: undefined) => void
+  onDraft: (draft: GroupDraft | undefined) => void
 }) {
   const { t } = useTranslation('settings')
   const workspace = useCurrentWorkspace()
@@ -567,21 +575,23 @@ function Changes({
   const { saves } = usePageState()
   const [tried, setTried] = useState(false)
   const failed = tried && saves[line]?.status === 'failed' ? saves[line] : null
+  const { revision, state } = draft
   const ready = { ...state, name: state.name.trim() }
+  const stale = !saving && group.revision !== revision
   const change = useQuery({
-    queryKey: [...groupsKey(workspace.id), group.id, 'preview', group.revision, ready],
+    queryKey: [...groupsKey(workspace.id), group.id, 'preview', revision, ready],
     queryFn: async () => {
       try {
-        return await preview(workspace.id, group, ready)
+        return await preview(workspace.id, { id: group.id, revision }, ready)
       } catch (error) {
-        // Read again, the changes are put on the group as it is now.
+        // Read again, it says that somebody else changed it.
         if (errorKey(error) === 'groupChanged')
           void queryClient.invalidateQueries({ queryKey: groupsKey(workspace.id), exact: true })
         throw error
       }
     },
     // While it is saved the group changes under the question.
-    enabled: Boolean(ready.name) && !saving,
+    enabled: Boolean(ready.name) && !saving && !stale,
     retry: false,
     staleTime: 0,
     gcTime: 0,
@@ -596,7 +606,7 @@ function Changes({
           await unwrap(
             api.PUT('/api/v1/workspaces/{workspace_id}/groups/{group_id}', {
               params: { path: { workspace_id: workspace.id, group_id: group.id } },
-              body: { ...ready, revision: group.revision, confirm },
+              body: { ...ready, revision, confirm },
             }),
           )
         } catch (error) {
@@ -609,12 +619,38 @@ function Changes({
         }
         await refresh()
       },
-      { keepOpen: true },
+      { keepOpen: true, explained: (error) => errorKey(error) === 'groupChanged' },
     )
     if (done) onDraft(undefined)
   }
 
   const effects = change.data && words(change.data)
+  if (stale) {
+    const now = stateOf(group)
+    const both = onto(draft, now)
+    return (
+      <div role="status" className="grid gap-2 rounded-md bg-secondary-soft px-3.5 py-3">
+        <p className="text-sm text-pretty">{t('wsPeople.groups.changed')}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="primary"
+            className={touch}
+            onClick={() =>
+              onDraft(
+                same(both, now) ? undefined : { base: now, revision: group.revision, state: both },
+              )
+            }
+          >
+            {t('wsPeople.groups.merge')}
+          </Button>
+          <Button size="sm" variant="ghost" className={touch} onClick={() => onDraft(undefined)}>
+            {t('wsPeople.groups.drop')}
+          </Button>
+        </div>
+      </div>
+    )
+  }
   return (
     <div role="status" className="grid gap-2 rounded-md bg-secondary-soft px-3.5 py-3">
       {!ready.name ? (

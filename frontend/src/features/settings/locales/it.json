@@ -1768,6 +1768,9 @@
       "check": "Controllo che cosa cambia…",
       "same": "Nessuno vedrà di più o di meno.",
       "again": "Nel frattempo è cambiato qualcosa. Rileggi qui sopra, poi salva.",
+      "changed": "Nel frattempo qualcun altro ha cambiato questo gruppo. Puoi aggiungere le tue modifiche alle sue.",
+      "merge": "Aggiungi le mie",
+      "drop": "Tieni le sue",
       "effect": {
         "project": {
           "more_one": "{{who}} aprirà {{projects}} e potrà {{able}}.",

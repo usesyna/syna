@@ -11,9 +11,11 @@ export type PeopleGroup = Schemas['GroupOut']
 export type GroupChange = Schemas['GroupChange']
 /** All of a group, as a save leaves it. */
 export type GroupState = Omit<Schemas['GroupUpdate'], 'revision' | 'confirm'>
-/** Changes not saved yet, with the group they were made on. */
+/** Changes not saved yet, with the group they were made on: saved as changes of that one, they
+ * are refused when somebody else saved it meanwhile. */
 export interface GroupDraft {
   base: GroupState
+  revision: string
   state: GroupState
 }
 type Effect = GroupChange['effects'][number]
@@ -49,14 +51,22 @@ export function useRefreshGroups(workspaceId: string) {
 }
 
 /** The changes of a draft on the group as it is now. What somebody else saved meanwhile stays:
- * of a person, a project or a field they changed too, theirs counts. */
-export function onto({ base, state }: GroupDraft, now: GroupState): GroupState {
+ * of a person, a project or a field they changed too, theirs counts. Who or what either of them
+ * took away is out. */
+export function onto(
+  { base, state }: Pick<GroupDraft, 'base' | 'state'>,
+  now: GroupState,
+): GroupState {
   const mine = <T>(was: T, wanted: T, is: T) =>
     JSON.stringify(was) === JSON.stringify(is) ? wanted : is
   const list = <T>(of: (state: GroupState) => T[], id: (one: T) => string) => {
     const find = (from: GroupState, key: string) => of(from).find((one) => id(one) === key)
     const keys = new Set([...of(now), ...of(state)].map(id))
-    return [...keys].flatMap((key) => mine(find(base, key), find(state, key), find(now, key)) ?? [])
+    return [...keys].flatMap((key) => {
+      const was = find(base, key)
+      const wanted = find(state, key)
+      return was && !wanted ? [] : (mine(was, wanted, find(now, key)) ?? [])
+    })
   }
   return {
     name: mine(base.name, state.name, now.name),

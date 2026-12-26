@@ -17,6 +17,8 @@ interface SaveOptions {
   undo?: () => Promise<unknown>
   /** Keeps the line open, when it holds several fields. */
   keepOpen?: boolean
+  /** Failures the line explains by itself, where trying the same again is no use. */
+  explained?: (error: unknown) => boolean
 }
 
 export interface PageState {
@@ -137,7 +139,11 @@ export function PageStateProvider({
       try {
         await step()
       } catch (error) {
-        set({ status: 'failed', error, retry: () => void attempt(step, undo) })
+        set(
+          options.explained?.(error)
+            ? undefined
+            : { status: 'failed', error, retry: () => void attempt(step, undo) },
+        )
         return false
       }
       set({ status: 'saved', undo: undo && (() => void attempt(undo)) })
