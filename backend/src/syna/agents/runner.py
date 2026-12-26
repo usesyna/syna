@@ -26,7 +26,7 @@ import uuid
 from collections.abc import Coroutine, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_UP, Decimal
 from typing import Any
 
 from sqlalchemy import func, select, update
@@ -291,10 +291,14 @@ class AgentWork(AgentTurn):
         await self.session.rollback()
         price_in, price_out = price_of(model.model)
         # All of it may be written to the provider's cache, which costs more than sending it.
+        # In the decimals the counters keep, so that giving it back leaves nothing behind.
         most = (
-            most_tokens(messages, system, tools, schema) * price_in * CACHE_WRITE
-            + max_tokens * price_out
-        ) / Decimal(1_000_000)
+            (
+                most_tokens(messages, system, tools, schema) * price_in * CACHE_WRITE
+                + max_tokens * price_out
+            )
+            / Decimal(1_000_000)
+        ).quantize(Decimal("1e-8"), ROUND_UP)
         month = this_month()
         async with SessionLocal() as session:
             # The budget as it is now: an admin may have changed it. The agent before its
