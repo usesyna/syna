@@ -18,6 +18,7 @@ from syna.imports.models import Import
 from syna.memory.models import MemoryItem
 from syna.messaging import assistant
 from syna.pages.models import Page, PageContributor
+from syna.workspaces.models import ProjectMember, WorkspaceMember
 
 from .ask_support import FakeChat, ask, ask_stream, install_models
 from .conftest import Actor, Api, World
@@ -382,6 +383,41 @@ async def test_who_is_gone_or_asked_not_to_is_left_out_without_a_word(
         await choose(world.editor, world, suggested=False, ask_about="dogane")
     after = await ask(world.viewer.client, QUESTION, workspace_id=world.acme)
     assert bare(after) == bare(nothing)
+
+
+@pytest.mark.parametrize("ended", ["the project", "the stay in it", "the stay", "the clearance"])
+async def test_who_no_longer_reads_a_source_is_not_suggested_for_it(
+    world: World, db: AsyncSession, ended: str
+) -> None:
+    await turn_on(world)
+    await written(world.editor, world.general)
+    await choose(world.editor, world, suggested=True, ask_about="Dogane")
+    if ended == "the stay in it":
+        await limit(world, world.editor, world.general)
+    await run_jobs()
+    asker = world.owner if ended == "the clearance" else world.viewer
+    assert await suggested(asker, world) == {world.editor.id: [("wrote", "Dogane")]}
+
+    passed = {"valid_until": datetime.now(UTC) - timedelta(minutes=1)}
+    left: dict = {}
+    if ended == "the project":
+        await limit(world, world.editor)
+        # Still there for what they say of themselves.
+        left = {world.editor.id: []}
+    elif ended == "the stay in it":
+        mine = ProjectMember.user_id == world.editor.id
+        await db.execute(update(ProjectMember).where(mine).values(passed))
+    elif ended == "the stay":
+        mine = WorkspaceMember.user_id == world.editor.id
+        await db.execute(update(WorkspaceMember).where(mine).values(passed))
+    else:
+        page = await db.scalar(select(Page.id).where(Page.title == "Dogane"))
+        raised = await world.owner.client.put(f"/pages/{page}/level", json={"level_rank": 30})
+        assert raised.status_code == 200, raised.text
+        await run_jobs()
+        left = {world.editor.id: []}
+    await db.commit()
+    assert await suggested(asker, world) == left
 
 
 async def test_that_someone_left_is_for_them_alone(world: World, db: AsyncSession) -> None:

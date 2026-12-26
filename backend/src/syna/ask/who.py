@@ -8,7 +8,7 @@ What it never does
 ------------------
 * It never tells of what it leaves out. Someone who only wrote what the asker cannot read, is
   suspended, left or asked not to be suggested is simply not there, and nobody at all is always
-  told with the same words.
+  told with the same words. Nor is anyone suggested for a source they do not read any longer.
 * Nothing restricted to some people counts, not even for those who read it: direct and private
   conversations, private pages, rows and databases kept for some people. Mails do not either.
 * There is no score, count or list of skills, and nothing is stored: a turn of Ask keeps the
@@ -287,6 +287,7 @@ async def _people(
         mine = known[items[item_id].workspace_id, user_id].did
         if item_id not in mine or _ORDER[did] < _ORDER[mine[item_id]]:
             mine[item_id] = did
+    await _forget_unread(session, items, known)
     for workspace_id in workspaces if says else ():
         preferences = await session.execute(
             select(WhoKnowsPreference.user_id, WhoKnowsPreference.ask_about).where(
@@ -309,7 +310,7 @@ async def _people(
     places = {item_id: place for place, item_id in enumerate(found)}
     merged: dict[uuid.UUID, _Known] = defaultdict(_Known)
     for (workspace_id, user_id), entry in known.items():
-        if (workspace_id, user_id) in people:
+        if (workspace_id, user_id) in people and (entry.did or entry.ask_about):
             merged[user_id].did |= entry.did
             merged[user_id].ask_about = merged[user_id].ask_about or entry.ask_about
 
@@ -353,6 +354,29 @@ def _reason(did: Did, item: Any) -> Reason:
         shown.page_id,
         shown.whiteboard_id,
     )
+
+
+async def _forget_unread(
+    session: AsyncSession,
+    items: Mapping[uuid.UUID, Any],
+    known: Mapping[tuple[uuid.UUID, uuid.UUID], _Known],
+) -> None:
+    """Nobody is suggested for a source they do not read now, whatever they did with it."""
+    places: dict[tuple[uuid.UUID, uuid.UUID, int], list[uuid.UUID]] = defaultdict(list)
+    for item in items.values():
+        places[item.workspace_id, item.project_id, item.level_rank].append(item.id)
+    for (workspace_id, project_id, level_rank), ids in places.items():
+        did = {
+            user_id: entry.did
+            for (its_workspace, user_id), entry in known.items()
+            if its_workspace == workspace_id and not entry.did.keys().isdisjoint(ids)
+        }
+        readers = await permissions.readers_of(
+            session, workspace_id, project_id, level_rank, did.keys(), two_step_verified=True
+        )
+        for user_id in did.keys() - readers:
+            for item_id in ids:
+                did[user_id].pop(item_id, None)
 
 
 async def _suggestible(

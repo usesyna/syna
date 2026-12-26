@@ -89,7 +89,7 @@ What you should know:
 
 - **You never learn that something is hidden.** Someone who wrote only what you cannot read is not suggested, and nothing says so. When there is nobody, the sentence is always the same: "I found nobody in what you can read".
 - **Some things never count:** direct messages, private channels, private pages and rows kept for some people, even when you can read them, and emails and calendar events.
-- **Some people are never suggested:** guests, suspended people, people who left, whoever chose not to be, and you. Syna does not say that it left someone out.
+- **Some people are never suggested:** guests, suspended people, people who left, whoever chose not to be, and you. Nor is anyone for a source they can no longer read. Syna does not say that it left someone out.
 - **In a channel**, `@Syna` uses only what everyone there can read. That reply is a message and stays in the channel like any other.
 - **The names are not saved.** Your conversation keeps only the question. **Search again** looks at today's sources and people.
 
