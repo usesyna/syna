@@ -44,6 +44,7 @@ from syna.realtime.models import RealtimeEvent
 from syna.realtime.publishing import CHANNEL, frame, notify, publish
 from syna.realtime.recipients import Recipients, resolve, to_users, to_workspace
 from syna.security import hash_token
+from syna.workspaces.switches import changed_actions
 
 logger = logging.getLogger("syna.realtime")
 
@@ -908,7 +909,8 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
     if event.workspace_id is None:
         return
     if event.action == "workspace.change_settings":
-        if "require_two_step" not in event.metadata.get("changes", {}):
+        changes = event.metadata.get("changes", {})
+        if not _changes_who_enters(event) and not changed_actions(changes):
             return
         recipients = Recipients("workspace_settings_reset", id=event.workspace_id)
     elif "access_user_ids" in event.payload:
@@ -921,7 +923,11 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
         recipients = to_users([uuid.UUID(event.metadata["user_id"])])
     else:
         recipients = to_workspace(event.workspace_id)
-    content_only = _content_only(event)
+    # What a person may do changed, not what they read.
+    offers_only = event.action == "member.change_duties" or (
+        event.action == "workspace.change_settings" and not _changes_who_enters(event)
+    )
+    content_only = offers_only or _content_only(event)
     _stage_reset(
         session,
         event.workspace_id,
@@ -937,6 +943,14 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
             "project.moved_imported_items",
         },
         revoked=not content_only,
+    )
+
+
+def _changes_who_enters(event: events.Event) -> bool:
+    """Whether a change of the settings is of the sessions or the applications let in."""
+    changes = event.metadata.get("changes", {})
+    return "require_two_step" in changes or permissions.Action.CONNECT_APPS in changed_actions(
+        changes
     )
 
 
@@ -1007,9 +1021,7 @@ _REVOKING = _SCOPE_CHANGED | {
 
 async def _on_revoking_event(session: AsyncSession, event: events.Event) -> None:
     """Have every process check the frames waiting for the people concerned again."""
-    if event.action == "workspace.change_settings" and "require_two_step" not in event.metadata.get(
-        "changes", {}
-    ):
+    if event.action == "workspace.change_settings" and not _changes_who_enters(event):
         return
     user_id = None
     if event.target_type == "user" and event.target_id:
@@ -1035,5 +1047,5 @@ _CACHE_RESETS = _REVOKING - {
 }
 events.subscribe(
     _on_event,
-    actions=_SESSION_ENDED | _SESSION_CHANGED | _CACHE_RESETS,
+    actions=_SESSION_ENDED | _SESSION_CHANGED | _CACHE_RESETS | {"member.change_duties"},
 )

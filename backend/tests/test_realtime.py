@@ -1139,6 +1139,21 @@ async def test_channel_level_raise_resets_previous_guest_readers(streams, api, w
     assert (await stream.expect("access.changed"))["data"] == {"workspace_id": world.acme}
 
 
+async def test_what_a_person_may_do_is_told_without_dropping_what_they_read(streams, world):
+    editor = await streams.connect(world.editor)
+    given = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"duties": ["people"]}
+    )
+    assert given.status_code == 200, given.text
+    light = {"workspace_id": world.acme, "project_scope_changed": False, "revoked": False}
+    assert (await editor.expect("access.changed"))["data"] == light
+    switched = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"create_projects": "editors"}
+    )
+    assert switched.status_code == 200, switched.text
+    assert (await editor.expect("access.changed"))["data"] == light
+
+
 async def test_concurrent_fact_and_source_raises_publish_once_per_transaction(world, db):
     from syna.memory import service
     from syna.memory.models import MemoryItem
