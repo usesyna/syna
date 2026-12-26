@@ -125,8 +125,13 @@ _SWAP_ROWS = text(
         CROSS JOIN unnest(CAST(:old AS text[])) old(id)
         JOIN database_rows r ON r.database_id = people.database_id
         AND r.values @> jsonb_build_object(people.property_id, jsonb_build_array(old.id))
+    ), followed AS (
+        -- What a rule did to the row can still be undone, as before.
+        UPDATE automation_row_changes c SET row_version = c.row_version + 1
+        FROM held JOIN database_rows r ON r.id = held.id
+        WHERE c.row_id = r.id AND c.row_version = r.version
     )
-    UPDATE database_rows r SET values = (
+    UPDATE database_rows r SET version = r.version + 1, values = (
         SELECT coalesce(jsonb_object_agg(cell.key, cell.value)
             FILTER (WHERE cell.value IS NOT NULL), '{}'::jsonb)
         FROM (

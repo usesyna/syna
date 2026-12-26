@@ -423,7 +423,7 @@ async def test_rules_tell_nobody_and_joining_starts_none(
     assert now["values"] == {owner: [str(joined.id)], stage: "ready"} | {
         key: value for key, value in now["values"].items() if key not in (owner, stage)
     }
-    assert now["version"] == version
+    assert now["version"] == version + 1
 
 
 # --- The invitation: again, expired, withdrawn -------------------------------------------
@@ -573,7 +573,14 @@ async def test_rows_written_while_someone_joins_lose_nothing(api: Api, world: Wo
     ]
 
     async def write(row: dict, index: int) -> None:
-        await update_row(world.editor, row, {note: f"note {index}"})
+        values = {note: f"note {index}"}
+        done = await world.editor.client.patch(
+            f"/database-rows/{row['id']}", json={"base_version": row["version"], "values": values}
+        )
+        if done.status_code == 409:  # The handover came first: read again, as the app does.
+            await update_row(world.editor, await get_row(world.editor, row), values)
+        else:
+            assert done.status_code == 200, done.text
         await create_row(world.owner, work, f"New {index}", values={owner: [invited.id]})
         await create_database(world.owner, world.general, f"Other {index}")
 
