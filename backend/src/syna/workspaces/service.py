@@ -881,6 +881,8 @@ async def _move_end(
     zone: ZoneInfo,
 ) -> None:
     """Change until when somebody added by hand is in a project."""
+    # Their role as it is now: another part of the same change may have lowered it.
+    await session.refresh(member)
     previous = ends.last_day(member.ends_at, zone)
     await access.add_to_projects(
         session,
