@@ -796,6 +796,10 @@ function announce(turn: AskTurn, t: ReturnType<typeof useTranslation<'ask'>>['t'
   if (turn.outcome === 'not_covered') return t('notCovered.title')
   if (turn.outcome === 'no_model') return t('noModel.title')
   if (turn.outcome === 'sources_only') return t('sourcesOnly.lead')
+  if (turn.outcome === 'people') {
+    const names = turn.people?.map((person) => person.name).join(', ')
+    return names ? `${t('people.lead')} ${names}` : t('people.nobody')
+  }
   return t('providerError.title')
 }
 

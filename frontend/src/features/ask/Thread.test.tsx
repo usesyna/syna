@@ -55,6 +55,7 @@ function view(index: number): TurnView {
     ceiling_limited: false,
     workspaces_left_out: false,
     disagreements: [],
+    people: null,
     mode: 'answer',
   } as unknown as AskTurn
   return {

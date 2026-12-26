@@ -13476,7 +13476,8 @@ export interface paths {
      *     Turning ``require_two_step`` off needs a browser session and, with two-step
      *     verification on for the caller, a second step confirmed recently
      *     (``POST /auth/two-step/confirm``). Widening ``public_links`` or raising
-     *     ``external_processing_max_rank`` needs a browser session too.
+     *     ``external_processing_max_rank`` needs a browser session too. Only an owner turns
+     *     ``who_knows`` on.
      */
     patch: operations['update_workspace_settings']
     trace?: never
@@ -13657,6 +13658,27 @@ export interface paths {
      */
     get: operations['get_workspace_usage']
     put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/who-knows/me': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Who Knows Choice
+     * @description What the caller chose about being suggested here; nobody else can read whether they left.
+     */
+    get: operations['get_who_knows_choice']
+    /** Update Who Knows Choice */
+    put: operations['update_who_knows_choice']
     post?: never
     delete?: never
     options?: never
@@ -15011,6 +15033,64 @@ export interface components {
       /** Show Intro */
       show_intro: boolean
     }
+    /**
+     * AskPerson
+     * @description Someone who may know about what was asked.
+     */
+    AskPerson: {
+      /**
+       * Ask About
+       * @description What they asked to be asked about, in their words, when it matches.
+       */
+      ask_about: string | null
+      /** Avatar Url */
+      avatar_url: string | null
+      /** Name */
+      name: string
+      /**
+       * Reasons
+       * @description At most three, the strongest first.
+       */
+      reasons: components['schemas']['AskPersonReason'][]
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
+    /**
+     * AskPersonReason
+     * @description What someone did with a source the asker reads.
+     */
+    AskPersonReason: {
+      did: components['schemas']['Did']
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Page Id
+       * @description Set for a page: what to open.
+       */
+      page_id: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Title */
+      title: string | null
+      /** Whiteboard Id */
+      whiteboard_id: string | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
     /** AskPreferences */
     AskPreferences: {
       /**
@@ -15543,10 +15623,16 @@ export interface components {
       notice: ('agent_unavailable' | 'agent_disabled') | null
       /**
        * Outcome
-       * @description `answered`, `not_covered` (the knowledge the asker can read does not answer it), `sources_only`, `no_model` (no chat model: the best passages instead), `provider_error` (see `retryable`).
+       * @description `answered`, `not_covered` (the knowledge the asker can read does not answer it), `sources_only`, `no_model` (no chat model: the best passages instead), `provider_error` (see `retryable`), `people` (who to ask: see `people`).
        * @enum {string}
        */
-      outcome: 'answered' | 'not_covered' | 'sources_only' | 'no_model' | 'provider_error'
+      outcome:
+        'answered' | 'not_covered' | 'sources_only' | 'no_model' | 'provider_error' | 'people'
+      /**
+       * People
+       * @description `people`: up to three people to ask, found in what the asker reads; empty when there is nobody. Only in the response that answered it: names are never saved.
+       */
+      people: components['schemas']['AskPerson'][] | null
       /**
        * Proposals
        * @description The writes proposed in this turn, by the assistant or from the answer's actions, each checked again like the conversation's proposals.
@@ -21019,6 +21105,12 @@ export interface components {
        */
       workspace_id: string
     }
+    /**
+     * Did
+     * @description What someone did with a source, what makes them more likely to know first.
+     * @enum {string}
+     */
+    Did: 'decided' | 'answers_for' | 'verified' | 'wrote' | 'added' | 'took_part'
     /** DirectOpen */
     DirectOpen: {
       /**
@@ -36878,6 +36970,40 @@ export interface components {
       /** Title */
       title?: string
     }
+    /**
+     * WhoKnowsChoice
+     * @description What the caller chose about being suggested to colleagues of a workspace.
+     */
+    WhoKnowsChoice: {
+      /**
+       * Ask About
+       * @description What to ask the caller about, in their words: colleagues can read it.
+       * @default
+       */
+      ask_about: string
+      /**
+       * Suggested
+       * @description Whether Ask may suggest the caller as someone who knows.
+       * @default true
+       */
+      suggested: boolean
+    }
+    /**
+     * WhoKnowsChoice
+     * @description What the caller chose about being suggested to colleagues of a workspace.
+     */
+    WhoKnowsChoiceInput: {
+      /**
+       * Ask About
+       * @description What to ask the caller about, in their words: colleagues can read it.
+       */
+      ask_about?: string
+      /**
+       * Suggested
+       * @description Whether Ask may suggest the caller as someone who knows.
+       */
+      suggested?: boolean
+    }
     /** WorkerHeartbeat */
     WorkerHeartbeat: {
       /** Id */
@@ -37161,6 +37287,8 @@ export interface components {
       public_links: 'off' | 'admins' | 'editors'
       /** Require Two Step */
       require_two_step: boolean
+      /** Who Knows */
+      who_knows: boolean
     }
     /** WorkspaceSettings */
     WorkspaceSettings: {
@@ -37281,6 +37409,12 @@ export interface components {
        * @default UTC
        */
       time_zone: string
+      /**
+       * Who Knows
+       * @description Whether Ask answers `who knows about ...` with up to three people, from what the asker reads (``syna.ask.who``). Only an owner turns it on; each person can leave it.
+       * @default false
+       */
+      who_knows: boolean
     }
     /** WorkspaceSettings */
     WorkspaceSettingsInput: {
@@ -37387,6 +37521,11 @@ export interface components {
        * @description IANA time zone of the workspace (`Europe/Rome`): scheduled rules run in it, and times an agent writes without an offset are read in it.
        */
       time_zone?: string
+      /**
+       * Who Knows
+       * @description Whether Ask answers `who knows about ...` with up to three people, from what the asker reads (``syna.ask.who``). Only an owner turns it on; each person can leave it.
+       */
+      who_knows?: boolean
     }
     /** WorkspaceStorageUsage */
     WorkspaceStorageUsage: {
@@ -83784,6 +83923,126 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['WorkspaceUsageReport']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_who_knows_choice: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WhoKnowsChoice']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_who_knows_choice: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['WhoKnowsChoiceInput']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WhoKnowsChoice']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

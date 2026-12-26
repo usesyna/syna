@@ -305,6 +305,24 @@
     "noConflict": "Deciso in seguito: non è un conflitto.",
     "decided": "Deciso in seguito."
   },
+  "people": {
+    "lead": "Puoi chiedere a:",
+    "askAbout": "Chiedetemi di",
+    "note": "Trovati in ciò che puoi leggere tu. Non è una classifica e i nomi non vengono salvati.",
+    "nobody": "Non ho trovato nessuno in ciò che puoi leggere",
+    "nobodyBody": "Prova con altre parole: cerco proprio quelle che scrivi.",
+    "notKept": "I nomi non vengono salvati",
+    "notKeptBody": "Resta solo la domanda. Se cerchi di nuovo, valgono le fonti e le persone di oggi.",
+    "again": "Cerca di nuovo",
+    "did": {
+      "decided": "ha deciso",
+      "answers_for": "risponde di",
+      "verified": "ha verificato",
+      "wrote": "ha scritto",
+      "added": "ha aggiunto",
+      "took_part": "ha partecipato a"
+    }
+  },
   "sources": {
     "title": "Fonti",
     "reading": "Fonti in lettura",

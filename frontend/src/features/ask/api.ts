@@ -8,6 +8,7 @@ import { useToast } from '@/lib/toast'
 export type AskTurn = Schemas['AskTurnOut']
 export type AskSource = Schemas['AskSourceOut']
 export type AskDisagreement = Schemas['AskDisagreement']
+export type AskPerson = Schemas['AskPerson']
 export type AskRequest = Schemas['AskRequest']
 export type Conversation = Schemas['AskConversationOut']
 export type ConversationDetail = Schemas['AskConversationDetail']
@@ -75,12 +76,34 @@ export function getConversation(id: string, signal?: AbortSignal) {
 }
 
 export function useConversation(id: string | undefined) {
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: askKeys.conversation(id ?? ''),
-    queryFn: ({ signal }) => getConversation(id!, signal),
+    queryFn: async ({ signal }) =>
+      withPeople(
+        await getConversation(id!, signal),
+        queryClient.getQueryData<ConversationDetail>(askKeys.conversation(id!)),
+      ),
     enabled: Boolean(id),
     retry: false,
   })
+}
+
+/**
+ * The people an answer named stay with the page that asked until it is loaded again: the
+ * server does not keep them.
+ */
+export function withPeople(
+  fresh: ConversationDetail,
+  shown: ConversationDetail | undefined,
+): ConversationDetail {
+  const named = new Map(shown?.turns.map((turn) => [turn.id, turn.people]))
+  return {
+    ...fresh,
+    turns: fresh.turns.map((turn) =>
+      turn.outcome === 'people' ? { ...turn, people: named.get(turn.id) ?? null } : turn,
+    ),
+  }
 }
 
 export function useRenameConversation() {

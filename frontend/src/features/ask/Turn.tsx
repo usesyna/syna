@@ -37,6 +37,7 @@ import type { AskProposal, AskSource, AskTurn, ShownRows, Vote } from './api'
 import { useFeedback } from './api'
 import { Disagreements } from './Disagreements'
 import { askPaths } from './paths'
+import { People } from './People'
 import { useSourceTargets } from './sourceLinks'
 import { AskLevel, Sources } from './Sources'
 import type { StepView } from './steps'
@@ -333,6 +334,15 @@ function TurnBody({
         {proposal}
         <Sources sources={turn.sources} passages title={t('sources.passages')} {...sourcesProps} />
         <QuietNotes turn={turn} />
+      </>
+    )
+  }
+
+  if (turn.outcome === 'people') {
+    return (
+      <>
+        <People turn={turn} onAskAgain={context.onAskAgain} onOpen={context.onOpenSource} />
+        {proposal}
       </>
     )
   }

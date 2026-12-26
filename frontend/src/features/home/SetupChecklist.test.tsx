@@ -117,6 +117,7 @@ function answering(sources: AskTurn['sources'] = [source], answer = 'Arco costs 
       withheld: false,
       workspaces_left_out: false,
       disagreements: [],
+      people: null,
     } as AskTurn
   })
 }

@@ -305,6 +305,24 @@
     "noConflict": "Decided since: they don’t contradict each other.",
     "decided": "Decided since."
   },
+  "people": {
+    "lead": "You could ask:",
+    "askAbout": "Ask me about",
+    "note": "Found in what you can read. This is not a ranking, and the names are not saved.",
+    "nobody": "I found nobody in what you can read",
+    "nobodyBody": "Try other words: I look for the exact ones you write.",
+    "notKept": "The names are not saved",
+    "notKeptBody": "Only the question stays. Searching again uses today’s sources and people.",
+    "again": "Search again",
+    "did": {
+      "decided": "decided",
+      "answers_for": "answers for",
+      "verified": "verified",
+      "wrote": "wrote",
+      "added": "added",
+      "took_part": "took part in"
+    }
+  },
   "sources": {
     "title": "Sources",
     "reading": "Sources being read",

@@ -110,6 +110,7 @@ it('keeps a new question separate when a stopped first reply finishes saving', a
           withheld: false,
           workspaces_left_out: false,
           disagreements: [],
+          people: null,
         },
       ],
     })
@@ -574,6 +575,7 @@ it('holds a question handed while another is answered, and asks it once that one
       withheld: false,
       workspaces_left_out: false,
       disagreements: [],
+      people: null,
     }),
   )
   await waitFor(() => expect(ask).toHaveBeenCalledTimes(2))
@@ -702,6 +704,7 @@ function savedTurn(question: string, id = 't1'): api.AskTurn {
     withheld: false,
     workspaces_left_out: false,
     disagreements: [],
+    people: null,
   }
 }
 
