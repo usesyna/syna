@@ -451,6 +451,8 @@ class AgentTurn:
     # What the model was given: rows of tool results and of the earlier answers it read.
     held: Provenance = field(default_factory=Provenance)
     numbers: dict[SourceKey, int] = field(default_factory=dict)
+    # The data of the last read, apart from the words around it for the model.
+    returned: Any = None
     sources: list[AskSource] = field(default_factory=list)
     steps: list[dict[str, Any]] = field(default_factory=list)
     proposal_ids: list[uuid.UUID] = field(default_factory=list)
@@ -725,6 +727,7 @@ class AgentTurn:
         self, name: str, arguments: dict[str, Any]
     ) -> tuple[str, str, bool, list[SourceKey], list[AskSource]]:
         """Run a read tool: outcome, text for the model, error, rows given, new sources."""
+        self.returned = None
         invoke, tools = _mcp()
         invocation = await invoke.invoke(
             self.principal, tools.AssistantActor(self.conversation_id), name, arguments
@@ -820,6 +823,7 @@ class AgentTurn:
                 new.append(cited)
             title = passage.title or "(untitled)"
             legend.append(f"[{number}] {source.kind.value} “{title}” id={row.id} ({label})")
+        self.returned = invocation.outcome.data
         text = invocation.outcome.text
         if legend:
             text = (

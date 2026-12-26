@@ -468,7 +468,7 @@ class AgentWork(AgentTurn):
                 await self.session.rollback()
                 if outcome == "ok":
                     self.given.texts.append(text)
-                    self.given.allow(text)
+                    self.given.returned(self.returned, arguments)
         self.steps.append(
             {
                 "tool": shown,

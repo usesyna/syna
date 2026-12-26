@@ -109,6 +109,13 @@ class Given:
         """The addresses of a text may be written."""
         self.addresses.update(_addresses(text))
 
+    def returned(self, data: Any, asked: Mapping[str, Any]) -> None:
+        """The addresses in what a tool returned may be written. Not one of the call itself:
+        a result repeats what was asked, and the model may ask for anything."""
+        own = "\n".join(_strings(asked))
+        for text in _strings(to_jsonable_python(data, fallback=str)):
+            self.addresses.update(found for found in _addresses(text) if found not in own)
+
     def has_address(self, address: str) -> bool:
         forms = {address, unquote(address)}
         return any(form in known for form in forms for known in self.addresses)
