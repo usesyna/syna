@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.agents import runner, triggers, writing
 from syna.agents.models import AgentRun
+from syna.databases import rows as database_rows
 from syna.db import SessionLocal
 from syna.pages import service as pages
 from syna.pages.models import Page
@@ -348,6 +349,107 @@ async def test_undoing_a_page_restores_title_and_text_or_nothing(
     assert undone.status_code == 200, undone.text
     assert (await page_now(falcon["id"])).title == "Falcon"
     assert (await text_now(falcon["id"])).strip() == NEST
+
+
+async def _made(world: World, model: ScriptedAgent, page: dict) -> dict:  # noqa: F811
+    created = await create_agent(world.owner, world)
+    model.script = [call("get_page", id=page["id"]), notes(page), "I made a page [1]."]
+    return await run_now(world.owner, created)
+
+
+async def test_a_new_page_someone_renamed_is_not_trashed(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+) -> None:
+    run = await _made(world, model, falcon)
+    page_id = run["changes"][0]["target"]["id"]
+    renamed = await world.editor.client.patch(f"/pages/{page_id}", json={"title": "Raptors"})
+    assert renamed.status_code == 200, renamed.text
+    refused = await undo(world.owner, run)
+    assert (refused.status_code, refused.json()["code"]) == (409, "agent_change.changed_since")
+    assert (await page_now(page_id)).trashed_at is None
+
+
+def _meanwhile(
+    monkeypatch: pytest.MonkeyPatch, module, name: str, work: Hook
+) -> list[asyncio.Task]:
+    """Start ``work`` in a request of its own right after ``name`` answered in the undo: it
+    either gets there before the undo ends or waits for it."""
+    original, started = getattr(module, name), []
+
+    async def wrapper(*args, **kwargs):
+        answer = await original(*args, **kwargs)
+        if not started:
+            started.append(asyncio.create_task(work()))
+            await asyncio.wait(started, timeout=1)
+        return answer
+
+    monkeypatch.setattr(module, name, wrapper)
+    return started
+
+
+async def test_a_page_added_under_a_new_page_is_never_trashed_with_it(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = await _made(world, model, falcon)
+    page_id = run["changes"][0]["target"]["id"]
+    answers = []
+
+    async def add_child() -> None:
+        answers.append(
+            await world.editor.client.post(
+                f"/projects/{world.general}/pages", json={"title": "Mine", "parent_id": page_id}
+            )
+        )
+
+    started = _meanwhile(monkeypatch, pages, "has_descendants", add_child)
+    await undo(world.owner, run)
+    await asyncio.gather(*started)
+    [answer] = answers
+    if answer.status_code == 201:
+        assert (await page_now(answer.json()["id"])).trashed_at is None
+
+
+async def test_a_new_row_changed_while_it_is_undone_is_not_trashed(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database = await create_database(world.owner, world.general, "Birds", level_rank=0)
+    prop = await add_property(world.owner, database, "Place", "text")
+    created = await create_agent(world.owner, world)
+    model.script = [
+        call("get_database", id=database["id"]),
+        call("create_rows", database_id=database["id"], rows=[{"title": "Owl"}]),
+        "I added a row [note]",
+    ]
+    run = await run_now(world.owner, created)
+    row_id = run["changes"][0]["target"]["id"]
+    original = database_rows.trash_row
+
+    async def trash(*args, **kwargs):
+        # The last moment before the trash: the undo has checked what it checks beforehand.
+        change = asyncio.create_task(
+            world.editor.client.patch(
+                f"/database-rows/{row_id}", json={"values": {prop["id"]: "south tower"}}
+            )
+        )
+        done, _ = await asyncio.wait({change}, timeout=1)
+        try:
+            return await original(*args, **kwargs)
+        finally:
+            if not done:
+                change.cancel()
+
+    monkeypatch.setattr(database_rows, "trash_row", trash)
+    await undo(world.owner, run)
+    row = await page_now(row_id)
+    values = (await get_row(world.owner, {"id": row_id}))["values"]
+    assert row.trashed_at is None or values.get(prop["id"]) is None
 
 
 async def test_an_undone_change_is_marked_with_it(

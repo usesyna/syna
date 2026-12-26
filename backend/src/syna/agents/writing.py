@@ -719,11 +719,7 @@ async def _undo_page(
     page_id = uuid.UUID(change["id"])
     found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
     if change["tool"] == "create_page":
-        if found.page.version != change["state"]["version"] or await pages.has_descendants(
-            session, page_id
-        ):
-            raise _changed_since()
-        await pages.trash_page(session, found)
+        await _trash_new_page(session, found, change["state"])
         await mark(session)
         return
     if found.page.version != change["version"]:
@@ -761,6 +757,23 @@ async def _undo_page(
         raise gone() from None
 
 
+async def _trash_new_page(
+    session: AsyncSession, found: pages.PageAccess, state: dict[str, Any]
+) -> None:
+    """Trash a page an agent created, exactly as the agent left it."""
+    page_id, project_id = found.page.id, found.page.project_id
+    # What someone is writing in it now counts too.
+    await rooms.flush(page_id)
+    # From here to the commit nobody writes in it, moves it or puts a page under it.
+    await pages.lock_tree(session, project_id)
+    found = await pages.get_page(session, found.principal, page_id, Role.EDITOR, in_trash=False)
+    if await _page_state(session, page_id) != state or await pages.has_descendants(
+        session, page_id
+    ):
+        raise _changed_since()
+    await pages.trash_page(session, found)
+
+
 async def _undo_rows(session: AsyncSession, principal: Principal, change: dict[str, Any]) -> None:
     if change["tool"] == "update_row":
         [entry] = [entry for entry in change["rows"] if entry["id"] == change["id"]]
@@ -776,14 +789,19 @@ async def _undo_rows(session: AsyncSession, principal: Principal, change: dict[s
             base_version=entry["version"],
         )
         return
-    left = await _row_revisions(session, [uuid.UUID(entry["id"]) for entry in change["rows"]])
+    for entry in change["rows"]:
+        await rooms.flush(uuid.UUID(entry["id"]))
     for entry in change["rows"]:
         row = await get_row(session, principal, uuid.UUID(entry["id"]), Role.EDITOR)
-        if left[row.id] != DatabaseRowRevision.model_validate(
-            entry["left"]
-        ) or await pages.has_descendants(session, row.id):
-            raise _changed_since()
-        await rows.trash_row(session, row)
+        try:
+            # Checks the row again under the lock of the tree, its body and children included.
+            await rows.trash_row(
+                session, row, expected=DatabaseRowRevision.model_validate(entry["left"])
+            )
+        except ApiError as refused:
+            if refused.status_code != 409:
+                raise
+            raise _changed_since() from None
 
 
 async def _undo_words(
