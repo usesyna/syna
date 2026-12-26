@@ -3,6 +3,8 @@
 The admins of a workspace keep them, every member mentions them with ``[[group:<id>]]``.
 A mention of it gives access to nothing: it notifies each of its people as a mention by name
 would, so only those who can read the conversation.
+
+A group that opens something is changed only by a person, in ``syna.workspaces.groups``.
 """
 
 import re
@@ -17,13 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.errors import ApiError, raise_on_unique
+from syna.permissions import Principal
 from syna.workspaces import access
+from syna.workspaces.groups import MAX_GROUPS, MAX_PEOPLE, RESERVED
 from syna.workspaces.models import Group, GroupMember
 
-MAX_GROUPS = 100
-MAX_PEOPLE = 200
 NAME = re.compile(r"^[^\W_][\w.-]{0,47}$")
-RESERVED = {"everyone", "here", "syna"}
 
 GroupName = Annotated[str, Field(max_length=64, description="Like `design`: one word.")]
 GroupPeople = Annotated[
@@ -124,7 +125,10 @@ async def list_groups(session: AsyncSession, workspace_id: uuid.UUID) -> list[Me
     )
 
 
-async def get(session: AsyncSession, workspace_id: uuid.UUID, group_id: uuid.UUID) -> Group:
+async def get(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, group_id: uuid.UUID
+) -> Group:
+    """The group, to change it as one that is only mentioned."""
     group = await session.scalar(
         select(Group)
         .where(Group.id == group_id, Group.workspace_id == workspace_id)
@@ -132,6 +136,13 @@ async def get(session: AsyncSession, workspace_id: uuid.UUID, group_id: uuid.UUI
     )
     if group is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "mention_group.not_found", "Group not found")
+    if await access.opens_something(session, group):
+        permissions.ensure_browser_session(principal)
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "mention_group.opens_access",
+            "This group opens projects to its people: change it in Settings, People",
+        )
     return group
 
 
@@ -184,7 +195,8 @@ async def update(
             "mention_group.changed",
             "The group has changed meanwhile: look again",
         )
-    group.name = _name(payload.name)
+    if (name := _name(payload.name)) != group.name:
+        group.name, group.title = name, None
     people = await _people(
         session,
         group.workspace_id,

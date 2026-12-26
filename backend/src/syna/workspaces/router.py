@@ -1,12 +1,9 @@
 """Workspaces with their settings, members, confidentiality levels and access overview."""
 
 import uuid
-from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.auth import two_step
@@ -20,7 +17,8 @@ from syna.permissions import (
     require_instance_admin,
     require_workspace_role,
 )
-from syna.workspaces import invites, projects, service, settings, trash
+from syna.workspaces import groups, invites, projects, service, settings, trash
+from syna.workspaces.changes import retried
 from syna.workspaces.models import Role, WorkspaceKind
 from syna.workspaces.schemas import (
     AccessOverview,
@@ -187,7 +185,7 @@ async def update_member(
     Making someone an admin or owner, raising their clearance or changing their
     projects needs a browser session.
     """
-    return await _retried(
+    return await retried(
         session,
         principal,
         access,
@@ -207,37 +205,6 @@ async def update_member(
     )
 
 
-# A removal or a suspension takes the member's row first, as whatever acts for them in a
-# conversation does: the two wait for each other instead of crossing. Should the database
-# still end the change in a deadlock, nothing of it was done: it is done again, the
-# caller's access read again first, rather than leaving the person their access.
-CHANGE_ATTEMPTS = 3
-DEADLOCK = "40P01"
-
-
-async def _retried[T](
-    session: AsyncSession,
-    principal: Principal,
-    access: WorkspaceAccess,
-    minimum: Role,
-    change: Callable[[WorkspaceAccess], Awaitable[T]],
-) -> T:
-    attempt = 1
-    while True:
-        try:
-            result = await change(access)
-            await session.commit()
-            return result
-        except DBAPIError as error:
-            await session.rollback()
-            if getattr(error.orig, "sqlstate", None) != DEADLOCK or attempt == CHANGE_ATTEMPTS:
-                raise
-        attempt += 1
-        access = await permissions.require_workspace_access(
-            session, principal, access.workspace_id, minimum
-        )
-
-
 @workspaces_router.delete(
     "/{workspace_id}/members/{user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -254,7 +221,7 @@ async def remove_member(
             "permission.token_limited",
             "A token limited to projects cannot leave the workspace",
         )
-    await _retried(
+    await retried(
         session,
         principal,
         access,
@@ -267,6 +234,94 @@ async def remove_member(
 async def get_access_overview(access: AsAdmin, session: SessionDep) -> AccessOverview:
     """Who can see what: every member with the projects they reach and their clearance."""
     return await service.access_overview(session, access.workspace_id)
+
+
+# --- Groups -----------------------------------------------------------------
+
+
+@workspaces_router.get("/{workspace_id}/groups")
+async def list_groups(access: AsMember, session: SessionDep) -> list[groups.GroupOut]:
+    """The groups with what they open: all for owners and admins, for others those they are
+    responsible for. Groups to mention are in ``/mention-groups``."""
+    return await groups.list_groups(session, access)
+
+
+@workspaces_router.post(
+    "/{workspace_id}/groups",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(403, 409, 422),
+)
+async def create_group(
+    payload: groups.GroupCreate, access: AsAdmin, _: SessionPrincipalDep, session: SessionDep
+) -> groups.GroupOut:
+    """A group that opens nothing yet."""
+    created = await groups.create(session, access, payload)
+    await session.commit()
+    return created
+
+
+@workspaces_router.post(
+    "/{workspace_id}/groups/{group_id}/preview", responses=responses(403, 404, 409, 422)
+)
+async def preview_group(
+    group_id: uuid.UUID,
+    payload: groups.GroupUpdate,
+    access: AsMember,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> groups.GroupChange:
+    """Who would gain and lose what, without changing anything."""
+    _, change = await groups.update(session, principal, access, group_id, payload, dry_run=True)
+    await session.rollback()
+    return change
+
+
+@workspaces_router.put("/{workspace_id}/groups/{group_id}", responses=responses(403, 404, 409, 422))
+async def update_group(
+    group_id: uuid.UUID,
+    payload: groups.GroupUpdate,
+    access: AsMember,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> groups.GroupOut:
+    """Leave the group exactly as the body says.
+
+    When somebody's access changes with it, ``confirm`` has to be that of the change that
+    was shown (``preview``): otherwise 409 ``group.confirmation_required``, with the change
+    in ``params.change``.
+    """
+    updated, _ = await retried(
+        session,
+        principal,
+        access,
+        Role.VIEWER,
+        lambda access: groups.update(session, principal, access, group_id, payload),
+    )
+    assert updated is not None
+    return updated
+
+
+@workspaces_router.delete(
+    "/{workspace_id}/groups/{group_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(403, 404, 409),
+)
+async def delete_group(
+    group_id: uuid.UUID,
+    access: AsAdmin,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+    confirm: str | None = None,
+) -> None:
+    """Delete a group. When somebody loses access with it, the first answer is 409
+    ``group.confirmation_required``, with what they lose in ``params.change``."""
+    await retried(
+        session,
+        principal,
+        access,
+        Role.ADMIN,
+        lambda access: groups.remove(session, principal, access, group_id, confirm=confirm),
+    )
 
 
 # --- Confidentiality levels -------------------------------------------------

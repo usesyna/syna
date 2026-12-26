@@ -17,7 +17,7 @@ from fastapi import status
 from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 
 from syna import events, permissions
 from syna.audiences.models import AudienceMember
@@ -26,10 +26,13 @@ from syna.auth.token_locks import lock_token_owner_for_change, lock_tokens_for_c
 from syna.errors import ApiError, raise_on_unique, unique_constraint
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
 from syna.skills.models import Skill
-from syna.workspaces import access
+from syna.workspaces import access, ends
 from syna.workspaces.models import (
     ConfidentialityLevel,
     FactReviewMode,
+    Group,
+    GroupMember,
+    GroupProject,
     MembershipStatus,
     Project,
     ProjectMember,
@@ -41,8 +44,10 @@ from syna.workspaces.models import (
 )
 from syna.workspaces.schemas import (
     AccessGrant,
+    AccessGroup,
     AccessMember,
     AccessOverview,
+    AccessPlace,
     AccessProject,
     AudienceGain,
     ContentMoveChange,
@@ -600,8 +605,8 @@ async def update_member(
     member, is_last_owner = await _lock_member(session, actor.workspace_id, user_id)
     permissions.ensure_can_modify_member(actor, member.role)
     permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
-    promoting = role in (Role.ADMIN, Role.OWNER) and role is not member.role
-    raising = clearance_rank is not None and clearance_rank > member.clearance_rank
+    promoting = role in (Role.ADMIN, Role.OWNER) and role is not member.given_role
+    raising = clearance_rank is not None and clearance_rank > member.given_clearance_rank
     reactivating = status is MembershipStatus.ACTIVE and member.status is not status
     opening = all_projects is True and not member.all_projects
     if principal is not None and (
@@ -720,7 +725,7 @@ async def _replace_projects(
             .where(
                 ProjectMember.workspace_id == actor.workspace_id,
                 ProjectMember.user_id == user.id,
-                ProjectMember.by_hand,
+                access.added_by_hand(),
                 Project.trashed_at.is_(None),
             )
             .with_for_update(of=ProjectMember)
@@ -788,7 +793,9 @@ async def remove_member(session: AsyncSession, actor: WorkspaceAccess, user_id: 
 
 
 async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> AccessOverview:
-    """Every member with the projects they reach, as computed by ``syna.permissions``."""
+    """Every member with the projects they reach, as computed by ``syna.permissions``, and
+    where each comes from: given by hand, a group, or open to the workspace."""
+    zone = ends.zone_of(await get_workspace(session, workspace_id))
     projects = await session.scalars(
         select(Project)
         .where(Project.workspace_id == workspace_id, Project.trashed_at.is_(None))
@@ -800,14 +807,67 @@ async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> Acc
         .where(WorkspaceMember.workspace_id == workspace_id)
         .order_by(User.name, User.id)
     )
-    grants: dict[uuid.UUID, list[AccessGrant]] = {}
+    found = await session.scalars(
+        select(Group)
+        .where(Group.workspace_id == workspace_id)
+        .order_by(func.lower(func.coalesce(Group.title, Group.name)), Group.id)
+    )
+    opened: dict[uuid.UUID, dict[uuid.UUID, Role]] = defaultdict(dict)
+    for group_id, project_id, role in await session.execute(
+        select(GroupProject.group_id, GroupProject.project_id, GroupProject.role)
+        .join(Project, Project.id == GroupProject.project_id)
+        .where(GroupProject.workspace_id == workspace_id, Project.trashed_at.is_(None))
+    ):
+        opened[group_id][project_id] = role
+    groups = [
+        AccessGroup(
+            id=group.id,
+            name=group.title or group.name,
+            role=group.role,
+            clearance_rank=group.clearance_rank,
+            projects=opened[group.id],
+        )
+        for group in found
+    ]
+    places: dict[uuid.UUID, dict[uuid.UUID, AccessPlace]] = defaultdict(dict)
+    for place in await session.scalars(
+        select(GroupMember).where(
+            GroupMember.workspace_id == workspace_id, access.not_ended(GroupMember.ends_at)
+        )
+    ):
+        places[place.user_id][place.group_id] = AccessPlace(
+            group_id=place.group_id,
+            is_responsible=place.is_responsible,
+            ends_on=ends.last_day(place.ends_at, zone),
+        )
+    adder = aliased(User)
+    by_hand = {
+        (row.user_id, row.project_id): row
+        for row in await session.execute(
+            select(
+                ProjectMember.user_id,
+                ProjectMember.project_id,
+                ProjectMember.given_role,
+                ProjectMember.ends_at,
+                adder.name.label("added_by"),
+            )
+            .outerjoin(adder, adder.id == ProjectMember.added_by_id)
+            .where(ProjectMember.workspace_id == workspace_id, access.added_by_hand())
+        )
+    }
+    grants: dict[uuid.UUID, list[AccessGrant]] = defaultdict(list)
     for row in await session.execute(permissions.workspace_access_overview(workspace_id)):
-        grants.setdefault(row.user_id, []).append(
+        hand = by_hand.get((row.user_id, row.project_id))
+        mine = places[row.user_id]
+        grants[row.user_id].append(
             AccessGrant(
                 project_id=row.project_id,
                 role=row.role,
-                added=row.added,
-                own_role=row.own_role,
+                added=hand is not None,
+                own_role=hand.given_role if hand else None,
+                ends_on=ends.last_day(hand.ends_at, zone) if hand else None,
+                added_by=hand.added_by if hand else None,
+                group_ids=[g.id for g in groups if g.id in mine and row.project_id in g.projects],
             )
         )
     members = members.all()
@@ -815,6 +875,7 @@ async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> Acc
     return AccessOverview(
         seats=Seats(members=len(members) - guests, guests=guests),
         projects=[AccessProject.model_validate(p, from_attributes=True) for p in projects],
+        groups=groups,
         members=[
             AccessMember(
                 user_id=user.id,
@@ -825,7 +886,12 @@ async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> Acc
                 status=member.status,
                 account_active=user.is_active,
                 all_projects=member.all_projects,
-                projects=grants.get(user.id, []),
+                given_role=member.given_role,
+                given_clearance_rank=permissions.UNLIMITED_CLEARANCE
+                if member.given_role is Role.OWNER
+                else member.given_clearance_rank,
+                groups=[places[user.id][g.id] for g in groups if g.id in places[user.id]],
+                projects=grants[user.id],
             )
             for member, user in members
         ],
@@ -1211,10 +1277,22 @@ async def update_project(
 
 
 async def list_project_members(
-    session: AsyncSession, project_id: uuid.UUID
+    session: AsyncSession, project_id: uuid.UUID, *, user_id: uuid.UUID | None = None
 ) -> list[ProjectMemberOut]:
-    rows = await session.execute(
-        select(ProjectMember, User, WorkspaceMember.all_projects)
+    """Who was added to the project by hand or is let in by a group (or this person only)."""
+    project = await session.get_one(Project, project_id)
+    zone = ends.zone_of(await session.get_one(Workspace, project.workspace_id))
+    groups: dict[uuid.UUID, list[str]] = defaultdict(list)
+    for member_id, name in await session.execute(
+        select(GroupMember.user_id, func.coalesce(Group.title, Group.name))
+        .join(Group, Group.id == GroupMember.group_id)
+        .join(GroupProject, GroupProject.group_id == Group.id)
+        .where(GroupProject.project_id == project_id, access.not_ended(GroupMember.ends_at))
+        .order_by(func.lower(func.coalesce(Group.title, Group.name)))
+    ):
+        groups[member_id].append(name)
+    stmt = (
+        select(ProjectMember, access.added_by_hand(), User, WorkspaceMember.all_projects)
         .join(User, User.id == ProjectMember.user_id)
         .join(
             WorkspaceMember,
@@ -1223,30 +1301,34 @@ async def list_project_members(
                 WorkspaceMember.user_id == ProjectMember.user_id,
             ),
         )
-        .where(ProjectMember.project_id == project_id)
+        .where(
+            ProjectMember.project_id == project_id,
+            or_(access.added_by_hand(), access.not_ended(ProjectMember.valid_until)),
+        )
         .order_by(User.name, User.id)
     )
-    return [_project_member_out(member, user, everywhere) for member, user, everywhere in rows]
-
-
-def _project_member_out(member: ProjectMember, user: User, all_projects: bool) -> ProjectMemberOut:
-    return ProjectMemberOut(
-        user_id=user.id,
-        email=user.email,
-        name=user.name,
-        role=member.role,
-        all_projects=all_projects,
-    )
-
-
-async def _all_projects(session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID) -> bool:
-    return bool(
-        await session.scalar(
-            select(WorkspaceMember.all_projects).where(
-                WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == user_id
-            )
+    if user_id is not None:
+        stmt = stmt.where(ProjectMember.user_id == user_id)
+    return [
+        ProjectMemberOut(
+            user_id=user.id,
+            email=user.email,
+            name=user.name,
+            role=member.given_role if by_hand else member.role,
+            all_projects=everywhere,
+            by_hand=by_hand,
+            ends_on=ends.last_day(member.ends_at, zone) if by_hand else None,
+            groups=groups[user.id],
         )
-    )
+        for member, by_hand, user, everywhere in await session.execute(stmt)
+    ]
+
+
+async def _project_member_out(
+    session: AsyncSession, project_id: uuid.UUID, user_id: uuid.UUID
+) -> ProjectMemberOut:
+    [member] = await list_project_members(session, project_id, user_id=user_id)
+    return member
 
 
 async def _lock_membership(session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID) -> None:
@@ -1274,7 +1356,7 @@ async def _get_project_member(
         select(ProjectMember).where(
             ProjectMember.project_id == project_id,
             ProjectMember.user_id == user_id,
-            ProjectMember.by_hand,
+            access.added_by_hand(),
         )
     )
     if member is None:
@@ -1323,23 +1405,16 @@ async def add_project_member(
         select(ProjectMember.id).where(
             ProjectMember.project_id == actor.project_id,
             ProjectMember.user_id == user_id,
-            ProjectMember.by_hand,
+            access.added_by_hand(),
         )
     )
     if already_member is not None:
         raise _project_member_exists()
     with raise_on_unique({"uq_project_members_project_id_user_id": _project_member_exists}):
         await access.add_to_projects(session, actor.workspace_id, user_id, {actor.project_id: role})
-    member = await session.scalar(
-        select(ProjectMember)
-        .where(ProjectMember.project_id == actor.project_id, ProjectMember.user_id == user_id)
-        .execution_options(populate_existing=True)
-    )
-    assert member is not None
     await _record_project_member(session, "project_member.add", actor, user, role=role)
     await access.announce(session, actor.workspace_id, [user_id])
-    everywhere = await _all_projects(session, actor.workspace_id, user_id)
-    return _project_member_out(member, user, everywhere)
+    return await _project_member_out(session, actor.project_id, user_id)
 
 
 async def update_project_member(
@@ -1371,8 +1446,7 @@ async def update_project_member(
             session, "project_member.change_role", actor, user, **{"from": previous, "to": role}
         )
         await access.announce(session, actor.workspace_id, [user_id])
-    everywhere = await _all_projects(session, actor.workspace_id, user_id)
-    return _project_member_out(member, user, everywhere)
+    return await _project_member_out(session, actor.project_id, user_id)
 
 
 async def remove_project_member(

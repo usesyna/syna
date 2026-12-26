@@ -754,6 +754,8 @@ WRITES = """
 /workspaces/{workspace_id}/invites/bulk
 /workspaces/{workspace_id}/invites/{invite_id}/regenerate
 /workspaces/{workspace_id}/levels
+/workspaces/{workspace_id}/groups
+/workspaces/{workspace_id}/groups/{group_id}/preview
 /workspaces/{workspace_id}/mention-groups
 /workspaces/{workspace_id}/models/{slot}/test
 /workspaces/{workspace_id}/projects

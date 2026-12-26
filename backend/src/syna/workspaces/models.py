@@ -140,6 +140,7 @@ class WorkspaceMember(Base):
             ["confidentiality_levels.workspace_id", "confidentiality_levels.rank"],
             name="fk_workspace_members_given_clearance_level",
         ),
+        CheckConstraint("NOT (is_external AND all_projects)", name="external_is_limited"),
         Index(None, "valid_until", postgresql_where=text("valid_until IS NOT NULL")),
     )
 
@@ -155,11 +156,16 @@ class WorkspaceMember(Base):
     )
     # False: of the projects open to the workspace, only those the person was added to.
     all_projects: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # From outside the company, always limited to some projects: of the people here, sees only
+    # those of their projects and conversations (``syna.workspaces.people``).
+    is_external: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     given_role: Mapped[Role] = mapped_column(string_enum(Role, "given_role"), default=_as("role"))
     given_clearance_rank: Mapped[int] = mapped_column(Integer, default=_as("clearance_rank"))
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # From then on the membership gives nothing, until it is worked out again.
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The ``ends_at`` that was announced already (``syna.workspaces.ends``).
+    told_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Project(UpdatedAtMixin, Base):
@@ -275,6 +281,11 @@ class ProjectMember(Base):
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # From then on the project is not reached, until it is worked out again.
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    told_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Who added them by hand. NULL for whom it was not kept.
+    added_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
 
 
 class GroupOrigin(enum.StrEnum):
@@ -310,7 +321,10 @@ class Group(Base):
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    # One word, for mentions.
     name: Mapped[str] = mapped_column(String(48))
+    # As people write it, when it is not the same: "Human resources".
+    title: Mapped[str | None] = mapped_column(String(60))
     role: Mapped[Role | None] = mapped_column(string_enum(Role, "role"))
     clearance_rank: Mapped[int | None] = mapped_column(Integer)
     origin: Mapped[GroupOrigin] = mapped_column(
@@ -349,6 +363,7 @@ class GroupMember(Base):
     # Who chooses the people of the group.
     is_responsible: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    told_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     added_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
@@ -393,6 +408,7 @@ class Invite(Base):
             ["confidentiality_levels.workspace_id", "confidentiality_levels.rank"],
             name="fk_invites_clearance_level",
         ),
+        CheckConstraint("NOT (is_external AND all_projects)", name="external_is_limited"),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(
@@ -407,6 +423,9 @@ class Invite(Base):
     )
     # False: of the projects open to the workspace, only those the person was added to.
     all_projects: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    is_external: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # The groups they join on acceptance, as id strings.
+    group_ids: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     # Guests only: the conversations they join on acceptance, as id strings.
     conversation_ids: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     # Guests only: those of ``conversation_ids`` that were private when the invitation was made

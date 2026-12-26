@@ -42,6 +42,7 @@ from .test_limited_members import limit
 
 SOON = timedelta(hours=1)
 BEFORE = "c6f2d9a57b48"
+BEFORE_SCREENS = "e6b2d9f4a183"
 
 
 async def group_of(
@@ -745,6 +746,67 @@ async def test_on_the_way_back_nobody_gains(world: World) -> None:
         assert await _saved() == before
     finally:
         await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_the_columns_of_the_screens_change_nobodys_access(world: World) -> None:
+    """Row for row, whatever each table held before the migration it holds after, and back."""
+    config = Config(BACKEND_DIR / "alembic.ini")
+    await limit(world, world.viewer, world.general)
+    projects = {world.secret: Role.ADMIN}
+    await group_of(world, "g", world.editor, clearance=20, projects=projects)
+    later = datetime.now(UTC) + SOON
+    await group_of(world, "h", world.viewer, role=Role.EDITOR, projects=projects, ends_at=later)
+    tables = ("workspace_members", "project_members", "groups", "group_members", "group_projects")
+
+    async def rows() -> dict[str, list[dict]]:
+        async with engine.connect() as connection:
+            found = {
+                table: [
+                    dict(row._mapping)
+                    for row in await connection.execute(text(f"SELECT * FROM {table} ORDER BY id"))
+                ]
+                for table in tables
+            }
+            found["reached"] = sorted(map(str, await connection.execute(text(REACHED))))
+            return found
+
+    now = await rows()
+    try:
+        await asyncio.to_thread(command.downgrade, config, BEFORE_SCREENS)
+        then = await rows()
+        added = {"title", "told_end", "added_by_id", "is_external"}
+        for table in tables:
+            assert [
+                {name: value for name, value in row.items() if name in old}
+                for row, old in zip(now[table], then[table], strict=True)
+            ] == then[table]
+            assert set(now[table][0]) - set(then[table][0]) <= added
+        assert then["reached"] == now["reached"]
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+    after = await rows()
+    for table in tables:
+        for row in now[table]:
+            if table == "project_members":
+                # Who added them is not in the tables of before.
+                row["added_by_id"] = None
+    assert after == now
+
+
+async def test_on_the_way_back_an_external_person_sees_nobody(world: World) -> None:
+    config = Config(BACKEND_DIR / "alembic.ini")
+    await limit(world, world.viewer, world.general)
+    async with SessionLocal() as session:
+        member = await session.scalar(
+            select(WorkspaceMember).where(_membership(world, world.viewer))
+        )
+        await access.give(session, member, is_external=True)
+        await session.commit()
+    try:
+        await asyncio.to_thread(command.downgrade, config, BEFORE_SCREENS)
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+    assert await reach(world, world.viewer) == {}
 
 
 async def test_the_second_calculation_sees_a_difference(world: World) -> None:

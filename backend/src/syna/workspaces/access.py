@@ -20,6 +20,7 @@ A change locks the memberships it touches first, in the order of their ids, as
 the groups before them. Whoever joins holds the lock of the workspace instead.
 """
 
+import enum
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping
@@ -27,12 +28,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, delete, func, insert, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, delete, func, insert, or_, select, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from syna import events
+from syna.auth.token_locks import lock_token_owner_for_change
 from syna.db import matches_ids
 from syna.workspaces.models import (
     Group,
@@ -46,6 +48,29 @@ from syna.workspaces.models import (
     WorkspaceMember,
 )
 
+
+class Same(enum.Enum):
+    """For an end that is left as it is, where None takes it away."""
+
+    SAME = "same"
+
+
+SAME = Same.SAME
+
+
+def not_ended(ends_at: ColumnElement[datetime | None]) -> ColumnElement[bool]:
+    """Whether something with this end is still given."""
+    return or_(ends_at.is_(None), ends_at > func.statement_timestamp())
+
+
+def added_by_hand() -> ColumnElement[bool]:
+    """Whether a person was added to the project by hand, for a time that has not ended."""
+    return and_(ProjectMember.by_hand, not_ended(ProjectMember.ends_at))
+
+
+_NOT_BY_HAND = {"by_hand": False, "given_role": None, "ends_at": None, "added_by_id": None}
+
+
 # --- What is given by hand ----------------------------------------------------
 
 
@@ -57,6 +82,7 @@ async def join(
     role: Role,
     clearance_rank: int,
     all_projects: bool = True,
+    is_external: bool = False,
 ) -> None:
     """Make someone a member. The caller holds the lock of the workspace."""
     session.add(
@@ -66,6 +92,7 @@ async def join(
             role=role,
             clearance_rank=clearance_rank,
             all_projects=all_projects,
+            is_external=is_external,
         )
     )
     await session.flush()
@@ -79,6 +106,8 @@ async def give(
     clearance_rank: int | None = None,
     status: MembershipStatus | None = None,
     all_projects: bool | None = None,
+    is_external: bool | None = None,
+    ends_at: datetime | Same | None = SAME,
 ) -> None:
     """Change what a person was given in the workspace. The caller locked the membership."""
     if role is not None:
@@ -89,6 +118,10 @@ async def give(
         member.status = status
     if all_projects is not None:
         member.all_projects = all_projects
+    if is_external is not None:
+        member.is_external = is_external
+    if ends_at is not SAME:
+        member.ends_at = ends_at
     await session.flush()
     await _work_out(session, member.workspace_id, [member.user_id])
 
@@ -104,9 +137,28 @@ async def add_to_projects(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     roles: Mapping[uuid.UUID, Role | None],
+    *,
+    ends_at: datetime | Same | None = SAME,
+    added_by_id: uuid.UUID | None = None,
 ) -> None:
     """Add a person to projects by hand, each with a role in it (None: that of the workspace).
-    Of a project they were added to already, change the role and leave the end."""
+    Of a project they were added to already, change the role and leave the end, unless one is
+    said. ``added_by_id``: when it is not the caller."""
+    end = {} if ends_at is SAME else {"ends_at": ends_at}
+    # An end that has come is not one to leave.
+    kept = case((not_ended(ProjectMember.ends_at), ProjectMember.ends_at))
+    added_by_id = added_by_id or events.request_context().user_id
+    await session.execute(
+        update(ProjectMember)
+        .where(
+            ProjectMember.workspace_id == workspace_id,
+            ProjectMember.user_id == user_id,
+            matches_ids(ProjectMember.project_id, roles.keys()),
+            ~added_by_hand(),
+        )
+        .values(added_by_id=added_by_id)
+        .execution_options(synchronize_session=False)
+    )
     there = set(
         await session.scalars(
             update(ProjectMember)
@@ -115,7 +167,7 @@ async def add_to_projects(
                 ProjectMember.user_id == user_id,
                 matches_ids(ProjectMember.project_id, roles.keys()),
             )
-            .values(by_hand=True)
+            .values({"by_hand": True, "ends_at": kept, **end})
             .returning(ProjectMember.project_id)
             .execution_options(synchronize_session=False)
         )
@@ -138,6 +190,8 @@ async def add_to_projects(
                     "user_id": user_id,
                     "role": roles[project_id],
                     "given_role": roles[project_id],
+                    "added_by_id": added_by_id,
+                    **end,
                 }
                 for project_id in new
             ],
@@ -157,11 +211,7 @@ async def take_from_projects(
     )
     if project_ids is not None:
         stmt = stmt.where(matches_ids(ProjectMember.project_id, project_ids))
-    await session.execute(
-        stmt.values(by_hand=False, given_role=None, ends_at=None).execution_options(
-            synchronize_session=False
-        )
-    )
+    await session.execute(stmt.values(_NOT_BY_HAND).execution_options(synchronize_session=False))
     await _work_out(session, workspace_id, [user_id])
 
 
@@ -176,55 +226,151 @@ async def _hold_groups(session: AsyncSession, which: ColumnElement[bool]) -> Non
     )
 
 
+@dataclass(frozen=True, slots=True)
+class Place:
+    """A person in a group."""
+
+    user_id: uuid.UUID
+    is_responsible: bool = False
+    ends_at: datetime | None = None
+
+
+async def places_in(session: AsyncSession, group: Group) -> list[Place]:
+    """The people of the group in their order, those whose end has come left out."""
+    found = await session.execute(
+        select(GroupMember.user_id, GroupMember.is_responsible, GroupMember.ends_at)
+        .where(GroupMember.group_id == group.id, not_ended(GroupMember.ends_at))
+        .order_by(GroupMember.position, GroupMember.id)
+    )
+    return [Place(*row) for row in found]
+
+
+async def set_group(
+    session: AsyncSession,
+    group: Group,
+    *,
+    people: Collection[Place] | None = None,
+    opens: Mapping[uuid.UUID, Role] | None = None,
+) -> set[uuid.UUID]:
+    """Leave the group with exactly these people, in this order, and these projects, and with
+    the role and clearance its row holds now. The caller locked the group, and says what
+    changed (:func:`announce_many`) for the people returned: those whose access did."""
+    await _hold_groups(session, Group.id == group.id)
+    before = set(
+        await session.scalars(select(GroupMember.user_id).where(GroupMember.group_id == group.id))
+    )
+    after = before if people is None else {place.user_id for place in people}
+    # Before the rows of the group: who leaves the workspace takes them in this order too.
+    await _lock(session, group.workspace_id, before | after)
+    if gone := before - after:
+        await session.execute(
+            delete(GroupMember).where(
+                GroupMember.group_id == group.id, matches_ids(GroupMember.user_id, gone)
+            )
+        )
+    if people:
+        placed = postgresql.insert(GroupMember).values(
+            [
+                {
+                    "workspace_id": group.workspace_id,
+                    "group_id": group.id,
+                    "user_id": place.user_id,
+                    "position": position,
+                    "is_responsible": place.is_responsible,
+                    "ends_at": place.ends_at,
+                    "added_by_id": events.request_context().user_id,
+                }
+                for position, place in enumerate(people)
+            ]
+        )
+        await session.execute(
+            placed.on_conflict_do_update(
+                index_elements=[GroupMember.group_id, GroupMember.user_id],
+                set_={
+                    name: placed.excluded[name]
+                    for name in ("position", "is_responsible", "ends_at")
+                },
+            )
+        )
+    if opens is not None:
+        await session.execute(delete(GroupProject).where(GroupProject.group_id == group.id))
+        if opens:
+            await session.execute(
+                insert(GroupProject),
+                [
+                    {
+                        "workspace_id": group.workspace_id,
+                        "group_id": group.id,
+                        "project_id": project_id,
+                        "role": role,
+                    }
+                    for project_id, role in opens.items()
+                ],
+            )
+    await session.flush()
+    return await _work_out(session, group.workspace_id, before | after)
+
+
 async def set_group_people(
     session: AsyncSession, group: Group, user_ids: Collection[uuid.UUID]
 ) -> None:
     """Make these the people of the group, in this order. Who stays keeps their end and their
     charge in it."""
     await _hold_groups(session, Group.id == group.id)
-    before = set(
-        await session.scalars(select(GroupMember.user_id).where(GroupMember.group_id == group.id))
+    there = {place.user_id: place for place in await places_in(session, group)}
+    people = [there.get(user_id, Place(user_id)) for user_id in user_ids]
+    if changed := await set_group(session, group, people=people):
+        await announce_many(session, group.workspace_id, changed, reason="group")
+
+
+async def join_groups(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    group_ids: Collection[uuid.UUID],
+    *,
+    added_by_id: uuid.UUID | None,
+) -> None:
+    """Put a person at the end of these groups. The caller locked the groups."""
+    if not group_ids:
+        return
+    last = dict(
+        (
+            await session.execute(
+                select(GroupMember.group_id, func.max(GroupMember.position))
+                .where(GroupMember.group_id.in_(group_ids))
+                .group_by(GroupMember.group_id)
+            )
+        ).all()
     )
-    if gone := before - set(user_ids):
-        await session.execute(
-            delete(GroupMember).where(
-                GroupMember.group_id == group.id, matches_ids(GroupMember.user_id, gone)
-            )
-        )
-    if user_ids:
-        placed = postgresql.insert(GroupMember).values(
-            [
-                {
-                    "workspace_id": group.workspace_id,
-                    "group_id": group.id,
-                    "user_id": user_id,
-                    "position": position,
-                    "added_by_id": events.request_context().user_id,
-                }
-                for position, user_id in enumerate(user_ids)
-            ]
-        )
-        await session.execute(
-            placed.on_conflict_do_update(
-                index_elements=[GroupMember.group_id, GroupMember.user_id],
-                set_={"position": placed.excluded.position},
-            )
-        )
-    if await _gives(session, group):
-        await settle(session, group.workspace_id, before ^ set(user_ids), reason="group")
+    await session.execute(
+        insert(GroupMember),
+        [
+            {
+                "workspace_id": workspace_id,
+                "group_id": group_id,
+                "user_id": user_id,
+                "position": last.get(group_id, -1) + 1,
+                "added_by_id": added_by_id,
+            }
+            for group_id in group_ids
+        ],
+    )
+    await _work_out(session, workspace_id, [user_id])
 
 
-async def remove_group(session: AsyncSession, group: Group) -> None:
-    """Delete a group: its people keep what they have by other ways."""
+async def remove_group(session: AsyncSession, group: Group) -> set[uuid.UUID]:
+    """Delete a group: its people keep what they have by other ways. Returns those whose
+    access changed, for the caller to say so."""
     await _hold_groups(session, Group.id == group.id)
     people = await session.scalars(
         select(GroupMember.user_id).where(GroupMember.group_id == group.id)
     )
-    gave = await _gives(session, group)
+    people = people.all()
+    await _lock(session, group.workspace_id, people)
     await session.delete(group)
     await session.flush()
-    if gave:
-        await settle(session, group.workspace_id, people.all(), reason="group")
+    return await _work_out(session, group.workspace_id, people)
 
 
 async def hold_group_people(session: AsyncSession, project_id: uuid.UUID) -> list[uuid.UUID]:
@@ -249,7 +395,21 @@ async def hold_group_people(session: AsyncSession, project_id: uuid.UUID) -> lis
     return list(await session.scalars(stmt))
 
 
-async def _gives(session: AsyncSession, group: Group) -> bool:
+async def _lock(
+    session: AsyncSession, workspace_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+) -> None:
+    await session.execute(
+        select(WorkspaceMember.id)
+        .where(
+            WorkspaceMember.workspace_id == workspace_id,
+            matches_ids(WorkspaceMember.user_id, user_ids),
+        )
+        .order_by(WorkspaceMember.id)
+        .with_for_update(key_share=True)
+    )
+
+
+async def opens_something(session: AsyncSession, group: Group) -> bool:
     """Whether the group opens anything, or is only mentioned."""
     if group.role is not None or group.clearance_rank is not None:
         return True
@@ -276,16 +436,42 @@ async def settle(
     return changed
 
 
-async def end_expired(session: AsyncSession) -> None:
-    """Work out again the memberships in which something came to its end."""
+async def expired(session: AsyncSession) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """The people of each workspace for whom something came to its end."""
     due: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     for model in (WorkspaceMember, ProjectMember):
         for workspace_id, user_id in await session.execute(
             select(model.workspace_id, model.user_id).where(model.valid_until <= func.now())
         ):
             due[workspace_id].add(user_id)
-    for workspace_id in sorted(due):
-        await settle(session, workspace_id, due[workspace_id], reason="end")
+    return due
+
+
+async def end(
+    session: AsyncSession, workspace_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+) -> None:
+    """Work out again what is left to these people after an end, and forget what ended."""
+    for user_id in sorted(user_ids):
+        await lock_token_owner_for_change(session, user_id)
+    await _lock(session, workspace_id, user_ids)
+    await session.execute(
+        update(ProjectMember)
+        .where(
+            ProjectMember.workspace_id == workspace_id,
+            matches_ids(ProjectMember.user_id, user_ids),
+            ProjectMember.ends_at <= func.statement_timestamp(),
+        )
+        .values(_NOT_BY_HAND)
+        .execution_options(synchronize_session=False)
+    )
+    await settle(session, workspace_id, user_ids, reason="end")
+    await session.execute(
+        delete(GroupMember).where(
+            GroupMember.workspace_id == workspace_id,
+            matches_ids(GroupMember.user_id, user_ids),
+            GroupMember.ends_at <= func.statement_timestamp(),
+        )
+    )
 
 
 type _Offers[T] = list[tuple[T, datetime | None]]
@@ -382,6 +568,7 @@ async def _work_out(
     ).all()
     groups = await _from_groups(session, workspace_id, user_ids, now)
     results: dict[Any, dict[str, Any]] = {}
+    ended = []
     for row in members:
         role, clearance = (row.given_role, None), (row.given_clearance_rank, None)
         if row.given_role in (Role.OWNER, Role.GUEST):
@@ -401,7 +588,17 @@ async def _work_out(
                 "ends_at": None,
                 "valid_until": _first(role[1], clearance[1]),
             }
+            if row.status is MembershipStatus.ACTIVE:
+                ended.append(row.user_id)
     changed = await _write(session, WorkspaceMember, results)
+    for user_id in ended:
+        await events.emit(
+            session,
+            "member.end_stay",
+            workspace_id=workspace_id,
+            target_type="user",
+            target_id=user_id,
+        )
     roles = {row.user_id: result["role"] for row, result in results.items()}
     everywhere = {row.user_id for row in members if row.all_projects}
     return changed | await _work_out_projects(session, workspace_id, roles, everywhere, groups, now)

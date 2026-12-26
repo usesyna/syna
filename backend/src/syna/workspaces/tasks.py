@@ -30,8 +30,15 @@ async def sweep_trash(session: AsyncSession) -> int:
 async def end_access() -> None:
     """What came to its end gives nothing already: here what is left is worked out."""
     async with SessionLocal() as session:
-        await access.end_expired(session)
-        await session.commit()
+        due = await access.expired(session)
+    for workspace_id, user_ids in due.items():
+        try:
+            async with SessionLocal() as session:
+                await access.end(session, workspace_id, user_ids)
+                await session.commit()
+        except Exception:
+            # The other workspaces do not wait for this one, which is tried again in a minute.
+            logger.exception("Could not end the access of people in %s", workspace_id)
 
 
 @jobs.periodic("workspaces.check_access", cron="20 3 * * *")

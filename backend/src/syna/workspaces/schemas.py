@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -207,15 +207,22 @@ class LevelUpdate(BaseModel):
 # --- Invites ----------------------------------------------------------------
 
 
+GroupIds = Annotated[
+    list[uuid.UUID],
+    Field(max_length=100, description="The groups the person is put in when they accept."),
+]
+
+
 class InviteCreate(BaseModel):
     email: Email
     role: Role
     clearance_rank: int = Field(description="Rank of an existing level.")
     projects: list[InviteProject] = []
+    group_ids: GroupIds = []
     all_projects: bool = Field(
         default=True,
-        description="False: the person reaches only `projects`, not every project open to the "
-        "workspace. Owners and admins always reach them all.",
+        description="False: the person reaches only `projects` and those of their groups, not "
+        "every project open to the workspace. Owners and admins always reach them all.",
     )
 
 
@@ -224,10 +231,11 @@ class InviteBulkCreate(BaseModel):
     role: Role
     clearance_rank: int = Field(description="Rank of an existing level.")
     projects: list[InviteProject] = []
+    group_ids: GroupIds = []
     all_projects: bool = Field(
         default=True,
-        description="False: the person reaches only `projects`, not every project open to the "
-        "workspace. Owners and admins always reach them all.",
+        description="False: the person reaches only `projects` and those of their groups, not "
+        "every project open to the workspace. Owners and admins always reach them all.",
     )
 
 
@@ -237,6 +245,7 @@ class InviteOut(BaseModel):
     role: Role
     clearance_rank: int
     projects: list[InviteProject]
+    group_ids: list[uuid.UUID] = Field(default=[], description="The groups they are put in.")
     all_projects: bool = True
     conversation_ids: list[uuid.UUID] = Field(
         default_factory=list, description="Guests: the conversations they join on acceptance."
@@ -448,9 +457,21 @@ class ProjectMemberOut(BaseModel):
     user_id: uuid.UUID
     email: str
     name: str
-    role: Role | None = Field(description="Null when the member keeps their workspace role.")
+    role: Role | None = Field(
+        description="Of who was added by hand, null when they keep their workspace role; of "
+        "who is here by a group, the role it gives."
+    )
     all_projects: bool = Field(
         description="False when they reach this project only because they were added to it."
+    )
+    by_hand: bool = Field(
+        default=True, description="Added here. False: only a group opens the project to them."
+    )
+    ends_on: date | None = Field(
+        default=None, description="The last day of who was added by hand, when there is one."
+    )
+    groups: list[str] = Field(
+        default=[], description="The groups they are in that open this project."
     )
 
 
@@ -479,12 +500,36 @@ class AccessGrant(BaseModel):
     role: Role = Field(description="Effective role of the member inside the project.")
     added: bool = Field(
         default=False,
-        description="They were added to the project, beside belonging to the workspace.",
+        description="They were added to the project by hand, beside belonging to the workspace.",
     )
     own_role: Role | None = Field(
         default=None,
-        description="The role given to them in this project. Null: the workspace role applies.",
+        description="The role given to them by hand in this project. Null: the workspace role "
+        "applies.",
     )
+    ends_on: date | None = Field(
+        default=None, description="Their last day in the project as added by hand."
+    )
+    added_by: str | None = Field(default=None, description="Who added them by hand.")
+    group_ids: list[uuid.UUID] = Field(
+        default=[], description="The groups they are in that open the project."
+    )
+
+
+class AccessGroup(BaseModel):
+    """A group and what it gives beside projects."""
+
+    id: uuid.UUID
+    name: str
+    role: Role | None
+    clearance_rank: int | None
+    projects: dict[uuid.UUID, Role] = Field(description="The role it gives in each project.")
+
+
+class AccessPlace(BaseModel):
+    group_id: uuid.UUID
+    is_responsible: bool
+    ends_on: date | None
 
 
 class AccessMember(BaseModel):
@@ -498,6 +543,11 @@ class AccessMember(BaseModel):
     all_projects: bool = Field(
         description="False when the member reaches only the projects they were added to."
     )
+    given_role: Role = Field(
+        description="The role given to the person. `role` is higher when a group gives more."
+    )
+    given_clearance_rank: ClearanceRank
+    groups: list[AccessPlace] = Field(default=[], description="The groups they are in.")
     projects: list[AccessGrant] = Field(
         description="Projects the member reaches, up to their clearance. Empty without access."
     )
@@ -513,4 +563,5 @@ class AccessOverview(BaseModel):
 
     projects: list[AccessProject]
     members: list[AccessMember]
+    groups: list[AccessGroup] = []
     seats: Seats

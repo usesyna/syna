@@ -12639,6 +12639,80 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/groups': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Groups
+     * @description The groups with what they open: all for owners and admins, for others those they are
+     *     responsible for. Groups to mention are in ``/mention-groups``.
+     */
+    get: operations['list_groups']
+    put?: never
+    /**
+     * Create Group
+     * @description A group that opens nothing yet.
+     */
+    post: operations['create_group']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/groups/{group_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Update Group
+     * @description Leave the group exactly as the body says.
+     *
+     *     When somebody's access changes with it, ``confirm`` has to be that of the change that
+     *     was shown (``preview``): otherwise 409 ``group.confirmation_required``, with the change
+     *     in ``params.change``.
+     */
+    put: operations['update_group']
+    post?: never
+    /**
+     * Delete Group
+     * @description Delete a group. When somebody loses access with it, the first answer is 409
+     *     ``group.confirmation_required``, with what they lose in ``params.change``.
+     */
+    delete: operations['delete_group']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/groups/{group_id}/preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Preview Group
+     * @description Who would gain and lose what, without changing anything.
+     */
+    post: operations['preview_group']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/guests': {
     parameters: {
       query?: never
@@ -12961,7 +13035,10 @@ export interface paths {
       cookie?: never
     }
     get?: never
-    /** Update Mention Group */
+    /**
+     * Update Mention Group
+     * @description Only a group that opens nothing: the others are changed in ``/groups``.
+     */
     put: operations['update_mention_group']
     post?: never
     /** Delete Mention Group */
@@ -13695,11 +13772,27 @@ export interface components {
     AccessGrant: {
       /**
        * Added
-       * @description They were added to the project, beside belonging to the workspace.
+       * @description They were added to the project by hand, beside belonging to the workspace.
        * @default false
        */
       added: boolean
-      /** @description The role given to them in this project. Null: the workspace role applies. */
+      /**
+       * Added By
+       * @description Who added them by hand.
+       */
+      added_by: string | null
+      /**
+       * Ends On
+       * @description Their last day in the project as added by hand.
+       */
+      ends_on: string | null
+      /**
+       * Group Ids
+       * @description The groups they are in that open the project.
+       * @default []
+       */
+      group_ids: string[]
+      /** @description The role given to them by hand in this project. Null: the workspace role applies. */
       own_role: components['schemas']['Role'] | null
       /**
        * Project Id
@@ -13708,6 +13801,29 @@ export interface components {
       project_id: string
       /** @description Effective role of the member inside the project. */
       role: components['schemas']['Role']
+    }
+    /**
+     * AccessGroup
+     * @description A group and what it gives beside projects.
+     */
+    AccessGroup: {
+      /** Clearance Rank */
+      clearance_rank: number | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+      /**
+       * Projects
+       * @description The role it gives in each project.
+       */
+      projects: {
+        [key: string]: components['schemas']['Role']
+      }
+      role: components['schemas']['Role'] | null
     }
     /** AccessMember */
     AccessMember: {
@@ -13725,6 +13841,19 @@ export interface components {
       clearance_rank: number
       /** Email */
       email: string
+      /**
+       * Given Clearance Rank
+       * @description 2147483647 for owners, whose clearance is unlimited.
+       */
+      given_clearance_rank: number
+      /** @description The role given to the person. `role` is higher when a group gives more. */
+      given_role: components['schemas']['Role']
+      /**
+       * Groups
+       * @description The groups they are in.
+       * @default []
+       */
+      groups: components['schemas']['AccessPlace'][]
       /** Name */
       name: string
       /**
@@ -13745,11 +13874,28 @@ export interface components {
      * @description Who reaches what: read it by member or by project.
      */
     AccessOverview: {
+      /**
+       * Groups
+       * @default []
+       */
+      groups: components['schemas']['AccessGroup'][]
       /** Members */
       members: components['schemas']['AccessMember'][]
       /** Projects */
       projects: components['schemas']['AccessProject'][]
       seats: components['schemas']['Seats']
+    }
+    /** AccessPlace */
+    AccessPlace: {
+      /** Ends On */
+      ends_on: string | null
+      /**
+       * Group Id
+       * Format: uuid
+       */
+      group_id: string
+      /** Is Responsible */
+      is_responsible: boolean
     }
     /** AccessProject */
     AccessProject: {
@@ -22696,6 +22842,180 @@ export interface components {
        */
       total_nodes: number
     }
+    /** GroupChange */
+    GroupChange: {
+      /**
+       * Confirm
+       * @description Send it back to save the change. Null when nobody's access changes.
+       */
+      confirm: string | null
+      /** Effects */
+      effects: components['schemas']['GroupEffect'][]
+      /**
+       * People
+       * @description How many people have another access after the change.
+       */
+      people: number
+    }
+    /** GroupCreate */
+    GroupCreate: {
+      /** Name */
+      name: string
+      /** User Ids */
+      user_ids?: string[]
+    }
+    /**
+     * GroupEffect
+     * @description One thing some people gain or lose.
+     */
+    GroupEffect: {
+      /**
+       * Clearance Rank
+       * @description Their clearance after it.
+       */
+      clearance_rank: number | null
+      /** Gains */
+      gains: boolean
+      /** Project Id */
+      project_id: string | null
+      /** Project Name */
+      project_name: string | null
+      /** @description Their role after the change. */
+      role: components['schemas']['Role'] | null
+      /** User Ids */
+      user_ids: string[]
+      /**
+       * What
+       * @enum {string}
+       */
+      what: 'project' | 'role_in_project' | 'role' | 'clearance'
+    }
+    /** GroupOpens */
+    GroupOpens: {
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Role
+       * @enum {string}
+       */
+      role: 'admin' | 'editor' | 'viewer'
+    }
+    /** GroupOut */
+    GroupOut: {
+      /**
+       * Clearance Rank
+       * @description At least this clearance, in every project each person reaches.
+       */
+      clearance_rank: number | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Manages
+       * @description What the caller changes: everything, or only who is in it.
+       * @enum {string}
+       */
+      manages: 'all' | 'people'
+      /**
+       * Mention
+       * @description The one word it is mentioned with, as in `@design`.
+       */
+      mention: string
+      /** Name */
+      name: string
+      /** People */
+      people: components['schemas']['GroupPersonOut'][]
+      /**
+       * Projects
+       * @default []
+       */
+      projects: components['schemas']['GroupOpens'][]
+      /** Revision */
+      revision: string
+      /**
+       * Role
+       * @description At least this role in the whole workspace.
+       */
+      role: ('editor' | 'viewer') | null
+    }
+    /** GroupPerson */
+    GroupPerson: {
+      /**
+       * Ends On
+       * @description Their last day in it, in the time zone of the workspace.
+       */
+      ends_on?: string | null
+      /**
+       * Is Responsible
+       * @description Chooses who is in the group.
+       */
+      is_responsible?: boolean
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
+    /** GroupPersonOut */
+    GroupPersonOut: {
+      /**
+       * Ends On
+       * @description Their last day in it, in the time zone of the workspace.
+       */
+      ends_on: string | null
+      /**
+       * Has Access
+       * @description False for who is suspended: they stay in the group and receive nothing.
+       */
+      has_access: boolean
+      /**
+       * Is Responsible
+       * @description Chooses who is in the group.
+       * @default false
+       */
+      is_responsible: boolean
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
+    /** GroupUpdate */
+    GroupUpdate: {
+      /**
+       * Clearance Rank
+       * @description At least this clearance, in every project each person reaches.
+       */
+      clearance_rank?: number | null
+      /**
+       * Confirm
+       * @description The `confirm` of the change that was shown to the person.
+       */
+      confirm?: string | null
+      /** Name */
+      name: string
+      /** People */
+      people: components['schemas']['GroupPerson'][]
+      /** Projects */
+      projects?: components['schemas']['GroupOpens'][]
+      /**
+       * Revision
+       * @description Of the group as it was read.
+       */
+      revision: string
+      /**
+       * Role
+       * @description At least this role in the whole workspace.
+       */
+      role?: ('editor' | 'viewer') | null
+    }
     /** GuestComment */
     GuestComment: {
       /**
@@ -24316,7 +24636,7 @@ export interface components {
     InviteBulkCreate: {
       /**
        * All Projects
-       * @description False: the person reaches only `projects`, not every project open to the workspace. Owners and admins always reach them all.
+       * @description False: the person reaches only `projects` and those of their groups, not every project open to the workspace. Owners and admins always reach them all.
        */
       all_projects?: boolean
       /**
@@ -24326,6 +24646,11 @@ export interface components {
       clearance_rank: number
       /** Emails */
       emails: string[]
+      /**
+       * Group Ids
+       * @description The groups the person is put in when they accept.
+       */
+      group_ids?: string[]
       /** Projects */
       projects?: components['schemas']['InviteProjectInput'][]
       role: components['schemas']['Role']
@@ -24341,7 +24666,7 @@ export interface components {
     InviteCreate: {
       /**
        * All Projects
-       * @description False: the person reaches only `projects`, not every project open to the workspace. Owners and admins always reach them all.
+       * @description False: the person reaches only `projects` and those of their groups, not every project open to the workspace. Owners and admins always reach them all.
        */
       all_projects?: boolean
       /**
@@ -24354,6 +24679,11 @@ export interface components {
        * Format: email
        */
       email: string
+      /**
+       * Group Ids
+       * @description The groups the person is put in when they accept.
+       */
+      group_ids?: string[]
       /** Projects */
       projects?: components['schemas']['InviteProjectInput'][]
       role: components['schemas']['Role']
@@ -24390,6 +24720,12 @@ export interface components {
        * Format: date-time
        */
       expires_at: string
+      /**
+       * Group Ids
+       * @description The groups they are put in.
+       * @default []
+       */
+      group_ids: string[]
       /**
        * Id
        * Format: uuid
@@ -24493,6 +24829,12 @@ export interface components {
        * Format: date-time
        */
       expires_at: string
+      /**
+       * Group Ids
+       * @description The groups they are put in.
+       * @default []
+       */
+      group_ids: string[]
       /**
        * Id
        * Format: uuid
@@ -29013,11 +29355,28 @@ export interface components {
        * @description False when they reach this project only because they were added to it.
        */
       all_projects: boolean
+      /**
+       * By Hand
+       * @description Added here. False: only a group opens the project to them.
+       * @default true
+       */
+      by_hand: boolean
       /** Email */
       email: string
+      /**
+       * Ends On
+       * @description The last day of who was added by hand, when there is one.
+       */
+      ends_on: string | null
+      /**
+       * Groups
+       * @description The groups they are in that open this project.
+       * @default []
+       */
+      groups: string[]
       /** Name */
       name: string
-      /** @description Null when the member keeps their workspace role. */
+      /** @description Of who was added by hand, null when they keep their workspace role; of who is here by a group, the role it gives. */
       role: components['schemas']['Role'] | null
       /**
        * User Id
@@ -80108,6 +80467,347 @@ export interface operations {
       }
     }
   }
+  list_groups: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['GroupOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_group: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GroupCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['GroupOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_group: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        group_id: string
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GroupUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['GroupOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  delete_group: {
+    parameters: {
+      query?: {
+        confirm?: string | null
+      }
+      header?: never
+      path: {
+        group_id: string
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  preview_group: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        group_id: string
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GroupUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['GroupChange']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   invite_guests: {
     parameters: {
       query?: never
@@ -81461,6 +82161,15 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

@@ -1849,7 +1849,8 @@ class SaveMentionGroup(Arguments):
     conversations=True,
     description=(
         "Add a group of people to mention together, or give an existing one this name and "
-        "exactly these people (user ids of list_members). Workspace admins only."
+        "exactly these people (user ids of list_members). Workspace admins only. A group that "
+        "opens projects to its people is changed only by a person, in the settings."
     ),
 )
 async def save_mention_group(call: Call, args: SaveMentionGroup) -> Outcome:
@@ -1858,7 +1859,7 @@ async def save_mention_group(call: Call, args: SaveMentionGroup) -> Outcome:
     if args.group_id is None:
         group = await groups.create(call.session, workspace_id, payload)
     else:
-        group = await groups.get(call.session, workspace_id, args.group_id)
+        group = await groups.get(call.session, call.principal, workspace_id, args.group_id)
         await groups.update(call.session, group, payload)
     [saved] = await groups.out(call.session, [group])
     await _audit_write(
@@ -1878,11 +1879,13 @@ class DeleteMentionGroup(Arguments):
     target="workspace",
     writes=True,
     conversations=True,
-    description="Delete a group of people to mention. Nobody loses access. Admins only.",
+    description=(
+        "Delete a group of people to mention, unless it opens projects to them. Admins only."
+    ),
 )
 async def delete_mention_group(call: Call, args: DeleteMentionGroup) -> Outcome:
     workspace_id = await _managed_groups(call, args.workspace_id)
-    group = await groups.get(call.session, workspace_id, args.group_id)
+    group = await groups.get(call.session, call.principal, workspace_id, args.group_id)
     name = group.name
     await groups.remove(call.session, group)
     await _audit_write(

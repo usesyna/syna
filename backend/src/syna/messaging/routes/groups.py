@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
+from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import responses
 from syna.messaging import groups
@@ -40,9 +41,14 @@ async def create_mention_group(
     "/workspaces/{workspace_id}/mention-groups/{group_id}", responses=responses(403, 404, 409, 422)
 )
 async def update_mention_group(
-    group_id: uuid.UUID, payload: MentionGroupUpdate, access: AsAdmin, session: SessionDep
+    group_id: uuid.UUID,
+    payload: MentionGroupUpdate,
+    access: AsAdmin,
+    principal: PrincipalDep,
+    session: SessionDep,
 ) -> MentionGroupOut:
-    group = await groups.get(session, access.workspace_id, group_id)
+    """Only a group that opens nothing: the others are changed in ``/groups``."""
+    group = await groups.get(session, principal, access.workspace_id, group_id)
     await groups.update(session, group, payload, before=payload.before)
     await session.commit()
     return (await groups.out(session, [group]))[0]
@@ -51,8 +57,11 @@ async def update_mention_group(
 @router.delete(
     "/workspaces/{workspace_id}/mention-groups/{group_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=responses(403, 404),
+    responses=responses(403, 404, 409),
 )
-async def delete_mention_group(group_id: uuid.UUID, access: AsAdmin, session: SessionDep) -> None:
-    await groups.remove(session, await groups.get(session, access.workspace_id, group_id))
+async def delete_mention_group(
+    group_id: uuid.UUID, access: AsAdmin, principal: PrincipalDep, session: SessionDep
+) -> None:
+    group = await groups.get(session, principal, access.workspace_id, group_id)
+    await groups.remove(session, group)
     await session.commit()

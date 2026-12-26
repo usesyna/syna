@@ -5,9 +5,44 @@
         "properties": {
           "added": {
             "default": false,
-            "description": "They were added to the project, beside belonging to the workspace.",
+            "description": "They were added to the project by hand, beside belonging to the workspace.",
             "title": "Added",
             "type": "boolean"
+          },
+          "added_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who added them by hand.",
+            "title": "Added By"
+          },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their last day in the project as added by hand.",
+            "title": "Ends On"
+          },
+          "group_ids": {
+            "default": [],
+            "description": "The groups they are in that open the project.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Group Ids",
+            "type": "array"
           },
           "own_role": {
             "anyOf": [
@@ -18,7 +53,7 @@
                 "type": "null"
               }
             ],
-            "description": "The role given to them in this project. Null: the workspace role applies."
+            "description": "The role given to them by hand in this project. Null: the workspace role applies."
           },
           "project_id": {
             "format": "uuid",
@@ -34,9 +69,67 @@
           "project_id",
           "role",
           "added",
-          "own_role"
+          "own_role",
+          "ends_on",
+          "added_by",
+          "group_ids"
         ],
         "title": "AccessGrant",
+        "type": "object"
+      },
+      "AccessGroup": {
+        "description": "A group and what it gives beside projects.",
+        "properties": {
+          "clearance_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clearance Rank"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "projects": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Role"
+            },
+            "description": "The role it gives in each project.",
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Projects",
+            "type": "object"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "clearance_rank",
+          "projects"
+        ],
+        "title": "AccessGroup",
         "type": "object"
       },
       "AccessMember": {
@@ -58,6 +151,24 @@
           "email": {
             "title": "Email",
             "type": "string"
+          },
+          "given_clearance_rank": {
+            "description": "2147483647 for owners, whose clearance is unlimited.",
+            "title": "Given Clearance Rank",
+            "type": "integer"
+          },
+          "given_role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "The role given to the person. `role` is higher when a group gives more."
+          },
+          "groups": {
+            "default": [],
+            "description": "The groups they are in.",
+            "items": {
+              "$ref": "#/components/schemas/AccessPlace"
+            },
+            "title": "Groups",
+            "type": "array"
           },
           "name": {
             "title": "Name",
@@ -92,6 +203,9 @@
           "status",
           "account_active",
           "all_projects",
+          "given_role",
+          "given_clearance_rank",
+          "groups",
           "projects"
         ],
         "title": "AccessMember",
@@ -100,6 +214,14 @@
       "AccessOverview": {
         "description": "Who reaches what: read it by member or by project.",
         "properties": {
+          "groups": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AccessGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
           "members": {
             "items": {
               "$ref": "#/components/schemas/AccessMember"
@@ -121,9 +243,42 @@
         "required": [
           "projects",
           "members",
+          "groups",
           "seats"
         ],
         "title": "AccessOverview",
+        "type": "object"
+      },
+      "AccessPlace": {
+        "properties": {
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends On"
+          },
+          "group_id": {
+            "format": "uuid",
+            "title": "Group Id",
+            "type": "string"
+          },
+          "is_responsible": {
+            "title": "Is Responsible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "group_id",
+          "is_responsible",
+          "ends_on"
+        ],
+        "title": "AccessPlace",
         "type": "object"
       },
       "AccessProject": {
@@ -22133,6 +22288,419 @@
         "title": "GraphOverview",
         "type": "object"
       },
+      "GroupChange": {
+        "properties": {
+          "confirm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Send it back to save the change. Null when nobody's access changes.",
+            "title": "Confirm"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/GroupEffect"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "people": {
+            "description": "How many people have another access after the change.",
+            "title": "People",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "effects",
+          "people",
+          "confirm"
+        ],
+        "title": "GroupChange",
+        "type": "object"
+      },
+      "GroupCreate": {
+        "properties": {
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "user_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GroupCreate",
+        "type": "object"
+      },
+      "GroupEffect": {
+        "description": "One thing some people gain or lose.",
+        "properties": {
+          "clearance_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their clearance after it.",
+            "title": "Clearance Rank"
+          },
+          "gains": {
+            "title": "Gains",
+            "type": "boolean"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their role after the change."
+          },
+          "user_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "User Ids",
+            "type": "array"
+          },
+          "what": {
+            "enum": [
+              "project",
+              "role_in_project",
+              "role",
+              "clearance"
+            ],
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gains",
+          "what",
+          "project_id",
+          "project_name",
+          "role",
+          "clearance_rank",
+          "user_ids"
+        ],
+        "title": "GroupEffect",
+        "type": "object"
+      },
+      "GroupOpens": {
+        "properties": {
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "editor",
+              "viewer"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "role"
+        ],
+        "title": "GroupOpens",
+        "type": "object"
+      },
+      "GroupOut": {
+        "properties": {
+          "clearance_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At least this clearance, in every project each person reaches.",
+            "title": "Clearance Rank"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "manages": {
+            "description": "What the caller changes: everything, or only who is in it.",
+            "enum": [
+              "all",
+              "people"
+            ],
+            "title": "Manages",
+            "type": "string"
+          },
+          "mention": {
+            "description": "The one word it is mentioned with, as in `@design`.",
+            "title": "Mention",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/GroupPersonOut"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "projects": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GroupOpens"
+            },
+            "maxItems": 200,
+            "title": "Projects",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "editor",
+                  "viewer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At least this role in the whole workspace.",
+            "title": "Role"
+          }
+        },
+        "required": [
+          "name",
+          "people",
+          "role",
+          "clearance_rank",
+          "projects",
+          "id",
+          "mention",
+          "revision",
+          "manages"
+        ],
+        "title": "GroupOut",
+        "type": "object"
+      },
+      "GroupPerson": {
+        "properties": {
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their last day in it, in the time zone of the workspace.",
+            "title": "Ends On"
+          },
+          "is_responsible": {
+            "description": "Chooses who is in the group.",
+            "title": "Is Responsible",
+            "type": "boolean"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "GroupPerson",
+        "type": "object"
+      },
+      "GroupPersonOut": {
+        "properties": {
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their last day in it, in the time zone of the workspace.",
+            "title": "Ends On"
+          },
+          "has_access": {
+            "description": "False for who is suspended: they stay in the group and receive nothing.",
+            "title": "Has Access",
+            "type": "boolean"
+          },
+          "is_responsible": {
+            "default": false,
+            "description": "Chooses who is in the group.",
+            "title": "Is Responsible",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "is_responsible",
+          "ends_on",
+          "name",
+          "has_access"
+        ],
+        "title": "GroupPersonOut",
+        "type": "object"
+      },
+      "GroupUpdate": {
+        "properties": {
+          "clearance_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At least this clearance, in every project each person reaches.",
+            "title": "Clearance Rank"
+          },
+          "confirm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `confirm` of the change that was shown to the person.",
+            "title": "Confirm"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/GroupPerson"
+            },
+            "maxItems": 200,
+            "title": "People",
+            "type": "array"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/GroupOpens"
+            },
+            "maxItems": 200,
+            "title": "Projects",
+            "type": "array"
+          },
+          "revision": {
+            "description": "Of the group as it was read.",
+            "title": "Revision",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "editor",
+                  "viewer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At least this role in the whole workspace.",
+            "title": "Role"
+          }
+        },
+        "required": [
+          "name",
+          "people",
+          "revision"
+        ],
+        "title": "GroupUpdate",
+        "type": "object"
+      },
       "GuestComment": {
         "properties": {
           "author": {
@@ -25866,7 +26434,7 @@
       "InviteBulkCreate": {
         "properties": {
           "all_projects": {
-            "description": "False: the person reaches only `projects`, not every project open to the workspace. Owners and admins always reach them all.",
+            "description": "False: the person reaches only `projects` and those of their groups, not every project open to the workspace. Owners and admins always reach them all.",
             "title": "All Projects",
             "type": "boolean"
           },
@@ -25883,6 +26451,16 @@
             "maxItems": 100,
             "minItems": 1,
             "title": "Emails",
+            "type": "array"
+          },
+          "group_ids": {
+            "description": "The groups the person is put in when they accept.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Group Ids",
             "type": "array"
           },
           "projects": {
@@ -25931,7 +26509,7 @@
       "InviteCreate": {
         "properties": {
           "all_projects": {
-            "description": "False: the person reaches only `projects`, not every project open to the workspace. Owners and admins always reach them all.",
+            "description": "False: the person reaches only `projects` and those of their groups, not every project open to the workspace. Owners and admins always reach them all.",
             "title": "All Projects",
             "type": "boolean"
           },
@@ -25944,6 +26522,16 @@
             "format": "email",
             "title": "Email",
             "type": "string"
+          },
+          "group_ids": {
+            "description": "The groups the person is put in when they accept.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Group Ids",
+            "type": "array"
           },
           "projects": {
             "items": {
@@ -26004,6 +26592,16 @@
             "title": "Expires At",
             "type": "string"
           },
+          "group_ids": {
+            "default": [],
+            "description": "The groups they are put in.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Group Ids",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -26047,6 +26645,7 @@
           "role",
           "clearance_rank",
           "projects",
+          "group_ids",
           "all_projects",
           "conversation_ids",
           "invited_by_name",
@@ -26204,6 +26803,16 @@
             "title": "Expires At",
             "type": "string"
           },
+          "group_ids": {
+            "default": [],
+            "description": "The groups they are put in.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Group Ids",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -26237,6 +26846,7 @@
           "role",
           "clearance_rank",
           "projects",
+          "group_ids",
           "all_projects",
           "conversation_ids",
           "invited_by_name",
@@ -37102,9 +37712,37 @@
             "title": "All Projects",
             "type": "boolean"
           },
+          "by_hand": {
+            "default": true,
+            "description": "Added here. False: only a group opens the project to them.",
+            "title": "By Hand",
+            "type": "boolean"
+          },
           "email": {
             "title": "Email",
             "type": "string"
+          },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day of who was added by hand, when there is one.",
+            "title": "Ends On"
+          },
+          "groups": {
+            "default": [],
+            "description": "The groups they are in that open this project.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Groups",
+            "type": "array"
           },
           "name": {
             "title": "Name",
@@ -37119,7 +37757,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null when the member keeps their workspace role."
+            "description": "Of who was added by hand, null when they keep their workspace role; of who is here by a group, the role it gives."
           },
           "user_id": {
             "format": "uuid",
@@ -37132,7 +37770,10 @@
           "email",
           "name",
           "role",
-          "all_projects"
+          "all_projects",
+          "by_hand",
+          "ends_on",
+          "groups"
         ],
         "title": "ProjectMemberOut",
         "type": "object"
@@ -121706,6 +122347,525 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/groups": {
+      "get": {
+        "description": "The groups with what they open: all for owners and admins, for others those they are\nresponsible for. Groups to mention are in ``/mention-groups``.",
+        "operationId": "list_groups",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GroupOut"
+                  },
+                  "title": "Response List Groups",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Groups",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "post": {
+        "description": "A group that opens nothing yet.",
+        "operationId": "create_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Group",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/groups/{group_id}": {
+      "delete": {
+        "description": "Delete a group. When somebody loses access with it, the first answer is 409\n``group.confirmation_required``, with what they lose in ``params.change``.",
+        "operationId": "delete_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Confirm"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Delete Group",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "put": {
+        "description": "Leave the group exactly as the body says.\n\nWhen somebody's access changes with it, ``confirm`` has to be that of the change that\nwas shown (``preview``): otherwise 409 ``group.confirmation_required``, with the change\nin ``params.change``.",
+        "operationId": "update_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Group",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/groups/{group_id}/preview": {
+      "post": {
+        "description": "Who would gain and lose what, without changing anything.",
+        "operationId": "preview_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupChange"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Preview Group",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/guests": {
       "post": {
         "description": "Invite people as guests of some channels: admins, or channel managers when the workspace\nsetting `guests` is `managers`, from a browser session. Each invitation link is shown\nonce.",
@@ -123682,6 +124842,16 @@
             },
             "description": "Not found, or out of the caller's reach."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -123707,6 +124877,7 @@
         ]
       },
       "put": {
+        "description": "Only a group that opens nothing: the others are changed in ``/groups``.",
         "operationId": "update_mention_group",
         "parameters": [
           {

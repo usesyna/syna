@@ -11,7 +11,7 @@ the endpoints that manage the invites of a workspace.
 
 import re
 import uuid
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
@@ -31,6 +31,8 @@ from syna.security import hash_token, new_token
 from syna.workspaces import access as access_changes
 from syna.workspaces import service
 from syna.workspaces.models import (
+    Group,
+    GroupProject,
     Invite,
     MembershipStatus,
     Project,
@@ -309,6 +311,7 @@ def _invite_out(invite: Invite, invited_by_name: str | None) -> InviteOut:
         role=invite.role,
         clearance_rank=invite.clearance_rank,
         projects=[InviteProject.model_validate(entry) for entry in invite.project_memberships],
+        group_ids=[uuid.UUID(value) for value in invite.group_ids],
         all_projects=invite.all_projects,
         conversation_ids=[uuid.UUID(value) for value in invite.conversation_ids],
         invited_by_name=invited_by_name,
@@ -331,6 +334,38 @@ def _made_anew_by(actor: WorkspaceAccess) -> ColumnElement[bool]:
     return or_(Invite.role != Role.GUEST, own, by_admin)
 
 
+async def _ensure_can_put_in(
+    session: AsyncSession, actor: WorkspaceAccess, group_ids: Collection[uuid.UUID]
+) -> None:
+    """The groups are of the workspace, and none gives a clearance above the caller's."""
+    if not group_ids:
+        return
+    rows = await session.execute(
+        select(Group.id, Group.clearance_rank).where(
+            Group.workspace_id == actor.workspace_id, Group.id.in_(group_ids)
+        )
+    )
+    found = dict(rows.all())
+    if found.keys() != set(group_ids):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "invite.unknown_group",
+            "A group does not belong to this workspace",
+        )
+    for rank in found.values():
+        permissions.ensure_can_grant(actor, clearance_rank=rank)
+
+
+async def _open_a_project(session: AsyncSession, group_ids: Collection[uuid.UUID]) -> bool:
+    opened = (
+        select(GroupProject.id)
+        .join(Project, Project.id == GroupProject.project_id)
+        .where(GroupProject.group_id.in_(group_ids), Project.trashed_at.is_(None))
+        .limit(1)
+    )
+    return await session.scalar(opened) is not None
+
+
 async def create_invites(
     session: AsyncSession,
     actor: WorkspaceAccess,
@@ -340,6 +375,7 @@ async def create_invites(
     clearance_rank: int,
     projects: list[InviteProject],
     all_projects: bool = True,
+    group_ids: Collection[uuid.UUID] = (),
     conversation_ids: list[uuid.UUID] | None = None,
     private_conversation_ids: Sequence[uuid.UUID] = (),
 ) -> InviteBulkResult:
@@ -349,7 +385,9 @@ async def create_invites(
     of the one of the same email that nobody accepted. Guests are invited to conversations
     (``conversation_ids``, checked by ``syna.messaging.guests``), never to projects.
     """
-    if (role is Role.GUEST) != (conversation_ids is not None) or (role is Role.GUEST and projects):
+    if (role is Role.GUEST) != (conversation_ids is not None) or (
+        role is Role.GUEST and (projects or group_ids)
+    ):
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "invite.guest_role",
@@ -382,7 +420,10 @@ async def create_invites(
             Project.workspace_id == actor.workspace_id, Project.id.in_(project_ids)
         )
     )
-    if not all_projects and not projects and role not in (Role.OWNER, Role.ADMIN):
+    group_ids = list(dict.fromkeys(group_ids))
+    await _ensure_can_put_in(session, actor, group_ids)
+    limited = not all_projects and role not in (Role.OWNER, Role.ADMIN)
+    if limited and not projects and not await _open_a_project(session, group_ids):
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "invite.no_project",
@@ -432,6 +473,7 @@ async def create_invites(
         invite.clearance_rank = clearance_rank
         invite.all_projects = all_projects
         invite.project_memberships = [entry.model_dump(mode="json") for entry in projects]
+        invite.group_ids = [str(value) for value in group_ids]
         invite.conversation_ids = [str(value) for value in conversation_ids or ()]
         invite.private_conversation_ids = [str(value) for value in private_conversation_ids]
         invite.token_hash = hash_token(token)
@@ -452,6 +494,7 @@ async def create_invites(
                 "clearance_rank": clearance_rank,
                 "project_ids": sorted(str(project_id) for project_id in project_ids),
                 "all_projects": all_projects,
+                **({"group_ids": sorted(group_ids)} if group_ids else {}),
                 # Guests: how many channels they join, never which.
                 **({"channels": len(conversation_ids)} if conversation_ids is not None else {}),
             },
@@ -563,6 +606,10 @@ async def regenerate_invite(
     if invite is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "invite.not_found", "Invite not found")
     permissions.ensure_can_grant(actor, role=invite.role, clearance_rank=invite.clearance_rank)
+    # Of the groups, those that are still there and give no more than the caller has.
+    there = list(await session.scalars(_groups_of(invite)))
+    await _ensure_can_put_in(session, actor, there)
+    invite.group_ids = [str(group_id) for group_id in there]
     token = new_token()
     invite.token_hash = hash_token(token)
     invite.expires_at = datetime.now(UTC) + timedelta(days=get_settings().invite_lifetime_days)
@@ -620,6 +667,31 @@ async def get_pending_invite(session: AsyncSession, token: str, *, lock: bool = 
     return invite
 
 
+def _groups_of(invite: Invite) -> Select[tuple[uuid.UUID]]:
+    """The groups of an invitation that are still there."""
+    return (
+        select(Group.id)
+        .where(
+            Group.workspace_id == invite.workspace_id,
+            Group.id.in_([uuid.UUID(value) for value in invite.group_ids]),
+        )
+        .order_by(Group.id)
+    )
+
+
+async def _groups_to_join(session: AsyncSession, invite: Invite) -> list[uuid.UUID]:
+    """Locked, without those that were given a clearance above that of who invited since."""
+    if not invite.group_ids:
+        return []
+    ceiling = invite.clearance_rank
+    if invite.invited_by_id is not None:
+        inviter = Principal(user_id=invite.invited_by_id, two_step_verified=True)
+        found = await permissions.get_workspace_access(session, inviter, invite.workspace_id)
+        ceiling = max(ceiling, found.clearance_rank if found else 0)
+    stmt = _groups_of(invite).where(func.coalesce(Group.clearance_rank, 0) <= ceiling)
+    return list(await session.scalars(stmt.with_for_update()))
+
+
 async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> None:
     """Make ``user`` a member with what the invite grants. The invite is for one email only.
 
@@ -642,6 +714,8 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
         raise ApiError(
             status.HTTP_404_NOT_FOUND, "invite.not_found", "This invitation is no longer valid"
         )
+    # Before the membership, in the order a change of a group takes them.
+    groups = await _groups_to_join(session, invite)
     member = await session.scalar(
         select(WorkspaceMember)
         .where(
@@ -688,6 +762,10 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
         invite.workspace_id,
         user.id,
         {project_id: granted[project_id] for project_id in existing},
+        added_by_id=invite.invited_by_id,
+    )
+    await access_changes.join_groups(
+        session, invite.workspace_id, user.id, groups, added_by_id=invite.invited_by_id
     )
     from syna.databases import handover
 
@@ -781,6 +859,7 @@ async def create_invite(
         clearance_rank=payload.clearance_rank,
         projects=payload.projects,
         all_projects=payload.all_projects,
+        group_ids=payload.group_ids,
     )
     if result.skipped:
         raise ApiError(
@@ -804,6 +883,7 @@ async def create_invites_in_bulk(
         clearance_rank=payload.clearance_rank,
         projects=payload.projects,
         all_projects=payload.all_projects,
+        group_ids=payload.group_ids,
     )
     await session.commit()
     return result
