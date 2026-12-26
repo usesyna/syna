@@ -26,6 +26,7 @@ from syna.auth.token_locks import lock_token_owner_for_change, lock_tokens_for_c
 from syna.errors import ApiError, raise_on_unique, unique_constraint
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
 from syna.skills.models import Skill
+from syna.workspaces import access
 from syna.workspaces.models import (
     ConfidentialityLevel,
     FactReviewMode,
@@ -633,8 +634,8 @@ async def update_member(
 
     if clearance_rank is not None and clearance_rank != member.clearance_rank:
         await ensure_level_exists(session, actor.workspace_id, clearance_rank)
-        await record("member.change_clearance", member.clearance_rank, clearance_rank)
-        member.clearance_rank = clearance_rank
+        previous, member.clearance_rank = member.clearance_rank, clearance_rank
+        await record("member.change_clearance", previous, clearance_rank)
     if role is not None and role is not member.role:
         if is_last_owner:
             raise _conflict(
@@ -657,8 +658,8 @@ async def update_member(
             extra["revoked_tokens"] = await _revoke_workspace_tokens(
                 session, actor.workspace_id, user_id
             )
-        await record("member.change_status", member.status, status, **extra)
-        member.status = status
+        previous, member.status = member.status, status
+        await record("member.change_status", previous, status, **extra)
     if projects is not None:
         await _replace_projects(session, actor, user, projects, before)
     if all_projects is not None and all_projects is not member.all_projects:
@@ -670,7 +671,7 @@ async def update_member(
             "all" if previous else "some",
             "all" if all_projects else "some",
         )
-    await session.flush()
+    await access.announce(session, actor.workspace_id, [user_id])
     return _member_out(member, user)
 
 
@@ -1331,6 +1332,7 @@ async def add_project_member(
     with raise_on_unique({"uq_project_members_project_id_user_id": _project_member_exists}):
         await session.flush()
     await _record_project_member(session, "project_member.add", actor, user, role=role)
+    await access.announce(session, actor.workspace_id, [user_id])
     everywhere = await _all_projects(session, actor.workspace_id, user_id)
     return _project_member_out(member, user, everywhere)
 
@@ -1362,6 +1364,7 @@ async def update_project_member(
         await _record_project_member(
             session, "project_member.change_role", actor, user, **{"from": previous, "to": role}
         )
+        await access.announce(session, actor.workspace_id, [user_id])
     everywhere = await _all_projects(session, actor.workspace_id, user_id)
     return _project_member_out(member, user, everywhere)
 
@@ -1375,3 +1378,4 @@ async def remove_project_member(
     await session.delete(member)
     await session.flush()
     await _record_project_member(session, "project_member.remove", actor, user, role=role)
+    await access.announce(session, actor.workspace_id, [user_id])

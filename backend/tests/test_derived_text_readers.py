@@ -1,0 +1,459 @@
+"""Text written from other projects is read only by who reads what it was written from, also
+when it is a person whose access changes and not the content."""
+
+import json
+import uuid
+from dataclasses import dataclass
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.db import SessionLocal
+from syna.memory import service as memory
+from syna.memory.models import MemoryItem
+from syna.messaging.models import Message
+from syna.pages import dependencies
+from syna.pages.models import ContentDependency, Page
+
+from .automation_support import FakeModel, create_rule, install_model, only_defaults, run_due
+from .conftest import PASSWORD, Actor, Api, World
+from .database_support import add_property, create_database, create_row, get_row
+from .messaging import add_member, create_channel, history, open_direct, post
+from .search_support import note, search
+from .test_automations_living import INSTRUCTION, add_block, content
+from .test_guests import invite_guest
+from .test_pages import create
+
+WRITTEN = "on track"
+
+
+@pytest.fixture
+def model(monkeypatch: pytest.MonkeyPatch) -> FakeModel:
+    return install_model(monkeypatch)
+
+
+@dataclass
+class Place:
+    """Alpha and Beta are open; a page of Alpha holds text a rule wrote from both."""
+
+    api: Api
+    world: World
+    alpha: str
+    beta: str
+    page: dict
+    source: MemoryItem
+
+    async def change(self, actor: Actor, *, expected: int = 200, **fields) -> None:
+        response = await self.world.owner.client.patch(
+            f"/workspaces/{self.world.acme}/members/{actor.id}", json=fields
+        )
+        assert response.status_code == expected, response.text
+
+    async def limit(self, actor: Actor, *projects: str, **fields) -> None:
+        await self.change(
+            actor,
+            all_projects=False,
+            projects=[{"project_id": project, "role": None} for project in projects],
+            **fields,
+        )
+
+    async def add(self, actor: Actor, project: str) -> None:
+        response = await self.world.owner.client.post(
+            f"/projects/{project}/members", json={"user_id": str(actor.id)}
+        )
+        assert response.status_code == 201, response.text
+
+    async def account(self, actor: Actor, **fields) -> None:
+        response = await self.world.owner.client.patch(f"/instance/users/{actor.id}", json=fields)
+        assert response.status_code == 200, response.text
+
+    async def sign_in(self, actor: Actor) -> None:
+        response = await actor.client.post(
+            "/auth/login", json={"email": actor.email, "password": PASSWORD}
+        )
+        assert response.status_code == 200, response.text
+
+    async def written(self, reader: Actor | None = None) -> bool:
+        return WRITTEN in json.dumps(await content(reader or self.world.owner, self.page))
+
+    async def reads(self, actor: Actor) -> tuple[bool, bool, bool]:
+        """Whether the person reads the source, the text in its page and what search shows."""
+        source = await actor.client.get(f"/memory/items/{self.source.id}")
+        hits = (await search(actor.client, "track"))["hits"]
+        return source.status_code == 200, await self.written(actor), bool(hits)
+
+
+async def _place(
+    api: Api, world: World, db: AsyncSession, *, level_rank: int = 0, block: bool = True
+) -> Place:
+    await only_defaults(world.acme)
+    alpha = (await api.create_project(world.owner, world.acme, "Alpha", default_level_rank=0))["id"]
+    beta = (await api.create_project(world.owner, world.acme, "Beta", default_level_rank=0))["id"]
+    page = await create(world.owner, alpha, "Risks", level_rank=level_rank)
+    await note(db, world.owner, alpha, "Contract", f"{INSTRUCTION}: contract", level_rank=0)
+    source = await note(db, world.owner, beta, "Supplier", f"{INSTRUCTION}: supplier", level_rank=0)
+    place = Place(api, world, alpha, beta, page, source)
+    if block:
+        await add_block(world.owner, page)
+        await run_due()
+        assert await place.written()
+    return place
+
+
+@pytest.fixture
+async def place(api: Api, world: World, model: FakeModel, db: AsyncSession) -> Place:
+    return await _place(api, world, db)
+
+
+# --- Every way of gaining access ---------------------------------------------
+
+
+async def test_an_invitation_to_the_project_alone(place: Place) -> None:
+    created = await place.world.owner.client.post(
+        f"/workspaces/{place.world.acme}/invites",
+        json={
+            "email": "few@example.com",
+            "role": "viewer",
+            "clearance_rank": 10,
+            "all_projects": False,
+            "projects": [{"project_id": place.alpha}],
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert await place.written()
+    client = place.api.client()
+    accepted = await client.post(
+        f"/auth/invites/{created.json()['token']}/accept",
+        json={"name": "Few", "password": PASSWORD},
+    )
+    assert accepted.status_code == 200, accepted.text
+    few = Actor(client, uuid.UUID(accepted.json()["user"]["id"]), "few@example.com")
+    assert await place.reads(few) == (False, False, False)
+
+
+async def test_a_limited_person_added_to_the_project(place: Place) -> None:
+    editor = place.world.editor
+    await place.limit(editor, place.world.general)
+    # They read nothing of Alpha: its text stays for the others.
+    assert await place.written()
+    await place.add(editor, place.alpha)
+    assert await place.reads(editor) == (False, False, False)
+
+
+async def test_a_person_limited_to_the_project(place: Place) -> None:
+    await place.limit(place.world.editor, place.alpha)
+    assert await place.reads(place.world.editor) == (False, False, False)
+
+
+async def test_a_limited_person_taken_out_of_the_other_project(place: Place) -> None:
+    editor = place.world.editor
+    await place.limit(editor, place.alpha, place.beta)
+    assert await place.reads(editor) == (True, True, True)
+    response = await place.world.owner.client.delete(f"/projects/{place.beta}/members/{editor.id}")
+    assert response.status_code == 204, response.text
+    assert await place.reads(editor) == (False, False, False)
+
+
+async def test_a_clearance_raised_to_the_level_of_the_page(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    place = await _place(api, world, db, level_rank=20)
+    await place.limit(world.editor, place.alpha)
+    assert await place.written()
+    await place.change(world.editor, clearance_rank=20)
+    assert await place.reads(world.editor) == (False, False, False)
+
+
+async def test_an_admin_with_limits_made_an_editor(place: Place) -> None:
+    admin = place.world.admin
+    # Admins reach every project: the limit waits for the day they are not one.
+    await place.limit(admin, place.alpha)
+    assert await place.reads(admin) == (True, True, True)
+    await place.change(admin, role="editor")
+    assert await place.reads(admin) == (False, False, False)
+
+
+async def test_a_suspended_person_reactivated(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"status": "suspended"}
+    )
+    place = await _place(api, world, db)
+    await place.limit(world.editor, place.alpha)
+    assert await place.written()
+    await place.change(world.editor, status="active")
+    assert await place.reads(world.editor) == (False, False, False)
+
+
+async def test_a_deactivated_account_reactivated(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await world.owner.client.patch(f"/instance/users/{world.editor.id}", json={"is_active": False})
+    place = await _place(api, world, db)
+    await place.limit(world.editor, place.alpha)
+    assert await place.written()
+    await place.account(world.editor, is_active=True)
+    await place.sign_in(world.editor)
+    assert await place.reads(world.editor) == (False, False, False)
+
+
+async def test_a_guest_made_a_member_reads_the_sources_too(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    """The conversion opens every open project, so the text and its sources come together."""
+    channel = await create_channel(world.owner, world.general, "partners", level_rank=0)
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    place = await _place(api, world, db)
+    done = await world.owner.client.post(
+        f"/workspaces/{world.acme}/guests/{guest.id}/conversion",
+        json={"role": "viewer", "clearance_rank": 0, "confirm": True},
+    )
+    assert done.status_code == 200, done.text
+    assert await place.reads(guest) == (True, True, True)
+
+
+async def test_a_guest_given_the_page_never_sees_what_a_rule_wrote(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.owner, world.general, "partners", level_rank=0)
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    place = await _place(api, world, db)
+    shared = await world.owner.client.put(
+        f"/pages/{place.page['id']}/grants/{guest.id}", json={"access": "read"}
+    )
+    assert shared.is_success, shared.text
+    [grant] = (await guest.client.get("/shared-pages")).json()
+    shown = await guest.client.get(f"/shared-pages/{grant['id']}")
+    assert shown.status_code == 200, shown.text
+    assert WRITTEN not in shown.text
+    # The others keep it.
+    assert await place.written()
+
+
+async def test_projects_replaced_together_are_judged_once_at_the_end(place: Place) -> None:
+    """Added to Alpha and to Beta in one change: nothing is read halfway."""
+    editor = place.world.editor
+    await place.limit(editor, place.world.general)
+    await place.limit(editor, place.alpha, place.beta)
+    assert await place.reads(editor) == (True, True, True)
+
+
+# --- Everything else that is derived -------------------------------------------
+
+
+async def _record(db: AsyncSession, place: Place, kind: str, target: str, **fields) -> None:
+    await dependencies.record(
+        db, uuid.UUID(place.world.acme), kind, uuid.UUID(target), [place.source.id], **fields
+    )
+    await db.commit()
+
+
+async def _joins(place: Place) -> Actor:
+    editor = place.world.editor
+    await place.limit(editor, place.world.general)
+    await place.add(editor, place.alpha)
+    return editor
+
+
+async def test_a_fact_written_from_the_other_project(place: Place, db: AsyncSession) -> None:
+    fact = await memory.create_fact(
+        db,
+        place.world.owner.principal,
+        body="The supplier is late.",
+        evidence_ids=[],
+        project_id=uuid.UUID(place.alpha),
+        level_rank=0,
+    )
+    await db.commit()
+    await _record(db, place, "memory_item", str(fact.id))
+    editor = await _joins(place)
+    assert (await editor.client.get(f"/memory/items/{fact.id}")).status_code == 404
+
+
+async def test_a_value_written_from_the_other_project(place: Place, db: AsyncSession) -> None:
+    owner = place.world.owner
+    database = await create_database(owner, place.alpha)
+    prop = await add_property(owner, database, "Note", "text")
+    mine = await add_property(owner, database, "Mine", "text")
+    row = await create_row(owner, database, "Row", values={prop["id"]: "late", mine["id"]: "kept"})
+    await _record(
+        db,
+        place,
+        dependencies.VALUES,
+        row["id"],
+        elements=[dependencies.value_mark(prop["id"], "late")],
+    )
+    editor = await _joins(place)
+    values = (await get_row(editor, row))["values"]
+    assert "late" not in values.values()
+    assert values[mine["id"]] == "kept"
+
+
+async def test_a_message_written_from_a_message_of_the_other_project(
+    place: Place, db: AsyncSession
+) -> None:
+    """The posts of rules and answers check their items for every reader; a message is one of
+    the inputs they do not list."""
+    owner = place.world.owner
+    talk = await create_channel(owner, place.beta, "beta-talk", level_rank=0)
+    said = await post(owner, talk, "The supplier is late.")
+    channel = await create_channel(owner, place.alpha, "alpha-talk", level_rank=0)
+    copied = await post(owner, channel, "I read that the supplier is late.")
+    kept = await post(owner, channel, "Something else.")
+    await dependencies.record(
+        db, uuid.UUID(place.world.acme), "message", uuid.UUID(copied["id"]), [uuid.UUID(said["id"])]
+    )
+    await db.commit()
+    editor = await _joins(place)
+    bodies = [message["body"] for message in (await history(editor, channel))["items"]]
+    assert "Something else." in bodies
+    assert "I read that the supplier is late." not in bodies
+    assert await db.get(Message, uuid.UUID(kept["id"])) is not None
+
+
+async def test_a_digest_in_a_channel_is_kept_from_who_joins_and_stays_for_the_others(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    place = await _place(api, world, db, block=False)
+    channel = await create_channel(world.owner, place.alpha, "weekly", level_rank=0)
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        name="Weekly",
+        trigger={"type": "schedule", "every": "weekly", "weekday": "friday", "time": "17:00"},
+        action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
+    )
+    assert (await world.owner.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+    [message] = (await history(world.owner, channel))["items"]
+    assert WRITTEN in message["body"]
+    editor = await _joins(place)
+    [hidden] = (await history(editor, channel))["items"]
+    assert (hidden["withheld"], hidden["body"]) == (True, "")
+    [message] = (await history(world.owner, channel))["items"]
+    assert WRITTEN in message["body"]
+
+
+async def test_a_group_takes_nobody_who_does_not_read_the_sources_of_its_messages(
+    place: Place, db: AsyncSession
+) -> None:
+    owner = place.world.owner
+    talk = await create_channel(owner, place.world.secret, "secret-talk", level_rank=0)
+    said = await post(owner, talk, "The merger is on.")
+    group = await open_direct(owner, place.world.acme, place.world.admin, place.world.viewer)
+    copied = await post(owner, group, "I read that the merger is on.")
+    await dependencies.record(
+        db, uuid.UUID(place.world.acme), "message", uuid.UUID(copied["id"]), [uuid.UUID(said["id"])]
+    )
+    await db.commit()
+    added = await add_member(owner, group, place.world.editor, confirm_widening=True)
+    assert (added.status_code, added.json()["code"]) == (409, "content.source_audience")
+
+
+@pytest.mark.parametrize("kind", ["page", "row"])
+async def test_a_whole_page_is_kept_by_who_reads_its_sources(
+    place: Place, db: AsyncSession, kind: str
+) -> None:
+    """A page made from another project may hold what people wrote since: it is taken from
+    who does not read the source, not from everyone."""
+    owner = place.world.owner
+    if kind == "page":
+        made = await create(owner, place.alpha, "Made from Beta", level_rank=0)
+    else:
+        made = await create_row(owner, await create_database(owner, place.alpha), "From Beta")
+    await _record(db, place, "page", made["id"])
+    editor = await _joins(place)
+    url = f"/pages/{made['id']}"
+    assert (await editor.client.get(url)).status_code == 404
+    for reader in (owner, place.world.admin, place.world.viewer):
+        assert (await reader.client.get(url)).status_code == 200
+    # Its record stays: a later change of its readers is checked too.
+    async with SessionLocal() as session:
+        assert await session.scalar(
+            select(ContentDependency.id).where(ContentDependency.target_id == uuid.UUID(made["id"]))
+        )
+        page = await session.get_one(Page, uuid.UUID(made["id"]))
+        assert page.audience_id is not None
+    await place.limit(place.world.viewer, place.alpha)
+    assert (await place.world.viewer.client.get(url)).status_code == 404
+    assert (await owner.client.get(url)).status_code == 200
+
+
+async def test_a_page_kept_for_some_follows_the_people(place: Place, db: AsyncSession) -> None:
+    """Who reads the page's place and its sources is let in; who stops reading them is not."""
+    owner, viewer, editor = place.world.owner, place.world.viewer, place.world.editor
+    made = await create(owner, place.alpha, "Made from Beta", level_rank=0)
+    await _record(db, place, "page", made["id"])
+    url = f"/pages/{made['id']}"
+    await place.limit(viewer, place.world.general)
+    await _joins(place)
+    assert (await viewer.client.get(url)).status_code == 404
+    await place.limit(viewer, place.alpha, place.beta)
+    assert (await viewer.client.get(url)).status_code == 200
+    await place.change(editor, all_projects=True)
+    assert (await editor.client.get(url)).status_code == 200
+    await place.limit(viewer, place.alpha)
+    assert (await viewer.client.get(url)).status_code == 404
+
+
+async def test_a_database_with_rows_kept_for_some_is_not_restricted_over_them(
+    place: Place, db: AsyncSession
+) -> None:
+    """The people and the values of a restricted database decide who reads its rows: those
+    kept for who reads their sources would be opened by them."""
+    owner = place.world.owner
+    database = await create_database(owner, place.alpha)
+    made = await create_row(owner, database, "From Beta")
+    await _record(db, place, "page", made["id"])
+    editor = await _joins(place)
+    refused = await owner.client.patch(
+        f"/databases/{database['id']}", json={"restricted_to": [str(editor.id)]}
+    )
+    assert (refused.status_code, refused.json()["code"]) == (409, "content.source_audience")
+    assert (await editor.client.get(f"/pages/{made['id']}")).status_code == 404
+
+
+async def test_a_whole_database_is_kept_with_its_rows(place: Place, db: AsyncSession) -> None:
+    owner = place.world.owner
+    database = await create_database(owner, place.alpha)
+    row = await create_row(owner, database, "Row")
+    await _record(db, place, "page", database["id"])
+    editor = await _joins(place)
+    # A row added later is read as its database is.
+    later = await create_row(owner, database, "Later")
+    for page_id in (database["id"], row["id"], later["id"]):
+        assert (await editor.client.get(f"/pages/{page_id}")).status_code == 404
+        assert (await place.world.viewer.client.get(f"/pages/{page_id}")).status_code == 200
+
+
+async def test_a_change_of_many_people_is_one_pass(
+    place: Place, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from syna.pages import new_readers
+
+    passes = 0
+    written = new_readers._written
+
+    async def counted(*args):
+        nonlocal passes
+        passes += 1
+        return await written(*args)
+
+    monkeypatch.setattr(new_readers, "_written", counted)
+    people = [place.world.editor, place.world.viewer]
+    async with SessionLocal() as session:
+        await new_readers.recheck(session, uuid.UUID(place.world.acme), [p.id for p in people])
+        await session.commit()
+    # Nobody of them is limited: nothing is looked for, nothing is taken away.
+    assert passes == 0
+    assert await place.written()
+    for person in people:
+        await place.limit(person, place.world.general)
+    passes = 0
+    async with SessionLocal() as session:
+        await new_readers.recheck(session, uuid.UUID(place.world.acme), [p.id for p in people])
+        await session.commit()
+    assert passes == 1
+    assert await place.written()

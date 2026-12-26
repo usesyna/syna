@@ -101,13 +101,16 @@ async def create_audience(
     *,
     direct: bool = False,
     page_owner_id: uuid.UUID | None = None,
+    row_id: uuid.UUID | None = None,
 ) -> Audience:
     """Create an audience of the workspace with these members. Without members, nobody reads.
 
     ``direct`` marks the audience of a direct conversation: a token limited to
     some projects or capped at a level never reaches its content.
     """
-    audience = Audience(workspace_id=workspace_id, direct=direct, page_owner_id=page_owner_id)
+    audience = Audience(
+        workspace_id=workspace_id, direct=direct, page_owner_id=page_owner_id, row_id=row_id
+    )
     session.add(audience)
     await session.flush()
     await events.emit(

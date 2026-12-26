@@ -55,6 +55,7 @@ from syna.messaging.schemas import StatusOut
 from syna.pages.models import Page
 from syna.permissions import Principal, Role, WorkspaceAccess
 from syna.realtime import Presence
+from syna.workspaces import access as access_changes
 from syna.workspaces import invites
 from syna.workspaces import service as workspaces
 from syna.workspaces import settings as workspace_settings
@@ -602,6 +603,7 @@ async def convert(
             "pages": gain.pages,
         },
     )
+    await access_changes.announce(session, actor.workspace_id, [user_id])
     if invite is not None:
         from syna.databases import handover
 

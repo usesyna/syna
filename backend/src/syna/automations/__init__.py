@@ -56,3 +56,4 @@ CAPABILITIES = ("automations",)
 # The subscribers are registered on import.
 from syna.automations import provenance as _provenance  # noqa: E402, F401
 from syna.automations import triggers as _triggers  # noqa: E402, F401
+from syna.pages import new_readers as _new_readers  # noqa: E402, F401

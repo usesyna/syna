@@ -282,6 +282,21 @@ async def _ensure_restrictable(session: AsyncSession, database_id: uuid.UUID) ->
             "Some rows hold whiteboards or databases, which stay open to the project: "
             "move them out of the rows first",
         )
+    # Kept for who reads what they were made from (``syna.pages.new_readers``).
+    if await session.scalar(
+        select(Page.id)
+        .join(Database, Database.id == Page.parent_id)
+        .join(Audience, and_(Audience.id == Page.audience_id, Audience.row_id == Page.id))
+        .where(
+            Database.id == database_id, Database.restricted_by.is_(None), Page.kind == PageKind.ROW
+        )
+        .limit(1)
+    ):
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "content.source_audience",
+            "Some rows were made from content that not everyone here can read",
+        )
 
 
 async def _admins(session: AsyncSession, page: Page) -> set[uuid.UUID]:
@@ -541,6 +556,15 @@ async def _carry(session: AsyncSession, inside: dict[uuid.UUID, uuid.UUID | None
         carried[audience_id].append(page_id)
     for audience_id, ids in carried.items():
         await _place(session, ids, audience_id)
+
+
+async def carry(
+    session: AsyncSession, page_id: uuid.UUID, audience_id: uuid.UUID
+) -> list[uuid.UUID]:
+    """Put a page and what is in it in an audience. Returns them."""
+    inside = await _inside(session, {page_id: audience_id})
+    await _carry(session, inside)
+    return list(inside)
 
 
 async def _place(

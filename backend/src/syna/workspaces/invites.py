@@ -28,6 +28,7 @@ from syna.db import SessionDep, SessionLocal
 from syna.errors import ApiError, raise_on_unique, responses
 from syna.permissions import WorkspaceAccess, require_workspace_role
 from syna.security import hash_token, new_token
+from syna.workspaces import access as access_changes
 from syna.workspaces import service
 from syna.workspaces.models import (
     Invite,
@@ -711,6 +712,7 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
             "clearance_rank": invite.clearance_rank,
         },
     )
+    await access_changes.announce(session, invite.workspace_id, [user.id])
     await handover.announce(session, invite, user, assigned)
 
 
