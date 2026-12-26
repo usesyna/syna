@@ -34,6 +34,11 @@ function Servers({ servers }: { servers: LinkedServer[] }) {
             icon={
               <Avatar name={server.name} icon={server.icon} size="xs" shape="square" decorative />
             }
+            end={
+              count ? (
+                <Count value={count} tone="accent" role="img" aria-label={t('unread', { count })} />
+              ) : null
+            }
             onSelect={() =>
               void navigate(
                 server.state === 'ended'
@@ -42,15 +47,13 @@ function Servers({ servers }: { servers: LinkedServer[] }) {
               )
             }
           >
-            <span className="grid min-w-0 flex-1">
-              <span className="truncate">{server.name}</span>
-              <span className="truncate text-xs text-fg-muted">
-                {t(`state.${server.state}`, { host: server.host })}
-              </span>
+            <span className="block truncate">{server.name}</span>
+            <span className="block truncate text-xs text-fg-muted">
+              {t(`state.${server.state}`, {
+                // A server that kept its address as its name says whose account it is.
+                host: server.name === server.host ? server.account_email : server.host,
+              })}
             </span>
-            {count ? (
-              <Count value={count} tone="accent" role="img" aria-label={t('unread', { count })} />
-            ) : null}
           </DropdownMenuItem>
         )
       })}
