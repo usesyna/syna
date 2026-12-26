@@ -728,7 +728,7 @@ export function EmbeddedView({
                 ) : null}
                 {/* Where the column is too narrow for both, the buttons cover the end of the title while
                   they show, instead of taking its room. */}
-                <span className="ml-auto flex shrink-0 items-center gap-2 rounded-xs @max-[16rem]/title:absolute @max-[16rem]/title:right-0 @max-[16rem]/title:gap-1 @max-[16rem]/title:pl-1 @max-[16rem]/title:group-focus-within/embed:bg-surface @max-[16rem]/title:group-hover/embed:bg-surface">
+                <span className="ml-auto flex shrink-0 items-center gap-2 rounded-xs @max-[16rem]/title:absolute @max-[16rem]/title:right-0 @max-[16rem]/title:gap-1 @max-[16rem]/title:pl-1 @max-[16rem]/title:group-focus-within/embed:bg-surface @max-[16rem]/title:group-hover/embed:bg-surface @max-[16rem]/title:pointer-coarse:bg-surface">
                   {/* A block without tabs has no view menu: its own view and its lock are here. */}
                   {pinned && mayOwnView && view.layout !== 'form' ? (
                     <IconButton
