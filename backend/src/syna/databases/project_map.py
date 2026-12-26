@@ -6,6 +6,7 @@ what is at the other end.
 """
 
 import uuid
+from contextlib import suppress
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -62,11 +63,14 @@ def _schema(properties: list[dict[str, Any]] | None) -> Schema:
     return Schema(default_schema() if properties is None else properties)
 
 
-def _related_id(value: object) -> uuid.UUID | None:
-    try:
-        return uuid.UUID(str(value))
-    except ValueError:
-        return None
+def _relations(schema: Schema) -> dict[str, uuid.UUID]:
+    """The database each relation of a schema leads to."""
+    targets = {}
+    for prop in schema.active:
+        if prop.type is PropertyType.RELATION:
+            with suppress(ValueError):
+                targets[prop.id] = uuid.UUID(str(prop.config.get("database_id")))
+    return targets
 
 
 async def database_map(
@@ -92,24 +96,26 @@ async def database_map(
     own = {page.id: (page, _schema(properties)) for page, properties in found[:MAP_DATABASES]}
 
     targets = {
-        (database_id, prop.id): target
+        (database_id, property_id): target
         for database_id, (_, schema) in own.items()
-        for prop in schema.active
-        if prop.type is PropertyType.RELATION
-        and (target := _related_id(prop.config.get("database_id"))) is not None
+        for property_id, target in _relations(schema).items()
     }
-    others = {
-        page.id: page
-        for page in await session.scalars(
-            select(Page)
-            .where(
-                Page.id.in_(set(targets.values()) - set(own)),
-                Page.project_id != project_id,
-                *readable,
-            )
-            .order_by(Page.title, Page.id)
+    others: dict[uuid.UUID, Page] = {}
+    # Of the relations of another project, only which of them are the other end of one here.
+    back: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
+    for page, properties in await session.execute(
+        select(Page, Database.properties)
+        .outerjoin(Database, Database.id == Page.id)
+        .where(
+            Page.id.in_(set(targets.values()) - set(own)),
+            Page.project_id != project_id,
+            *readable,
         )
-    }
+        .order_by(Page.title, Page.id)
+    ):
+        others[page.id] = page
+        for property_id, target in _relations(_schema(properties)).items():
+            back[page.id, property_id] = target
     counts: dict[uuid.UUID, int] = {}
     if own:
         counted = await session.execute(
@@ -124,6 +130,7 @@ async def database_map(
         )
         counts = {parent_id: count for parent_id, count in counted if parent_id is not None}
 
+    ends = targets | back
     relations: list[MapRelation] = []
     drawn: set[tuple[uuid.UUID, str]] = set()
     for (database_id, property_id), target in targets.items():
@@ -134,7 +141,7 @@ async def database_map(
         # The two ends of a relation that goes both ways are one line.
         prop = own[database_id][1].get(property_id)
         other = prop.config.get("related_property_id") if prop is not None else None
-        if targets.get((target, other or "")) != database_id:
+        if ends.get((target, other or "")) != database_id:
             other = None
         if other is not None:
             drawn.add((target, other))

@@ -175,3 +175,30 @@ async def test_a_database_made_as_a_page_is_on_the_map(world: World) -> None:
     drawn = by_title(found)["Loose"]
     assert ([column["type"] for column in drawn["columns"]], drawn["rows"]) == (["title"], 1)
     assert [line["to_database_id"] for line in found["relations"]] == [loose["id"]]
+
+
+async def test_a_relation_that_goes_both_ways_does_so_across_projects(
+    api: Api, world: World
+) -> None:
+    deals = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    abroad = await create_database(world.owner, world.secret, "Abroad", level_rank=0)
+    both = await add_property(
+        world.owner, deals, "Branch", "relation", database_id=abroad["id"], two_way=True
+    )
+
+    found = await read_map(world.owner, world.general)
+
+    [line] = found["relations"]
+    assert line["to_property_id"] == both["config"]["related_property_id"]
+    assert by_title(found)["Abroad"]["columns"] == []
+    async with connect(await token(api, world.owner)) as client:
+        assert (
+            "Deals . Branch <-> Abroad"
+            in (await ok(client, "map_databases", project_id=world.general)).text
+        )
+    # Once the other end is gone, it goes one way.
+    other = both["config"]["related_property_id"]
+    removed = await world.owner.client.delete(f"/databases/{abroad['id']}/properties/{other}")
+    assert removed.is_success, removed.text
+    [line] = (await read_map(world.owner, world.general))["relations"]
+    assert line["to_property_id"] is None
