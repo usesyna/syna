@@ -15,6 +15,8 @@ export const AREAS = [
   { key: 'whiteboards', title: 'Whiteboards', file: 'whiteboards.py' },
   { key: 'pages', title: 'Pages', file: 'pages.py' },
   { key: 'html_pages', title: 'HTML pages', file: 'html_pages.py' },
+  { key: 'synced_blocks', title: 'Synced blocks', file: 'synced_blocks.py' },
+  { key: 'snippets', title: 'Snippets', file: 'snippets.py' },
   { key: 'files', title: 'Files', file: 'files.py' },
   { key: 'comments', title: 'Comments', file: 'comments.py' },
   { key: 'notifications', title: 'Notifications', file: 'notifications.py' },
