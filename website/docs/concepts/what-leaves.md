@@ -32,7 +32,7 @@ Both are part of every [backup](../operate/install.md#back-up-and-restore), toge
 | Public web pages | A link posted in a conversation (for its preview), a link card added to a page, or a link captured without its text | A request for the page; only its title, description and site name are kept for a preview. A card in a page also keeps a small copy of the page's picture, so readers never call the other site |
 | The events address of a bot | Events of the conversations the bot is in, when an admin set an address | Signed events of those conversations |
 
-A request to a destination someone chose, such as a model endpoint or a source, must use https and a public address. An operator can allow named hosts or address ranges on a private network: `SYNA_LLM_ALLOWED_HOSTS` for model servers, `SYNA_CONNECTOR_ALLOWED_HOSTS` for sources such as an internal Jira, `SYNA_OIDC_ALLOWED_HOSTS` for an identity provider. Calls to model providers never follow redirects.
+A request to a destination someone chose, such as a model endpoint or a source, must use https and a public address. An operator can allow named hosts or address ranges on a private network: `SYNA_LLM_ALLOWED_HOSTS` for model servers, `SYNA_CONNECTOR_ALLOWED_HOSTS` for sources such as an internal Jira, `SYNA_OIDC_ALLOWED_HOSTS` for an identity provider, `SYNA_LINKED_ALLOWED_HOSTS` for [other Syna servers](../use/other-servers.md) people link. Calls to model providers never follow redirects.
 
 ## The model provider
 

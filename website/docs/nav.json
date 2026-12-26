@@ -49,7 +49,8 @@
       "use/exports",
       "use/rules",
       "use/skills",
-      "use/sites"
+      "use/sites",
+      "use/other-servers"
     ]
   },
   {
@@ -63,6 +64,7 @@
       "admin/calls",
       "admin/connections",
       "admin/public-links",
+      "admin/other-servers",
       "admin/models-and-usage",
       "admin/automation-limits",
       "admin/audit"
