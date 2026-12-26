@@ -7,6 +7,7 @@ visible to other sessions goes through :func:`after_outer_commit`.
 """
 
 import enum
+import re
 import uuid
 import weakref
 from collections.abc import AsyncIterator, Callable, Collection, Iterator
@@ -279,17 +280,22 @@ def _set_up(connection: Any, _record: object) -> None:
     connection.commit()
 
 
-_NOTIFIED = "syna_notified"
+_LASTING = "syna_lasting"
 _CONNECTION = "syna_connection"
+_ONLY_READS = "syna_only_reads"
+# What a transaction that writes nothing may send. Not a change of a setting that outlives it,
+# nor a notification, which leaves no trace before the end.
+_READS = re.compile(r"\s*(SELECT|WITH|SHOW|SET LOCAL|SAVEPOINT|RELEASE SAVEPOINT)\b")
+_LASTS = re.compile(r"pg_notify|set_config\((?!(?:[^()]|\(\w+\))*, true\))")
 
 
 def _note_begin(connection: Connection) -> None:
-    connection.info.pop(_NOTIFIED, None)
+    connection.info.pop(_LASTING, None)
 
 
-def _note_notify(connection: Connection, _cursor: Any, statement: str, *_: Any) -> None:
-    if "pg_notify" in statement:
-        connection.info[_NOTIFIED] = True
+def _note_lasting(connection: Connection, _cursor: Any, statement: str, *_: Any) -> None:
+    if not _READS.match(statement) or _LASTS.search(statement):
+        connection.info[_LASTING] = True
 
 
 class _SyncSession(Session):
@@ -297,13 +303,14 @@ class _SyncSession(Session):
 
 
 class ReadingSession(AsyncSession):
-    """A session whose reads stay prepared.
+    """A session that can keep its reads prepared (:func:`only_reads`).
 
     The driver has PostgreSQL prepare the statements a connection repeats, and forgets all of
-    them at every ROLLBACK, which is how a session that only read ends: each screen was
-    planned again from nothing, which took longer than answering it. A transaction that wrote
-    nothing ends the same either way, so it is committed on the connection. The session itself
-    never commits: what was changed in it and not saved is still dropped.
+    them at every ROLLBACK, which is how a session closed without a commit ends: each screen
+    was planned again from nothing, which took longer than answering it. Where a request is
+    known to only read, its transaction is committed on the connection instead, unless it
+    wrote or sent anything that is not a read. The session itself never commits: what was
+    changed in it and not saved is still dropped.
     """
 
     sync_session_class = _SyncSession
@@ -311,7 +318,11 @@ class ReadingSession(AsyncSession):
     async def close(self) -> None:
         connection: Connection | None = self.sync_session.info.pop(_CONNECTION, None)
         try:
-            if connection is not None and connection.in_transaction():
+            if (
+                connection is not None
+                and self.sync_session.info.get(_ONLY_READS)
+                and connection.in_transaction()
+            ):
                 await _end_reads(connection)
         finally:
             await super().close()
@@ -325,12 +336,11 @@ async def _end_reads(connection: Connection) -> None:
     if (
         driver is None
         or driver.info.transaction_status != TransactionStatus.INTRANS
-        or connection.info.get(_NOTIFIED)
+        or connection.info.get(_LASTING)
     ):
         return
     try:
-        # A transaction has an id once it has written or locked a row, whoever did it. What it
-        # only tells other sessions leaves no trace before the end: noted above.
+        # A transaction has an id once it has written or locked a row, whoever did it.
         cursor = await driver.execute("SELECT pg_current_xact_id_if_assigned() IS NULL")
         if (await cursor.fetchone())[0]:
             await driver.commit()
@@ -358,7 +368,7 @@ def make_engine(pool_size: int, max_overflow: int) -> AsyncEngine:
     sqlalchemy_event.listen(engine.sync_engine, "commit", _note_commit_sent)
     sqlalchemy_event.listen(engine.sync_engine, "connect", _set_up)
     sqlalchemy_event.listen(engine.sync_engine, "begin", _note_begin)
-    sqlalchemy_event.listen(engine.sync_engine, "before_cursor_execute", _note_notify)
+    sqlalchemy_event.listen(engine.sync_engine, "before_cursor_execute", _note_lasting)
     return engine
 
 
@@ -373,3 +383,12 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+
+
+def only_reads(session: SessionDep) -> None:
+    """For the routes that open a screen (``dependencies=ONLY_READS``): they change nothing,
+    nor call anything that does, so their statements stay prepared for the next."""
+    session.sync_session.info[_ONLY_READS] = True
+
+
+ONLY_READS = [Depends(only_reads)]

@@ -17,7 +17,7 @@ from syna.auth.principal import Principal, PrincipalDep
 from syna.connections import service as connections
 from syna.connections.models import Connection, ConnectionState
 from syna.databases.assigned import HomeAssignedRow, HomePageItem, assigned_rows
-from syna.db import SessionDep
+from syna.db import ONLY_READS, SessionDep
 from syna.home import briefing
 from syna.memory.models import MemoryItem, ReviewStatus
 from syna.memory.router import _review_inbox
@@ -154,7 +154,7 @@ async def _briefing_items(
     return briefing.candidates(feed, day, zone, hidden, set(snoozed or ()))
 
 
-@router.get("/me/home")
+@router.get("/me/home", dependencies=ONLY_READS)
 async def get_home(
     principal: PrincipalDep, session: SessionDep, workspace_id: uuid.UUID | None = None
 ) -> HomeFeed:

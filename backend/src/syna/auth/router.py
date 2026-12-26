@@ -46,7 +46,7 @@ from syna.auth.schemas import (
 )
 from syna.auth.throttle import login_throttle
 from syna.config import get_settings
-from syna.db import SessionDep
+from syna.db import ONLY_READS, SessionDep
 from syna.errors import ApiError, raise_on_unique, responses
 from syna.instance import setup as instance_setup
 from syna.oauth.models import OAuthGrant
@@ -479,6 +479,7 @@ async def logout(request: Request, response: Response, session: SessionDep) -> N
 
 @router.get(
     "/me",
+    dependencies=ONLY_READS,
     responses={
         200: {
             "headers": {

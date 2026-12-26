@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from syna import events, permissions
 from syna.auth.models import User
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep, allow_guests
-from syna.db import SessionDep
+from syna.db import ONLY_READS, SessionDep
 from syna.errors import ApiError, responses
 from syna.favourites.models import Favourite
 from syna.favourites.router import FavouriteOut, sidebar_favourites
@@ -150,7 +150,7 @@ async def _replace_layout(
     return updated_at
 
 
-@router.get("/workspaces/{workspace_id}/sidebar")
+@router.get("/workspaces/{workspace_id}/sidebar", dependencies=ONLY_READS)
 async def get_sidebar_layout(access: AsMember, session: SessionDep) -> SidebarLayoutOut:
     """The caller's layout as they saved it, or an empty one."""
     found = (

@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, permissions
 from syna import status as status_sections
 from syna.auth.principal import PrincipalDep
-from syna.db import SessionDep
+from syna.db import ONLY_READS, SessionDep
 from syna.errors import ApiError
 from syna.memory import access
 from syna.memory.models import MemoryItem
@@ -64,7 +64,7 @@ async def _unless_abandoned[T](request: Request, work: Coroutine[Any, Any, T]) -
         await asyncio.wait((running, leaving))
 
 
-@router.get("/search")
+@router.get("/search", dependencies=ONLY_READS)
 async def search_memory(
     request: Request,
     params: Annotated[AllWorkspacesSearchParams, Query()],

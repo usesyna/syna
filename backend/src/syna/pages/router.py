@@ -12,7 +12,7 @@ from sqlalchemy import select
 from syna import change_history, errors
 from syna.audiences.models import Audience
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep, still_valid
-from syna.db import SessionDep
+from syna.db import ONLY_READS, SessionDep
 from syna.errors import ApiError
 from syna.html_pages import document as html_document
 from syna.html_pages import service as html_pages
@@ -148,7 +148,7 @@ async def list_page_display_overrides(
     )
 
 
-@router.get("/projects/{project_id}/pages")
+@router.get("/projects/{project_id}/pages", dependencies=ONLY_READS)
 async def list_pages(
     access: AsProjectMember, principal: PrincipalDep, session: SessionDep
 ) -> list[PageNode]:
@@ -206,7 +206,7 @@ async def change_privacy(
     return preview
 
 
-@router.get("/pages/{page_id}")
+@router.get("/pages/{page_id}", dependencies=ONLY_READS)
 async def get_page(found: Readable, principal: PrincipalDep, session: SessionDep) -> PageOut:
     return await service.page_out(session, principal, found.page.id)
 

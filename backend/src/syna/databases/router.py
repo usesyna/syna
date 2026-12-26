@@ -111,7 +111,7 @@ from syna.databases.schemas import (
     SyncableSource,
     SyncedDatabaseCreate,
 )
-from syna.db import SessionDep
+from syna.db import ONLY_READS, SessionDep
 from syna.errors import ApiError, responses
 from syna.pages import display, document
 from syna.pages import service as pages
@@ -444,7 +444,7 @@ async def list_workspace_databases(
     return [DatabaseSummary.model_validate(page, from_attributes=True) for page in found]
 
 
-@router.get("/databases/{database_id}")
+@router.get("/databases/{database_id}", dependencies=ONLY_READS)
 async def get_database_detail(
     found: ReadableDatabase, principal: PrincipalDep, session: SessionDep
 ) -> DatabaseOut:
@@ -1002,7 +1002,7 @@ async def _run_query(
     )
 
 
-@router.post("/databases/{database_id}/query")
+@router.post("/databases/{database_id}/query", dependencies=ONLY_READS)
 async def query_database(
     payload: DatabaseQuery, found: LiveDatabase, principal: PrincipalDep, session: SessionDep
 ) -> DatabaseQueryResult:
@@ -1023,7 +1023,7 @@ async def query_database_together(
     return [await _run_query(item, found, principal, session) for item in payload.queries]
 
 
-@router.get("/databases/{database_id}/query")
+@router.get("/databases/{database_id}/query", dependencies=ONLY_READS)
 async def query_database_by_get(
     found: LiveDatabase,
     principal: PrincipalDep,
