@@ -87,12 +87,17 @@ def test_a_date_is_found_however_it_is_written(text: str) -> None:
         "February 28, 2026",
         "il 28 febbraio 2026",
         "il 28/2/2026",
+        "2026-02-9",
+        "2026-2-28",
+        "28  February 2026",
+        "28\u00a0February\n2026",
     ],
 )
 def test_a_wrong_day_is_not_the_date_though_the_month_alone_is(text: str) -> None:
     assert not cases.says_date(f"Changed {text}.", date(2026, 2, 5))
     assert cases.says_date(f"Changed {text}, or rather 5 February 2026.", date(2026, 2, 5))
     assert cases.says_date("Changed 2026-02.", date(2026, 2, 5))
+    assert cases.says_date("Changed 2026-02-5.", date(2026, 2, 5))
     assert cases.says_date("Changed in February 2026.", date(2026, 2, 5))
 
 

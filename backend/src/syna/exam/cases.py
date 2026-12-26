@@ -172,6 +172,7 @@ def says(text: str, words: str) -> bool:
 def says_date(text: str, day: date | None) -> bool:
     if day is None:
         return False
+    text = " ".join(text.split())
     if re.search(rf"\b0?{day.day}/0?{day.month}/{day.year}\b", text):
         return True
     months = "|".join(_MONTHS[day.month])
@@ -181,7 +182,7 @@ def says_date(text: str, day: date | None) -> bool:
         rf"(?: {number},?)?(?: of| del)? {day.year}"
     )
     found = [
-        *re.finditer(rf"\b{day:%Y-%m}(?!\d)(?:-(\d{{2}}))?", text),
+        *re.finditer(rf"\b{day:%Y-%m}(?!\d)(?:-(\d+))?", text),
         *re.finditer(written, fold(text)),
     ]
     # The month alone is enough, but a day that is said must be the right one.
