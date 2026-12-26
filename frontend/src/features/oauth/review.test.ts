@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import en from './locales/en.json'
 import it_ from './locales/it.json'
-import { consentReview, conversationsNote } from './review'
+import { consentReview, conversationsNote, linkReview } from './review'
 
 describe('consentReview', () => {
   it('says what each choice allows, from the table the backend checks', () => {
@@ -64,6 +64,26 @@ describe('conversationsNote', () => {
       for (const conversations of [true, false]) {
         expect(en[conversationsNote(readOnly, conversations)]).toBeTruthy()
         expect(it_[conversationsNote(readOnly, conversations)]).toBeTruthy()
+      }
+    }
+  })
+})
+
+describe('linkReview', () => {
+  it('never offers conversations to another server, and has every line in both languages', () => {
+    for (const readOnly of [true, false]) {
+      for (const workspace of [null, 'Acme']) {
+        const review = linkReview({ readOnly, conversations: true, workspace })
+        expect(review.cannot).toContain('conversations')
+        expect(review.can.some((line) => line.key === 'linkRows')).toBe(!readOnly)
+        for (const line of review.can) {
+          expect(en.review.can[line.key]).toBeTruthy()
+          expect(it_.review.can[line.key]).toBeTruthy()
+        }
+        for (const key of review.cannot) {
+          expect(en.review.cannot[key]).toBeTruthy()
+          expect(it_.review.cannot[key]).toBeTruthy()
+        }
       }
     }
   })
