@@ -569,6 +569,17 @@ def _normalized(text: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", text.casefold()).split())
 
 
+async def _ensure_still_editor(ctx: RunContext, item: MemoryItem) -> None:
+    """The model took its time: nothing is written where the owner no longer reads or edits."""
+    found = await permissions.get_project_access(ctx.session, ctx.principal, item.project_id)
+    if (
+        found is None
+        or not found.role.at_least(Role.EDITOR)
+        or await current_levels(ctx, [item.id]) is None
+    ):
+        raise SourcesChanged()
+
+
 async def summarise(ctx: RunContext, item: MemoryItem) -> None:
     action: RuleSummariseAction = ctx.action
     if not ctx.within_ceiling(item.level_rank):
@@ -595,6 +606,7 @@ async def summarise(ctx: RunContext, item: MemoryItem) -> None:
         return ctx.skip("unchanged")
     ctx.preview["summary"] = summary
     if not ctx.dry_run:
+        await _ensure_still_editor(ctx, item)
         with rule_writes():
             await memory.set_summary(ctx.session, item.id, summary, of=read)
     ctx.written += 1
@@ -648,6 +660,7 @@ async def extract_facts(ctx: RunContext, item: MemoryItem) -> None:
     facts = facts[: action.max_facts]
     ctx.preview["facts"] = facts
     if not ctx.dry_run:
+        await _ensure_still_editor(ctx, item)
         with rule_writes():
             for statement, evidence in facts:
                 await memory.create_fact(
@@ -700,6 +713,7 @@ async def classify(ctx: RunContext, item: MemoryItem) -> None:
     if set(chosen) == set(item.labels) & set(action.labels):
         return ctx.skip("unchanged")
     if not ctx.dry_run:
+        await _ensure_still_editor(ctx, item)
         with rule_writes():
             await memory.set_labels(
                 ctx.session, item.id, add=chosen, remove=action.labels, rule_id=ctx.rule.id

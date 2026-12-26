@@ -12,17 +12,19 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import realtime
+from syna import llm, realtime
 from syna.agents.models import AgentRun
 from syna.auth.models import PersonalAccessToken
 from syna.db import SessionLocal
 from syna.mcp import tools
+from syna.memory.models import MemoryItem
 from syna.pages import realtime as pages_realtime
 from syna.search import service as search
 
 from .agents_support import call as calls
 from .agents_support import run_detail, runs_of
 from .ask_support import FakeChat, ask, install_models
+from .automation_support import create_rule, install_model, only_defaults, run_due
 from .conftest import Actor, Api, Streams, World
 from .mcp_support import call, connect, ok
 from .messaging import create_channel, post
@@ -293,3 +295,46 @@ async def test_an_export_that_was_built_is_no_longer_downloaded(
     refused = await world.editor.client.get(f"/exports/{export['id']}/download")
     assert refused.status_code in (403, 404, 409)
     assert world.secret not in await reach(world, world.editor)
+
+
+@pytest.mark.parametrize("answering", [False, True])
+async def test_a_rule_of_theirs_writes_nothing_more_there(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    world: World,
+    lose: tuple[str, Lose],
+    answering: bool,
+) -> None:
+    """Before it runs, and while the model writes what the rule asked for."""
+    fake = install_model(monkeypatch)
+    how, act = lose
+    await only_defaults(world.acme)
+    await _group(world, world.editor, "editor")
+    await _until_tomorrow(world, how)
+    rule = await create_rule(
+        world.editor,
+        world.acme,
+        name="Summaries",
+        project_id=world.secret,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    if answering:
+        original = llm.complete
+
+        async def complete(*args, **kwargs):
+            completion = await original(*args, **kwargs)
+            await act()
+            return completion
+
+        monkeypatch.setattr(llm, "complete", complete)
+    else:
+        await act()
+    item = await note(db, world.owner, world.secret, "Falcon", SECRET * 9, level_rank=0)
+    await run_due()
+    assert len(fake.bodies) == int(answering)
+    async with SessionLocal() as session:
+        assert (await session.get_one(MemoryItem, item.id)).summary is None
+    kept = await world.owner.client.get(f"/automation-rules/{rule['id']}")
+    if not answering:
+        assert kept.json()["pause_code"] == "owner_lost_access"
