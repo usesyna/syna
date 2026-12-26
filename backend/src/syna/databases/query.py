@@ -25,6 +25,7 @@ import base64
 import hmac
 import itertools
 import json
+import math
 import re
 import uuid
 from collections.abc import Mapping, Sequence
@@ -1166,9 +1167,16 @@ def _decode(cursor: str, count: int, scope: str) -> tuple[list[Any], int | None]
     try:
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
         items = json.loads(raw)
-        if not isinstance(items, list) or len(items) != count + 1:
+        if not isinstance(items, list) or len(items) not in (count + 1, count + 2):
             raise ValueError
-        _, (total, seal) = items.pop()
+        if len(items) == count + 2:
+            # Of the version before: the place and the time of the row each came after
+            # whether they were empty, and there was no total.
+            *sorted_by, _, place, _, created, row_id = items
+            items = [*sorted_by, place if place[0] == "f" else ["f", math.inf], created, row_id]
+            seal, total = "", 0
+        else:
+            _, (total, seal) = items.pop()
         if type(total) is not int or not hmac.compare_digest(str(seal), _seal(total, scope)):
             total = None
         decoded = []

@@ -182,6 +182,34 @@ async def test_a_cursor_gives_its_total_only_to_its_query_and_reader(world: Worl
     assert await total(world.owner, made, group_by=stage["id"]) == 4
 
 
+async def test_a_cursor_from_the_version_before_goes_on(world: World) -> None:
+    database = await create_database(world.editor, world.general, "Pages")
+    size = await add_property(world.editor, database, "Size", "number")
+    for title, value in (("One", 1), ("Two", 2), ("Empty", None)):
+        await create_row(world.editor, database, title, values={size["id"]: value})
+    loose = {"kind": "row", "parent_id": database["id"]}
+    for title in ("Loose", "Last"):
+        await page(world.editor, world.general, title, **loose)
+    sorts = [{"property": size["id"], "direction": "ascending"}]
+    first = await run_query(world.editor, database, sorts=sorts)
+    assert [row["title"] for row in first["rows"]] == ["One", "Two", "Empty", "Loose", "Last"]
+
+    for index, (row, value) in enumerate(zip(first["rows"], (1.0, 2.0, None, None), strict=False)):
+        # Whether each part is empty came before it, and a row without a place had none.
+        position = ["f", float(index + 1)] if index < 3 else ["n", None]
+        parts = [
+            *(["b", value is None], ["n", None] if value is None else ["f", value]),
+            *(["b", index == 3], position),
+            *(["b", False], ["t", row["created_at"]], ["u", row["id"]]),
+        ]
+        cursor = base64.urlsafe_b64encode(json.dumps(parts).encode()).decode().rstrip("=")
+        after = await run_query(world.editor, database, sorts=sorts, cursor=cursor)
+        assert [r["title"] for r in after["rows"]] == [
+            r["title"] for r in first["rows"][index + 1 :]
+        ]
+        assert after["total"] == 5
+
+
 @pytest.mark.parametrize("policies", [False, True])
 async def test_the_access_read_once_is_the_access_of_every_row(
     world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, policies: bool
