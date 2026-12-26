@@ -198,6 +198,7 @@ function TemplateForm({ template, onBack }: { template: Template | null; onBack:
               value={values[prop.id] ?? null}
               editable
               rowLevel={database.level_rank}
+              pageId={database.id}
               onChange={(display) =>
                 setValues((current) => {
                   const next = { ...current }

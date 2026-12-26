@@ -918,7 +918,7 @@ function RelationLabel({ row }: { row: { title: string; icon: string | null } })
   )
 }
 
-/** Files of a cell: upload at the level of the row, open, remove. */
+/** Files of a cell: upload to the row, at its level and for its readers, open, remove. */
 export function FilesEditor({
   prop,
   value,
@@ -926,7 +926,12 @@ export function FilesEditor({
   onChange,
   onFilesUploaded,
   rowLevel,
-}: EditorProps & { rowLevel: number; onFilesUploaded?: (added: FileValue[]) => void }) {
+  pageId,
+}: EditorProps & {
+  rowLevel: number
+  pageId: string
+  onFilesUploaded?: (added: FileValue[]) => void
+}) {
   const { t } = useTranslation('databases')
   const notify = useToast()
   const { project } = useDatabaseContext()
@@ -944,7 +949,7 @@ export function FilesEditor({
     setUploading((count) => count + list.length)
     for (const file of Array.from(list)) {
       try {
-        const url = await uploadAttachment(file, project.id, rowLevel, () => undefined)
+        const url = await uploadAttachment(file, project.id, rowLevel, () => undefined, pageId)
         const id = /attachments\/([^/]+)\//.exec(url)?.[1]
         if (id) {
           added.push({ id, file_name: file.name, content_type: file.type, size_bytes: file.size })

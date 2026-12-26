@@ -55,12 +55,12 @@ async def rival(api: Api, world: World) -> Actor:
     return await api.join(world.owner, world.acme, "rival@example.com", clearance_rank=30)
 
 
-async def attach(actor: Actor, project_id: str, page_id: str, name: str) -> str:
-    """A file uploaded to a page, not one of the project's own."""
+async def attach(actor: Actor, project_id: str, page_id: str | None, name: str) -> str:
+    """A file uploaded to a page, or to the project for one, not one of the project's own."""
     sent = await actor.client.post(
         f"/projects/{project_id}/attachments",
         files={"file": (name, b"\x89PNG data", "image/png")},
-        data={"page_id": page_id},
+        data={"page_id": page_id} if page_id else {},
     )
     assert sent.is_success, sent.text
     return sent.json()["id"]
@@ -224,6 +224,32 @@ async def test_files_follow_who_it_is_kept_for(
     assert await reads(rival) == everything
     left = await db.scalars(select(Audience.id).where(Audience.row_id.is_not(None)))
     assert not left.all()
+
+
+async def test_a_file_sent_without_its_page_follows_the_row_it_is_added_to(
+    world: World, rival: Actor, db: AsyncSession
+) -> None:
+    deals = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    held = await add_property(world.owner, deals, "Files", "files")
+    row = await create_row(world.owner, deals, "One")
+    await keep(world.owner, deals, [world.editor])
+    notes = await page(world.editor, world.general, "Notes", parent_id=row["id"], level_rank=0)
+    cell, body, deep, made, given = [
+        await attach(world.editor, world.general, None, f"{name}.png")
+        for name in ("cell", "body", "deep", "made", "given")
+    ]
+    saved = await world.editor.client.post(
+        f"/databases/{deals['id']}/templates",
+        json={"name": "Deal", "values": {held["id"]: [given]}},
+    )
+    assert saved.is_success, saved.text
+    await update_row(world.editor, row, {held["id"]: [cell]})
+    await store(row["id"], image(attachment_url(body)))
+    await store(notes["id"], image(attachment_url(deep)))
+    await create_row(world.editor, deals, "Two", values={held["id"]: [made]})
+    for file_id in (cell, body, deep, made, given):
+        assert (await world.editor.client.get(f"/attachments/{file_id}")).is_success
+        assert (await rival.client.get(f"/attachments/{file_id}")).status_code == 404
 
 
 async def test_who_joins_leaves_or_becomes_an_admin(world: World, rival: Actor) -> None:

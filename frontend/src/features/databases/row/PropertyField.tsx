@@ -26,6 +26,8 @@ interface PropertyFieldProps {
   value: unknown
   editable: boolean
   rowLevel: number
+  /** The row, or the database for a template: what is uploaded has its readers. */
+  pageId: string
   row?: Pick<Row, 'id' | 'project_id'> & Partial<Pick<Row, 'created_by_agent' | 'updated_by_agent'>>
   getCurrentValue?: () => unknown
   onChange: (display: unknown) => void
@@ -42,6 +44,7 @@ export function PropertyField({
   value,
   editable,
   rowLevel,
+  pageId,
   row,
   getCurrentValue = () => value,
   onChange,
@@ -136,6 +139,7 @@ export function PropertyField({
             value={value}
             getCurrentValue={getCurrentValue}
             rowLevel={rowLevel}
+            pageId={pageId}
             onChange={(display, options) => {
               onChange(display)
               if (options?.close) {

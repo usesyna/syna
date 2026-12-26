@@ -95,6 +95,7 @@ export function RowProperties({
           value={cellValue(row, prop)}
           editable={editable}
           rowLevel={row.level_rank}
+          pageId={row.id}
           row={row}
           getCurrentValue={() => actions.currentCellValue(row, prop)}
           onChange={(display) => void actions.editCell(row, prop, display)}
@@ -136,6 +137,7 @@ export function RowProperties({
                 value={cellValue(row, prop)}
                 editable={editable}
                 rowLevel={row.level_rank}
+                pageId={row.id}
                 row={row}
                 getCurrentValue={() => actions.currentCellValue(row, prop)}
                 onChange={(display) => void actions.editCell(row, prop, display)}

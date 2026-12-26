@@ -21,14 +21,27 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 
 from fastapi import status
-from sqlalchemy import Text, and_, cast, delete, exists, func, insert, or_, select, true, update
+from sqlalchemy import (
+    Text,
+    and_,
+    case,
+    cast,
+    delete,
+    exists,
+    func,
+    insert,
+    or_,
+    select,
+    true,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import events, permissions, realtime
 from syna.audiences.models import Audience, AudienceMember
 from syna.databases.access import DatabaseAccess, load_database
-from syna.databases.models import Database, DatabaseRow
+from syna.databases.models import Database, DatabaseRow, DatabaseTemplate
 from syna.databases.properties import PropertyType, Schema, invalid
 from syna.errors import ApiError
 from syna.memory import service as memory
@@ -307,7 +320,11 @@ async def sync(
         # Nothing to do for the rows that are read like their database.
         chosen = chosen.where(Page.audience_id.is_distinct_from(limit_id))
     if row_ids is not None:
-        chosen = chosen.where(Page.id.in_(list(row_ids)))
+        row_ids = list(row_ids)
+        chosen = chosen.where(Page.id.in_(row_ids))
+        if restricted_by is None and limit_id is not None:
+            # Written: they may show files that were not in them yet.
+            await _align_written(session, database_id, row_ids, limit_id)
     ids = list(await session.scalars(chosen.order_by(Page.id)))
     if not ids:
         return
@@ -319,6 +336,17 @@ async def sync(
     admins = await _admins(session, database)
     for batch in itertools.batched(ids, _BATCH):
         await _restrict(session, database, batch, restricted_by, admins, limit_id, limit)
+
+
+async def _align_written(
+    session: AsyncSession, database_id: uuid.UUID, row_ids: list[uuid.UUID], limit_id: uuid.UUID
+) -> None:
+    for batch in itertools.batched(row_ids, _BATCH):
+        placed = await session.scalars(
+            select(Page.id).where(Page.id.in_(batch), Page.audience_id == limit_id)
+        )
+        if written := dict.fromkeys(placed, limit_id):
+            await _align_files(session, written, database_id)
 
 
 async def _restrict(
@@ -510,6 +538,7 @@ async def _align_files(
     limited = await session.scalar(select(Page.audience_id).where(Page.id == database_id))
     unplaced = or_(Attachment.audience_id.is_(None), Attachment.audience_id == limit_id)
     item = func.jsonb_each(DatabaseRow.values).table_valued("key", "value").lateral()
+    held = func.jsonb_each(DatabaseTemplate.values).table_valued("key", "value").lateral()
     in_values = (
         select(DatabaseRow.id, Attachment.id)
         .select_from(DatabaseRow)
@@ -538,6 +567,21 @@ async def _align_files(
         select(Page.id, Attachment.id)
         .join(Attachment, Attachment.id == Page.cover_attachment_id)
         .where(Page.id.in_(row_ids), unplaced),
+        # What the templates of the database give to new rows.
+        select(DatabaseTemplate.database_id, Attachment.id)
+        .select_from(DatabaseTemplate)
+        .join(held, true())
+        .join(Attachment, held.c.value.op("@>")(func.to_jsonb(cast(Attachment.id, Text))))
+        .where(
+            DatabaseTemplate.database_id.in_(row_ids),
+            func.jsonb_typeof(held.c.value) == "array",
+            Attachment.workspace_id
+            == select(Page.workspace_id)
+            .where(Page.id == DatabaseTemplate.database_id)
+            .scalar_subquery(),
+            unplaced,
+            Attachment.purpose.in_(_ROW_FILES),
+        ),
     ]
     for statement in candidates:
         for row_id, file_id in await session.execute(statement):
@@ -645,6 +689,34 @@ async def _on_page(session: AsyncSession, event: events.Event) -> None:
     await sync(session, uuid.UUID(str(event.metadata["parent_id"])), [uuid.UUID(event.target_id)])
 
 
+async def _on_template(session: AsyncSession, event: events.Event) -> None:
+    database_id = uuid.UUID(str(event.metadata["database_id"]))
+    limit_id, _ = await _limit(session, database_id)
+    if limit_id is not None:
+        await _align_files(session, {database_id: limit_id}, database_id)
+
+
+async def _on_content(session: AsyncSession, event: events.Event) -> None:
+    """A file added to the text of a row, or of a page in it, is read by who reads the row."""
+    page_id = uuid.UUID(event.target_id)
+    owner, database = aliased(Page), aliased(Page)
+    held = (
+        await session.execute(
+            select(Audience.id, database.id, database.audience_id)
+            .join(Page, Page.audience_id == Audience.id)
+            .join(owner, owner.id == Audience.row_id)
+            .join(
+                database,
+                database.id == case((owner.kind == PageKind.ROW, owner.parent_id), else_=owner.id),
+            )
+            .where(Page.id == page_id, Audience.closed_at.is_(None))
+        )
+    ).first()
+    if held is not None:
+        audience_id, database_id, limit_id = held
+        await _align_files(session, {page_id: audience_id}, database_id, limit_id)
+
+
 async def _on_people(session: AsyncSession, event: events.Event) -> None:
     for database_id, limited in (
         await session.execute(
@@ -665,6 +737,8 @@ events.subscribe(
     actions=["database_row.create", "database_row.update", "database_row.bulk_update"],
 )
 events.subscribe(_on_page, actions=["page.create"])
+events.subscribe(_on_template, actions=["database_template.save"])
+events.subscribe(_on_content, actions=["page.change_content"])
 events.subscribe(
     _on_people,
     actions=[

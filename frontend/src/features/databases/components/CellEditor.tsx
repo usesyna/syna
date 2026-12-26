@@ -18,6 +18,8 @@ import { PlaceEditor } from './PlaceEditor'
 
 interface CellEditorProps extends EditorProps {
   rowLevel: number
+  /** The row the files are uploaded to, or the database for a template. */
+  pageId: string
   tableRow?: number
   tableCol?: number
   savedDraft?: string
@@ -43,6 +45,7 @@ export function CellEditor(props: CellEditorProps) {
     onClose,
     onRestoreFocus,
     rowLevel,
+    pageId,
     tableRow,
     tableCol,
     savedDraft,
@@ -98,6 +101,7 @@ export function CellEditor(props: CellEditorProps) {
           prop={prop}
           onClose={onClose}
           rowLevel={rowLevel}
+          pageId={pageId}
           onFilesUploaded={onFilesUploaded}
           {...rest}
         />

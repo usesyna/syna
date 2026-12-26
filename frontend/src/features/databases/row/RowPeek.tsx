@@ -96,7 +96,13 @@ export default function RowPeek({
   const uploadFile = useCallback(
     async (file: File) => {
       try {
-        return await uploadAttachment(file, database.project_id, levelRef.current, () => undefined)
+        return await uploadAttachment(
+          file,
+          database.project_id,
+          levelRef.current,
+          () => undefined,
+          rowId,
+        )
       } catch (error) {
         notify({
           tone: 'error',
@@ -106,7 +112,7 @@ export default function RowPeek({
         throw error
       }
     },
-    [database.project_id, notify, t],
+    [database.project_id, rowId, notify, t],
   )
 
   const editable = Boolean(page.data && roleCanEdit(page.data.role) && !page.data.trashed_at)

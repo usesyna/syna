@@ -2271,6 +2271,7 @@ const TableRow = memo(function TableRow({
                 value={editor.snapshot.value}
                 initial={editor.initial}
                 rowLevel={row.level_rank}
+                pageId={row.id}
                 tableRow={index}
                 tableCol={col}
                 savedDraft={editor.snapshot.draft}
