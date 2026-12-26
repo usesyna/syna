@@ -281,9 +281,10 @@ async def _keep_for_others(
             return
         readers &= members
     # Who reads a restricted database, or its rows, is decided by its people and its values.
+    # What is in a row, or in another page kept for some, is read by who reads that.
     if (
         not readers
-        or (audience is not None and audience.row_id is not None)
+        or (audience is not None and audience.row_id not in (None, page.id))
         or await session.scalar(_restricted(page.parent_id, page.id))
     ):
         await privacy.withdraw_records(session, [], [page])
@@ -297,7 +298,7 @@ async def _keep_for_others(
         )
     else:
         kept = await audiences.create_audience(session, page.workspace_id, readers, row_id=page.id)
-    inside = await row_access.carry(session, page.id, kept.id)
+    inside = await row_access.carry(session, page, kept.id)
     # Whiteboards have no audience: those in the page stay open, beside it.
     await session.execute(
         update(Whiteboard)
@@ -318,6 +319,8 @@ async def _keep_for_others(
 async def _follow_people(session: AsyncSession, workspace_id: uuid.UUID) -> None:
     """Give the pages kept for some readers, each with an audience of its own, those they have
     now."""
+    from syna.databases import row_access
+
     rows = (
         await session.execute(
             select(Page, ContentDependency.source_ids)
@@ -345,6 +348,7 @@ async def _follow_people(session: AsyncSession, workspace_id: uuid.UUID) -> None
         await audiences.set_audience_members(
             session, page.audience_id, await _readers(session, page, project_ids - {None})
         )
+    await row_access.narrow(session, {page.audience_id for page in pages.values()})
 
 
 async def _on_settled(session: AsyncSession, event: events.Event) -> None:

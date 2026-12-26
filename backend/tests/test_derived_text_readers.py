@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.audiences import service as audiences
 from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
@@ -548,6 +549,57 @@ async def test_a_whole_database_is_kept_with_its_rows(place: Place, db: AsyncSes
     for page_id in (database["id"], row["id"], later["id"]):
         assert (await editor.client.get(f"/pages/{page_id}")).status_code == 404
         assert (await place.world.viewer.client.get(f"/pages/{page_id}")).status_code == 200
+
+
+async def test_a_kept_page_leaves_their_readers_to_what_is_in_it(
+    place: Place, db: AsyncSession
+) -> None:
+    """A row limited to its people, or a page kept for fewer, is not opened to the readers of
+    the page around it, and who does not read that page does not read the row either."""
+    world, owner, viewer = place.world, place.world.owner, place.world.viewer
+    made = await create(owner, place.alpha, "Made from Beta", level_rank=0)
+    inner = await create(owner, place.alpha, "Inner", parent_id=made["id"], level_rank=0)
+    database = await create_database(owner, place.alpha, parent_id=made["id"])
+    prop = (await add_property(owner, database, "Owner", "person"))["id"]
+    rows = {
+        name: await create_row(owner, database, name, values={prop: people})
+        for name, people in {
+            "nobody": [],
+            "viewer": [str(viewer.id)],
+            "editor": [str(world.editor.id)],
+        }.items()
+    }
+    limited = await owner.client.patch(
+        f"/databases/{database['id']}", json={"restricted_by": [prop]}
+    )
+    assert limited.is_success, limited.text
+    fewer = await create(owner, place.alpha, "Fewer", parent_id=made["id"], level_rank=0)
+    async with SessionLocal() as session:
+        page = await session.get_one(Page, uuid.UUID(fewer["id"]))
+        only = await audiences.create_audience(
+            session, page.workspace_id, [owner.id], row_id=page.id
+        )
+        page.audience_id = only.id
+        await session.commit()
+    await _record(db, place, "page", made["id"])
+    editor = await _joins(place)
+
+    async def reads(actor: Actor) -> list[str]:
+        ids = {"made": made, "inner": inner, "fewer": fewer, "database": database, **rows}
+        return [
+            name
+            for name, page in ids.items()
+            if (await actor.client.get(f"/pages/{page['id']}")).status_code == 200
+        ]
+
+    assert await reads(editor) == []
+    assert await reads(viewer) == ["made", "inner", "database", "viewer"]
+    assert len(await reads(owner)) == 7
+    # The rows follow the people of the page too.
+    await place.limit(viewer, place.alpha)
+    assert await reads(viewer) == []
+    await place.limit(viewer, place.alpha, place.beta)
+    assert await reads(viewer) == ["made", "inner", "database", "viewer"]
 
 
 async def test_a_change_of_many_people_is_one_pass(

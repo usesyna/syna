@@ -586,13 +586,38 @@ async def _carry(session: AsyncSession, inside: dict[uuid.UUID, uuid.UUID | None
         await _place(session, ids, audience_id)
 
 
-async def carry(
-    session: AsyncSession, page_id: uuid.UUID, audience_id: uuid.UUID
-) -> list[uuid.UUID]:
-    """Put a page and what is in it in an audience. Returns them."""
-    inside = await _inside(session, {page_id: audience_id})
-    await _carry(session, inside)
-    return list(inside)
+async def carry(session: AsyncSession, page: Page, audience_id: uuid.UUID) -> list[uuid.UUID]:
+    """Put a page and what is read like it in an audience. Returns them. What has readers of
+    its own, with what is in it, keeps them: a row limited to its people, a page kept for
+    others."""
+    tree = select(Page.id).where(Page.id == page.id).cte(recursive=True)
+    child = aliased(Page)
+    tree = tree.union(
+        select(child.id).where(
+            child.parent_id == tree.c.id,
+            child.audience_id.is_not_distinct_from(page.audience_id),
+        )
+    )
+    inside = list(await session.scalars(select(tree.c.id)))
+    await _carry(session, dict.fromkeys(inside, audience_id))
+    await narrow(session, [audience_id])
+    return inside
+
+
+async def narrow(session: AsyncSession, audience_ids: Collection[uuid.UUID]) -> None:
+    """The people of these audiences are others: of the databases read by them, the rows that
+    a property limits have fewer or more too."""
+    for database_id in await session.scalars(
+        select(Database.id)
+        .join(Page, Page.id == Database.id)
+        .where(
+            Database.restricted_by.is_not(None),
+            Database.restricted_to.is_(None),
+            matches_ids(Page.audience_id, audience_ids),
+        )
+        .order_by(Database.id)
+    ):
+        await sync(session, database_id, files=False)
 
 
 async def _place(
