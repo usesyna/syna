@@ -57,7 +57,7 @@ export interface paths {
     put?: never
     /**
      * Stop Workspace Agent Run
-     * @description Stop a run at once (admins): it writes nothing from then on.
+     * @description Stop a run at once (who oversees the agent): it writes nothing from then on.
      */
     post: operations['stop_workspace_agent_run']
     delete?: never
@@ -75,12 +75,13 @@ export interface paths {
     }
     /**
      * Get Workspace Agent
-     * @description An agent; `setup` for the admins of its workspace.
+     * @description An agent; `setup` for who may change it.
      */
     get: operations['get_workspace_agent']
     /**
      * Save Workspace Agent
-     * @description Change an agent (admins): who saves it becomes the admin whose access it works with. A
+     * @description Change an agent (admins, and who may create agents, of theirs): who saves it becomes the
+     *     person whose access it works with. A
      *     run going on is stopped.
      */
     put: operations['save_workspace_agent']
@@ -90,6 +91,27 @@ export interface paths {
      * @description Remove an agent and its log. What it wrote stays.
      */
     delete: operations['delete_workspace_agent']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/agents/{agent_id}/budget': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Limit Workspace Agent
+     * @description Change the most an agent may spend in a month: who may change it, and who looks after
+     *     AI and costs.
+     */
+    put: operations['limit_workspace_agent']
+    post?: never
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -106,7 +128,7 @@ export interface paths {
     /**
      * Turn Workspace Agent
      * @description Turn an agent on, with the access of who does it, or off: a run going on stops at
-     *     once.
+     *     once. Off also for who looks after AI and costs.
      */
     put: operations['turn_workspace_agent']
     post?: never
@@ -11882,7 +11904,8 @@ export interface paths {
     }
     /**
      * Get Access Overview
-     * @description Who can see what: every member with the projects they reach and their clearance.
+     * @description Who can see what: every member with the projects they reach and their clearance. Who
+     *     is not an admin is told only of the projects they reach themselves.
      */
     get: operations['get_access_overview']
     put?: never
@@ -11902,7 +11925,7 @@ export interface paths {
     }
     /**
      * List Agent Templates
-     * @description The ready examples an admin may start from.
+     * @description The ready examples to start from, for who may create agents.
      */
     get: operations['list_agent_templates']
     put?: never
@@ -11929,8 +11952,9 @@ export interface paths {
     put?: never
     /**
      * Create Workspace Agent
-     * @description Set up an agent (admins). It is off until it is turned on, and works with the access of
-     *     the admin who set it up, within the projects, the level and the limits given.
+     * @description Set up an agent (who the workspace lets: ``create_agents``). It is off until it is
+     *     turned on, and works with the access of who set it up, within the projects, the level and
+     *     the limits given.
      */
     post: operations['create_workspace_agent']
     delete?: never
@@ -12015,7 +12039,7 @@ export interface paths {
      * List Workspace Audit Events
      * @description The audit log of the workspace, newest first. The events about a conversation, or
      *     about or referring to content the reader cannot read, are listed only for who can read
-     *     it.
+     *     it; so are, for who looks after security without being an admin, those about projects.
      */
     get: operations['list_workspace_audit_events']
     put?: never
@@ -12649,8 +12673,8 @@ export interface paths {
     }
     /**
      * List Groups
-     * @description The groups with what they open: all for owners and admins, for others those they are
-     *     responsible for. Groups to mention are in ``/mention-groups``.
+     * @description The groups with what they open: all for owners, admins and who looks after the people,
+     *     for others those they are responsible for. Groups to mention are in ``/mention-groups``.
      */
     get: operations['list_groups']
     put?: never
@@ -12893,7 +12917,7 @@ export interface paths {
      *     choice applies to every database of the workspace, also those you cannot open.
      *
      *     Without a choice nothing changes and the answer is 409 `invite.has_assignments`, with the
-     *     `count` of the rows you can read, unless there is none.
+     *     `count` of the rows you can read, unless there is none. Only an admin passes them on.
      */
     delete: operations['revoke_invite']
     options?: never
@@ -13022,7 +13046,9 @@ export interface paths {
      * @description Change the role, the clearance or the status (active or suspended) of a member.
      *
      *     Making someone an admin or owner, raising their clearance, or changing their projects,
-     *     their last day or whether they are external needs a browser session.
+     *     their last day or whether they are external needs a browser session. Only an owner makes
+     *     somebody an admin or gives a duty. Who looks after the people changes the role between
+     *     editor and viewer, the clearance and the status, within what they have themselves.
      */
     patch: operations['update_member']
     trace?: never
@@ -13121,13 +13147,15 @@ export interface paths {
      * Update Workspace Model
      * @description Use another provider, model or key for a slot in this workspace.
      *
-     *     It decides where the workspace's content is sent: a browser session is needed.
+     *     It decides where the workspace's content is sent: a browser session is needed. Who looks
+     *     after AI without being an admin chooses among the ``choices`` of the slot.
      */
     put: operations['update_workspace_model']
     post?: never
     /**
      * Reset Workspace Model
-     * @description Go back to the instance default for a slot; the workspace key is deleted.
+     * @description Go back to the instance default for a slot; the workspace key is deleted, which takes
+     *     an admin.
      */
     delete: operations['reset_workspace_model']
     options?: never
@@ -13287,7 +13315,11 @@ export interface paths {
      */
     get: operations['list_projects']
     put?: never
-    /** Create Project */
+    /**
+     * Create Project
+     * @description Create a project: who the workspace lets (``create_projects``). Who is not an admin of
+     *     the workspace becomes an admin of the project.
+     */
     post: operations['create_project']
     delete?: never
     options?: never
@@ -13572,6 +13604,10 @@ export interface paths {
      * Update Workspace Settings
      * @description Change the settings present in the body; the others keep their value.
      *
+     *     Every setting is for owners and admins, but `require_two_step` (to turn it on) and
+     *     `external_processing_max_rank`, which are also for who looks after security. Who may do
+     *     what (`create_projects` and the others) is changed from a browser session.
+     *
      *     Turning ``require_two_step`` off needs a browser session and, with two-step
      *     verification on for the caller, a second step confirmed recently
      *     (``POST /auth/two-step/confirm``). Widening ``public_links`` or raising
@@ -13579,6 +13615,27 @@ export interface paths {
      *     ``who_knows`` on.
      */
     patch: operations['update_workspace_settings']
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/settings/preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Preview Workspace Settings
+     * @description What people have going and would stop, or be left going, if who may do what changed as
+     *     the body says. Nothing changes.
+     */
+    post: operations['preview_workspace_settings']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
     trace?: never
   }
   '/api/v1/workspaces/{workspace_id}/sidebar': {
@@ -13860,6 +13917,12 @@ export interface components {
        * @description 2147483647 for owners, whose clearance is unlimited.
        */
       clearance_rank: number
+      /**
+       * Duties
+       * @description What they administer.
+       * @default []
+       */
+      duties: components['schemas']['Duty'][]
       /** Email */
       email: string
       /**
@@ -13943,6 +14006,20 @@ export interface components {
       slug: string
       visibility: components['schemas']['ProjectVisibility']
     }
+    /**
+     * Action
+     * @description What a workspace decides who may do. Each is a field of its settings
+     *     (``syna.workspaces.settings``), checked by ``syna.permissions``.
+     * @enum {string}
+     */
+    Action:
+      | 'create_projects'
+      | 'public_links'
+      | 'export'
+      | 'guests'
+      | 'personal_sources'
+      | 'connect_apps'
+      | 'create_agents'
     /** ActionApproval */
     ActionApproval: {
       /**
@@ -14152,6 +14229,11 @@ export interface components {
         [key: string]: number
       }
     }
+    /** AgentBudget */
+    AgentBudget: {
+      /** Monthly Budget Usd */
+      monthly_budget_usd: number | string
+    }
     /** AgentChangeOut */
     AgentChangeOut: {
       /** Can Undo */
@@ -14173,6 +14255,13 @@ export interface components {
       tool: string
       /** Undone At */
       undone_at: string | null
+    }
+    /** AgentCosts */
+    AgentCosts: {
+      /** Monthly Budget Usd */
+      monthly_budget_usd: string
+      /** Spent This Month Usd */
+      spent_this_month_usd: string
     }
     /** AgentCreate */
     AgentCreate: {
@@ -14253,8 +14342,13 @@ export interface components {
        * Format: uuid
        */
       bot_id: string
-      /** Can Manage */
+      /**
+       * Can Manage
+       * @description The caller may change it: an admin, or who may create agents, of theirs.
+       */
       can_manage: boolean
+      /** @description For who looks after AI and costs too, who may also stop the agent and limit what it spends. */
+      costs: components['schemas']['AgentCosts'] | null
       /** Description */
       description: string
       /** Enabled */
@@ -14805,7 +14899,7 @@ export interface components {
     }
     /**
      * AgentSetup
-     * @description What an agent was set up with: for the admins of the workspace.
+     * @description What an agent was set up with: for who may change it.
      */
     AgentSetup: {
       /** Abilities */
@@ -14857,7 +14951,7 @@ export interface components {
       schedule: components['schemas']['AgentSchedule'] | null
       /** Spent This Month Usd */
       spent_this_month_usd: string
-      /** @description The admin it works with the access of. */
+      /** @description The person it works with the access of. */
       sponsor: components['schemas']['AgentNamed'] | null
       /** Template */
       template: string | null
@@ -21424,6 +21518,12 @@ export interface components {
       saved_at: string
     }
     /**
+     * Duty
+     * @description A part of the administration an owner gives to a member who is not an admin.
+     * @enum {string}
+     */
+    Duty: 'people' | 'ai' | 'security'
+    /**
      * EdgeType
      * @enum {string}
      */
@@ -22921,6 +23021,7 @@ export interface components {
      * @description One thing some people gain or lose.
      */
     GroupEffect: {
+      action: components['schemas']['Action'] | null
       /**
        * Clearance Rank
        * @description Their clearance after it.
@@ -22928,7 +23029,10 @@ export interface components {
       clearance_rank: number | null
       /** Gains */
       gains: boolean
-      /** Project Id */
+      /**
+       * Project Id
+       * @description Null for projects the caller does not reach.
+       */
       project_id: string | null
       /** Project Name */
       project_name: string | null
@@ -22940,7 +23044,7 @@ export interface components {
        * What
        * @enum {string}
        */
-      what: 'project' | 'role_in_project' | 'role' | 'clearance'
+      what: 'project' | 'role_in_project' | 'role' | 'clearance' | 'action'
     }
     /** GroupOpens */
     GroupOpens: {
@@ -22958,10 +23062,25 @@ export interface components {
     /** GroupOut */
     GroupOut: {
       /**
+       * Adds
+       * @description False: the caller takes people out, and adds nobody.
+       */
+      adds: boolean
+      /**
+       * Allows
+       * @description What its people were chosen for in the settings.
+       */
+      allows: components['schemas']['Action'][]
+      /**
        * Clearance Rank
        * @description At least this clearance, in every project each person reaches.
        */
       clearance_rank: number | null
+      /**
+       * Hidden Projects
+       * @description Projects it opens that the caller does not reach: they stay as they are.
+       */
+      hidden_projects: number
       /**
        * Id
        * Format: uuid
@@ -22982,6 +23101,11 @@ export interface components {
       name: string
       /** People */
       people: components['schemas']['GroupPersonOut'][]
+      /**
+       * People Duty Adds
+       * @description Set by an owner: who looks after the people may add somebody also when the group opens a private project, raises a clearance or allows what they may not do. Null leaves it as it is.
+       */
+      people_duty_adds: boolean | null
       /**
        * Projects
        * @default []
@@ -23055,6 +23179,11 @@ export interface components {
       name: string
       /** People */
       people: components['schemas']['GroupPerson'][]
+      /**
+       * People Duty Adds
+       * @description Set by an owner: who looks after the people may add somebody also when the group opens a private project, raises a clearance or allows what they may not do. Null leaves it as it is.
+       */
+      people_duty_adds?: boolean | null
       /** Projects */
       projects?: components['schemas']['GroupOpens'][]
       /**
@@ -24998,6 +25127,11 @@ export interface components {
        */
       full_group_ids: string[]
       /**
+       * Hidden Projects
+       * @description Projects the groups open that the caller does not reach.
+       */
+      hidden_projects: number
+      /**
        * Projects
        * @description A null role is the one in the workspace, `role`.
        */
@@ -26217,6 +26351,11 @@ export interface components {
        */
       clearance_rank?: number | null
       /**
+       * Duties
+       * @description Parts of the administration, for an editor or a viewer: `people`, `ai`, `security`. Only an owner gives them. They hold in the browser, never for a token.
+       */
+      duties?: components['schemas']['Duty'][] | null
+      /**
        * Ends On
        * @description The last day, in the time zone of the workspace: from the midnight after it, nothing is given any more. Null takes the end away; omit it to leave what is there.
        */
@@ -27001,6 +27140,23 @@ export interface components {
       up_to_date: boolean | null
     }
     /**
+     * ModelChoice
+     * @description A model this workspace or this server already sends texts to.
+     */
+    ModelChoice: {
+      /** Base Url */
+      base_url: string | null
+      /** Model */
+      model: string
+      /**
+       * Provider
+       * @enum {string}
+       */
+      provider: 'anthropic' | 'openai_compatible'
+      /** Tools */
+      tools: boolean
+    }
+    /**
      * ModelOverride
      * @description A model slot configured for this workspace instead of the instance default.
      *
@@ -27049,6 +27205,11 @@ export interface components {
     ModelSlotOut: {
       /** Base Url */
       base_url: string | null
+      /**
+       * Choices
+       * @description The models already approved that the slot can use as it is, without another key: those who looks after AI chooses from.
+       */
+      choices: components['schemas']['ModelChoice'][]
       /** Configured */
       configured: boolean
       /**
@@ -35506,6 +35667,17 @@ export interface components {
        */
       reason: 'used' | 'widening'
     }
+    /**
+     * Stopping
+     * @description What stops, or can be left, when an action is restricted.
+     */
+    Stopping: {
+      action: components['schemas']['Action']
+      /** People */
+      people: number
+      /** Things */
+      things: number
+    }
     /** StorageUsage */
     StorageUsage: {
       /** Attachments */
@@ -37641,10 +37813,16 @@ export interface components {
        */
       clearance_rank: number
       /**
+       * Duties
+       * @description What the caller administers without being an admin. Empty for a token.
+       * @default []
+       */
+      duties: components['schemas']['Duty'][]
+      /**
        * Guests
        * @description Who may invite guests and add them to channels (the workspace setting `guests`), so that the conversation screens offer it only to them. Null for a guest.
        */
-      guests: ('off' | 'admins' | 'managers') | null
+      guests: ('off' | 'admins' | 'managers' | 'groups') | null
       /**
        * Icon
        * @description An emoji, or null for none.
@@ -37671,6 +37849,14 @@ export interface components {
       page_display: components['schemas']['WorkspacePageDisplay']
       /** @description Role of the caller in the workspace. */
       role: components['schemas']['Role']
+      /**
+       * Role Needed
+       * @description The role the caller needs, where they do it, for what the workspace lets only some people do; null when nobody may.
+       * @default {}
+       */
+      role_needed: {
+        [key: string]: components['schemas']['Role'] | null
+      }
       /** Slug */
       slug: string
       /**
@@ -37803,17 +37989,37 @@ export interface components {
        */
       calls: 'off' | 'rooms' | 'personal' | 'both' | 'google_meet'
       /**
+       * Connect Apps
+       * @enum {string}
+       */
+      connect_apps: 'off' | 'admins' | 'editors' | 'everyone' | 'groups'
+      /**
+       * Create Agents
+       * @enum {string}
+       */
+      create_agents: 'off' | 'admins' | 'editors' | 'groups'
+      /**
+       * Create Projects
+       * @enum {string}
+       */
+      create_projects: 'off' | 'admins' | 'editors' | 'groups'
+      /**
        * Custom Emoji
        * @enum {string}
        */
       custom_emoji: 'everyone' | 'admins'
+      /**
+       * Export
+       * @enum {string}
+       */
+      export: 'off' | 'admins' | 'editors' | 'everyone' | 'groups'
       /** External Processing Max Rank */
       external_processing_max_rank: number | null
       /**
        * Guests
        * @enum {string}
        */
-      guests: 'off' | 'admins' | 'managers'
+      guests: 'off' | 'admins' | 'managers' | 'groups'
       /** Index Direct Messages */
       index_direct_messages: boolean
       /** Models */
@@ -37824,10 +38030,15 @@ export interface components {
        */
       notification_text_limit: 'summary' | 'full'
       /**
+       * Personal Sources
+       * @enum {string}
+       */
+      personal_sources: 'off' | 'admins' | 'editors' | 'groups'
+      /**
        * Public Links
        * @enum {string}
        */
-      public_links: 'off' | 'admins' | 'editors'
+      public_links: 'off' | 'admins' | 'editors' | 'groups'
       /** Require Two Step */
       require_two_step: boolean
       /** Who Knows */
@@ -37835,6 +38046,13 @@ export interface components {
     }
     /** WorkspaceSettings */
     WorkspaceSettings: {
+      /**
+       * Allowed Groups
+       * @description For each choice that is `groups`, the groups whose people may. Keys: the names of those settings. Replaced as a whole for each key given.
+       */
+      allowed_groups: {
+        [key: string]: string[]
+      }
       /**
        * Call Database Id
        * @description The database that keeps a row for each call started in a channel that is not private (``syna.messaging.call_rows``). Null: calls are not registered.
@@ -37858,6 +38076,27 @@ export interface components {
        */
       calls: 'off' | 'rooms' | 'personal' | 'both' | 'google_meet'
       /**
+       * Connect Apps
+       * @description Whose applications and tokens reach the workspace: Claude and the other clients, personal access tokens, other Syna servers. Those of who may not stop at once.
+       * @default everyone
+       * @enum {string}
+       */
+      connect_apps: 'off' | 'admins' | 'editors' | 'everyone' | 'groups'
+      /**
+       * Create Agents
+       * @description Who may create agents, that work with their own access.
+       * @default admins
+       * @enum {string}
+       */
+      create_agents: 'off' | 'admins' | 'editors' | 'groups'
+      /**
+       * Create Projects
+       * @description Who may create projects, by hand, with a rule or with an application.
+       * @default admins
+       * @enum {string}
+       */
+      create_projects: 'off' | 'admins' | 'editors' | 'groups'
+      /**
        * Custom Emoji
        * @description Who adds custom emoji: every member (guests never), or admins only.
        * @default everyone
@@ -37865,17 +38104,24 @@ export interface components {
        */
       custom_emoji: 'everyone' | 'admins'
       /**
+       * Export
+       * @description Who may download the content of projects and databases as files. It never adds to who can: exporting a project takes administering it.
+       * @default everyone
+       * @enum {string}
+       */
+      export: 'off' | 'admins' | 'editors' | 'everyone' | 'groups'
+      /**
        * External Processing Max Rank
        * @description Highest confidentiality level that may be sent to an external model provider. Null: no ceiling.
        */
       external_processing_max_rank: number | null
       /**
        * Guests
-       * @description Who may invite guests (external people who only take part in the conversations they are added to) and add them to channels: nobody, admins, or admins and the managers of the channel.
+       * @description Who may invite guests (external people who only take part in the conversations they are added to) and add them to channels: nobody, admins, admins and the managers of the channel, or `groups`, where they manage the channel.
        * @default admins
        * @enum {string}
        */
-      guests: 'off' | 'admins' | 'managers'
+      guests: 'off' | 'admins' | 'managers' | 'groups'
       /**
        * Index Direct Messages
        * @description Whether direct and group conversations are mirrored into the memory, where only their participants find them. Turning it off removes what was mirrored.
@@ -37888,6 +38134,13 @@ export interface components {
        * @default false
        */
       integration_link_previews: boolean
+      /**
+       * Kept
+       * @description Read-only: the people who may no longer do something, and whose things of before were left going (``existing=keep``).
+       */
+      kept: {
+        [key: string]: string[]
+      }
       /**
        * Legal Hold
        * @description Nothing of the workspace is deleted for good while it is on (``syna.workspaces.hold``): messages do not expire, the trash is not emptied.
@@ -37922,12 +38175,19 @@ export interface components {
        */
       notification_text_limit: 'summary' | 'full'
       /**
+       * Personal Sources
+       * @description Who may connect sources of their own, that they alone look after.
+       * @default editors
+       * @enum {string}
+       */
+      personal_sources: 'off' | 'admins' | 'editors' | 'groups'
+      /**
        * Public Links
-       * @description Who may publish a page with a public link: nobody, admins, or editors and above. Defaults to off in company workspaces and to editors in personal ones. Turning it off suspends every link of the workspace.
+       * @description Who may publish a page with a public link, the form of a database or the site of a project: nobody, admins, editors and above, or `groups`. Defaults to off in company workspaces and to editors in personal ones. Turning it off suspends what is public, unless it is kept (``existing``).
        * @default off
        * @enum {string}
        */
-      public_links: 'off' | 'admins' | 'editors'
+      public_links: 'off' | 'admins' | 'editors' | 'groups'
       /**
        * Public Links Show Workspace
        * @description Whether public pages show the name of the workspace.
@@ -37962,6 +38222,13 @@ export interface components {
     /** WorkspaceSettings */
     WorkspaceSettingsInput: {
       /**
+       * Allowed Groups
+       * @description For each choice that is `groups`, the groups whose people may. Keys: the names of those settings. Replaced as a whole for each key given.
+       */
+      allowed_groups?: {
+        [key: string]: string[]
+      }
+      /**
        * Call Database Id
        * @description The database that keeps a row for each call started in a channel that is not private (``syna.messaging.call_rows``). Null: calls are not registered.
        */
@@ -37983,11 +38250,35 @@ export interface components {
        */
       calls?: 'off' | 'rooms' | 'personal' | 'both' | 'google_meet'
       /**
+       * Connect Apps
+       * @description Whose applications and tokens reach the workspace: Claude and the other clients, personal access tokens, other Syna servers. Those of who may not stop at once.
+       * @enum {string}
+       */
+      connect_apps?: 'off' | 'admins' | 'editors' | 'everyone' | 'groups'
+      /**
+       * Create Agents
+       * @description Who may create agents, that work with their own access.
+       * @enum {string}
+       */
+      create_agents?: 'off' | 'admins' | 'editors' | 'groups'
+      /**
+       * Create Projects
+       * @description Who may create projects, by hand, with a rule or with an application.
+       * @enum {string}
+       */
+      create_projects?: 'off' | 'admins' | 'editors' | 'groups'
+      /**
        * Custom Emoji
        * @description Who adds custom emoji: every member (guests never), or admins only.
        * @enum {string}
        */
       custom_emoji?: 'everyone' | 'admins'
+      /**
+       * Export
+       * @description Who may download the content of projects and databases as files. It never adds to who can: exporting a project takes administering it.
+       * @enum {string}
+       */
+      export?: 'off' | 'admins' | 'editors' | 'everyone' | 'groups'
       /**
        * External Processing Max Rank
        * @description Highest confidentiality level that may be sent to an external model provider. Null: no ceiling.
@@ -37995,10 +38286,10 @@ export interface components {
       external_processing_max_rank?: number | null
       /**
        * Guests
-       * @description Who may invite guests (external people who only take part in the conversations they are added to) and add them to channels: nobody, admins, or admins and the managers of the channel.
+       * @description Who may invite guests (external people who only take part in the conversations they are added to) and add them to channels: nobody, admins, admins and the managers of the channel, or `groups`, where they manage the channel.
        * @enum {string}
        */
-      guests?: 'off' | 'admins' | 'managers'
+      guests?: 'off' | 'admins' | 'managers' | 'groups'
       /**
        * Index Direct Messages
        * @description Whether direct and group conversations are mirrored into the memory, where only their participants find them. Turning it off removes what was mirrored.
@@ -38009,6 +38300,13 @@ export interface components {
        * @description Whether links posted by bots and incoming webhooks get a preview too. Off: an integration cannot make the server fetch the addresses it chooses.
        */
       integration_link_previews?: boolean
+      /**
+       * Kept
+       * @description Read-only: the people who may no longer do something, and whose things of before were left going (``existing=keep``).
+       */
+      kept?: {
+        [key: string]: string[]
+      }
       /**
        * Legal Hold
        * @description Nothing of the workspace is deleted for good while it is on (``syna.workspaces.hold``): messages do not expire, the trash is not emptied.
@@ -38039,11 +38337,17 @@ export interface components {
        */
       notification_text_limit?: 'summary' | 'full'
       /**
-       * Public Links
-       * @description Who may publish a page with a public link: nobody, admins, or editors and above. Defaults to off in company workspaces and to editors in personal ones. Turning it off suspends every link of the workspace.
+       * Personal Sources
+       * @description Who may connect sources of their own, that they alone look after.
        * @enum {string}
        */
-      public_links?: 'off' | 'admins' | 'editors'
+      personal_sources?: 'off' | 'admins' | 'editors' | 'groups'
+      /**
+       * Public Links
+       * @description Who may publish a page with a public link, the form of a database or the site of a project: nobody, admins, editors and above, or `groups`. Defaults to off in company workspaces and to editors in personal ones. Turning it off suspends what is public, unless it is kept (``existing``).
+       * @enum {string}
+       */
+      public_links?: 'off' | 'admins' | 'editors' | 'groups'
       /**
        * Public Links Show Workspace
        * @description Whether public pages show the name of the workspace.
@@ -38519,6 +38823,68 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  limit_workspace_agent: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AgentBudget']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentDetail']
+        }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
@@ -84052,7 +84418,10 @@ export interface operations {
   }
   update_workspace_settings: {
     parameters: {
-      query?: never
+      query?: {
+        /** @description When fewer people may do something: whether what the others have going stops, or goes on. Applications always stop. */
+        existing?: 'stop' | 'keep'
+      }
       header?: never
       path: {
         workspace_id: string
@@ -84103,6 +84472,68 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  preview_workspace_settings: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['WorkspaceSettingsInput']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Stopping'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
