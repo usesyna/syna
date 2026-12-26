@@ -1724,7 +1724,8 @@ async def move_page(
                 403, "page.move_clearance", "Moving a project tree requires full clearance"
             )
         moving, moving_boards = await _editable_branch(session, found)
-        if len(moving) > MAX_PAGES_TO_ANOTHER_PROJECT:
+        # What was allowed to go can always come back.
+        if receipt is None and len(moving) > MAX_PAGES_TO_ANOTHER_PROJECT:
             raise ApiError(
                 409,
                 "page.move_too_large",

@@ -650,6 +650,26 @@ async def test_a_branch_too_large_for_another_project_is_refused_before_it_moves
     assert (inside.status_code, part.status_code) == (200, 200)
 
 
+async def test_a_move_that_was_allowed_can_be_undone_whatever_its_size(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lab = await api.create_project(world.owner, world.acme, "Lab")
+    page = await create(world.owner, world.general, "Plan")
+    await create(world.owner, world.general, "First", parent_id=page["id"])
+    move = f"/pages/{page['id']}/move"
+    moved = await world.owner.client.post(
+        move, json={"project_id": lab["id"], "parent_id": None, "remember": True}
+    )
+    assert moved.status_code == 200, moved.text
+
+    monkeypatch.setattr("syna.pages.service.MAX_PAGES_TO_ANOTHER_PROJECT", 1)
+    undone = await world.owner.client.post(
+        move, json={"parent_id": None, "undo_token": moved.json()["undo_token"]}
+    )
+    assert undone.status_code == 200, undone.text
+    assert await titles(world.owner.client, f"/projects/{world.general}/pages") == ["Plan"]
+
+
 async def test_a_subtree_with_pages_beyond_the_caller_stays_where_it_is(
     api: Api, world: World
 ) -> None:
