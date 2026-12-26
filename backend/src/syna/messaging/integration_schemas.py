@@ -29,6 +29,9 @@ class BotProfile(BaseModel):
     description: str
     avatar: str = Field(description="An emoji, or the `:name:` of a custom one; may be empty.")
     active: bool = Field(description="False once an admin deactivated it.")
+    is_agent: bool = Field(
+        default=False, description="It is an agent of the workspace (`/workspaces/{id}/agents`)."
+    )
 
 
 class BotOut(BotProfile):

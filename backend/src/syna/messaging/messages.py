@@ -55,6 +55,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import events, permissions, realtime
+from syna.agents.models import Agent
 from syna.databases.access import Reader as ContentReader
 from syna.errors import ApiError
 from syna.messaging import conversations, groups, notifications, throttle, unread
@@ -75,8 +76,9 @@ from syna.messaging.access import (
     to_readers,
 )
 from syna.messaging.conversations import IN_TIMELINE, ROW_LOCK
-from syna.messaging.integration_models import AssistantRequest
+from syna.messaging.integration_models import AssistantRequest, ConversationBot
 from syna.messaging.models import (
+    AGENT_SOURCE_PREFIX,
     AuthorKind,
     Conversation,
     Message,
@@ -183,6 +185,21 @@ def _require_may_start(
 # --- References -------------------------------------------------------------
 
 
+async def agents_in(
+    session: AsyncSession, conversation: Conversation, user_ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The accounts among ``user_ids`` of agents added to the conversation."""
+    if not user_ids:
+        return set()
+    return set(
+        await session.scalars(
+            select(Agent.user_id)
+            .join(ConversationBot, ConversationBot.bot_id == Agent.bot_id)
+            .where(ConversationBot.conversation_id == conversation.id, Agent.user_id.in_(user_ids))
+        )
+    )
+
+
 async def _mentions(
     session: AsyncSession, conversation: Conversation, body: str
 ) -> list[dict[str, Any]]:
@@ -199,7 +216,12 @@ async def _mentions(
     people = await permissions.members_with_access(
         session, conversation.workspace_id, mentioned_users(mentions), guests=True
     )
-    known = {*people, *await groups.names(session, conversation.workspace_id, mentions)}
+    known = {
+        *people,
+        *await groups.names(session, conversation.workspace_id, mentions),
+        # The agents of the conversation: mentioning one may start it (``syna.agents``).
+        *await agents_in(session, conversation, mentioned_users(mentions)),
+    }
     return [
         mention
         for mention in mentions
@@ -394,6 +416,27 @@ async def withheld(
         readable = await readable_by_everyone(session, conversation, set().union(*mine.values()))
         hidden |= {message_id for message_id, ids in mine.items() if not ids <= readable}
     return hidden
+
+
+async def of_agent(
+    session: AsyncSession, agent_id: uuid.UUID, source_ids: Sequence[uuid.UUID]
+) -> dict[str, Any]:
+    """What a message an agent posts keeps (``Message.integration``): the agent, and the
+    memory items it was written from, those mirroring the pages included, which
+    :func:`withheld` checks for every reader. Like the posts of rules, it stays out of the
+    memory and never goes to a bot."""
+    from syna.memory import derivations
+    from syna.memory.models import MemoryItem
+
+    kept: dict[str, Any] = {"source": f"{AGENT_SOURCE_PREFIX}{agent_id}"}
+    if source_ids:
+        items = set(
+            await session.scalars(select(MemoryItem.id).where(MemoryItem.id.in_(source_ids)))
+        )
+        items |= set((await derivations.mirror_ids(session, set(source_ids))).values())
+        if items:
+            kept["input_ids"] = [str(item_id) for item_id in sorted(items)]
+    return kept
 
 
 async def readable_by_everyone(
@@ -1325,8 +1368,11 @@ async def post_message(
     forwarded: Forwarded | None = None,
     poll: dict[str, Any] | None = None,
     buttons: dict[str, Any] | None = None,
+    integration: dict[str, Any] | None = None,
 ) -> Message:
     """Post as the caller. Posting in a public channel joins it; a bot never joins.
+
+    ``integration``: for a bot, what the message keeps (:func:`of_agent`).
 
     ``wakes_assistant``: the caller is a person at a browser session
     (``access.may_wake_assistant``). ``admitted``: :func:`admit_post` already counted it.
@@ -1346,6 +1392,7 @@ async def post_message(
             attachment_ids=attachment_ids,
             author_kind=AuthorKind.BOT,
             buttons=buttons,
+            integration=integration,
         )
     joining = access.member is None
     # Announced after the message is written: nothing is published before the last write.

@@ -56,6 +56,8 @@ class NotificationKind(enum.StrEnum):
 
 # The ``source`` of what automation rules post as integrations: ``automation:<rule id>``.
 RULE_SOURCE_PREFIX = "automation:"
+# What agents post (``syna.agents``) follows what rules post: ``automation:agent:<agent id>``.
+AGENT_SOURCE_PREFIX = f"{RULE_SOURCE_PREFIX}agent:"
 
 
 class AuthorKind(enum.StrEnum):

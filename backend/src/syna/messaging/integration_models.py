@@ -19,11 +19,13 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    exists,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, column_property, mapped_column
 
+from syna.agents.models import Agent
 from syna.db import Base, UpdatedAtMixin, string_enum
 
 __all__ = [
@@ -80,6 +82,12 @@ class Bot(UpdatedAtMixin, Base):
     # The current run of failed attempts: when it started and how long it is.
     failing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     failure_count: Mapped[int] = mapped_column(Integer, server_default="0")
+
+
+# The account of an agent (``syna.agents``): it has no token and no settings of its own.
+Bot.is_agent = column_property(
+    exists().where(Agent.bot_id == Bot.id).correlate_except(Agent), expire_on_flush=False
+)
 
 
 class ConversationBot(Base):

@@ -105,6 +105,7 @@ def profile(bot: Bot) -> BotProfile:
         description=bot.description,
         avatar=bot.avatar,
         active=bot.deactivated_at is None,
+        is_agent=bot.is_agent,
     )
 
 
@@ -163,6 +164,12 @@ async def require_admin(
     if bot is None or access is None:
         raise _not_found()
     permissions.ensure_role(access, Role.ADMIN)
+    if bot.is_agent:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "bot.is_agent",
+            "This is the account of an agent: change it from the agents of the workspace",
+        )
     return bot
 
 
@@ -187,6 +194,7 @@ async def create_bot(session: AsyncSession, access: WorkspaceAccess, payload: Bo
     session.add(bot)
     with raise_on_unique({"uq_bots_workspace_id_name": _name_taken}):
         await session.flush()
+    await session.refresh(bot)
     await _emit(session, "bot.create", bot)
     return bot
 
@@ -364,6 +372,20 @@ async def bot_access(
     return ConversationAccess(conversation, principal.user_id, None, None, None, is_bot=True)
 
 
+async def agent_access(
+    session: AsyncSession, access: ConversationAccess, account_id: uuid.UUID
+) -> ConversationAccess:
+    """The conversation of ``access`` as the agent with this account posts in it: refused
+    unless the agent was added to it (``syna.agents``)."""
+    if account_id not in await bot_readers(session, access.conversation.id, [account_id]):
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "agent.not_in_conversation",
+            "This agent was not added to the conversation",
+        )
+    return ConversationAccess(access.conversation, account_id, None, None, None, is_bot=True)
+
+
 async def bot_readers(
     session: AsyncSession, conversation_id: uuid.UUID, user_ids: Collection[uuid.UUID]
 ) -> set[uuid.UUID]:
@@ -496,6 +518,12 @@ async def add_to_conversation(
         raise _not_found()
     if bot.deactivated_at is not None:
         raise _inactive()
+    if bot.is_agent and conversation.kind is not ConversationKind.CHANNEL:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "agent.channels_only",
+            "An agent can only be added to channels",
+        )
     if await _conversation_bot(session, conversation, bot.id) is not None:
         return bot
     session.add(
