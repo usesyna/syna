@@ -159,9 +159,7 @@ def has_inputs(target_id):
     """Whether the content itself has inputs, whatever is said in the comments on it."""
     return (
         select(ContentDependency.id)
-        .where(
-            ContentDependency.target_id == target_id, ContentDependency.target_kind.not_in(PAST)
-        )
+        .where(ContentDependency.target_id == target_id, ContentDependency.target_kind.not_in(PAST))
         .exists()
     )
 
