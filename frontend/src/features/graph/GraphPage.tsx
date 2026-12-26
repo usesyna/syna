@@ -432,12 +432,14 @@ export function GraphPage() {
         {mode === 'clusters' ? (
           <>
             <h2 className="sr-only">{t('title')}</h2>
-            <p className="text-fg-muted sm:truncate">{t('overview.hint')}</p>
+            <p className="whitespace-normal text-fg-muted sm:truncate">{t('overview.hint')}</p>
           </>
         ) : scope && mode === 'project' ? (
           <>
             <h2 className="sr-only">{t('title')}</h2>
-            <p className="text-sm text-fg-muted sm:truncate">{t('overview.projectHint')}</p>
+            <p className="text-sm whitespace-normal text-fg-muted sm:truncate">
+              {t('overview.projectHint')}
+            </p>
           </>
         ) : (
           <>
