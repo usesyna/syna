@@ -106,6 +106,8 @@ from syna.ask.service import (
     source_verification,
     told_of,
 )
+from syna.ask.versions import Version
+from syna.ask.versions import read as read_versions
 from syna.auth.principal import still_valid
 from syna.contradictions import service as contradictions
 from syna.llm import settings as llm_settings
@@ -467,6 +469,8 @@ class AgentTurn:
     numbers: dict[SourceKey, int] = field(default_factory=dict)
     # The number of each memory item given, the mirror of a page included.
     items: dict[uuid.UUID, int] = field(default_factory=dict)
+    # The version of each memory item given.
+    versions: dict[uuid.UUID, Version] = field(default_factory=dict)
     # What the reviewers said of the sources of the last read.
     reviewed: str = ""
     # The data of the last read, apart from the words around it for the model.
@@ -506,6 +510,7 @@ class AgentTurn:
             "model": self.model,
             "steps": tuple(self.steps),
             "provenance": None if self.provenance_unknown else tuple(self.held.dump()),
+            "versions": dict(self.versions),
         }
 
     def _withheld(self) -> AskResult:
@@ -828,6 +833,11 @@ class AgentTurn:
         )
         dates = await dating.of_rows(self.session, rows, mirrors)
         ranked = []
+        self.versions |= await read_versions(
+            self.session,
+            {row.id: () for row in rows if isinstance(row, MemoryItem)}
+            | dict.fromkeys(mirrors.values(), ()),
+        )
         for row in rows:
             passage = conversations.tool_source(row, page_verification=verification.get(row.id))
             if row.id in inputs:

@@ -65,7 +65,15 @@ import logging
 import re
 import secrets
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any, Literal
@@ -77,6 +85,8 @@ from syna import llm, permissions
 from syna.ask import asker, disagreements, who
 from syna.ask.disagreements import Numbers
 from syna.ask.provenance import Provenance, Source, SourceKind, recorded_sources_readable
+from syna.ask.versions import Version
+from syna.ask.versions import read as read_versions
 from syna.auth.principal import still_valid
 from syna.contradictions import service as contradictions
 from syna.contradictions.models import Relation, Resolution
@@ -312,6 +322,8 @@ class AskResult:
     provenance: tuple[dict[str, Any], ...] | None = None
     # The numbers of cited sources that say different things, two by two.
     disagreements: tuple[Numbers, ...] = ()
+    # The version of each memory item the model was given (``syna.ask.versions``).
+    versions: Mapping[uuid.UUID, Version] = field(default_factory=dict)
     # ``people``: who to ask, at most three; nobody when empty. Never saved.
     people: tuple[who.Person, ...] = ()
 
@@ -515,6 +527,7 @@ class _Answerer:
     told: Mapping[uuid.UUID, int] = field(default_factory=dict)
     # Passages a reviewer replaced with a source left out of them, and since when.
     replaced: Mapping[uuid.UUID, date] = field(default_factory=dict)
+    versions: Mapping[uuid.UUID, Version] = field(default_factory=dict)
 
 
 async def _chat_model(session: AsyncSession, workspace: Workspace) -> ModelConfig | None:
@@ -1029,6 +1042,7 @@ async def _generate(
         "workspaces_left_out": answerer.workspaces_left_out,
         "provenance": read,
     }
+        "versions": answerer.versions,
     try:
         completions = await llm.stream(
             [
@@ -1310,6 +1324,7 @@ async def _run(
         dates=await dating.dates(session, {passage.item_id for passage in answerer.passages}),
         told={item_id: found.level_rank for item_id, found in told.items()},
     )
+        versions=await read_versions(session, passages_of(answerer.passages)),
     async for event in _generate(
         question, query, shown, answerer, ceiling_limited, user_id, read, about
     ):
@@ -1317,6 +1332,14 @@ async def _run(
 
 
 async def _left_out(
+def passages_of(passages: Iterable[RetrievedChunk]) -> dict[uuid.UUID, list[str]]:
+    """The text of the passages of each item."""
+    found: dict[uuid.UUID, list[str]] = {}
+    for passage in passages:
+        found.setdefault(passage.item_id, []).append(passage.text)
+    return found
+
+
     session: AsyncSession, recheck: Recheck, answerer: _Answerer
 ) -> tuple[frozenset[uuid.UUID], dict[uuid.UUID, date], dict[uuid.UUID, Readable]]:
     """The passages that a source left out of them contradicts or may update, those a

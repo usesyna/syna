@@ -40,7 +40,7 @@ import re
 import uuid
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -83,6 +83,8 @@ from syna.ask.service import (
     effective_verification,
     remap_citations,
 )
+from syna.ask.versions import Version, revisions
+from syna.ask.versions import read as read_versions
 from syna.contradictions import service as contradictions
 from syna.errors import ApiError
 from syna.memory import access, dating, derivations
@@ -281,6 +283,8 @@ async def record(
         dict.fromkeys([*result.item_ids, *(source.passage.item_id for source in result.sources)])
     )
     inputs = await derived.input_map(session, ids)
+    items = await _items_of(session, result)
+    read = await _versions(session, result, items)
     sources = []
     for source in result.sources:
         stored = _stored_source(source)
@@ -289,7 +293,9 @@ async def record(
         if upstream:
             stored["input_ids"] = [str(value) for value in sorted(upstream)]
         sources.append(stored)
-    for first, second in await _found_to_disagree(session, principal, result):
+    for first, second in await _found_to_disagree(
+        session, principal, replace(result, versions=read)
+    ):
         source = next(source for source in sources if source["number"] == first)
         source["disagrees"] = [*source.get("disagrees", []), second]
     turn = AskTurn(
@@ -327,18 +333,7 @@ async def _found_to_disagree(
     already known to, but for what was decided. Each pair is kept to be decided on."""
     if result.outcome != "answered" or result.stopped or not result.answer:
         return ()
-    items = await _memory_items(
-        session,
-        {
-            source.number: (
-                source.passage.item_id,
-                source.passage.kind
-                if isinstance(source.passage, ToolSource)
-                else SourceKind.ITEM.value,
-            )
-            for source in result.sources
-        },
-    )
+    items = await _items_of(session, result)
     pairs = disagreements.told(
         result.disagreements, items, await contradictions.between(session, items.values())
     )
@@ -353,10 +348,42 @@ async def _found_to_disagree(
         ],
     )
     return pairs
+        {item_id: read.revision for item_id, read in result.versions.items() if read.revision},
 
 
 async def _memory_items(
     session: AsyncSession, sources: Mapping[int, tuple[uuid.UUID, str]]
+async def _items_of(session: AsyncSession, result: AskResult) -> dict[int, uuid.UUID]:
+    """The memory item of each source of an answer."""
+    return await _memory_items(
+        session,
+        {
+            source.number: (
+                source.passage.item_id,
+                source.passage.kind
+                if isinstance(source.passage, ToolSource)
+                else SourceKind.ITEM.value,
+            )
+            for source in result.sources
+        },
+    )
+
+
+async def _versions(
+    session: AsyncSession, result: AskResult, items: Mapping[int, uuid.UUID]
+) -> dict[uuid.UUID, Version]:
+    """The version of each source the answer shows: the one the model was given or, when no
+    model was, the one found just now."""
+    given: dict[uuid.UUID, list[str]] = {}
+    for source in result.sources:
+        item_id = items.get(source.number)
+        if item_id is not None and item_id not in result.versions:
+            passages = given.setdefault(item_id, [])
+            if not isinstance(source.passage, ToolSource):
+                passages.append(source.passage.text)
+    return {**result.versions, **await read_versions(session, given)}
+
+
 ) -> dict[int, uuid.UUID]:
     """The memory item of each source (its id and kind): of a page, its mirror. The others
     have none."""

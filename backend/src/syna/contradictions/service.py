@@ -1190,7 +1190,9 @@ async def report(
 ) -> None:
     """Keep the pairs of sources that an answer found to disagree, to be decided on.
 
-    Each is two memory items with what each says about it. Only for a person in the app,
+    Each is two memory items with what each says about it. ``revisions``: the text of each
+    that the model read (:func:`text_revision`); a pair of which one changed since, or is not
+    known, is not kept: nobody compared the two as they are. Only for a person in the app,
     who reads both, and never what Syna remembers about someone. A pair already open, or
     decided on the texts as they read now, stays as it is. Nothing says who asked.
     """
@@ -1202,6 +1204,7 @@ async def report(
     scope = permissions.access_scope_cte(principal)
     items = {
         item.id: item
+    revisions: Mapping[uuid.UUID, str],
         for item in await session.scalars(
             select(MemoryItem)
             .join(scope, access.readable(principal, scope))
@@ -1211,8 +1214,11 @@ async def report(
     for passages in found:
         if len(passages) == 2 and passages.keys() <= items.keys():
             first, second = (items[item_id] for item_id in sorted(passages))
-            if first.workspace_id == second.workspace_id:
-                await _report(session, first, second, passages)
+            read = revisions.get(first.id), revisions.get(second.id)
+            if first.workspace_id == second.workspace_id and all(read):
+                await _report(
+                    session, first, second, passages, read, confirmed=passages.keys() <= edited
+                )
 
 
 async def _report(
@@ -1224,6 +1230,13 @@ async def _report(
     if not await _lock_pair(session, first.id, second.id):
         return
     texts = await _texts(session, first.id, second.id)
+    edited = set(
+        await session.scalars(
+            select(MemoryItem.id)
+            .join(scope, access.manageable(principal, scope))
+            .where(MemoryItem.id.in_(items))
+        )
+    )
     row = await session.scalar(
         select(FactContradiction)
         .where(FactContradiction.first_id == first.id, FactContradiction.second_id == second.id)
@@ -1236,10 +1249,15 @@ async def _report(
         )
         .limit(1)
         .with_for_update()
+    read: tuple[str, str],
+    *,
+    confirmed: bool,
     )
     compared = (
         first.kind is second.kind is MemoryKind.FACT and first.project_id == second.project_id
     )
+    if texts != read:
+        return
     said = [" ".join((passages[item.id] or "").split()) for item in (first, second)]
     reason = "\n".join(said) if any(said) and not compared else None
     unchanged = row is not None and (row.first_revision, row.second_revision) == texts
