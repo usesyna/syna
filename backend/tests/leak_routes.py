@@ -306,9 +306,13 @@ POSTS: dict[str, list[dict]] = {
         DRAFT | {"item_id": "@private_mirror row_mirror deal_mirror hub_mirror"}
     ],
     "/connections/{connection_id}/routing-rules/preview": [{"conditions": {"labels": ["ops"]}}],
-    "/ask": [{"question": "dossier", "workspace_id": "@acme"}],
+    "/ask": [
+        {"question": "dossier", "workspace_id": "@acme"},
+        {"question": "who knows about dossier?", "workspace_id": "@acme"},
+    ],
     "/ask/stream": [
         {"question": "dossier", "workspace_id": "@acme"},
+        {"question": "who knows about dossier?", "workspace_id": "@acme"},
         {
             "question": "dossier",
             "workspace_id": "@acme",
@@ -350,7 +354,10 @@ TOOLS: dict[str, list[dict]] = {
     ],
     "find_related": [{"id": "@hub_mirror private_mirror row_mirror deal_mirror fact"}],
     "recent_changes": [{"since": "2026-01-01T00:00:00Z"}],
-    "ask": [{"question": "dossier", "workspace_id": "@acme"}],
+    "ask": [
+        {"question": "dossier", "workspace_id": "@acme"},
+        {"question": "who knows about dossier?", "workspace_id": "@acme"},
+    ],
     "list_page_templates": [{"workspace_id": "@acme"}],
     "list_automations": [{}, {"database_id": "@cases deals"}],
     "list_agents": [{"workspace_id": "@acme"}],

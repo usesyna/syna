@@ -1207,6 +1207,15 @@ async def build(
         api, base.owner, base.acme, "guest@partner.example.com", {"id": world.at["channel"]}
     )
     await give(world)
+    await send(base.owner, "PATCH", f"/workspaces/{base.acme}/settings", {"who_knows": True})
+    # Told to colleagues, not to who is limited to some projects.
+    about = world.hidden.word("askabout", {"owner", "admin", "author", "editor", "viewer"})
+    await send(
+        world.author,
+        "PUT",
+        f"/workspaces/{base.acme}/who-knows/me",
+        {"suggested": True, "ask_about": f"{about} dossier"},
+    )
     await run_jobs()
     await set_member(base, world.people["leaver"], status="suspended")
     bot = await install_bot(base.admin, base.acme)
@@ -1217,7 +1226,11 @@ async def build(
     # Tokens of the owner: for one project, up to a level, for one workspace.
     talk = ("closed", "direct", "row_channel", "rowmessage")
     for name, limit, hides in (
-        ("token for a project", {"project_ids": [base.general]}, ("secret", "beta", *talk)),
+        (
+            "token for a project",
+            {"project_ids": [base.general]},
+            ("secret", "beta", "askabout", *talk),
+        ),
         (
             "token up to a level",
             {"max_level_rank": 0},
