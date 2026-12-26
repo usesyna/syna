@@ -1,7 +1,8 @@
 import { useMe } from '@/api/hooks'
 import { framed } from '@/lib/frame'
 import { useMediaQuery } from '@/lib/useMediaQuery'
-import { besideReady, readBeside, startBeside, tell, WIDE } from './store'
+import { openFirst } from './actions'
+import { besideReady, readBeside, setMode, startBeside, tell, WIDE } from './store'
 
 /** Pages, rows, databases, whiteboards and conversations: what is worth a half of its own. */
 const OPENS =
@@ -10,6 +11,10 @@ const OPENS =
 export const opensBeside = (path: string) => OPENS.test(path.split(/[?#]/)[0]!)
 
 function openBeside(userId: string, path: string) {
+  const mode = readBeside()?.mode
+  if (mode === 'alone') return openFirst(path)
+  // On its way out: it stays, and shows this.
+  if (mode) setMode(undefined)
   if (framed || (readBeside() && besideReady())) tell({ type: 'open', path })
   else startBeside(userId, path)
 }

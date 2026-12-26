@@ -17,7 +17,7 @@ The next thing you open beside takes the place of the one that is there. The sam
 
 - Drag the line between them to change their width, or reach it with Tab and use the arrow keys. A double click makes them equal.
 - **Swap the halves** changes their sides.
-- **Close this half** gives the whole window to the other one.
+- **Close this half** gives the whole window to the other one, which stays as it is: what you were writing, and its undo, are still there.
 - **F6** moves the keyboard to the other half, to the place where you left it. On most laptops it is Fn and F6. The command palette has all of these too.
 
 Each half has its own undo: undoing in one never touches the other. Closing a half waits for what you wrote to be saved, and asks you first if the server cannot be reached.

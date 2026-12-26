@@ -138,11 +138,33 @@ test('the halves are resized, swapped, kept on reload and closed', async ({ page
   await page.setViewportSize({ width: 1440, height: 900 })
   await expect(beside(page).getByText('Notes starts here.')).toBeVisible()
 
-  // Closing the first half leaves the other one, in the whole window.
+  // Closing the first half leaves the other one as it is, in the whole window.
+  await editor(page).getByText('Plan starts here.').click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Left just now.')
+  const right = editor(beside(page))
+  await right.getByText('Notes starts here.').click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' To undo.')
   await sheet.getByRole('button', { name: 'Close this half' }).click()
   await expect(page).toHaveURL(new RegExp(notes))
+  await expect(sheet).toBeHidden()
+  await expect(beside(page).getByRole('button', { name: 'Close this half' })).toHaveCount(0)
+  expect(await width()).toBeGreaterThan(1000)
+  await expect(right).toContainText('To undo.')
+  await page.keyboard.press(UNDO)
+  await expect(right).not.toContainText('To undo.')
+  await page.keyboard.type(' Kept.')
+
+  // Going anywhere ends it: the app is one page again, and nothing is lost.
+  const go = (title: string) =>
+    page.getByRole('complementary').getByRole('link', { name: title, exact: true }).click()
+  await go('Plan')
+  await expect(editor(page)).toContainText('Left just now.')
   await expect(pane).toHaveCount(0)
-  await expect(editor(page).getByText('Notes starts here.')).toBeVisible()
+  await page.goBack()
+  await expect(editor(page)).toContainText('Notes starts here.')
+  await expect(editor(page)).toContainText('Kept.')
   await page.reload()
   await expect(editor(page).getByText('Notes starts here.')).toBeVisible()
   await expect(pane).toHaveCount(0)
@@ -183,6 +205,32 @@ test('a row and a conversation open beside, and links cross over', async ({ page
   await expect(page).toHaveURL(new RegExp(notes))
   await expect(editor(page).getByText('Notes starts here.')).toBeVisible()
   await expect(composer).toBeVisible()
+})
+
+test('from the half that stayed, another page opens beside it again', async ({
+  page,
+}, testInfo) => {
+  const { at, plan, notes } = await start(page, testInfo)
+  await page.goto(at(plan))
+  await expect(editor(page).getByText('Plan starts here.')).toBeVisible()
+  await openFromMenu(page, 'Notes')
+  const right = editor(beside(page))
+  await right.getByText('Notes starts here.').click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Still here.')
+  const sheet = page.locator('[data-shell-sheet]')
+  await sheet.getByRole('button', { name: 'Close this half' }).click()
+  await expect(sheet).toBeHidden()
+  await page
+    .getByRole('complementary')
+    .getByRole('link', { name: 'Plan', exact: true })
+    .click({ modifiers: ['Alt'] })
+  await expect(editor(page).getByText('Plan starts here.')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(plan))
+  await right.getByText('Notes starts here.').click()
+  await page.keyboard.press(UNDO)
+  await expect(right).not.toContainText('Still here.')
+  await expect(page).not.toHaveURL(new RegExp(notes))
 })
 
 test('a conversation that waits for room marks nothing as read', async ({

@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router'
 import { framed, setOnScreen } from '@/lib/frame'
 import { focusHere, rememberFocus } from './focus'
 import { listenForClicks } from './open'
-import { onTold, tell } from './store'
+import { onTold, setWhole, tell } from './store'
 
 /** Follows the fonts, the colours and the language of the first half, set on its root element. */
 function followLook(): () => void {
@@ -42,7 +42,10 @@ export function useBesideFrame(userId: string, title: string) {
           void navigate(message.path)
           focusHere(true)
         } else if (message.type === 'focus') focusHere()
-        else if (message.type === 'shown') setOnScreen(message.shown)
+        else if (message.type === 'shown') {
+          setOnScreen(message.shown)
+          setWhole(message.alone)
+        }
       }),
     ]
     const onKeyDown = (event: KeyboardEvent) => {

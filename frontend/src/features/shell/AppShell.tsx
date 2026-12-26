@@ -5,7 +5,7 @@ import type { ComponentType, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmbeddedRowProvider } from '@/features/embeds/EmbeddedRowSurface'
 import { BesidePane } from '@/features/beside/BesidePane'
-import { readShare, useBeside, useSplit } from '@/features/beside/store'
+import { readShare, useAlone, useBeside, useSplit } from '@/features/beside/store'
 import { cn } from '@/lib/cn'
 import { framed } from '@/lib/frame'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
@@ -74,9 +74,10 @@ export function AppShell({
   const phone = useMediaQuery(PHONE)
   const split = useSplit()
   const beside = useBeside()
+  const alone = useAlone()
   const [share, setShare] = useState(readShare)
   // Half a window has no room for a column of its own: panels open over it.
-  const panelDocked = useMediaQuery(PANEL_DOCKED) && !split && !framed
+  const panelDocked = useMediaQuery(PANEL_DOCKED) && !split && !alone && !framed
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [dockedPanelOpen, setDockedPanelOpen] = useState(defaultPanelOpen)
   const [overlayPanelOpen, setOverlayPanelOpen] = useState(false)
@@ -261,9 +262,11 @@ export function AppShell({
         <div
           ref={setSheet}
           data-shell-sheet
+          hidden={alone}
           className={cn(
             // Its own stacking context: editor handles and table controls never draw over the sidebar.
-            'group/sheet paper relative isolate flex min-h-0 min-w-0 flex-col overflow-hidden',
+            'group/sheet paper relative isolate min-h-0 min-w-0 flex-col overflow-hidden',
+            !alone && 'flex',
             sidebarDocked ? 'rounded-lg' : 'shadow-none',
           )}
         >
@@ -273,12 +276,12 @@ export function AppShell({
             tabIndex={-1}
             className="min-h-0 flex-1 outline-none scroll-pt-[calc(var(--topbar-height)+var(--space-3))] overflow-y-auto pt-(--topbar-height)"
           >
-            <EmbeddedRowProvider>{children}</EmbeddedRowProvider>
+            <EmbeddedRowProvider>{alone ? null : children}</EmbeddedRowProvider>
           </main>
         </div>
 
         {userId && !framed ? (
-          <BesidePane userId={userId} share={share} onShare={setShare} visible={split} />
+          <BesidePane userId={userId} share={share} onShare={setShare} visible={split || alone} />
         ) : null}
 
         {hasBottomBar ? bottomBar : null}

@@ -19,6 +19,12 @@ export interface Beside {
   first: boolean
   /** Goes up when the half has to start again. */
   run: number
+  /**
+   * 'alone': the first half was closed, and this one fills the window as it was, its text
+   * being written included. 'leaving': the person went elsewhere; it is gone once what it
+   * holds is saved. None after a reload: the address is that of the page it shows.
+   */
+  mode?: 'alone' | 'leaving'
 }
 
 /** What the two halves tell each other. */
@@ -29,8 +35,8 @@ export type BesideMessage =
   | { type: 'open'; path: string }
   /** Brings the keyboard to the half that gets the message. */
   | { type: 'focus' }
-  /** Whether the half beside is on the screen, or waits for room. */
-  | { type: 'shown'; shown: boolean }
+  /** Whether the half beside is on the screen, or waits for room, and has it all to itself. */
+  | { type: 'shown'; shown: boolean; alone: boolean }
 
 let beside: Beside | null = null
 const listeners = new Set<() => void>()
@@ -38,7 +44,7 @@ const listeners = new Set<() => void>()
 function change(next: Beside | null) {
   beside = next
   try {
-    if (next) sessionStorage.setItem(PLACE, JSON.stringify(next))
+    if (next && !next.mode) sessionStorage.setItem(PLACE, JSON.stringify(next))
     else sessionStorage.removeItem(PLACE)
   } catch {
     // Storage is optional: the halves last until the page is reloaded.
@@ -75,6 +81,9 @@ export const swapHalves = () => {
   if (beside) change({ ...beside, first: !beside.first })
 }
 export const removeBeside = () => change(null)
+export const setMode = (mode: Beside['mode']) => {
+  if (beside && beside.mode !== mode) change({ ...beside, mode })
+}
 export const startBeside = (userId: string, path: string) => {
   ready = false
   change({ userId, path, first: beside?.first ?? false, run: (beside?.run ?? 0) + 1 })
@@ -94,12 +103,26 @@ export function useBeside(): Beside | null {
 /** Whether both halves are on the screen. */
 export function useSplit(): boolean {
   const wide = useMediaQuery(WIDE)
-  return useBeside() !== null && wide
+  const now = useBeside()
+  return now !== null && !now.mode && wide
+}
+
+/** Whether the half beside fills the window: the first one shows no page. */
+export const useAlone = () => useBeside()?.mode === 'alone'
+
+let whole = false
+/** In the half beside: whether it has the window to itself. */
+export const setWhole = (next: boolean) => {
+  if (whole === next) return
+  whole = next
+  for (const listener of listeners) listener()
 }
 
 /** Whether this page has half of the window: panels then open over it, never as a third column. */
 export function useHalf(): boolean {
-  return useSplit() || framed
+  const split = useSplit()
+  const alone = useSyncExternalStore(subscribe, () => whole)
+  return split || (framed && !alone)
 }
 
 /** The share of the width that the first half keeps, a choice of the browser. */
