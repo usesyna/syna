@@ -1207,28 +1207,6 @@ export interface paths {
     patch?: never
     trace?: never
   }
-  '/api/v1/automation-rules/{rule_id}/shape': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    /**
-     * Set Living Block Shape
-     * @description Change only the shape of a living block: the rest of its rule stays as it is stored.
-     *
-     *     The block takes the shape at its next refresh.
-     */
-    put: operations['set_living_block_shape']
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
   '/api/v1/automation-rules/{rule_id}/take-ownership': {
     parameters: {
       query?: never
@@ -13939,15 +13917,6 @@ export interface components {
        */
       state: 'active' | 'disabled' | 'paused' | 'waiting_for_model'
     }
-    /** AutomationLivingBlockShape */
-    AutomationLivingBlockShape: {
-      /**
-       * Shape
-       * @description How the answer is laid out. `auto`: each refresh picks the shape that serves the instruction. The others fix one; an answer that does not fill it is shown as a list.
-       * @enum {string}
-       */
-      shape: 'auto' | 'list' | 'headings' | 'callouts' | 'table' | 'todos' | 'columns' | 'numbers'
-    }
     /**
      * AutomationMatches
      * @description The latest items a rule would act on, as the caller may read them.
@@ -14255,6 +14224,8 @@ export interface components {
       conditions?: components['schemas']['RuleConditions'] | null
       /** Enabled */
       enabled?: boolean | null
+      /** @description For the rule of a living block, in place of `action`: only what changes. */
+      living_block?: components['schemas']['LivingBlockChanges'] | null
       /** Name */
       name?: string | null
       /** Trigger */
@@ -22065,6 +22036,26 @@ export interface components {
     LinkPreviewRequest: {
       /** Url */
       url: string
+    }
+    /**
+     * LivingBlockChanges
+     * @description What to change in the action of a living block; the rest stays as it is stored now,
+     *     also what someone else changed meanwhile.
+     */
+    LivingBlockChanges: {
+      /** Instruction */
+      instruction?: string | null
+      /** Max Statements */
+      max_statements?: number | null
+      /** Project Ids */
+      project_ids?: string[] | null
+      /**
+       * Shape
+       * @description How the answer is laid out. `auto`: each refresh picks the shape that serves the instruction. The others fix one; an answer that does not fill it is shown as a list.
+       */
+      shape?:
+        | ('auto' | 'list' | 'headings' | 'callouts' | 'table' | 'todos' | 'columns' | 'numbers')
+        | null
     }
     /** LoginRequest */
     LoginRequest: {
@@ -37073,68 +37064,6 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-      /** @description Not found, or out of the caller's reach. */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-      /** @description The request is not valid. */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-    }
-  }
-  set_living_block_shape: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        rule_id: string
-      }
-      cookie?: never
-    }
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['AutomationLivingBlockShape']
-      }
-    }
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['AutomationRuleOut']
-        }
-      }
-      /** @description Not signed in, or the credential is invalid or expired. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-      /** @description The caller is not allowed to do this. */
-      403: {
         headers: {
           [name: string]: unknown
         }

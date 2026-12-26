@@ -712,6 +712,21 @@ class AutomationRuleCreate(BaseModel):
     action: RuleAction
 
 
+class LivingBlockChanges(_Shape):
+    """What to change in the action of a living block; the rest stays as it is stored now,
+    also what someone else changed meanwhile."""
+
+    instruction: (
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, min_length=3), Field(max_length=500)
+        ]
+        | None
+    ) = None
+    project_ids: list[uuid.UUID] | None = None
+    max_statements: int | None = Field(default=None, ge=1, le=30)
+    shape: BlockShape | None = Field(default=None, description=_BLOCK_SHAPE)
+
+
 class AutomationRuleUpdate(BaseModel):
     """Fields to change; the others keep their value."""
 
@@ -720,6 +735,16 @@ class AutomationRuleUpdate(BaseModel):
     trigger: RuleTrigger | None = None
     conditions: RuleConditions | None = None
     action: RuleAction | None = None
+    living_block: LivingBlockChanges | None = Field(
+        default=None,
+        description="For the rule of a living block, in place of `action`: only what changes.",
+    )
+
+    @model_validator(mode="after")
+    def _one_action(self) -> "AutomationRuleUpdate":
+        if self.action is not None and self.living_block is not None:
+            raise ValueError("Give a whole action or the changes of a living block, not both")
+        return self
 
 
 class AutomationAgentLimits(BaseModel):
@@ -958,10 +983,6 @@ class AutomationLivingBlockCreate(BaseModel):
         if self.at_start and self.after_block_id is not None:
             raise ValueError("Give a block to place the new one after, or the start, not both")
         return self
-
-
-class AutomationLivingBlockShape(BaseModel):
-    shape: BlockShape = Field(description=_BLOCK_SHAPE)
 
 
 class AutomationBlockSource(BaseModel):

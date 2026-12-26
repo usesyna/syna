@@ -3824,30 +3824,6 @@
         "title": "AutomationLivingBlockOut",
         "type": "object"
       },
-      "AutomationLivingBlockShape": {
-        "properties": {
-          "shape": {
-            "description": "How the answer is laid out. `auto`: each refresh picks the shape that serves the instruction. The others fix one; an answer that does not fill it is shown as a list.",
-            "enum": [
-              "auto",
-              "list",
-              "headings",
-              "callouts",
-              "table",
-              "todos",
-              "columns",
-              "numbers"
-            ],
-            "title": "Shape",
-            "type": "string"
-          }
-        },
-        "required": [
-          "shape"
-        ],
-        "title": "AutomationLivingBlockShape",
-        "type": "object"
-      },
       "AutomationMatches": {
         "description": "The latest items a rule would act on, as the caller may read them.",
         "properties": {
@@ -4797,6 +4773,17 @@
               }
             ],
             "title": "Enabled"
+          },
+          "living_block": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LivingBlockChanges"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For the rule of a living block, in place of `action`: only what changes."
           },
           "name": {
             "anyOf": [
@@ -23739,6 +23726,77 @@
           "url"
         ],
         "title": "LinkPreviewRequest",
+        "type": "object"
+      },
+      "LivingBlockChanges": {
+        "additionalProperties": false,
+        "description": "What to change in the action of a living block; the rest stays as it is stored now,\nalso what someone else changed meanwhile.",
+        "properties": {
+          "instruction": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "max_statements": {
+            "anyOf": [
+              {
+                "maximum": 30.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Statements"
+          },
+          "project_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Ids"
+          },
+          "shape": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "list",
+                  "headings",
+                  "callouts",
+                  "table",
+                  "todos",
+                  "columns",
+                  "numbers"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the answer is laid out. `auto`: each refresh picks the shape that serves the instruction. The others fix one; an answer that does not fill it is shown as a list.",
+            "title": "Shape"
+          }
+        },
+        "title": "LivingBlockChanges",
         "type": "object"
       },
       "LoginRequest": {
@@ -55374,98 +55432,6 @@
           }
         ],
         "summary": "List Automation Runs",
-        "tags": [
-          "automations"
-        ]
-      }
-    },
-    "/api/v1/automation-rules/{rule_id}/shape": {
-      "put": {
-        "description": "Change only the shape of a living block: the rest of its rule stays as it is stored.\n\nThe block takes the shape at its next refresh.",
-        "operationId": "set_living_block_shape",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "rule_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Rule Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AutomationLivingBlockShape"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AutomationRuleOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the credential is invalid or expired."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The caller is not allowed to do this."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found, or out of the caller's reach."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          },
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Set Living Block Shape",
         "tags": [
           "automations"
         ]

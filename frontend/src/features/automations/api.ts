@@ -364,7 +364,12 @@ export function useSetBlockShape(ruleId: string) {
     mutationFn: async ({ shape, run }: ShapeChange) => {
       const params = { path: { rule_id: ruleId } }
       // The shape alone: the rest of what the rule does stays as the server has it.
-      await unwrap(api.PUT('/api/v1/automation-rules/{rule_id}/shape', { params, body: { shape } }))
+      await unwrap(
+        api.PATCH('/api/v1/automation-rules/{rule_id}', {
+          params,
+          body: { living_block: { shape } },
+        }),
+      )
       if (!run) return { refreshError: null }
       try {
         await unwrap(api.POST('/api/v1/automation-rules/{rule_id}/run', { params }))

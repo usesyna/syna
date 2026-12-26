@@ -7,7 +7,7 @@ import { ShapeMenu } from './BlockMenus'
 import { setBlockUi } from './uiState'
 
 const { requests, notify } = vi.hoisted(() => ({
-  requests: { GET: vi.fn(), PATCH: vi.fn(), POST: vi.fn(), PUT: vi.fn() },
+  requests: { GET: vi.fn(), PATCH: vi.fn(), POST: vi.fn() },
   notify: vi.fn(),
 }))
 vi.mock('@/api/client', async (original) => {
@@ -16,7 +16,7 @@ vi.mock('@/api/client', async (original) => {
 })
 vi.mock('@/lib/toast', () => ({ useToast: () => notify }))
 
-const SHAPE = '/api/v1/automation-rules/{rule_id}/shape'
+const RULE = '/api/v1/automation-rules/{rule_id}'
 const RUN = '/api/v1/automation-rules/{rule_id}/run'
 const params = { path: { rule_id: 'rule' } }
 const done = { data: {}, response: new Response() }
@@ -46,14 +46,15 @@ describe('changing the shape of a living block', () => {
     show()
     await choose('Table')
     await waitFor(() => expect(requests.POST).toHaveBeenCalledWith(RUN, { params }))
-    expect(requests.PUT.mock.calls).toEqual([[SHAPE, { params, body: { shape: 'table' } }]])
+    expect(requests.PATCH.mock.calls).toEqual([
+      [RULE, { params, body: { living_block: { shape: 'table' } } }],
+    ])
     expect(requests.GET).not.toHaveBeenCalled()
-    expect(requests.PATCH).not.toHaveBeenCalled()
   })
 
   it('takes one choice at a time, also when the block is drawn afresh meanwhile', async () => {
     let save: (answer: typeof done) => void = () => undefined
-    requests.PUT.mockReturnValueOnce(new Promise((resolve) => (save = resolve)))
+    requests.PATCH.mockReturnValueOnce(new Promise((resolve) => (save = resolve)))
     const client = new QueryClient()
     const first = show(client)
     await choose('Table')
@@ -66,17 +67,20 @@ describe('changing the shape of a living block', () => {
     const other = screen.getByRole('menuitemradio', { name: 'Numbers' })
     expect(other).toHaveAttribute('aria-disabled', 'true')
     await user.keyboard('{Escape}')
-    expect(requests.PUT).toHaveBeenCalledTimes(1)
+    expect(requests.PATCH).toHaveBeenCalledTimes(1)
 
     save(done)
     await screen.findByRole('button', { name: 'Shape: Automatic' })
     await choose('Numbers')
-    await waitFor(() => expect(requests.PUT).toHaveBeenCalledTimes(2))
-    expect(requests.PUT.mock.lastCall).toEqual([SHAPE, { params, body: { shape: 'numbers' } }])
+    await waitFor(() => expect(requests.PATCH).toHaveBeenCalledTimes(2))
+    expect(requests.PATCH.mock.lastCall).toEqual([
+      RULE,
+      { params, body: { living_block: { shape: 'numbers' } } },
+    ])
   })
 
   it.each([
-    { failing: 'PUT' as const, title: "The shape couldn't be changed", runs: 0 },
+    { failing: 'PATCH' as const, title: "The shape couldn't be changed", runs: 0 },
     { failing: 'POST' as const, title: "The block couldn't be refreshed", runs: 1 },
   ])('says what failed when $failing fails', async ({ failing, title, runs }) => {
     requests[failing].mockResolvedValue({

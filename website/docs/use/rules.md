@@ -205,7 +205,7 @@ All routes are under `/api/v1`. See [API](../develop/api.md).
 | `POST /automation-rules/{rule_id}/dry-run` | Try a saved rule, optionally on an `item_id`. |
 | `POST /workspaces/{workspace_id}/automation-rules/dry-run` | Try a rule that is not saved yet, from its definition. |
 | `POST /automation-rules/{rule_id}/run` | Run now. |
-| `PUT /automation-rules/{rule_id}/shape` | Change only the `shape` of a living block. It takes it at its next refresh. |
+| `PATCH /automation-rules/{rule_id}` | Change a rule: the fields you give, each whole. For a living block, `living_block` changes only the `instruction`, `shape`, `project_ids` or `max_statements` given. |
 | `GET /automation-rules/{rule_id}/runs` | Run history. |
 | `POST /automation-rules/{rule_id}/take-ownership` | An admin takes over a rule. |
 | `POST /pages/{page_id}/living-blocks` | Add a living block with an `instruction`, an optional `shape` (`auto`, `list`, `headings`, `callouts`, `table`, `todos`, `columns` or `numbers`) and `trigger`, and `after_block_id` or `at_start`. |

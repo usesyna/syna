@@ -63,7 +63,6 @@ from syna.automations.schemas import (
     AutomationRuleDraft,
     AutomationRuleOut,
     AutomationRuleUpdate,
-    BlockShape,
     RuleConditions,
     RuleDefinition,
     RuleLivingBlockAction,
@@ -1070,13 +1069,28 @@ async def update_rule(
     """Change a rule. A person keeps the limits of an agent's token the rule has; an agent
     (``agent``) sets those of its own token, whatever it changes, makes the token's person
     the owner, and may change only a rule that person could create as it is after the
-    change. A rule paused because its agent's token was revoked is left to a person."""
+    change. A rule paused because its agent's token was revoked is left to a person.
+
+    ``payload.living_block`` changes parts of the action as it is stored now: a change under
+    way ends first, and what it did stays."""
     limits = await envelope.of(session, principal) if agent else None
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    if payload.living_block is not None:
+        await session.execute(
+            select(AutomationRule.id)
+            .where(AutomationRule.id == rule_id)
+            .with_for_update(key_share=True)
+        )
+        rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     if agent:
         _refuse_revoked_to_agents(rule)
     changes = payload.model_dump(exclude_unset=True)
     current = engine.definition_of(rule)
+    if changes.pop("living_block", None) is not None:
+        if current.action.type != "living_block":
+            raise _invalid("living_block_changes", "This rule does not write a living block")
+        parts = payload.living_block.model_dump(exclude_none=True)
+        changes["action"] = {**current.action.model_dump(), **parts}
     definition = _definition(
         changes.get("trigger", current.trigger.model_dump()),
         changes.get("conditions", current.conditions.model_dump()),
@@ -1142,30 +1156,6 @@ async def update_rule(
         previous_owner_id=previous_owner if rule.owner_id != previous_owner else None,
     )
     return rule
-
-
-async def set_block_shape(
-    session: AsyncSession, principal: Principal, rule_id: uuid.UUID, shape: BlockShape
-) -> AutomationRule:
-    """Change only the shape of a living block, on the rule as it is stored now: what
-    someone else changed since the caller read it stays."""
-    await get_rule(session, principal, rule_id, edit=True)
-    # A change under way ends first; the rule is then read again.
-    await session.execute(
-        select(AutomationRule.id)
-        .where(AutomationRule.id == rule_id)
-        .with_for_update(key_share=True)
-    )
-    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
-    action = engine.definition_of(rule).action
-    if action.type != "living_block":
-        raise _invalid("living_block_shape", "Only a living block has a shape")
-    return await update_rule(
-        session,
-        principal,
-        rule_id,
-        AutomationRuleUpdate(action=action.model_copy(update={"shape": shape})),
-    )
 
 
 async def delete_rule(

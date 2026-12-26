@@ -4,7 +4,7 @@ import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
 import { Textarea } from '@/components/ui/Input'
-import { useRule, useRunNow, useUpdateRule } from '../api'
+import { useRunNow, useUpdateRule } from '../api'
 
 /** Changes what a living block answers, then asks it to write again. */
 export function InstructionEditor({
@@ -17,17 +17,14 @@ export function InstructionEditor({
   onDone: (changed: boolean) => void
 }) {
   const { t } = useTranslation('automations')
-  const rule = useRule(ruleId)
   const update = useUpdateRule()
   const run = useRunNow()
   const [text, setText] = useState(instruction)
   const clean = text.trim()
   const save = () => {
-    const action = rule.data?.action
-    if (!action || action.type !== 'living_block') return
     if (clean === instruction) return onDone(false)
     update.mutate(
-      { ruleId, action: { ...action, instruction: clean } },
+      { ruleId, living_block: { instruction: clean } },
       {
         onSuccess: () => {
           run.mutate(ruleId)
@@ -65,7 +62,7 @@ export function InstructionEditor({
           size="sm"
           variant="primary"
           type="submit"
-          disabled={clean.length < 3 || !rule.data}
+          disabled={clean.length < 3}
           loading={update.isPending}
         >
           {t('block.saveInstruction')}
