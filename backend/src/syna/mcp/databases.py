@@ -25,8 +25,8 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from pydantic import AliasChoices, Field, StringConstraints
 from pydantic_core import to_json
-from sqlalchemy import Text, Uuid, any_, cast, func, literal, literal_column, select, tuple_
-from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
+from sqlalchemy import Uuid, any_, func, literal, select, tuple_
+from sqlalchemy.dialects.postgresql import ARRAY
 
 from syna import permissions
 from syna.databases import (
@@ -492,6 +492,12 @@ async def _view(
     }
 
 
+def _used(call: Call) -> Used:
+    """What an answer is made from. The rows it only counts are listed for the assistant, which
+    holds its answers at them; any other caller has the fingerprints of the rows instead."""
+    return Used(counting=isinstance(call.actor, AssistantActor))
+
+
 def _depend_on_related(call: Call, computer: Computer, workspace_id: uuid.UUID) -> None:
     """The related rows views name by id (group keys, filter operands): what the answer is
     held at, and still readable when it leaves, or ``server.busy``."""
@@ -581,18 +587,15 @@ async def _fingerprint_rows(call: Call, database_id: uuid.UUID) -> None:
         visible_rows = (
             Page.parent_id == current,
             Page.kind == PageKind.ROW,
-            readable_subpage(reader),
+            Page.trashed_at.is_(None),
+            reader.rows_visible(current),
         )
         await call.authorization.fingerprint(
             call.session,
-            select(
-                func.count(),
-                func.md5(
-                    func.string_agg(
-                        cast(Page.id, Text), aggregate_order_by(literal_column("','"), Page.id)
-                    )
-                ),
-            ).where(*visible_rows),
+            # Which rows they are, whatever their order: no list of them to build and sort.
+            select(func.count(), func.bit_xor(func.uuid_hash_extended(Page.id, 0))).where(
+                *visible_rows
+            ),
         )
         if current in with_subpages:
             parents = select(Page.project_id, Page.id).where(*visible_rows)
@@ -1076,7 +1079,8 @@ class QueryDatabase(Arguments):
         "with your own filter, sorts, title search and grouping. Values are keyed by property "
         "id with the property's name, options and people by name; long values are shortened "
         "(read the row whole with get_row). total counts the matching rows you can read; "
-        "pass next_cursor back as cursor for more. The first result for a chart view includes "
+        "pass next_cursor back as cursor for more, which repeats the total and leaves the "
+        "groups out. The first result for a chart view includes "
         "its aggregates. Each row includes a link a person can open in the browser."
     ),
 )
@@ -1105,7 +1109,7 @@ async def query_database(call: Call, args: QueryDatabase) -> Outcome:
             cursor=args.cursor,
             limit=args.limit,
         ),
-        used=(used := Used()),
+        used=(used := _used(call)),
     )
     workspace_id = found.page.workspace_id
     depend_on(call, used, workspace_id)
@@ -1257,7 +1261,7 @@ async def calculate_database(call: Call, args: CalculateDatabase) -> Outcome:
             group_dates_by=args.group_dates_by,
         ),
         chosen,
-        used=(used := Used()),
+        used=(used := _used(call)),
     )
     depend_on(call, used, found.page.workspace_id)
 

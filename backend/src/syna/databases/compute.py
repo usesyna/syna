@@ -367,6 +367,9 @@ class Used:
     files: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = field(
         default_factory=dict
     )
+    # Whether to list the rows that were only counted: needed by who keeps what an answer
+    # was made from, and as long as the database is large.
+    counting: bool = True
 
     # The pull requests cells named, with their workspace, project and level.
     items: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID, int]] = field(default_factory=dict)
@@ -390,6 +393,8 @@ class Used:
 
     async def count(self, session: AsyncSession, matching: Select) -> None:
         """The rows a total, a group count or a calculation counts."""
+        if not self.counting:
+            return
         counted = matching.subquery()
         for row in await session.execute(
             select(counted.c.id, counted.c.project_id, counted.c.level_rank)
