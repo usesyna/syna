@@ -846,22 +846,15 @@ async def _best_covering(
         ),
         start=literal(0.0, Float),
     )
-    best = (
-        select(pool, score.label("score"))
-        .order_by(score.desc(), pool.c.chunk_id)
-        .limit(TEXT_CANDIDATES)
-        .subquery()
-    )
-    score = best.c.score
     pairs = [_all_of(pair) for pair in combinations(queries[:MAX_PAIRED_TERMS], 2)]
     if pairs:
-        nearness = func.ts_rank_cd(best.c.vector, _tsquery(_any_of(pairs)))
+        nearness = func.ts_rank_cd(pool.c.vector, _tsquery(_any_of(pairs)))
         score = score + NEARNESS_WEIGHT * nearness / (nearness + 1)
     rows = (
         await session.execute(
-            select(
-                *(best.c[column.key] for column in _CANDIDATE_COLUMNS), best.c.coverage
-            ).order_by(score.desc(), best.c.chunk_id)
+            select(*(pool.c[column.key] for column in _CANDIDATE_COLUMNS), pool.c.coverage)
+            .order_by(score.desc(), pool.c.chunk_id)
+            .limit(TEXT_CANDIDATES)
         )
     ).all()
     if not rows:

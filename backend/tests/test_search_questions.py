@@ -312,6 +312,29 @@ async def test_a_note_about_the_word_comes_before_a_long_one_that_names_it(
     assert await db.scalar(text("SHOW cpu_operator_cost")) == "0.0025"
 
 
+async def test_words_side_by_side_bring_a_note_among_the_ones_kept(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """How near the words are counts before the best are kept, not only among those."""
+    monkeypatch.setattr(search_service, "TEXT_CANDIDATES", 1)
+    apart = " Tables and chairs are stacked by the door every evening before we close."
+    scattered = await note(
+        db, world.owner, world.general, "Evening", f"The kestrel left.{apart} The lantern is on."
+    )
+    together = await note(
+        db, world.owner, world.general, "Night", f"The kestrel lantern left.{apart} It is on now."
+    )
+    for number in range(6):
+        await note(db, world.owner, world.general, f"Filler {number}", "Nothing here.")
+    await run_jobs()
+
+    passages = await search_service.retrieve(
+        db, world.owner.principal, "Where is the kestrel lantern?", k=8
+    )
+    assert [passage.item_id for passage in passages] == [together.id]
+    assert scattered.id != together.id
+
+
 async def test_the_search_box_keeps_every_word(db: AsyncSession, world: World) -> None:
     await note(db, world.owner, world.general, *NOTES["passport"], level_rank=0)
     await run_jobs()
