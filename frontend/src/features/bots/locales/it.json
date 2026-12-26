@@ -43,6 +43,12 @@
     "private": "privato",
     "hidden": "I canali privati e le conversazioni dirette di cui non fai parte non sono elencati."
   },
+  "agent": {
+    "off": "Non risponde: è spento. Accendilo in Impostazioni, Agenti.",
+    "mention": "Non risponde: accendi Quando lo menzionano in Impostazioni, Agenti.",
+    "channels": "Non risponde: fagli leggere i canali in Impostazioni, Agenti, Cosa usa.",
+    "project": "Qui non risponde: non legge il progetto di questo canale. Aggiungilo in Impostazioni, Agenti, Legge."
+  },
   "channel": {
     "botsTitle": "Bot in questo canale",
     "noBots": "Nessun bot qui.",

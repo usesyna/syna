@@ -43,6 +43,12 @@
     "private": "private",
     "hidden": "Private channels and direct conversations you are not part of are not listed."
   },
+  "agent": {
+    "off": "It does not answer: it is off. Turn it on in Settings, Agents.",
+    "mention": "It does not answer: turn on When mentioned in Settings, Agents.",
+    "channels": "It does not answer: let it read channels in Settings, Agents, What it uses.",
+    "project": "It does not answer here: it does not read the project of this channel. Add it in Settings, Agents, Reads."
+  },
   "channel": {
     "botsTitle": "Bots in this channel",
     "noBots": "No bots here.",

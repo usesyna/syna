@@ -12,6 +12,8 @@ import { Input, Select } from '@/components/ui/Input'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Conversation } from '@/features/conversations/api'
 import { AuthorAvatar } from '@/features/conversations/message/author'
+import { useAgent, useAgents } from '@/features/workspaceAgents/api'
+import type { Agent } from '@/features/workspaceAgents/api'
 import { formatRelative } from '@/lib/format'
 import {
   botDetailKeys,
@@ -46,11 +48,32 @@ export function ChannelIntegrations({ conversation }: { conversation: Conversati
   )
 }
 
+/** Why an agent added to the channel answers nobody here, while it is so. */
+function AgentSilent({ agent, conversation }: { agent: Agent; conversation: Conversation }) {
+  const { t } = useTranslation('bots')
+  // Only admins are told how it is set up.
+  const setup = useAgent(agent.id).data?.setup
+  const why = !agent.enabled
+    ? 'off'
+    : !agent.on_mention
+      ? 'mention'
+      : setup && !setup.abilities.includes('conversations')
+        ? 'channels'
+        : setup && !setup.read_projects.some((project) => project.id === conversation.project_id)
+          ? 'project'
+          : null
+  if (!why) return null
+  return <span className="mt-0.5 block text-xs text-warning-text">{t(`agent.${why}`)}</span>
+}
+
 function BotsHere({ conversation, manage }: { conversation: Conversation; manage: boolean }) {
   const { t } = useTranslation('bots')
   const queryClient = useQueryClient()
   const inChannel = useConversationBots(conversation.id)
   const workspaceBots = useBots(conversation.workspace_id)
+  const agents = new Map(
+    useAgents(conversation.workspace_id).data?.agents.map((agent) => [agent.bot_id, agent]),
+  )
   const [pick, setPick] = useState('')
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -95,6 +118,9 @@ function BotsHere({ conversation, manage }: { conversation: Conversation; manage
                 <span className="block truncate text-xs text-fg-subtle">
                   {bot.description || t('noDescription')}
                 </span>
+                {agents.has(bot.id) ? (
+                  <AgentSilent agent={agents.get(bot.id)!} conversation={conversation} />
+                ) : null}
               </span>
               {manage ? (
                 <Button
