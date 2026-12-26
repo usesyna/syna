@@ -21,6 +21,7 @@ What notifies you:
 | Replied in a thread | A reply in a thread you follow. |
 | Wrote a word you follow | A message in a conversation you are in has one of the [words you follow](#words-you-follow). |
 | Posted | A message in a conversation you set to **Every message**. |
+| An access is about to end | A week before the last day of your access to the workspace, a project or a group, or of somebody you look after. |
 | Added you to a conversation | Someone added you to a channel or a group. |
 | Replied to a comment, started a discussion, resolved a discussion | Comment threads on pages and memories you take part in. |
 | A scheduled message could not be sent | One of your scheduled messages failed; open it to fix it or send it now. |

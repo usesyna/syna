@@ -52,7 +52,19 @@ Choose **Only the ones I choose** for a contractor, a new colleague or anyone wh
 
 - They do not see the other projects, open ones included, in the sidebar, in search, in Ask Syna or through their agents. The public channels of those projects are not there for them either.
 - A project created later stays closed to them, even when it is open to everyone, until someone adds them.
-- They still see who is in the workspace, and can write to them. To keep the names hidden too, invite a [guest](guests.md) instead.
+- They still see who is in the workspace, and can write to them. To keep the names hidden too, tick **This person is external**.
+
+### Invite someone from outside the company
+
+A contractor who works in a whole project needs an account like a colleague, and no business knowing who else works for you. Choose **Only the ones I choose**, then tick **This person is external**. An external person:
+
+- opens only the projects you chose, and those of the [groups](#groups) they are in;
+- sees only the people who open one of those projects or share a conversation with them. Anybody else has no name for them: not in the list of people, in mentions, in the choice of a person in a table, in search, in presence, in Syna's answers, in exports, through an access token or through an agent;
+- cannot manage the workspace nor look after a group.
+
+Two things to know. In a project open to everyone they see the names of everybody who opens it, so give them a private one: the invite says it. And what people wrote stays as it was written: if a colleague typed a name in a page or a message the external person reads, they read it. The text that Syna keeps of a conversation also carries the names of who spoke in it.
+
+For somebody already here, open their line in **People** and tick **This person is external**. For someone who needs only a channel or a single page, a [guest](guests.md) is enough.
 
 Owners and the people who manage the workspace always see everything. If someone limited starts to manage, they open every project; if they stop, the limit counts again.
 
@@ -64,7 +76,9 @@ Through the API, create an invitation with `POST /api/v1/workspaces/{workspace_i
 | `role` | `owner`, `admin`, `editor` or `viewer`. |
 | `clearance_rank` | The rank of an existing level. The person reads up to it. |
 | `projects` | Optional list of `{project_id, role}`. The person joins these projects when accepting. A `role` of `admin`, `editor` or `viewer` replaces their workspace role inside that project. Leave it empty to keep the workspace role there. |
-| `all_projects` | `true` by default. `false` limits the person to `projects`: they do not reach the other projects open to the workspace, nor those created later. At least one project is needed then. |
+| `all_projects` | `true` by default. `false` limits the person to `projects` and those of their groups: they do not reach the other projects open to the workspace, nor those created later. At least one project is needed then. |
+| `group_ids` | Optional list of groups the person is put in when accepting. |
+| `is_external` | `false` by default. `true` marks a person from outside the company. It needs `all_projects` set to `false`, and the role `editor` or `viewer`. |
 
 To invite several people with the same role, clearance and projects, use `POST /api/v1/workspaces/{workspace_id}/invites/bulk` with a list of 1 to 100 emails. Addresses that already belong to a member are skipped and listed in the answer.
 
@@ -102,7 +116,7 @@ These rules hold for invitations and for changes to existing members.
 - Only an owner grants the owner role, and only an owner can change, suspend or remove an owner.
 - Making someone an admin or owner, or raising their clearance, needs a browser session.
 - The clearance must be the rank of an existing level.
-- Changing a role or clearance is recorded in the audit log (`member.change_role`, `member.change_clearance`), and so is limiting someone to some projects (`member.change_projects`).
+- Changing a role or clearance is recorded in the audit log (`member.change_role`, `member.change_clearance`), so is limiting someone to some projects or marking them as external (`member.change_projects`), and so is a last day (`member.change_end`, `project_member.change_end`).
 
 A sensible default is the lowest clearance that lets the person do their job. Clearance gates everything the person can read, including answers and agent access, and a person with a high clearance who joins a project can read all of it up to that level.
 
@@ -116,9 +130,47 @@ In **Settings, People and access**, open the line of the person:
 
 Changes apply at once. You can also start from a project: choose **By project** above the list to see who opens each one and who doesn't, and **Add** or **Remove** people there. In the settings of a project, [**People of the project**](projects-and-levels.md#project-members-and-project-roles) does the same.
 
-Through the API, `PATCH /api/v1/workspaces/{workspace_id}/members/{user_id}` takes any of `role`, `clearance_rank`, `status`, `all_projects` and `projects`, which replaces the projects the person is added to. Access is computed on every request, so the change takes effect immediately.
+Through the API, `PATCH /api/v1/workspaces/{workspace_id}/members/{user_id}` takes any of `role`, `clearance_rank`, `status`, `all_projects`, `is_external`, `ends_on` (the last day, as `2027-03-31`) and `projects`, which replaces the projects the person is added to. Access is computed on every request, so the change takes effect immediately.
 
 An owner shows a clearance of 2147483647 in the member list. That number means unlimited.
+
+## Groups
+
+A group opens the same projects to several people. Whoever joins it sees them, whoever leaves it no longer does, and nobody has to remember eight projects one by one. Groups are in **Settings, People and access**, under **Groups**.
+
+1. Choose **New group**, give it a name such as Sales, and pick its people. A new group opens nothing.
+2. Open its line. Under **What it opens**, add the projects and choose for each one **Reads**, **Writes** or **Manages**.
+3. Read the sentence above **Save**: "14 people will open Offers and be able to write. Sara and Luca will no longer open Prices." Syna works it out before anything changes. If something else changed while you were reading, it asks you to read again.
+
+A group can also give something in every project its people open, not only in its own: **In the whole workspace** makes them write, **Confidential things** raises the level they read. The screen says so, because it is easy to give more than you mean.
+
+A group only adds. Somebody who writes in the workspace goes on writing in a project that the group opens for reading, and what you gave a person by hand stays when they leave the group. Somebody in two groups has the higher of the two.
+
+- **Who looks after it.** The star next to a person puts them in charge: they add and remove people, and nothing else. They do not choose what the group opens, nor who else is in charge.
+- **Nobody puts themselves in.** Only an owner can add themselves to a group that opens something, or raise what they get from one.
+- **Suspended people** stay in the group and receive nothing until they are reactivated.
+- **Mentions.** Every group can be mentioned in conversations with one word, such as `@sales`. The groups you already had for mentions are here too, and they open nothing until you add a project.
+- **Tokens.** An access token cannot create a group that opens something, nor change one.
+
+Deleting a group says first who loses what. Messages that mention it keep the word, which reaches nobody.
+
+### See where an access comes from
+
+Open the line of a person. **Why they open them** lists each project with the reason: "Writes, because they are in Sales", "Writes, open to everyone", "Reads, opened by Paola". Below are the groups they are in.
+
+## Access that ends
+
+A stay can have a last day: in the workspace (**Until when**, in the line of the person), in one project (**Until…** next to the project, or in **People of the project**) and in a group (**Until…** next to the person). The access works through that day and ends at midnight, in the time zone of the workspace.
+
+A week before, Syna tells the person and whoever looks after it: who manages the workspace, the project or the group. When the day comes:
+
+- the projects, the pages open on a screen, the notifications to their devices and the answers being written stop within a minute;
+- agents working for that person stop, and their access tokens for this workspace are revoked. Extending the stay later does not bring the tokens back;
+- the person becomes suspended when the stay in the workspace ends. **Reactivate** brings them back, without an end.
+
+What already left Syna stays out: a file somebody downloaded, a text somebody copied, an e-mail already sent.
+
+An owner cannot have an end. Nobody extends their own.
 
 ## See who can access what
 
