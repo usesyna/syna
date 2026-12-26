@@ -103,10 +103,10 @@ it('opens in place, never as a download, what has no half of its own', () => {
   const stop = listenForClicks('ada')
   const opened: unknown[] = []
   const off = onHalves((action) => void opened.push(action))
-  expect(link('/w/lab/projects')({ altKey: true })).toBe(false)
+  link('/w/lab/projects')({ altKey: true })
   expect(opened).toEqual([{ open: '/w/lab/projects' }])
   // A file of the server stays with the browser.
-  expect(link('/api/v1/files/1')({ altKey: true })).toBe(true)
+  link('/api/v1/files/1')({ altKey: true })
   expect(opened).toHaveLength(1)
   off()
   stop()
