@@ -45,23 +45,24 @@ IDS = {
     "unrouted_id": "secret_item",
     "project_id": "general secret beta",
     "page_id": "hub below private child private_html row row_page level_page task tasks cases "
-    "beta_page secret_page trashed trashed_row imported html agent_page kept after",
-    "database_id": "tasks cases",
-    "row_id": "task row open_row trashed_row",
-    "conversation_id": "channel closed_channel direct row_channel",
+    "beta_page secret_page trashed trashed_row imported html agent_page kept after "
+    "deal deal_page deals trashed_deal given not_given",
+    "database_id": "tasks cases deals",
+    "row_id": "task row open_row trashed_row deal trashed_deal",
+    "conversation_id": "channel closed_channel direct row_channel deal_channel",
     "message_id": "message closed_message direct_message linked",
-    "thread_id": "thread private_thread row_thread",
+    "thread_id": "thread private_thread row_thread deal_thread",
     "whiteboard_id": "board new_board",
-    "attachment_id": "row_file channel_file closed_file",
+    "attachment_id": "row_file deal_file given_file channel_file closed_file",
     "bot_id": "bot",
-    "item_id": "private_mirror row_mirror hub_mirror private_fact row_fact fact note meeting "
-    "imported_item secret_item event secret_file open_file",
+    "item_id": "private_mirror row_mirror deal_mirror hub_mirror private_fact row_fact deal_fact "
+    "fact note meeting imported_item secret_item event secret_file open_file",
     "export_id": "export_owner export_admin",
     "import_id": "import",
-    "revision_id": "hub_first private_first row_first",
-    "rule_id": "private_rule row_rule hub_rule",
+    "revision_id": "hub_first private_first row_first deal_first",
+    "rule_id": "private_rule row_rule hub_rule deal_rule deals_rule",
     "connection_id": "connection",
-    "contradiction_id": "contradiction private_contradiction row_contradiction",
+    "contradiction_id": "contradiction private_contradiction row_contradiction deal_contradiction",
     "skill_id": "skill level_skill",
     "version_id": "skill_version level_skill_version",
     "block_id": "block private_block",
@@ -71,6 +72,7 @@ IDS = {
     "emoji_id": "emoji",
     "gif_id": "gif",
     "token": "share",
+    "grant_id": "grant_given grant_tasks",
     "slug": "site",
 }
 PATHS: dict[str, dict[str, str]] = {
@@ -80,27 +82,35 @@ PATHS: dict[str, dict[str, str]] = {
     "/ask/conversations/{conversation_id}/proposals": {"conversation_id": "ask_editor ask_author"},
     "/auth/invites/{token}": {"token": "invite"},
     "/trash/{kind}/{target_id}/summary": {"target_id": "general beta"},
-    "/public/shares/{token}/attachments/{attachment_id}": {"attachment_id": "row_file"},
+    "/public/shares/{token}/attachments/{attachment_id}": {"attachment_id": "row_file deal_file"},
     "/public/shares/{token}/pages/{page_id}/views/{view_id}": {
-        "page_id": "cases tasks",
-        "view_id": "case_view task_view",
+        "page_id": "cases tasks deals",
+        "view_id": "case_view task_view deals_view",
+    },
+    "/shared-pages/{grant_id}/pages/{page_id}/views/{view_id}": {
+        "page_id": "tasks cases deals",
+        "view_id": "task_view case_view deals_view",
     },
     "/automation-webhooks/{webhook_id}/deliveries": {"webhook_id": "automation_webhook"},
     "/webhooks/{webhook_id}/deliveries": {"webhook_id": "channel_webhook closed_webhook"},
     "/connections/{connection_id}/routing-rules/{rule_id}/audience": {"rule_id": "routing_rule"},
-    "/database-views/{view_id}": {"view_id": "form case_view task_view"},
+    "/database-views/{view_id}": {"view_id": "form case_view task_view deals_form deals_view"},
     "/databases/{database_id}/forms/{view_id}": {"database_id": "cases"},
     "/databases/{database_id}/forms/{view_id}/public-preview": {"database_id": "cases"},
     "/public/forms/{token}": {"token": "public_form"},
     "/public/calendar/{secret}.ics": {"secret": "calendar_editor calendar_viewer"},
     "/public/sites/{slug}/items/{item_id}": {
-        "item_id": "hub below private child row row_page board tasks cases html private_html"
+        "item_id": "hub below private child row row_page board tasks cases html private_html "
+        "deals deal deal_page"
     },
     "/public/sites/{slug}/html-pages/{item_id}/document": {"item_id": "html private_html"},
-    "/public/sites/{slug}/attachments/{attachment_id}": {"attachment_id": "row_file"},
+    "/public/sites/{slug}/attachments/{attachment_id}": {"attachment_id": "row_file deal_file"},
     "/html-pages/{page_id}/source": {"page_id": "html private_html"},
     "/html-pages/{page_id}/document": {"page_id": "html private_html"},
-    "/projects/{project_id}/files/{file_id}": {"project_id": "general", "file_id": "row_file"},
+    "/projects/{project_id}/files/{file_id}": {
+        "project_id": "general",
+        "file_id": "row_file deal_file",
+    },
     "/conversations/{conversation_id}/attachments/{attachment_id}/content": {
         "conversation_id": "channel closed_channel",
         "attachment_id": "channel_file closed_file",
@@ -109,10 +119,16 @@ PATHS: dict[str, dict[str, str]] = {
 WORD = "zq"
 QUERIES: dict[str, list[dict]] = {
     "/comment-threads": [
-        {"target_type": "page", "target_id": f"@{n}"} for n in ("hub", "private", "row")
+        {"target_type": "page", "target_id": f"@{n}"} for n in ("hub", "private", "row", "deal")
     ],
-    "/comment-threads/counts": [{"target_type": "page", "target_id": ["@hub", "@private", "@row"]}],
-    "/databases/{database_id}/linkable-pages": [{}, {"q": WORD}, {"ids": ["@private", "@row"]}],
+    "/comment-threads/counts": [
+        {"target_type": "page", "target_id": ["@hub", "@private", "@row", "@deal"]}
+    ],
+    "/databases/{database_id}/linkable-pages": [
+        {},
+        {"q": WORD},
+        {"ids": ["@private", "@row", "@deal"]},
+    ],
     "/global-messages/conversations/{conversation_id}/search": [{"q": "hello"}],
     "/global-messages/conversations/{conversation_id}/message-at": [
         {"moment": "2026-01-01T00:00:00Z"}
@@ -121,16 +137,27 @@ QUERIES: dict[str, list[dict]] = {
     "/memory/items/{item_id}/level-change": [{"level_rank": 10}],
     "/references/lookup": [{"q": WORD}, {"q": "case"}],
     "/search": [
-        {"q": f"zq{w}zq"} for w in ("privtext", "rowtext", "levelpagetitle", "closedmessage")
+        {"q": f"zq{w}zq"}
+        for w in ("privtext", "rowtext", "dealtext", "levelpagetitle", "closedmessage")
     ]
     + [{"q": "dossier"}],
-    "/search/suggest": [{"q": "zqpriv"}, {"q": "zqrow"}, {"q": "case"}],
+    "/search/suggest": [{"q": "zqpriv"}, {"q": "zqrow"}, {"q": "zqdeal"}, {"q": "case"}],
     "/workspaces/{workspace_id}/search": [
-        {"q": f"zq{w}zq"} for w in ("privtext", "rowtext", "privfact", "rowvalue")
+        {"q": f"zq{w}zq"}
+        for w in ("privtext", "rowtext", "privfact", "rowvalue", "dealtext", "dealvalue")
     ]
     + [{"q": "dossier"}],
-    "/public/sites/{slug}/search": [{"q": "zqpriv"}, {"q": "zqrow"}, {"q": "case"}],
-    "/workspaces/{workspace_id}/messages/search": [{"q": "hello"}, {"q": "zqrowmessagezq"}],
+    "/public/sites/{slug}/search": [
+        {"q": "zqpriv"},
+        {"q": "zqrow"},
+        {"q": "zqdeal"},
+        {"q": "case"},
+    ],
+    "/workspaces/{workspace_id}/messages/search": [
+        {"q": "hello"},
+        {"q": "zqrowmessagezq"},
+        {"q": "zqdealmessagezq"},
+    ],
     "/workspaces/{workspace_id}/guests/{user_id}/conversion": [
         {"role": "editor", "clearance_rank": 0}
     ],
@@ -142,7 +169,7 @@ QUERIES: dict[str, list[dict]] = {
     "/pages/{page_id}/suggestion-source": [{"block_id": "@block_text"}],
     "/pages/{page_id}/revision-comparison": [
         {"from_revision_id": f"@{n}_first", "to_revision_id": f"@{n}_second"}
-        for n in ("hub", "private", "row")
+        for n in ("hub", "private", "row", "deal")
     ],
     "/mcp/claude-code/hooks/skills/{skill_id}/files": [{"content_hash": "@skill_hash"}],
 }
@@ -160,7 +187,9 @@ def paths(world: LeakWorld, path: str) -> list[dict[str, str]]:
         elif own is None and name in ("user_id", "person_id"):
             choices.append([str(world.guest.id)] if "guests" in path else people)
         elif own is None and name == "node_id":
-            choices.append([f"page:{at[n]}" for n in ("hub", "private", "row", "level_page")])
+            choices.append(
+                [f"page:{at[n]}" for n in ("hub", "private", "row", "deal", "deals", "level_page")]
+            )
         elif own is None and name == "kind":
             choices.append(["pages", "facts"] if "activity" in path else ["project", "workspace"])
         else:
@@ -206,37 +235,45 @@ POSTS: dict[str, list[dict]] = {
         {},
         {"search": WORD},
         {"narrow": [{"property": "@tasks_about", "operator": "is_not_empty"}]},
-        {"group_by": "@tasks_case cases_owner cases_status"},
-        {"view_id": "@task_view case_view", "page_id": "@hub"},
+        {"group_by": "@tasks_case tasks_deal cases_owner cases_status deals_who"},
+        {"view_id": "@task_view case_view deals_view", "page_id": "@hub"},
     ],
     "/databases/{database_id}/queries": [{"queries": [{}, {"search": WORD}]}],
     "/databases/{database_id}/calculations": [
         {},
         {"calculations": {"title": "count"}},
-        {"group_by": "@tasks_case cases_owner"},
+        {"group_by": "@tasks_case tasks_deal cases_owner deals_who"},
     ],
     "/databases/{database_id}/formula/check": [{"expression": 'prop("Case")'}],
     "/projects/{project_id}/site/preview": [
         {"slug": "other", "title": "Other", "level_rank": 0},
-        {"slug": "other", "title": "Other", "level_rank": 0, "root_id": "@hub private row"},
+        {"slug": "other", "title": "Other", "level_rank": 0, "root_id": "@hub private row deals"},
     ],
     "/pages/{page_id}/public-link/preview": [{"include_subpages": True}],
     "/pages/{page_id}/move": [{"parent_id": None, "dry_run": True}],
     "/pages/{page_id}/link-preview": [
         {"url": "http://localhost:5180/pages/@private"},
         {"url": "http://localhost:5180/pages/@row"},
+        {"url": "http://localhost:5180/pages/@deal"},
     ],
     "/pages/{page_id}/question": [{"question": "dossier"}],
     "/pages/{page_id}/writing/check": [
-        {"project_id": "@general", "level_rank": 0, "item_ids": ["@private_mirror hub_mirror"]}
+        {
+            "project_id": "@general",
+            "level_rank": 0,
+            "item_ids": ["@private_mirror deal_mirror hub_mirror"],
+        }
     ],
     "/message-references": [{"message_ids": ["@message closed_message"]}],
     "/messages/{message_id}/translation": [{"language": "it"}],
     "/conversations/{conversation_id}/can-read": [{"user_ids": ["@me"]}],
-    "/automation-rules/{rule_id}/dry-run": [{}, {"item_id": "@private_mirror row_mirror"}],
+    "/automation-rules/{rule_id}/dry-run": [
+        {},
+        {"item_id": "@private_mirror row_mirror deal_mirror"},
+    ],
     "/workspaces/{workspace_id}/automation-rules/matches": [DRAFT],
     "/workspaces/{workspace_id}/automation-rules/dry-run": [
-        DRAFT | {"item_id": "@private_mirror row_mirror hub_mirror"}
+        DRAFT | {"item_id": "@private_mirror row_mirror deal_mirror hub_mirror"}
     ],
     "/connections/{connection_id}/routing-rules/preview": [{"conditions": {"labels": ["ops"]}}],
     "/ask": [{"question": "dossier", "workspace_id": "@acme"}],
@@ -257,62 +294,75 @@ POSTS: dict[str, list[dict]] = {
 
 # The arguments of the tools that read; ``@`` stands for one name, or for each of several.
 PAGES = (
-    "@hub below private child row row_page level_page secret_page task trashed imported kept after"
+    "@hub below private child row row_page level_page secret_page task trashed imported kept after "
+    "deal deal_page not_given"
 )
 TOOLS: dict[str, list[dict]] = {
     "list_workspaces": [{}],
     "list_projects": [{}],
-    "search": [{"query": w} for w in ("dossier", "zqprivtextzq", "zqrowtextzq", "zqprivfactzq")],
+    "search": [
+        {"query": w}
+        for w in ("dossier", "zqprivtextzq", "zqrowtextzq", "zqdealtextzq", "zqprivfactzq")
+    ],
     "get_memory_item": [
         {
-            "id": "@private_mirror row_mirror private_fact row_fact fact note meeting secret_item "
-            "secret_pull"
+            "id": "@private_mirror row_mirror deal_mirror private_fact row_fact deal_fact fact "
+            "note meeting secret_item secret_pull"
         },
         {"ids": ["@private_mirror", "@row_mirror", "@hub_mirror"]},
     ],
-    "list_pages": [{}, {"project_id": "@general"}, {"parent_id": "@hub private row"}],
+    "list_pages": [{}, {"project_id": "@general"}, {"parent_id": "@hub private row deal deals"}],
     "list_my_pages": [{}],
     "get_page": [
         {"id": PAGES},
-        {"ids": ["@private", "@row", "@hub"]},
+        {"ids": ["@private", "@row", "@deal", "@hub"]},
         {"id": "@hub", "with_block_ids": True},
     ],
-    "find_related": [{"id": "@hub_mirror private_mirror row_mirror fact"}],
+    "find_related": [{"id": "@hub_mirror private_mirror row_mirror deal_mirror fact"}],
     "recent_changes": [{"since": "2026-01-01T00:00:00Z"}],
     "ask": [{"question": "dossier", "workspace_id": "@acme"}],
     "list_page_templates": [{"workspace_id": "@acme"}],
-    "list_automations": [{}, {"database_id": "@cases"}],
+    "list_automations": [{}, {"database_id": "@cases deals"}],
     "get_agent_guide": [{"project_id": "@general"}],
     "list_members": [{}, {"project_id": "@general"}],
     "list_project_templates": [{"workspace_id": "@acme"}],
     "list_databases": [{}],
     "list_my_tasks": [{}],
-    "get_database": [{"database_id": "@tasks cases"}],
-    "list_database_forms": [{"database_id": "@cases"}],
-    "get_database_form": [{"database_id": "@cases", "view_id": "@form"}],
+    "get_database": [{"database_id": "@tasks cases deals"}],
+    "list_database_forms": [{"database_id": "@cases deals"}],
+    "get_database_form": [
+        {"database_id": "@cases", "view_id": "@form"},
+        {"database_id": "@deals", "view_id": "@deals_form"},
+    ],
     "query_database": [
-        {"database_id": "@tasks cases"},
-        {"database_id": "@tasks cases", "search": WORD},
-        {"database_id": "@tasks", "group_by": "@tasks_case"},
+        {"database_id": "@tasks cases deals"},
+        {"database_id": "@tasks cases deals", "search": WORD},
+        {"database_id": "@tasks", "group_by": "@tasks_case tasks_deal"},
         {"database_id": "@cases", "group_by": "@cases_owner cases_status"},
     ],
-    "get_row": [{"row_id": "@task row open_row trashed_row"}],
+    "get_row": [{"row_id": "@task row open_row trashed_row deal trashed_deal"}],
     "calculate_database": [
-        {"database_id": "@tasks cases", "calculations": {"title": "count"}},
+        {"database_id": "@tasks cases deals", "calculations": {"title": "count"}},
         {"database_id": "@cases", "calculations": {"Amount": "sum"}},
         {"database_id": "@tasks", "calculations": {"Sum": "sum", "Count": "sum"}},
     ],
-    "get_automation": [{"id": "@private_rule row_rule hub_rule", "runs": True}],
-    "list_comment_threads": [{"target_type": "page", "target_id": "@hub private row"}],
-    "get_comment_thread": [{"thread_id": "@thread private_thread row_thread"}],
+    "get_automation": [
+        {"id": "@private_rule row_rule hub_rule deal_rule deals_rule", "runs": True}
+    ],
+    "list_comment_threads": [{"target_type": "page", "target_id": "@hub private row deal"}],
+    "get_comment_thread": [{"thread_id": "@thread private_thread row_thread deal_thread"}],
     "list_conversations": [{}],
     "list_calls": [{}],
-    "read_conversation": [{"conversation_id": "@channel closed_channel direct row_channel"}],
+    "read_conversation": [
+        {"conversation_id": "@channel closed_channel direct row_channel deal_channel"}
+    ],
     "read_thread": [{"message_id": "@message closed_message direct_message"}],
     "search_messages": [{"query": "hello"}, {"query": "zqrowmessagezq"}],
     "get_message": [{"message_id": "@message closed_message direct_message"}],
     "list_scheduled_messages": [{}],
-    "list_conversation_members": [{"conversation_id": "@channel closed_channel row_channel"}],
+    "list_conversation_members": [
+        {"conversation_id": "@channel closed_channel row_channel deal_channel"}
+    ],
     "list_mentions": [{}],
     "list_my_threads": [{"workspace_id": "@acme"}],
     "list_pinned_messages": [{"conversation_id": "@channel closed_channel"}],
@@ -327,12 +377,12 @@ TOOLS: dict[str, list[dict]] = {
     ],
     "get_html_page": [{"id": "@html private_html"}],
     "list_notifications": [{}],
-    "list_page_visits": [{"id": "@hub private row"}],
+    "list_page_visits": [{"id": "@hub private row deal deals"}],
     "list_trash": [{"project_id": "@general"}],
-    "get_backlinks": [{"id": "@hub private child row level_page"}],
-    "list_page_revisions": [{"id": "@hub private row"}],
+    "get_backlinks": [{"id": "@hub private child row deal deals level_page"}],
+    "list_page_revisions": [{"id": "@hub private row deal"}],
     "get_page_revision": [
-        {"id": f"@{n}", "revision_id": f"@{n}_first"} for n in ("hub", "private", "row")
+        {"id": f"@{n}", "revision_id": f"@{n}_first"} for n in ("hub", "private", "row", "deal")
     ],
     "list_review_items": [{}],
     "get_skill": [{"name": "@skill_name level_skill_name"}],
@@ -382,6 +432,7 @@ COUNTED = (
     "/projects/{project_id}/activity",
     "/projects/{project_id}/files/summary",
     "/projects/{project_id}/pages",
+    "/pages/{page_id}/access",
     "/references/lookup",
     "/search/suggest",
     "/whiteboards/{whiteboard_id}/cards",
@@ -606,6 +657,8 @@ WRITES = """
 /public/sites/{slug}/visits
 /rows/{row_id}/conversation
 /sample-workspace
+/shared-pages/{grant_id}/pages/{page_id}/discussions
+/shared-pages/{grant_id}/pages/{page_id}/discussions/{thread_id}/replies
 /scheduled-messages/{scheduled_id}/send
 /skill-versions/{version_id}/approve
 /skill-versions/{version_id}/comments

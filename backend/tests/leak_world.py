@@ -173,6 +173,39 @@ async def upload(actor: Actor, project_id: str, name: str, content: bytes, **dat
     )
 
 
+async def give(world: LeakWorld) -> None:
+    """A page of General is shared with the guest, without what is below it, and a database
+    whose rows are related to what is reserved."""
+    at, hidden, owner = world.at, world.hidden, world.owner
+    general = {"owner", "admin", "author", "editor", "viewer", "limited"}
+    at["given"] = await page_of(
+        owner, world.general, hidden.word("giventitle", {*general, "guest"})
+    )
+    at["not_given"] = await page_of(
+        owner, world.general, hidden.word("notgiven", general), parent_id=at["given"]
+    )
+    hidden.id("given", at["given"], {*general, "guest"})
+    hidden.id("not_given", at["not_given"], general)
+    at["given_file"] = (
+        await upload(owner, world.general, "terms.txt", b"terms", page_id=at["given"])
+    )["id"]
+    names = ("not_given", "private", "row", "deal", "deals", "level_page", "secret_page")
+    await store(
+        at["given"],
+        paragraph(t(f"{hidden.word('giventext', {*general, 'guest'})} dossier")),
+        paragraph(*(link_to(at[name]) for name in names)),
+        view_block(at["deals"]),
+        view_block(at["cases"]),
+        file_block(at["given_file"], "terms.txt"),
+    )
+    for name in ("given", "tasks"):
+        grant = f"/pages/{at[name]}/grants/{world.guest.id}"
+        await send(owner, "PUT", grant, {"access": "comment"})
+    for shared in await send(world.guest, "GET", "/shared-pages"):
+        name = "given" if shared["page_id"] == at["given"] else "tasks"
+        at[f"grant_{name}"] = shared["id"]
+
+
 def file_block(attachment_id: str, name: str) -> dict:
     url = f"/api/v1/attachments/{attachment_id}/content"
     return {
@@ -257,6 +290,44 @@ async def build_closed(world: LeakWorld) -> None:
         values={at["cases_owner"]: [str(world.people[n].id) for n in ("editor", "viewer")]},
     )
 
+    # A database kept, with all its rows, for the author and the admins.
+    at["deals"] = (
+        await send(
+            author,
+            "POST",
+            f"/projects/{general}/databases",
+            {"title": hidden.word("dealstitle", row), "level_rank": 0, "parent_id": at["hub"]},
+        )
+    )["id"]
+    at["deals_note"] = await property_of(
+        author, at["deals"], hidden.word("dealproperty", row), "text"
+    )
+    at["deals_who"] = await property_of(author, at["deals"], "Who", "person")
+    at["deals_files"] = await property_of(author, at["deals"], "Files", "files")
+    at["deal"] = await row_of(
+        owner,
+        at["deals"],
+        hidden.word("dealtitle", row),
+        values={
+            at["deals_note"]: hidden.word("dealvalue", row),
+            at["deals_who"]: [str(world.people[n].id) for n in ("editor", "viewer", "limited")],
+        },
+    )
+    deal_file = hidden.word("dealfile", row)
+    at["deal_file"] = (await upload(author, general, f"{deal_file}.txt", b"terms"))["id"]
+    at["deal_page"] = await page_of(
+        author, general, hidden.word("dealpage", row), parent_id=at["deal"]
+    )
+    await store(
+        at["deal"],
+        paragraph(t(f"{hidden.word('dealtext', row)} dossier")),
+        paragraph(link_to(at["deal_page"])),
+        file_block(at["deal_file"], f"{deal_file}.txt"),
+    )
+    # Not the id of the database, which the settings of a relation to it name.
+    for name in ("deals_note", "deal", "deal_page", "deal_file"):
+        hidden.id(name, at[name], row)
+
     await store(
         at["private"],
         paragraph(t(f"{hidden.word('privtext', own)} dossier")),
@@ -322,7 +393,8 @@ async def build_uses(world: LeakWorld) -> None:
     """Use what is reserved, or will be, in places many people read."""
     at, general = world.at, world.general
     author, owner, editor = world.author, world.owner, world.editor
-    targets = [at[n] for n in ("private", "child", "row", "row_page", "level_page")]
+    kept = ("private", "child", "row", "row_page", "deal", "deals", "deal_page")
+    targets = [at[n] for n in (*kept, "level_page")]
     elsewhere = [at["secret_page"], at["beta_page"]]
     at["below"] = await page_of(author, general, "Below the hub", parent_id=at["hub"])
     await store(
@@ -330,6 +402,7 @@ async def build_uses(world: LeakWorld) -> None:
         paragraph(t("See "), *map(link_to, targets + elsewhere)),
         paragraph(t("The dossier for all")),
         view_block(at["cases"]),
+        view_block(at["deals"]),
     )
     at["board"] = (
         await send(
@@ -355,6 +428,18 @@ async def build_uses(world: LeakWorld) -> None:
         database_id=at["cases"],
         two_way=True,
         related_property_name="Tasks",
+    )
+    at["tasks_deal"] = await property_of(
+        author, at["tasks"], "Deal", "relation", database_id=at["deals"]
+    )
+    at["deal_notes"] = await property_of(
+        author,
+        at["tasks"],
+        "Deal notes",
+        "rollup",
+        relation_property_id=at["tasks_deal"],
+        target_property_id=at["deals_note"],
+        function="show_original",
     )
     at["tasks_page"] = await property_of(author, at["tasks"], "Page", "page")
     at["tasks_files"] = await property_of(author, at["tasks"], "Files", "files")
@@ -383,6 +468,7 @@ async def build_uses(world: LeakWorld) -> None:
         "Open task",
         values={
             at["tasks_case"]: [at["row"]],
+            at["tasks_deal"]: [at["deal"]],
             at["tasks_page"]: [at["private"]],
             at["tasks_person"]: [str(p.id) for p in (editor, world.viewer, owner)],
         },
@@ -403,13 +489,17 @@ async def build_uses(world: LeakWorld) -> None:
     )["thread"]["id"]
     # Everyone is told of the page and of the row while they read them.
     own, row = {"author"}, {"author"} | MANAGERS
-    for name, word, readers in (("private", "privcomment", own), ("row", "rowcomment", row)):
+    for name, word, readers in (
+        ("private", "privcomment", own),
+        ("row", "rowcomment", row),
+        ("deal", "dealcomment", row),
+    ):
         said = {"type": "text", "text": world.hidden.word(word, readers)}
         thread = await comment_on(author, at[name], said, *everyone)
         at[f"{name}_thread"] = world.hidden.id(f"{name}_thread", thread["thread"]["id"], readers)
     for name in ("owner", "admin", "editor", "viewer", "limited"):
         actor = world.people[name]
-        for target in targets[:4]:
+        for target in targets[: len(kept)]:
             await send(
                 actor,
                 "POST",
@@ -425,7 +515,7 @@ async def build_tools(world: LeakWorld, db: AsyncSession) -> None:
     author, owner, editor, admin = world.author, world.owner, world.editor, world.admin
     own, row = {"author"}, {"author"} | MANAGERS
     # A page and a row with a look of their own, and pages of the web kept private later.
-    for name in ("private", "row", "hub"):
+    for name in ("private", "row", "deal", "hub"):
         await send(author, "PATCH", f"/pages/{at[name]}", {"full_width": True})
     at["html"] = await page_of(author, general, "Poster", kind="html")
     at["private_html"] = await page_of(
@@ -471,14 +561,19 @@ async def build_tools(world: LeakWorld, db: AsyncSession) -> None:
 
     # Facts and notes, and what each of them comes from.
     mirror = select(MemoryItem.id).where(MemoryItem.kind == MemoryKind.PAGE)
-    for name in ("private", "row", "hub"):
+    for name in ("private", "row", "deal", "hub"):
         item = await db.scalar(mirror.where(MemoryItem.external_id == at[name]))
         at[f"{name}_mirror"] = str(item)
     at["private_fact"] = await fact_of(
         author, general, hidden.word("privfact", own), [at["private_mirror"]]
     )
     at["row_fact"] = await fact_of(author, general, hidden.word("rowfact", row), [at["row_mirror"]])
+    at["deal_fact"] = await fact_of(
+        author, general, hidden.word("dealfact", row), [at["deal_mirror"]]
+    )
     for name, readers in (
+        ("deal_mirror", row),
+        ("deal_fact", row),
         ("private_mirror", own),
         ("private_fact", own),
         ("row_mirror", row),
@@ -489,6 +584,7 @@ async def build_tools(world: LeakWorld, db: AsyncSession) -> None:
     at["other_fact"] = await fact_of(owner, general, "The office opens at ten", [])
     at["contradiction"] = await disagree(db, at["fact"], at["other_fact"])
     at["private_contradiction"] = await disagree(db, at["fact"], at["private_fact"])
+    at["deal_contradiction"] = await disagree(db, at["fact"], at["deal_fact"])
     at["row_contradiction"] = await disagree(db, at["fact"], at["row_fact"])
     at["note"] = (
         await send(
@@ -539,6 +635,44 @@ async def build_tools(world: LeakWorld, db: AsyncSession) -> None:
         {"name": "Hook", "url": "https://93.184.216.34/a", "level_rank": 0},
     )
     at["automation_webhook"] = webhook["id"]
+    at["deals_form"] = (
+        await send(
+            author, "POST", f"/databases/{at['deals']}/views", {"name": "Report", "layout": "form"}
+        )
+    )["id"]
+    at["deals_view"] = (await send(author, "GET", f"/databases/{at['deals']}/views"))[0]["id"]
+    at["deals_template"] = (
+        await send(
+            author,
+            "POST",
+            f"/databases/{at['deals']}/templates",
+            {"name": hidden.word("dealtemplate", row), "title": "T"},
+        )
+    )["id"]
+    summary = {"type": "summarise", "min_chars": 1}
+    note = {"property": at["deals_note"], "value": "Seen"}
+    edit = {
+        "type": "database_action",
+        "operation": "steps",
+        "database_id": at["deals"],
+        "steps": [{"type": "set_properties", "values": [note]}],
+    }
+    for name, trigger, action in (
+        ("deal", {"type": "page", "page_id": at["deal"]}, summary),
+        ("deals", {"type": "row_created"}, edit),
+    ):
+        rule = await send(
+            author,
+            "POST",
+            f"/workspaces/{acme}/automation-rules",
+            {
+                "name": hidden.word(f"{name}rule", row),
+                "project_id": general,
+                "trigger": trigger,
+                "action": action,
+            },
+        )
+        at[f"{name}_rule"] = hidden.id(f"{name}_rule", rule["id"], row)
     for name, readers in (("private", own), ("row", row), ("hub", None)):
         title = hidden.word(f"{name}rule", readers) if readers else "Open rule"
         rule = await send(
@@ -607,6 +741,9 @@ async def build_tools(world: LeakWorld, db: AsyncSession) -> None:
     talk = await send(author, "POST", f"/rows/{at['row']}/conversation")
     at["row_channel"] = hidden.id("row_channel", talk["id"], row)
     await post(author, talk, hidden.word("rowmessage", row))
+    talk = await send(author, "POST", f"/rows/{at['deal']}/conversation")
+    at["deal_channel"] = hidden.id("deal_channel", talk["id"], row)
+    await post(author, talk, hidden.word("dealmessage", row))
     for who, place, name in (
         (owner, channel, "channel_webhook"),
         (author, closed, "closed_webhook"),
@@ -669,19 +806,22 @@ async def build_tools(world: LeakWorld, db: AsyncSession) -> None:
         hidden.word("rowtrashed", row),
         values={at["cases_owner"]: [str(author.id)]},
     )
+    at["trashed_deal"] = await row_of(owner, at["deals"], hidden.word("dealtrashed", row))
+    hidden.id("trashed_deal", at["trashed_deal"], row)
     hidden.id("trashed", at["trashed"], own)
     hidden.id("trashed_row", at["trashed_row"], row)
     at["open_trashed"] = await page_of(author, general, "Thrown away")
     for name in ("trashed", "open_trashed"):
         await send(author, "DELETE", f"/pages/{at[name]}")
-    await send(author, "DELETE", f"/database-rows/{at['trashed_row']}")
+    for name in ("trashed_row", "trashed_deal"):
+        await send(author, "DELETE", f"/database-rows/{at[name]}")
 
     # Agents wrote in the page and in the row for people who no longer read them.
     for name in ("editor", "viewer", "author", "owner", "limited"):
         _, made = await world.api.token(world.people[name], name=f"agent of {name}")
         world.tokens[name] = made["token"]
     async with connect(world.tokens["editor"]) as client:
-        for name in ("private", "row"):
+        for name in ("private", "row", "deal"):
             await ok(
                 client,
                 "create_comment_thread",
@@ -705,14 +845,19 @@ async def build_later(world: LeakWorld, db: AsyncSession) -> None:
     hidden.id("subpage", below, {"author"})
     # Links to what is already closed, in what everyone reads.
     at["after"] = await page_of(author, general, "Written after")
-    await store(at["after"], paragraph(*map(link_to, (at["private"], at["row"], at["kept"]))))
+    await store(
+        at["after"],
+        paragraph(*map(link_to, [at[n] for n in ("private", "row", "kept", "deal", "deals")])),
+    )
     at["new_board"] = (
         await send(
             author, "POST", f"/projects/{general}/whiteboards", {"title": "New", "level_rank": 0}
         )
     )["id"]
     await draw(
-        author, {"id": at["new_board"]}, card("page", at["row"]), card("page", at["private"])
+        author,
+        {"id": at["new_board"]},
+        *(card("page", at[name]) for name in ("row", "private", "deal", "deals")),
     )
     await post(author, {"id": at["channel"]}, f"[[page:{at['private']}]] [[page:{at['row']}]]")
     label = hidden.word("privlabel", {"author"})
@@ -724,7 +869,7 @@ async def build_later(world: LeakWorld, db: AsyncSession) -> None:
         export = await exports.request(world.people[name], acme)
         at[f"export_{name}"] = (await exports.build(export))["id"]
     # Versions of the open page and of the closed ones.
-    for name in ("hub", "private", "row"):
+    for name in ("hub", "private", "row", "deal"):
         for title in ("First", "Second"):
             await store(at[name], paragraph(t(f"{title} dossier"), link_to(at["row_page"])))
             made = await send(author, "POST", f"/pages/{at[name]}/revisions", {"name": title})
@@ -878,12 +1023,22 @@ async def work_in_closed(world: LeakWorld) -> None:
     await store(new, paragraph(t(f"{hidden.word('newrowtext', row)} dossier"), link_to(at["hub"])))
     await edit_row(author, at["row"], {at["cases_note"]: hidden.word("newvalue", row)})
     await comment_on(author, new, {"type": "text", "text": hidden.word("newrowcomment", row)})
+    deal = await row_of(
+        author,
+        at["deals"],
+        hidden.word("newdeal", row),
+        values={at["deals_who"]: [str(world.editor.id)]},
+    )
+    hidden.id("new_deal", deal, row)
+    await store(deal, paragraph(t(f"{hidden.word('newdealtext', row)} dossier")))
+    await comment_on(author, deal, {"type": "text", "text": hidden.word("newdealcomment", row)})
+    await edit_row(owner, at["deal"], {at["deals_note"]: hidden.word("newdealvalue", row)})
     await post(author, {"id": at["row_channel"]}, hidden.word("newrowmessage", row))
     await post(author, {"id": at["closed_channel"]}, f"dossier [[page:{at['hub']}]]")
     await post(author, {"id": at["direct"]}, "hello dossier")
     fact = await fact_of(author, general, hidden.word("newfact", own), [at["private_mirror"]])
     hidden.id("new_fact", fact, own)
-    for target in (page, new):
+    for target in (page, new, deal):
         favourite = {"kind": "page", "target_id": target}
         await send(author, "POST", f"/workspaces/{world.acme}/favourites", favourite)
         await send(author, "POST", f"/pages/{target}/visits")
@@ -942,6 +1097,12 @@ async def close(world: LeakWorld) -> None:
         f"/databases/{world.at['cases']}",
         {"restricted_by": [world.at["cases_owner"]]},
     )
+    await send(
+        world.owner,
+        "PATCH",
+        f"/databases/{world.at['deals']}",
+        {"restricted_to": [str(world.author.id)]},
+    )
 
 
 async def build(
@@ -968,6 +1129,8 @@ async def build(
     world.people["guest"] = await invite_guest(
         api, base.owner, base.acme, "guest@partner.example.com", {"id": world.at["channel"]}
     )
+    await give(world)
+    await run_jobs()
     await set_member(base, world.people["leaver"], status="suspended")
     bot = await install_bot(base.admin, base.acme)
     world.at["bot"] = bot["id"]
