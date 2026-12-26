@@ -26,8 +26,9 @@
   },
   "confirm": {
     "title": "Eliminare i messaggi più vecchi di {{period}}?",
-    "count_one": "Oggi sarebbe {{count}} messaggio",
-    "count_other": "Oggi sarebbero {{count}} messaggi",
+    "count_one": "Oggi sarebbe al massimo {{count}} messaggio",
+    "count_other": "Oggi sarebbero al massimo {{count}} messaggi",
+    "fewer": "Possono essere meno: contano anche i messaggi che qualcuno ha salvato o che sono diventati una riga o una pagina.",
     "files_one": "e {{count}} file.",
     "files_other": "e {{count}} file.",
     "noFiles": "e nessun file.",

@@ -109,7 +109,10 @@ class RetentionConversation(BaseModel):
 
 
 class RetentionPreview(BaseModel):
-    messages: int = Field(description="How many messages would go today.")
+    messages: int = Field(
+        description="How many messages would go today, at most: those saved or used count too, "
+        "kept or not, since who saved a message is nobody else's business."
+    )
     files: int
     conversations: list[RetentionConversation] = Field(
         description="Where from, of the conversations the caller reads. The private ones they "

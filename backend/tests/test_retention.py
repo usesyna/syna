@@ -14,7 +14,7 @@ from syna.memory.models import MemoryItem
 from syna.messaging import tasks as messaging_tasks
 from syna.messaging.expunge import expunge
 from syna.messaging.models import Conversation, Message, Notification, SavedMessage
-from syna.pages.models import ContentDependency
+from syna.pages.models import ContentDependency, Page
 from syna.realtime.models import RealtimeEvent
 from syna.retention import run, tasks
 from syna.retention.models import MessageRetention
@@ -202,6 +202,33 @@ async def test_pinned_saved_and_used_messages_are_kept_or_not_as_chosen(
     # The row is the work of who made it.
     rows = await editor.get(f"/database-rows/{row.json()['row_ids'][0]}")
     assert rows.status_code == 200, rows.text
+
+
+async def test_the_preview_never_tells_what_others_saved_or_used(
+    world: World, db: AsyncSession, room: dict
+) -> None:
+    """The count is the most that can go: nothing in it changes with what others keep."""
+    old = [await post(world.editor, room, body) for body in ("saved", "used", "pinned", "plain")]
+    await age(db, *old)
+    saved, used, pinned, _ = old
+    await world.viewer.client.put(f"/messages/{saved['id']}/saved")
+    page = await create_page(world.editor, world.general, "Private notes")
+    await db.execute(
+        update(Page)
+        .where(Page.id == uuid.UUID(page["id"]))
+        .values(source_ids=[uuid.UUID(used["id"])])
+    )
+    await db.commit()
+    await world.editor.client.put(f"/messages/{pinned['id']}/pin")
+    base = f"/workspaces/{world.acme}/retention/preview"
+    own = f"/conversations/{room['id']}/retention/preview"
+    for keep in (True, False):
+        rule = RULE | {"keep_saved": keep, "keep_used": keep}
+        for path, body in ((base, rule), (own, {"rule": rule})):
+            answer = await world.owner.client.post(path, json=body)
+            assert answer.json()["messages"] == 3, answer.text
+    everything = RULE | {"keep_pinned": False}
+    assert (await world.owner.client.post(base, json=everything)).json()["messages"] == 4
 
 
 async def test_what_a_page_was_written_from_is_kept_with_it(

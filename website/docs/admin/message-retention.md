@@ -16,7 +16,7 @@ Open **Settings, Chat and calls**, then **How long messages are kept**. Choose a
 
 All three are kept unless you clear them. The rule never deletes a row or a page. A page saved from an answer that quotes a message closes for everybody when the message goes, as when somebody deletes it, so clear the last choice only if you accept that.
 
-**See what goes** shows how many messages and files would go today, and from which conversations. Private conversations you are not in follow the same rule, and Syna says so without counting them. To confirm, type the name of the workspace.
+**See what goes** shows how many messages and files would go today at most, and from which conversations. Messages somebody saved or used are counted too, even when they stay: what people save is private, so Syna does not tell how many there are. Private conversations you are not in follow the same rule, and Syna says so without counting them. To confirm, type the name of the workspace.
 
 The first messages go in the first night after 24 hours. Until then nothing is deleted, and choosing **Forever** stops it. A change that deletes more than before, such as a shorter period, is confirmed and waits again in the same way. A change that keeps more applies at once.
 

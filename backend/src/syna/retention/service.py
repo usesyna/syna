@@ -178,9 +178,12 @@ class Affected:
 async def _affected(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, rule: Rule, *where
 ) -> list[Affected]:
-    """What a rule would delete today, in the conversations the caller reads."""
+    """The most a rule would delete today, in the conversations the caller reads. What others
+    saved, or used in places the caller may not read, counts as if it went: a lower number
+    would tell the caller that they did."""
     if rule.days is None:
         return []
+    rule = replace(rule, keep_saved=False, keep_used=False)
     readable = readable_conversations(principal, workspace_id=workspace_id).subquery()
     # A message has few files: counted apart, so that they do not multiply it.
     files = (

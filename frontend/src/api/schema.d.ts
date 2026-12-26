@@ -29961,7 +29961,7 @@ export interface components {
       files: number
       /**
        * Messages
-       * @description How many messages would go today.
+       * @description How many messages would go today, at most: those saved or used count too, kept or not, since who saved a message is nobody else's business.
        */
       messages: number
     }

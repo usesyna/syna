@@ -61,7 +61,11 @@ export function ConfirmRetention({
             ) : null}
             {preview.data ? (
               <>
-                <Counts preview={preview.data} everywhere={target.kind === 'workspace'} />
+                <Counts
+                  preview={preview.data}
+                  everywhere={target.kind === 'workspace'}
+                  keeps={!rule || rule.keep_saved || rule.keep_used}
+                />
                 <DialogDescription asChild>
                   <ul className="grid gap-1.5 text-sm text-pretty text-fg-muted">
                     <li>{t('confirm.wait')}</li>
@@ -92,7 +96,16 @@ export function ConfirmRetention({
   )
 }
 
-function Counts({ preview, everywhere }: { preview: RetentionPreview; everywhere: boolean }) {
+function Counts({
+  preview,
+  everywhere,
+  keeps,
+}: {
+  preview: RetentionPreview
+  everywhere: boolean
+  /** Whether some of what is counted may stay. */
+  keeps: boolean
+}) {
   const { t, i18n } = useTranslation('retention')
   const number = new Intl.NumberFormat(i18n.language)
   const { conversations, messages, files } = preview
@@ -106,6 +119,9 @@ function Counts({ preview, everywhere }: { preview: RetentionPreview; everywhere
             }`
           : t('confirm.none')}
       </p>
+      {messages && keeps ? (
+        <p className="text-sm text-pretty text-fg-muted">{t('confirm.fewer')}</p>
+      ) : null}
       {everywhere && conversations.length ? (
         <ul
           aria-label={t('confirm.from')}

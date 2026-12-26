@@ -26,8 +26,9 @@
   },
   "confirm": {
     "title": "Delete messages older than {{period}}?",
-    "count_one": "Today it would be {{count}} message",
-    "count_other": "Today it would be {{count}} messages",
+    "count_one": "Today it would be at most {{count}} message",
+    "count_other": "Today it would be at most {{count}} messages",
+    "fewer": "It can be fewer: messages somebody saved, or turned into a row or a page, are counted too.",
     "files_one": "and {{count}} file.",
     "files_other": "and {{count}} files.",
     "noFiles": "and no files.",
