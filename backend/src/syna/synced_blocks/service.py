@@ -372,6 +372,9 @@ async def _write(
     await session.flush()
     await session.refresh(block)
     await _record(session, block, found.source.page, principal.user_id)
+    await _audit(session, action, found.source.page, block.id)
+    # The block is content of the original: a page verified as it was no longer is.
+    await verification.reset_after_edit(session, found.source.page.id, (principal.user_id,))
     return found
 
 
