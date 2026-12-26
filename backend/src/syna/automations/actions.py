@@ -476,11 +476,13 @@ def parse_answer(
             ctx.skip("rejected_output")
             continue
         statements.append(statement)
-    merged = [
+    merged = shapes.merge_repeated(statements[: action.max_statements])
+    answer = shapes.arrange(shape, data, merged)
+    distinct = [
         replace(statement, sources=_distinct_statement_sources(statement.sources, items))
-        for statement in shapes.merge_repeated(statements[: action.max_statements])
+        for statement in answer.statements
     ]
-    return shapes.arrange(shape, data, merged)
+    return replace(answer, statements=distinct)
 
 
 def _citation_url(url: str) -> tuple[str, ...] | None:

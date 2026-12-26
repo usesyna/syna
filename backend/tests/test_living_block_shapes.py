@@ -213,6 +213,40 @@ def test_repeated_statements_become_one_with_every_citation() -> None:
     assert merged[0].sources == [SOURCE, OTHER]
 
 
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ({"text": "Late", "group": "Legal"}, {"text": "Late", "group": "Systems"}),
+        ({"text": "", "cells": ("Acme", "", "42")}, {"text": "", "cells": ("Acme", "42", "")}),
+        ({"text": "tickets", "value": "1"}, {"text": "1 tickets"}),
+        ({"text": "Call them", "done": True}, {"text": "Call them"}),
+        ({"text": "Late", "tone": "warning"}, {"text": "Late", "tone": "note"}),
+    ],
+)
+def test_the_same_words_in_another_place_keep_their_own_citations(
+    first: dict, second: dict
+) -> None:
+    one, two = (
+        shapes.Statement(sources=[SOURCE], **first),
+        shapes.Statement(sources=[OTHER], **second),
+    )
+    again = shapes.Statement(sources=[OTHER], **first)
+
+    assert shapes.merge_repeated([one, two]) == [one, two]
+    [both] = shapes.merge_repeated([one, again])
+    assert both.sources == [SOURCE, OTHER]
+
+
+def test_statements_that_give_way_to_a_list_are_repeated_once() -> None:
+    statements = [
+        shapes.Statement("Late", [SOURCE], group="Legal"),
+        shapes.Statement("late.", [OTHER]),
+    ]
+    answer = shapes.arrange("headings", {}, shapes.merge_repeated(statements))
+    assert answer.shape == "list"
+    assert answer.pairs == [("Late", [SOURCE, OTHER])]
+
+
 def test_a_list_keeps_the_identity_it_had_before_shapes() -> None:
     pairs = [("Backups fail.", [SOURCE])]
     assert shapes.listed(pairs).digest() == living.content_hash(pairs, "ready")

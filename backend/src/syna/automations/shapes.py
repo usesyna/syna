@@ -220,14 +220,27 @@ def read(
     return Statement(text, sources)
 
 
+def _folded(text: str) -> str:
+    return " ".join(text.casefold().split()).rstrip(" .")
+
+
 def merge_repeated(statements: list[Statement]) -> list[Statement]:
     """Keep the first copy of each statement, with the distinct citations of all of them.
 
-    Copies that differ only in capitals, spaces or the final full stop are the same.
+    Copies that differ only in capitals, spaces or the final full stop are the same. The same
+    words under another topic, in another column of a table, ticked or in another tone say
+    something else, and keep their own citations.
     """
-    kept: dict[str, Statement] = {}
+    kept: dict[tuple[Any, ...], Statement] = {}
     for statement in statements:
-        key = " ".join(statement.plain.casefold().split()).rstrip(" .")
+        key = (
+            _folded(statement.text),
+            statement.group.casefold(),
+            tuple(_folded(cell) for cell in statement.cells),
+            _folded(statement.value),
+            statement.done,
+            statement.tone,
+        )
         first = kept.get(key)
         cited = [*(first.sources if first else ()), *statement.sources]
         kept[key] = replace(first or statement, sources=list(dict.fromkeys(cited)))
@@ -271,7 +284,8 @@ def arrange(shape: str, said: dict[str, Any], statements: list[Statement]) -> An
     for candidate in (shape, "headings") if shape == "columns" else (shape,):
         if statements and _fills(candidate, columns, statements):
             return Answer(statements, candidate, columns)
-    return Answer(statements)
+    # A list shows one line of text for each: those that read the same are one again.
+    return Answer(merge_repeated([Statement(s.plain, s.sources) for s in statements]))
 
 
 # --- Blocks -------------------------------------------------------------------
