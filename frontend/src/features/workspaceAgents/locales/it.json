@@ -39,7 +39,7 @@
     "worked": "Acceso, ha lavorato {{when}}"
   },
   "pause": {
-    "admin_lost": "In pausa: la persona per cui lavorava non amministra più questo spazio di lavoro. Riaccendilo per farlo lavorare con il tuo accesso.",
+    "admin_lost": "In pausa: la persona per cui lavorava non può più avere agenti in questo spazio di lavoro. Riaccendilo per farlo lavorare con il tuo accesso.",
     "access_lost": "In pausa: non raggiunge più quello che gli era stato dato. Controlla cosa legge, poi riaccendilo.",
     "failures": "In pausa dopo diversi tentativi non riusciti. Guarda il motivo qui sotto, poi riaccendilo."
   },

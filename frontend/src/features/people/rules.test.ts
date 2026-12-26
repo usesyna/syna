@@ -69,12 +69,26 @@ describe('isLastOwner', () => {
 
 describe('canManage and grantableRoles', () => {
   it('keeps owners for owners', () => {
-    expect(canManage('admin', member('o', 'owner'))).toBe(false)
-    expect(canManage('admin', member('e', 'editor'))).toBe(true)
-    expect(canManage('editor', member('e', 'viewer'))).toBe(false)
-    expect(grantableRoles('admin')).not.toContain('owner')
+    expect(canManage({ role: 'admin', duties: [] }, member('o', 'owner'))).toBe(false)
+    expect(canManage({ role: 'admin', duties: [] }, member('e', 'editor'))).toBe(true)
+    expect(canManage({ role: 'editor', duties: [] }, member('e', 'viewer'))).toBe(false)
+    expect(grantableRoles('admin')).toEqual(['viewer', 'editor'])
+    // Somebody an owner made an admin keeps the choice they have.
+    expect(grantableRoles('admin', 'admin')).toEqual(['viewer', 'editor', 'admin'])
+    expect(grantableRoles('viewer')).toEqual(['viewer'])
     expect(grantableRoles('owner')).toContain('owner')
-    expect(grantableRoles('owner', true)).toEqual(['viewer', 'editor'])
+    expect(grantableRoles('owner', undefined, true)).toEqual(['viewer', 'editor'])
+  })
+
+  it('lets who looks after the people change only who runs nothing', () => {
+    const actor = { role: 'editor', duties: ['people'] } as const
+    const may = (role: 'editor' | 'admin' | 'owner', duties: ('ai' | 'people')[] = []) =>
+      canManage({ ...actor, duties: [...actor.duties] }, member('x', role), duties)
+    expect(may('editor')).toBe(true)
+    expect(may('admin')).toBe(false)
+    expect(may('owner')).toBe(false)
+    expect(may('editor', ['ai'])).toBe(false)
+    expect(canManage({ role: 'editor', duties: ['security'] }, member('x', 'viewer'))).toBe(false)
   })
 })
 

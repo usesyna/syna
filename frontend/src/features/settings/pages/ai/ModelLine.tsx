@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
+import { isAdminRole } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { PasswordInput } from '@/components/PasswordInput'
 import { Button } from '@/components/ui/Button'
@@ -23,7 +24,7 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { settingsKeys, useModels, useWorkspaceRules } from '../../api'
 import type { ModelSlot } from '../../api'
 import { useSaveLine } from '../../lines/context'
-import { Help } from '../../lines/controls'
+import { Choices, Help } from '../../lines/controls'
 import { Line } from '../../lines/Line'
 import { useLineName } from '../../lines/names'
 import type { LineId } from '../../lines/registry'
@@ -98,6 +99,23 @@ function ModelBody({ id, slot }: { id: ModelLineId; slot: ModelSlot }) {
       ),
   })
   const own = slot.source === 'workspace'
+  // Who only looks after AI and costs chooses among the models an admin set up.
+  const admin = isAdminRole(workspace.role)
+  const label = useLineName()(id)
+  const choose = (model: Schemas['ModelChoice']) =>
+    save(
+      async () => {
+        const updated = await unwrap(
+          api.PUT('/api/v1/workspaces/{workspace_id}/models/{slot}', {
+            params: { path },
+            body: model,
+          }),
+        )
+        test.reset()
+        queryClient.setQueryData(settingsKeys.models(workspace.id), updated)
+      },
+      { keepOpen: true },
+    )
   const back = async () => {
     const updated = await unwrap(
       api.DELETE('/api/v1/workspaces/{workspace_id}/models/{slot}', { params: { path } }),
@@ -110,22 +128,46 @@ function ModelBody({ id, slot }: { id: ModelLineId; slot: ModelSlot }) {
     <div className="grid gap-3">
       <Help>{t(`wsAi.model.does.${slot.slot}`)}</Help>
       {slot.configured ? null : <Help>{t(`models.missing.${slot.slot}`)}</Help>}
+      {admin ? null : (
+        <>
+          {slot.choices.length > 1 ? (
+            <Choices
+              label={label}
+              value={String(
+                slot.choices.findIndex(
+                  (one) => one.model === slot.model && one.base_url === slot.base_url,
+                ),
+              )}
+              disabled={saving}
+              onChoose={(index) => void choose(slot.choices[Number(index)]!)}
+              options={slot.choices.map((one, index) => ({
+                value: String(index),
+                label: one.model,
+                hint: one.base_url ?? undefined,
+              }))}
+            />
+          ) : null}
+          <Help>{t('wsAi.model.approved')}</Help>
+        </>
+      )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button className={touch} onClick={() => setEditing(true)}>
-          {t(
-            own
-              ? 'wsAi.model.edit'
-              : workspace.kind === 'personal'
-                ? 'wsAi.model.usePersonal'
-                : 'wsAi.model.use',
-          )}
-        </Button>
+        {admin ? (
+          <Button className={touch} onClick={() => setEditing(true)}>
+            {t(
+              own
+                ? 'wsAi.model.edit'
+                : workspace.kind === 'personal'
+                  ? 'wsAi.model.usePersonal'
+                  : 'wsAi.model.use',
+            )}
+          </Button>
+        ) : null}
         {slot.source ? (
           <Button className={touch} loading={test.isPending} onClick={() => test.mutate()}>
             {t('wsAi.model.test')}
           </Button>
         ) : null}
-        {own ? (
+        {own && (admin || !slot.has_workspace_key) ? (
           <Button
             variant="ghost"
             className={touch}

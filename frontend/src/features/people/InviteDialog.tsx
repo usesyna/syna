@@ -43,7 +43,7 @@ import { LimitChoice, LimitClash } from './LimitFields'
 import { grantsOf, isOpen, NEW_REACH, seenBy } from './reach'
 import type { Reach, ReachProject } from './reach'
 import { ReachFields } from './ReachFields'
-import { MAX_BULK_INVITES, nameInAddress, parseEmails } from './rules'
+import { grantableRoles, MAX_BULK_INVITES, nameInAddress, parseEmails } from './rules'
 import { Segments } from './Segments'
 import { useReachProjects, useReachWords } from './words'
 
@@ -101,10 +101,11 @@ function InviteForm({
   const projects = useReachProjects(workspace.id)
   const general = useProjects(workspace.id).data?.find((project) => project.is_default)
   const members = useMembers(workspace.id).data
-  const groups = useGroups(workspace.id).data ?? []
+  // The others open more than this person may give.
+  const groups = (useGroups(workspace.id).data ?? []).filter((group) => group.adds)
   const [emails, setEmails] = useState('')
   const [left, setLeft] = useState(false)
-  const [role, setRole] = useState<InviteRole>('editor')
+  const [role, setRole] = useState<InviteRole>(workspace.role === 'viewer' ? 'viewer' : 'editor')
   const [reach, setReach] = useState<Reach>(NEW_REACH)
   const [groupIds, setGroupIds] = useState<string[]>([])
   const [isExternal, setExternal] = useState(false)
@@ -171,6 +172,7 @@ function InviteForm({
   const nothing =
     limited &&
     !reach.only.length &&
+    !given.data?.hidden_projects &&
     !(given.data?.projects ?? inGroups.flatMap((group) => group.projects ?? [])).length
 
   const create = useMutation({
@@ -317,7 +319,9 @@ function InviteForm({
             label={t('wsPeople.invite.role')}
             value={role}
             onChoose={setRole}
-            options={ROLES.filter((value) => !external || value !== 'admin').map((value) => ({
+            options={ROLES.filter((value) =>
+              grantableRoles(workspace.role, undefined, external).includes(value),
+            ).map((value) => ({
               value,
               label: t(`wsPeople.can.${value}`),
             }))}
@@ -522,6 +526,11 @@ function Answer({
   const full = byGroups
     ? groups.filter((group) => given?.full_group_ids.includes(group.id)).map((one) => one.name)
     : []
+  // What the groups open and the person inviting does not is told as a number.
+  const more =
+    byGroups && given?.hidden_projects
+      ? t('wsPeople.groups.unknown', { count: given.hidden_projects })
+      : null
   const hidden = projects.filter((project) => !seen.includes(project))
   const extra = seen.filter((project) => !isOpen(project))
   const open = projects.filter(isOpen)
@@ -529,7 +538,7 @@ function Answer({
   let text: string
   if (admin) text = t('wsPeople.answer.manages', { who })
   else if (byGroups && !given) text = failed ? errorMessage(failed) : t('wsPeople.groups.check')
-  else if (!seen.length) text = t('wsPeople.answer.none', { who })
+  else if (!seen.length) text = more ? '' : t('wsPeople.answer.none', { who })
   else if (!reach.all || !open.length) {
     text =
       seen.length > 4
@@ -571,7 +580,9 @@ function Answer({
       ? `${t('wsPeople.external.answer')} ${t('wsPeople.external.open')}`
       : t('wsPeople.external.answer')
   const left = full.length ? t('wsPeople.answer.full', { groups: join(full) }) : null
-  const spoken = useSettled([text, apart, left, without, inside, names].filter(Boolean).join(' '))
+  const spoken = useSettled(
+    [text, apart, more, left, without, inside, names].filter(Boolean).join(' '),
+  )
 
   return (
     <div
@@ -579,7 +590,7 @@ function Answer({
       aria-label={t('wsPeople.answer.title')}
       className="grid max-h-[38dvh] shrink-0 gap-1.5 overflow-y-auto bg-secondary-soft px-5 py-3 text-sm"
     >
-      <Told icon={<Eye />}>{[text, apart].filter(Boolean).join(' ')}</Told>
+      <Told icon={<Eye />}>{[text, apart, more].filter(Boolean).join(' ')}</Told>
       {left ? (
         <Told icon={<TriangleAlert />} className="text-warning-text">
           {left}

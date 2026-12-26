@@ -6,13 +6,14 @@ import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { errorKey, errorMessage } from '@/api/errors'
-import { useLevels } from '@/api/hooks'
+import { hasDuty, isAdminRole, useLevels } from '@/api/hooks'
 import type { Level } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { levelName } from '@/components/LevelTag'
 import { ListLoading } from '@/components/ListLoading'
 import { Avatar } from '@/components/ui/Avatar'
 import { Button, IconButton } from '@/components/ui/Button'
+import { Checkbox } from '@/components/ui/Checkbox'
 import {
   Dialog,
   DialogBody,
@@ -26,6 +27,7 @@ import { Input, Select } from '@/components/ui/Input'
 import { PeoplePicker } from '@/features/conversations/manage/PeoplePicker'
 import { usePeopleDirectory } from '@/features/conversations/people'
 import { useMembers } from '@/features/people/api'
+import type { Member } from '@/features/people/api'
 import {
   groupsKey,
   onto,
@@ -35,6 +37,7 @@ import {
 } from '@/features/people/groups'
 import type { GroupChange, GroupDraft, GroupState, PeopleGroup } from '@/features/people/groups'
 import type { ReachProject } from '@/features/people/reach'
+import { canManage } from '@/features/people/rules'
 import { ProjectMark } from '@/features/people/ReachFields'
 import { Segments } from '@/features/people/Segments'
 import { Until } from '@/features/people/Until'
@@ -156,6 +159,7 @@ const stateOf = (group: PeopleGroup): GroupState => ({
   role: group.role,
   clearance_rank: group.clearance_rank,
   projects: group.projects,
+  people_duty_adds: group.people_duty_adds,
 })
 
 const same = (a: GroupState, b: GroupState) => {
@@ -168,6 +172,7 @@ const same = (a: GroupState, b: GroupState) => {
         .map((one) => [one.user_id, one.is_responsible ?? false, one.ends_on ?? null])
         .sort(),
       (state.projects ?? []).map((one) => [one.project_id, one.role]).sort(),
+      state.people_duty_adds ?? null,
     ])
   return key(a) === key(b)
 }
@@ -198,10 +203,11 @@ function GroupPanel({
   const { t } = useTranslation('settings')
   const { t: tCommon } = useTranslation()
   const workspace = useCurrentWorkspace()
-  const { me } = usePeople()
+  const { me, people } = usePeople()
   const members = useMembers(workspace.id).data
   const levels = useLevels(workspace.id).data ?? []
   const projects = useReachProjects(workspace.id).data ?? []
+  const { join } = useReachWords()
   const [deleting, setDeleting] = useState(false)
   const now = stateOf(group)
   // What the changes began from: the group may have been saved by somebody else since.
@@ -225,8 +231,18 @@ function GroupPanel({
   const withExternal = state.people.some(
     (one) => members?.find((member) => member.user_id === one.user_id)?.is_external,
   )
+  // Who looks after the people moves nobody who runs the workspace or a part of it.
+  const movable = (member: Member) =>
+    !hasDuty(workspace, 'people') ||
+    isAdminRole(workspace.role) ||
+    canManage(
+      workspace,
+      member,
+      people?.find((one) => one.member.user_id === member.user_id)?.access?.duties,
+    )
   const candidates = (members ?? []).filter(
     (member) =>
+      movable(member) &&
       isIn(member) &&
       member.role !== 'guest' &&
       !(managing && member.is_external) &&
@@ -234,6 +250,8 @@ function GroupPanel({
       // Nobody but an owner puts themselves in a group.
       (member.user_id !== me || workspace.role === 'owner'),
   )
+  // Taken out by mistake, somebody goes back where they were.
+  const removed = candidates.filter((member) => known.has(member.user_id))
   const setPerson = (userId: string, part: Partial<GroupState['people'][number]>) =>
     change({
       people: state.people.map((one) => (one.user_id === userId ? { ...one, ...part } : one)),
@@ -269,8 +287,8 @@ function GroupPanel({
               const name = nameOf(one.user_id) ?? ''
               const own = one.user_id === me
               // Who is responsible changes neither the others who are, nor their own place.
-              const may = all || (!one.is_responsible && !own)
               const member = members?.find((item) => item.user_id === one.user_id)
+              const may = all || (!one.is_responsible && !own && (!member || movable(member)))
               return (
                 <Item
                   key={one.user_id}
@@ -342,9 +360,15 @@ function GroupPanel({
         ) : (
           <p className="text-fg-muted">{t('wsPeople.groups.noPeople')}</p>
         )}
+        {group.adds ? null : (
+          <p className="text-sm text-pretty text-fg-muted">{t('wsPeople.groups.needsOwner')}</p>
+        )}
         <AddOne
           label={t('wsPeople.groups.add')}
-          options={candidates.map((member) => ({ value: member.user_id, label: member.name }))}
+          options={(group.adds ? candidates : removed).map((member) => ({
+            value: member.user_id,
+            label: member.name,
+          }))}
           onAdd={(user_id) =>
             change({
               people: [
@@ -429,9 +453,16 @@ function GroupPanel({
             {t('wsPeople.groups.opensNothing')}
           </p>
         )}
-        {unknown.length ? (
+        {unknown.length + group.hidden_projects ? (
           <p className="text-sm text-fg-muted">
-            {t('wsPeople.groups.unknown', { count: unknown.length })}
+            {t('wsPeople.groups.unknown', { count: unknown.length + group.hidden_projects })}
+          </p>
+        ) : null}
+        {group.allows.length ? (
+          <p className="text-sm text-pretty">
+            {t('wsPeople.groups.allows', {
+              actions: join(group.allows.map((action) => t(`wsAllowed.what.${action}`))),
+            })}
           </p>
         ) : null}
         {all ? (
@@ -487,6 +518,18 @@ function GroupPanel({
                   ? t('wsPeople.groups.limitHelp.some', { level: levelName(level, tCommon) })
                   : t('wsPeople.groups.limitHelp.none')}
               </p>
+            </Pair>
+          ) : null}
+          {state.people_duty_adds != null ? (
+            <Pair title={t('wsPeople.groups.duty')}>
+              <Checkbox
+                checked={state.people_duty_adds}
+                disabled={workspace.role !== 'owner'}
+                onCheckedChange={(on) => change({ people_duty_adds: on === true })}
+                label={t('wsPeople.groups.dutyAdds')}
+                className="min-h-8.5 justify-self-start max-[760px]:min-h-11"
+              />
+              <p className="text-sm text-pretty text-fg-muted">{t('wsPeople.groups.dutyHelp')}</p>
             </Pair>
           ) : null}
         </>

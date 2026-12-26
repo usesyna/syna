@@ -25,6 +25,7 @@ function member(
     is_external: false,
     ends_on: null,
     groups: [],
+    duties: [],
     projects,
     ...extra,
   }

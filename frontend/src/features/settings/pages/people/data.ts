@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
-import { isAdminRole, queryKeys, useMe } from '@/api/hooks'
+import { hasDuty, queryKeys, useMe } from '@/api/hooks'
 import type { Role } from '@/api/hooks'
 import { peopleKeys, useMembers } from '@/features/people/api'
 import type { Member } from '@/features/people/api'
@@ -64,7 +64,7 @@ const ORDER: Record<Role, number> = { owner: 0, admin: 1, editor: 2, viewer: 2, 
  */
 export function usePeople() {
   const workspace = useCurrentWorkspace()
-  const manager = isAdminRole(workspace.role)
+  const manager = hasDuty(workspace, 'people')
   const me = useMe().data?.user.id
   const members = useMembers(workspace.id)
   const access = useAccess(workspace.id, manager)

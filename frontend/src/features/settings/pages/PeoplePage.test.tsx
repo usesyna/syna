@@ -19,6 +19,8 @@ const workspace = {
   time_zone: 'Europe/Rome',
   role: 'owner',
   clearance_rank: 30,
+  duties: [] as string[],
+  role_needed: {},
 } as Workspace
 
 const project = (id: string, name: string, visibility = 'workspace') => ({
@@ -53,6 +55,7 @@ const person = (user_id: string, name: string, role: string) => ({
   status: 'active',
   account_active: true,
   all_projects: true,
+  duties: [] as string[],
   joined_at: '2026-01-01T00:00:00Z',
 })
 
@@ -80,6 +83,10 @@ const group = (all: boolean) => ({
   clearance_rank: null,
   projects: [],
   revision: 'r1',
+  adds: true,
+  hidden_projects: 0,
+  allows: [] as string[],
+  people_duty_adds: all ? false : null,
   manages: all ? 'all' : 'people',
 })
 const gain = {
@@ -93,6 +100,7 @@ const gain = {
       project_name: 'Contracts',
       role: 'viewer',
       clearance_rank: null,
+      action: null,
       user_ids: ['bob'],
     },
   ],
@@ -161,6 +169,7 @@ function show({
             ...(body.projects as { project_id: string }[]).map((one) => ({ ...one, role: null })),
             { project_id: 'p3', role: body.is_external ? 'editor' : 'admin' },
           ],
+          hidden_projects: 0,
           full_group_ids: [],
         }
       if (pathname.endsWith('/preview')) return gain
@@ -601,4 +610,11 @@ it('moves an end without saying again the role, which may be another by now', as
   await user.type(screen.getByLabelText('Ultimo giorno: Design'), '2036-01-31{Enter}')
   await waitFor(() => expect(sent).toHaveLength(1))
   expect(sent[0]?.body).toEqual({ ends_on: '2036-01-31' })
+})
+
+it('gives a duty only as an owner, in the line of who runs nothing', async () => {
+  const user = userEvent.setup()
+  const { sent } = show({ path: '/people?open=person:bob' })
+  await user.click(await screen.findByRole('checkbox', { name: 'AI e costi' }))
+  await waitFor(() => expect(sent[0]?.body).toEqual({ duties: ['ai'] }))
 })

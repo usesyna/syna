@@ -18,6 +18,7 @@ const effect = (part: Partial<Effect>): Effect => ({
   project_name: 'Offerte',
   role: 'editor',
   clearance_rank: null,
+  action: null,
   user_ids: ['sara'],
   ...part,
 })

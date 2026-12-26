@@ -39,7 +39,7 @@
     "worked": "On, worked {{when}}"
   },
   "pause": {
-    "admin_lost": "Paused: the person it worked for no longer manages this workspace. Turn it on again to make it work with your access.",
+    "admin_lost": "Paused: the person it worked for can no longer have agents in this workspace. Turn it on again to make it work with your access.",
     "access_lost": "Paused: it can no longer reach what it was given. Check what it reads, then turn it on again.",
     "failures": "Paused after several runs that failed. See why below, then turn it on again."
   },

@@ -6,8 +6,8 @@ import { Link, useNavigate } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorKey, errorMessage } from '@/api/errors'
-import { queryKeys } from '@/api/hooks'
-import type { Level, Role } from '@/api/hooks'
+import { isAdminRole, queryKeys } from '@/api/hooks'
+import type { Duty, Level, Role } from '@/api/hooks'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { levelName } from '@/components/LevelTag'
 import { Button } from '@/components/ui/Button'
@@ -41,6 +41,8 @@ import {
   useUpdateMember,
 } from './data'
 import type { Draft, MemberReach, Person } from './data'
+
+const DUTIES: Duty[] = ['people', 'ai', 'security']
 
 interface Question {
   title: string
@@ -92,9 +94,12 @@ export function PersonPanel({
   const name = firstName(member.name)
   const members = people.map((item) => item.member)
   const sole = isLastOwner(member, members)
-  const may = canManage(workspace.role, member)
+  const duties = person.access?.duties ?? []
+  const may = canManage(workspace, member, duties)
   const changesRole = may && !sole
-  const touches = may && !self
+  const others = may && !self
+  // What they open, until when, and whether they stay at all is of who manages the workspace.
+  const touches = others && isAdminRole(workspace.role)
   const runs = member.role === 'owner' || member.role === 'admin'
   const inside = isIn(member)
   const now = personReach(person, projects)
@@ -229,7 +234,7 @@ export function PersonPanel({
             value={given}
             disabled={saving}
             onChoose={changeRole}
-            options={grantableRoles(workspace.role, member.is_external).map((role) => ({
+            options={grantableRoles(workspace.role, given, member.is_external).map((role) => ({
               value: role,
               label: t(`wsPeople.does.${role as Exclude<Role, 'guest'>}`),
             }))}
@@ -414,7 +419,46 @@ export function PersonPanel({
         </Pair>
       ) : null}
 
-      {touches || self ? (
+      {inside && !runs && !member.is_external && (workspace.role === 'owner' || duties.length) ? (
+        <Pair title={t('wsPeople.duties.title')}>
+          {workspace.role === 'owner' && !self ? (
+            DUTIES.map((duty) => (
+              <div key={duty}>
+                <Checkbox
+                  checked={duties.includes(duty)}
+                  disabled={saving}
+                  onCheckedChange={(on) => {
+                    const next = duties.filter((one) => one !== duty)
+                    if (on === true) next.push(duty)
+                    void save(() => update({ duties: next }), {
+                      undo: () => update({ duties }),
+                      keepOpen: true,
+                    })
+                  }}
+                  label={t(`wsPeople.duties.${duty}.name`)}
+                  className="min-h-8.5 justify-self-start max-[760px]:min-h-11"
+                />
+                <p className="pl-6.5 text-sm text-pretty text-fg-muted">
+                  {t(`wsPeople.duties.${duty}.does`)}
+                </p>
+              </div>
+            ))
+          ) : (
+            <ul className="grid gap-1.5">
+              {duties.map((duty) => (
+                <li key={duty}>
+                  {t(`wsPeople.duties.${duty}.name`)}
+                  <span className="block text-sm text-pretty text-fg-muted">
+                    {t(`wsPeople.duties.${duty}.does`)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Pair>
+      ) : null}
+
+      {others || self ? (
         <Pair>
           <div className="flex flex-wrap items-center gap-2">
             {self ? (
@@ -474,29 +518,31 @@ export function PersonPanel({
                     {t('wsPeople.person.reactivate')}
                   </Button>
                 )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className={cn('text-danger-text', touch)}
-                  onClick={() =>
-                    setQuestion({
-                      title: t('wsPeople.ask.remove.title', { name }),
-                      body: t('wsPeople.ask.remove.body'),
-                      ok: t('wsPeople.person.remove'),
-                      danger: true,
-                      run: async () => {
-                        await drop()
-                        notify({
-                          title: t('wsPeople.ask.remove.done', { name, workspace: label }),
-                        })
-                        setOpen(null)
-                        await refresh()
-                      },
-                    })
-                  }
-                >
-                  {t('wsPeople.person.remove')}
-                </Button>
+                {touches ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={cn('text-danger-text', touch)}
+                    onClick={() =>
+                      setQuestion({
+                        title: t('wsPeople.ask.remove.title', { name }),
+                        body: t('wsPeople.ask.remove.body'),
+                        ok: t('wsPeople.person.remove'),
+                        danger: true,
+                        run: async () => {
+                          await drop()
+                          notify({
+                            title: t('wsPeople.ask.remove.done', { name, workspace: label }),
+                          })
+                          setOpen(null)
+                          await refresh()
+                        },
+                      })
+                    }
+                  >
+                    {t('wsPeople.person.remove')}
+                  </Button>
+                ) : null}
               </>
             )}
           </div>

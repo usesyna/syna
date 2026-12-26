@@ -41,7 +41,7 @@ function Activity() {
   return (
     <div className="grid gap-5">
       <p className="max-w-(--measure) text-fg-muted">
-        {t('wsActivity.sentence', { workspace: labelOf(workspace) })}
+        {t('wsActivity.sentence', { workspace: labelOf(workspace) })} {t('wsActivity.notHere')}
       </p>
       <AuditLog
         scope={{ kind: 'workspace', workspaceId: workspace.id }}

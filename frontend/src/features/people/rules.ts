@@ -1,4 +1,5 @@
-import type { Role } from '@/api/hooks'
+import { hasDuty, isAdminRole } from '@/api/hooks'
+import type { Duty, Role, Workspace } from '@/api/hooks'
 import { isEmail } from '@/lib/validation'
 import type { Member } from './api'
 
@@ -53,19 +54,27 @@ export function isLastOwner(member: Member, members: Member[]): boolean {
   )
 }
 
-/** Whether `actor` may change `member` at all: only owners change owners. */
-export function canManage(actorRole: Role, member: Member): boolean {
-  if (actorRole !== 'owner' && actorRole !== 'admin') return false
-  return member.role !== 'owner' || actorRole === 'owner'
+/**
+ * Whether `actor` may change `member` at all: only owners change owners, and who looks after
+ * the people changes nobody who runs the workspace or a part of it, as `duties` says.
+ */
+export function canManage(
+  actor: Pick<Workspace, 'role' | 'duties'>,
+  member: Pick<Member, 'role'>,
+  duties: Duty[] = [],
+): boolean {
+  if (isAdminRole(actor.role)) return member.role !== 'owner' || actor.role === 'owner'
+  return hasDuty(actor, 'people') && !isAdminRole(member.role) && !duties.length
 }
 
-/** The roles `actor` can give: the owner role only by an owner. */
-export function grantableRoles(actorRole: Role, external = false): Role[] {
+/** The roles `actor` can give to somebody who has `given`: more than their own only by an owner. */
+export function grantableRoles(actor: Role, given?: Role, external = false): Role[] {
+  const all: Role[] = ['viewer', 'editor', 'admin', 'owner']
+  const most = { owner: 4, admin: 2, editor: 2, viewer: 1, guest: 0 }[actor]
   // Who comes from outside administers nothing.
-  if (external) return ['viewer', 'editor']
-  return actorRole === 'owner'
-    ? ['viewer', 'editor', 'admin', 'owner']
-    : ['viewer', 'editor', 'admin']
+  return all.filter(
+    (role, index) => index < (external ? Math.min(most, 2) : most) || role === given,
+  )
 }
 
 /** A member's name, with the email added when someone else in `members` has the same name. */

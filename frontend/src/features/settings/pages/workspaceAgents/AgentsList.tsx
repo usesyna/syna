@@ -10,6 +10,7 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useAgents, useAgentTemplates } from '@/features/workspaceAgents/api'
 import type { Agent, AgentTemplate } from '@/features/workspaceAgents/api'
 import { settingsPaths } from '@/lib/paths'
+import { WhoMay } from '../../WhoMay'
 import { LineList, OutsideSearch, Section } from '../../lines/Line'
 import { SettingsPage } from '../../lines/SettingsPage'
 import { Item, Items, LineFailed, touch } from '../pieces'
@@ -43,6 +44,13 @@ export function AgentsList() {
           <Callout className="mb-7">{t(`unavailable.${list.unavailable}`)}</Callout>
         </OutsideSearch>
       ) : null}
+      <OutsideSearch>
+        <WhoMay
+          workspace={workspace}
+          action="create_agents"
+          className="mb-5 max-w-(--measure) text-sm text-fg-muted"
+        />
+      </OutsideSearch>
       {agents.isError ? (
         <LineFailed id="ws.agents" query={agents} />
       ) : !list ? (

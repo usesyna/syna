@@ -28,6 +28,7 @@ import {
   AbilitiesLine,
   ActionsLine,
   BudgetLine,
+  CostsLine,
   InstructionsLine,
   LevelLine,
   ModelLine,
@@ -73,7 +74,7 @@ export function AgentPage({ agentId }: { agentId: string }) {
         ) : undefined
       }
       sentence={found?.description || t('list.lead')}
-      actions={found?.setup ? <Controls agent={found} /> : undefined}
+      actions={found?.setup || found?.costs ? <Controls agent={found} /> : undefined}
     >
       {agent.isError ? (
         <LoadError error={agent.error} onRetry={() => void agent.refetch()} />
@@ -113,8 +114,8 @@ function Controls({ agent }: { agent: AgentDetail }) {
         className="min-h-8 max-[760px]:min-h-11"
         label={t(agent.enabled ? 'page.on' : 'page.off')}
         checked={agent.enabled}
-        // Turning it off always works.
-        disabled={busy || (!agent.enabled && Boolean(unavailable))}
+        // Turning it off always works; who only looks after what it costs does no more than that.
+        disabled={busy || (!agent.enabled && (!agent.setup || Boolean(unavailable)))}
         onCheckedChange={(on) => void attempt(() => turn(agent.id, on))}
       />
       {running.length ? (
@@ -126,7 +127,7 @@ function Controls({ agent }: { agent: AgentDetail }) {
           <Square aria-hidden />
           {t('page.stop')}
         </Button>
-      ) : (
+      ) : !agent.setup ? null : (
         <Button
           className={touch}
           disabled={busy || !agent.enabled || Boolean(unavailable)}
@@ -143,7 +144,17 @@ function Controls({ agent }: { agent: AgentDetail }) {
 function Body({ agent }: { agent: AgentDetail }) {
   const { t } = useTranslation('workspaceAgents')
   const none = useAgents(useCurrentWorkspace().id).data?.unavailable
-  if (!agent.setup) return <Runs agent={agent} />
+  if (!agent.setup)
+    return (
+      <>
+        {agent.costs ? (
+          <Section title={t('page.limits')}>
+            <CostsLine agent={agent} costs={agent.costs} />
+          </Section>
+        ) : null}
+        <Runs agent={agent} />
+      </>
+    )
   return (
     <>
       {none ? (

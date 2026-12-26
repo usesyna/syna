@@ -72,6 +72,7 @@ export function onto(
     name: mine(base.name, state.name, now.name),
     role: mine(base.role, state.role, now.role),
     clearance_rank: mine(base.clearance_rank, state.clearance_rank, now.clearance_rank),
+    people_duty_adds: mine(base.people_duty_adds, state.people_duty_adds, now.people_duty_adds),
     people: list(
       (from) => from.people,
       (one) => one.user_id,
@@ -96,12 +97,12 @@ export function useChangeWords(nameOf: (userId: string) => string | undefined, l
     // The same thing about the same people is said once, with the projects together.
     const told = new Map<string, Effect[]>()
     for (const effect of change.effects) {
-      const { gains, what, role, clearance_rank, user_ids } = effect
-      const key = JSON.stringify([gains, what, role, clearance_rank, [...user_ids].sort()])
+      const { gains, what, role, clearance_rank, action, user_ids } = effect
+      const key = JSON.stringify([gains, what, role, clearance_rank, action, [...user_ids].sort()])
       told.set(key, [...(told.get(key) ?? []), effect])
     }
     return [...told.values()].map((effects) => {
-      const { gains, what, role, clearance_rank, user_ids } = effects[0]!
+      const { gains, what, role, clearance_rank, action, user_ids } = effects[0]!
       const count = user_ids.length
       const names = user_ids.map(nameOf)
       const who =
@@ -113,11 +114,15 @@ export function useChangeWords(nameOf: (userId: string) => string | undefined, l
         who,
         count,
         projects: naming(
-          effects.map((effect) => ({ name: effect.project_name ?? '' })),
+          // A project who is looking does not open has no name for them.
+          effects.map((effect) => ({
+            name: effect.project_name ?? t('wsPeople.groups.hiddenProject'),
+          })),
           6,
         ),
         able: role ? t(`wsPeople.able.${role as 'admin' | 'editor' | 'viewer'}`) : '',
         level: level ? levelName(level, tCommon) : '',
+        action: action ? t(`wsAllowed.what.${action}`) : '',
       })
       return { gains, text }
     })

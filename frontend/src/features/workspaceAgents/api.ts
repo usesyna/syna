@@ -162,6 +162,16 @@ export function useAgentActions(workspaceId: string) {
           }),
         ),
       ),
+    /** For who looks after AI and costs, who changes nothing else of it. */
+    limit: async (agentId: string, monthly_budget_usd: string) =>
+      refresh(
+        await unwrap(
+          api.PUT('/api/v1/agents/{agent_id}/budget', {
+            params: { path: { agent_id: agentId } },
+            body: { monthly_budget_usd },
+          }),
+        ),
+      ),
     remove: async (agentId: string) => {
       await unwrap(
         api.DELETE('/api/v1/agents/{agent_id}', { params: { path: { agent_id: agentId } } }),

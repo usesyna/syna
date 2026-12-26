@@ -3,7 +3,7 @@ import { useContext, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
-import { isAdminRole, useLevels } from '@/api/hooks'
+import { hasDuty, isAdminRole, useLevels } from '@/api/hooks'
 import { Button } from '@/components/ui/Button'
 import { ListLoading } from '@/components/ListLoading'
 import { InviteDialog } from '@/features/people/InviteDialog'
@@ -30,7 +30,7 @@ export default function PeoplePage() {
   const { t } = useTranslation('settings')
   const workspace = useCurrentWorkspace()
   const label = useWorkspaceLabel()(workspace)
-  const manager = isAdminRole(workspace.role)
+  const manager = hasDuty(workspace, 'people')
   const [params, setParams] = useSearchParams()
   const [clicked, setInviting] = useState(false)
   // An address can ask for the dialog; closing it, the address forgets it.
@@ -108,9 +108,11 @@ function WhenShown({ id, children }: { id: LineId; children: ReactNode }) {
 /** Who is here, by person or, for who manages it, by project. */
 function People() {
   const { t } = useTranslation('settings')
-  const { manager, me, people, projects, groups, failed } = usePeople()
+  const { workspace, manager, me, people, projects, groups, failed } = usePeople()
   const [params, setParams] = useSearchParams()
-  const byProject = manager && params.get('view') === 'projects'
+  // Who opens a project is changed there: it is of who manages the workspace.
+  const admin = isAdminRole(workspace.role)
+  const byProject = admin && params.get('view') === 'projects'
 
   const show = (view: 'people' | 'projects', person?: string) =>
     setParams(
@@ -141,7 +143,7 @@ function People() {
       <Section
         title={t('wsPeople.sections.here')}
         actions={
-          manager ? (
+          admin ? (
             <Segments
               label={t('wsPeople.people.view')}
               value={byProject ? 'projects' : 'people'}

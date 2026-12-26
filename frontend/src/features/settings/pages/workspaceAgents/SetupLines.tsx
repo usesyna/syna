@@ -425,20 +425,53 @@ export function ModelLine({ agent, setup }: SetupProps) {
 }
 
 export function BudgetLine({ agent, setup }: SetupProps) {
-  const { t, i18n } = useTranslation('workspaceAgents')
   const { save, saving } = useSaveAgent('agent.budget', agent)
+  return (
+    <Budget
+      costs={setup}
+      saving={saving}
+      onSave={(monthly_budget_usd) => save({ monthly_budget_usd })}
+    />
+  )
+}
+
+/** The same line for who only looks after what the agents cost. */
+export function CostsLine({ agent, costs }: { agent: AgentDetail; costs: Costs }) {
+  const { limit } = useAgentActions(useCurrentWorkspace().id)
+  const { save, saving } = useSaveLine('agent.budget')
+  return (
+    <Budget
+      costs={costs}
+      saving={saving}
+      onSave={(amount) => void save(() => limit(agent.id, amount))}
+    />
+  )
+}
+
+type Costs = NonNullable<AgentDetail['costs']>
+
+function Budget({
+  costs,
+  saving,
+  onSave,
+}: {
+  costs: Costs
+  saving: boolean
+  onSave: (amount: string) => void
+}) {
+  const { t, i18n } = useTranslation('workspaceAgents')
   return (
     <OwnLine
       id="agent.budget"
       name={t('budget.name')}
       value={t('budget.value', {
-        spent: formatCost(Number(setup.spent_this_month_usd), i18n.language),
-        budget: formatCost(Number(setup.monthly_budget_usd), i18n.language),
+        spent: formatCost(Number(costs.spent_this_month_usd), i18n.language),
+        budget: formatCost(Number(costs.monthly_budget_usd), i18n.language),
       })}
     >
       <SaveField
         label={t('budget.name')}
-        value={String(Number(setup.monthly_budget_usd))}
+        value={String(Number(costs.monthly_budget_usd))}
         inputMode="decimal"
         autoComplete="off"
         suffix={t('budget.unit')}
@@ -448,7 +481,7 @@ export function BudgetLine({ agent, setup }: SetupProps) {
           return amount >= 0.01 && amount <= 10_000 ? null : t('budget.invalid')
         }}
         saving={saving}
-        onSave={(text) => save({ monthly_budget_usd: Number(text.replace(',', '.')).toFixed(2) })}
+        onSave={(text) => onSave(Number(text.replace(',', '.')).toFixed(2))}
       />
     </OwnLine>
   )

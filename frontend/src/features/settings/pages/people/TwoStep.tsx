@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
-import { isAdminRole, useMe } from '@/api/hooks'
+import { hasDuty, isAdminRole, useMe } from '@/api/hooks'
 import { isCancelled, useConfirmed } from '@/features/account/confirmation'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
@@ -16,7 +16,7 @@ import { Ask, LineFailed } from '../pieces'
 
 /** Whether everybody needs the code from the phone to come in. */
 export function TwoStepLine() {
-  return isAdminRole(useCurrentWorkspace().role) ? <Requirement /> : <Rule />
+  return hasDuty(useCurrentWorkspace(), 'security') ? <Requirement /> : <Rule />
 }
 
 function Rule() {
@@ -111,7 +111,8 @@ function Requirement() {
         id="ws.requireTwoStep"
         value={value}
         checked={Boolean(required)}
-        disabled={required === undefined || busy}
+        // Who looks after security asks for it, and only who manages the workspace stops asking.
+        disabled={required === undefined || busy || (required && !isAdminRole(workspace.role))}
         onCheckedChange={(on) => (on ? setAsking(true) : void turnOff())}
       />
       <Ask
