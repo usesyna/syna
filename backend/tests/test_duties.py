@@ -2,6 +2,7 @@
 is never more than what they have themselves, and that it ends when it is taken away."""
 
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from httpx import Response
@@ -105,7 +106,7 @@ async def test_a_duty_is_never_of_a_token(api: Api, world: World, keeper: Actor)
     assert changed.status_code == 403
 
 
-async def test_a_duty_ends_when_it_is_taken(world: World, keeper: Actor) -> None:
+async def test_a_duty_ends_when_it_is_taken(api: Api, world: World, keeper: Actor) -> None:
     created = await invited(world, keeper)
     assert created.status_code == 201, created.text
     await give(world, keeper)
@@ -113,7 +114,18 @@ async def test_a_duty_ends_when_it_is_taken(world: World, keeper: Actor) -> None
     assert refusal(denied) == (403, "permission.duty_required")
     # What they had started does not go on in their name.
     waiting = await world.owner.client.get(f"/workspaces/{world.acme}/invites")
-    assert waiting.json() == []
+    [entry] = waiting.json()
+    assert datetime.fromisoformat(entry["expires_at"]) <= datetime.now(UTC)
+    accepted = await api.client().post(
+        f"/auth/invites/{created.json()['token']}/accept",
+        json={"name": "New", "password": PASSWORD},
+    )
+    assert accepted.status_code == 404
+    # Whoever manages the workspace may still let them in.
+    renewed = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites/{entry['id']}/regenerate"
+    )
+    assert renewed.is_success, renewed.text
 
 
 # --- People ------------------------------------------------------------------------------

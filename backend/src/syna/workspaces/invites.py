@@ -17,7 +17,18 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import ColumnElement, Select, and_, delete, exists, func, or_, select, tuple_
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    delete,
+    exists,
+    func,
+    or_,
+    select,
+    tuple_,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -698,6 +709,35 @@ async def delete_invite(
     )
 
 
+async def close_links_of(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID
+) -> None:
+    """What a person invited to with a duty they no longer have is not to be accepted. The
+    invites stay, expired, for others to renew or withdraw: rows may be assigned to them."""
+    now = datetime.now(UTC)
+    closed = await session.execute(
+        update(Invite)
+        .where(
+            Invite.workspace_id == workspace_id,
+            Invite.invited_by_id == user_id,
+            Invite.role != Role.GUEST,
+            Invite.accepted_at.is_(None),
+            Invite.expires_at > now,
+        )
+        .values(expires_at=now)
+        .returning(Invite.id, Invite.email)
+    )
+    for invite_id, email in closed.all():
+        await events.emit(
+            session,
+            "invite.revoke",
+            workspace_id=workspace_id,
+            target_type="invite",
+            target_id=invite_id,
+            metadata={"email": email},
+        )
+
+
 async def regenerate_invite(
     session: AsyncSession, actor: WorkspaceAccess, invite_id: uuid.UUID, principal: Principal
 ) -> InviteCreated:
@@ -728,6 +768,9 @@ async def regenerate_invite(
     await _ensure_can_put_in(session, actor, there)
     invite.group_ids = [str(group_id) for group_id in there]
     await _ensure_within_duty(session, actor, invite)
+    if not actor.role.at_least(Role.ADMIN):
+        # The new link is theirs, and ends with their duty.
+        invite.invited_by_id = actor.user_id
     token = new_token()
     invite.token_hash = hash_token(token)
     invite.expires_at = datetime.now(UTC) + timedelta(days=get_settings().invite_lifetime_days)
@@ -834,6 +877,16 @@ async def given(session: AsyncSession, invite: Invite) -> Given:
     )
 
 
+async def hold_groups(session: AsyncSession, invites: Iterable[Invite]) -> None:
+    """Before an acceptance takes the projects: who changes a group, or whether a project it
+    opens is private, takes the group first."""
+    ids = {uuid.UUID(value) for invite in invites for value in invite.group_ids}
+    if ids:
+        await session.execute(
+            select(Group.id).where(Group.id.in_(ids)).order_by(Group.id).with_for_update()
+        )
+
+
 async def _groups_to_join(
     session: AsyncSession, invite: Invite, *, lock: bool = False
 ) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
@@ -877,16 +930,6 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
         )
     # Someone joining waits for a write of the assistant that holds who reads the workspace's
     # content (``syna.ask.proposals``), or it waits for them.
-async def hold_groups(session: AsyncSession, invites: Iterable[Invite]) -> None:
-    """Before an acceptance takes the projects: who changes a group, or whether a project it
-    opens is private, takes the group first."""
-    ids = {uuid.UUID(value) for invite in invites for value in invite.group_ids}
-    if ids:
-        await session.execute(
-            select(Group.id).where(Group.id.in_(ids)).order_by(Group.id).with_for_update()
-        )
-
-
     locked = await session.scalar(
         select(Workspace.id)
         .where(Workspace.id == invite.workspace_id, Workspace.trashed_at.is_(None))

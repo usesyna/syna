@@ -820,23 +820,13 @@ async def update_member(
         status is MembershipStatus.SUSPENDED
         or (Duty.PEOPLE not in member.duties and not final_role.at_least(Role.ADMIN))
     ):
-        await _withdraw_invites(session, actor.workspace_id, user_id)
+        from syna.workspaces import invites
+
+        await invites.close_links_of(session, actor.workspace_id, user_id)
     if reached is not None:
         await people_duty.ensure_gained_within(session, actor, user_id, reached)
     await access.announce(session, actor.workspace_id, [user_id])
     return _member_out(member, user)
-
-
-async def _withdraw_invites(
-    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID
-) -> None:
-    """What a person invited to with a duty they no longer have is not to be accepted."""
-    from syna.workspaces import invites
-
-    for invite in await invites.list_pending_invites(session, workspace_id, invited_by_id=user_id):
-        if invite.role is Role.GUEST:
-            continue
-        await invites.delete_invite(session, workspace_id, invite.id)
 
 
 def ensure_not_oneself(role: Role) -> None:
@@ -1024,7 +1014,9 @@ async def remove_member(session: AsyncSession, actor: WorkspaceAccess, user_id: 
     user = await session.get_one(User, user_id)
     role = member.role
     if Duty.PEOPLE in member.duties:
-        await _withdraw_invites(session, actor.workspace_id, user_id)
+        from syna.workspaces import invites
+
+        await invites.close_links_of(session, actor.workspace_id, user_id)
     # Project memberships go with it (composite foreign key, ON DELETE CASCADE).
     await access.leave(session, member)
     revoked = await _revoke_workspace_tokens(session, actor.workspace_id, user_id)
