@@ -261,6 +261,23 @@ describe('rows', () => {
     ])
   })
 
+  it('never counts as new the history that comes from Slack', () => {
+    const old = { author_id: 'bob', imported_from: 'slack' as const }
+    const items = [
+      message(1),
+      message(2, { ...old, reply_count: 3 }),
+      message(3, old),
+      message(4, { author_id: 'bob' }),
+    ]
+    const rows = buildRows(items, { ...options, unreadAfter: 1 })
+    expect(shape(rows)).toEqual(['start', 'day', 'm1', 'm2', 'm3+', 'new', 'm4'])
+    expect(rows.find((row) => row.kind === 'new')).toMatchObject({ since: 'm4', count: 1 })
+    expect(shape(buildRows(items.slice(0, 3), { ...options, unreadAfter: 1 }))).not.toContain('new')
+    const later = [message(1), message(2, { author_id: 'bob' }), message(3, old)]
+    const line = buildRows(later, { ...options, unreadAfter: 1 }).find((row) => row.kind === 'new')
+    expect(line).toMatchObject({ since: 'm2', count: 1 })
+  })
+
   it('starts the unread messages after the system lines, which are never unread', () => {
     const rows = buildRows([message(1), system(2), message(3, { author_id: 'bob' })], {
       ...options,

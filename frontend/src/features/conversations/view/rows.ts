@@ -107,6 +107,8 @@ export function buildRows(items: TimelineMessage[], options: RowOptions): Row[] 
       unreadAfter !== null &&
       !message.outgoing &&
       !message.system &&
+      // The history of Slack takes its place by date, behind what was read or not.
+      !message.imported_from &&
       message.seq > unreadAfter &&
       message.author_id !== options.me
     if (isNew) {
@@ -134,7 +136,7 @@ export function buildRows(items: TimelineMessage[], options: RowOptions): Row[] 
   if (line?.kind === 'new') {
     const roots = new Set<string>()
     for (const row of rows.slice(start)) {
-      if (row.kind !== 'message' || row.message.system) continue
+      if (row.kind !== 'message' || row.message.system || row.message.imported_from) continue
       roots.add(row.message.id)
       // A reply also sent to the channel is already among the replies of its message.
       if (row.message.thread_root_id && roots.has(row.message.thread_root_id)) continue
