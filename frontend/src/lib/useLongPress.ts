@@ -4,8 +4,6 @@ import type { MouseEvent, PointerEvent } from 'react'
 const HOLD_MS = 450
 // A finger is never quite still.
 const SLACK = 10
-// No finger rests longer than this: whatever became of it, clicks count again.
-const LIFT_MS = 5000
 
 /**
  * Handlers for an element whose actions open when a finger rests on it. Links, buttons and
@@ -68,11 +66,11 @@ function swallowClick() {
   const options = { capture: true, signal: lift.signal }
   const stop = () => lift.abort()
   const lifted = () => setTimeout(stop, 50)
-  const timer = setTimeout(stop, LIFT_MS)
-  lift.signal.addEventListener('abort', () => clearTimeout(timer))
   window.addEventListener(
     'click',
     (event) => {
+      // A click of the keyboard, which counts none, is not the finger's.
+      if (event.detail === 0) return
       event.preventDefault()
       event.stopPropagation()
     },
