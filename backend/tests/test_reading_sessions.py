@@ -88,3 +88,22 @@ async def test_a_session_after_a_failed_statement_still_closes(world: World) -> 
             await session.execute(text("SELECT 1 / 0"))
     async with SessionLocal() as session:
         assert await session.scalar(select(User.id).where(User.id == world.editor.id))
+
+
+async def test_a_session_cancelled_in_a_statement_still_closes() -> None:
+    closed = asyncio.Event()
+
+    async def wait() -> None:
+        async with SessionLocal() as session:
+            try:
+                await session.execute(text("SELECT pg_sleep(30)"))
+            finally:
+                await session.close()
+                closed.set()
+
+    task = asyncio.create_task(wait())
+    await asyncio.sleep(0.5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 10)
+    assert closed.is_set()

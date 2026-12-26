@@ -297,13 +297,16 @@ class ReadingSession(AsyncSession):
     async def close(self) -> None:
         connection: Connection | None = self.sync_session.info.pop(_CONNECTION, None)
         try:
-            if connection is not None and not connection.closed and connection.in_transaction():
+            if connection is not None and connection.in_transaction():
                 await _end_reads(connection)
         finally:
             await super().close()
 
 
 async def _end_reads(connection: Connection) -> None:
+    if connection.closed or connection.invalidated:
+        # Lost, or left in the middle of a statement by a task that was cancelled.
+        return
     driver = connection.connection.driver_connection
     if (
         driver is None
