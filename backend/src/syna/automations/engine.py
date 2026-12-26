@@ -409,6 +409,19 @@ async def _batch(ctx: RunContext) -> list[MemoryItem]:
         lower = tuple_(at, after_id)
     ahead = tuple_(MemoryItem.updated_at, MemoryItem.id) > lower
     deferred = AutomationDeferredItem
+    # A file still being read may end behind the place this batch reaches: its text is stored
+    # by a transaction that began before. Saved at once, so that nobody who changes the file
+    # waits for the calls of this run; and first, as this run may write the same rows below.
+    reading = stmt.where(gradual.being_read(), ~gradual.set_aside(rule.id))
+    async with SessionLocal() as session:
+        await session.execute(
+            insert(deferred)
+            .from_select(
+                ["rule_id", "item_id"], reading.with_only_columns(literal(rule.id), MemoryItem.id)
+            )
+            .on_conflict_do_nothing()
+        )
+        await session.commit()
     await ctx.session.execute(
         insert(deferred)
         .from_select(["rule_id", "item_id"], hidden.where(ahead))
@@ -1126,11 +1139,13 @@ async def _run_chunk(
         run = await session.get(AutomationRun, run_id, populate_existing=True)
         assert run is not None
         rule.consecutive_failures = 0
-        if batch and ctx.checkpoints:
+        # A run on one item leaves nothing of it to the next batch either.
+        alone = item is not None and item.id in ctx.inputs and not exhausted
+        if completed := [item.id] if alone else ctx.completed:
             await session.execute(
                 delete(AutomationDeferredItem).where(
                     AutomationDeferredItem.rule_id == rule.id,
-                    AutomationDeferredItem.item_id.in_(ctx.completed),
+                    AutomationDeferredItem.item_id.in_(completed),
                 )
             )
         if (

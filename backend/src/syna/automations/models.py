@@ -105,7 +105,8 @@ class AutomationBatchCursor(Base):
 
 
 class AutomationDeferredItem(Base):
-    """An item skipped by a batch while one of its source projects was in trash."""
+    """An item skipped by a batch while one of its source projects was in trash, or while its
+    file was being read."""
 
     __tablename__ = "automation_deferred_items"
     __table_args__ = (UniqueConstraint("rule_id", "item_id"),)

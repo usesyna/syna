@@ -291,6 +291,44 @@ async def test_a_batch_finds_a_file_that_was_being_read_when_it_last_ran(
     assert "Archive 42" in json.dumps(model.bodies)
 
 
+async def test_a_batch_finds_a_file_whose_reading_ended_behind_the_place_it_reached(
+    world: World, db: AsyncSession, engine, monkeypatch
+) -> None:
+    model = install_model(monkeypatch)
+    rule = await default_rule(world.admin, world.acme, "summarise_long_items")
+    await only_defaults(world.acme, "summarise_long_items")
+    url = f"/automation-rules/{rule['id']}"
+    daily = {"type": "schedule", "every": "daily", "time": "08:00"}
+    assert (await world.admin.client.patch(url, json={"trigger": daily})).is_success
+    long = " ".join(["The office moves to Lyon in May, as the board decided."] * 40)
+    created = await upload_one(
+        world.editor, world.general, "long.pdf", make_pdf([f"Archive 42. {long}"])
+    )
+    mine = MemoryItem.id == uuid.UUID(created["item"]["id"])
+    began = await db.scalar(select(MemoryItem.updated_at).where(mine))
+    note = {"project_id": world.general, "title": "Note", "body": long}
+    assert (await world.editor.client.post("/memory/items", json=note)).status_code == 201
+
+    async def batch() -> int:
+        """How many calls it made for the file."""
+        before = len(model.bodies)
+        await db.execute(text("DELETE FROM procrastinate_jobs"))
+        await db.commit()
+        await world.admin.client.post(f"{url}/run")
+        await run_rules(db)
+        return sum("Archive 42" in json.dumps(body) for body in model.bodies[before:])
+
+    assert await batch() == 0
+    await extract_all(db)
+    # Its transaction began before the batch and ended after it.
+    await db.execute(update(MemoryItem).where(mine).values(updated_at=began))
+    await db.commit()
+    assert await batch() == 1
+    await db.execute(update(MemoryItem).where(mine).values(updated_at=began))
+    await db.commit()
+    assert await batch() == 0
+
+
 async def test_a_living_block_does_not_use_a_file_read_in_part(
     world: World, db: AsyncSession, engine, monkeypatch
 ) -> None:
