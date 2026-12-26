@@ -34,5 +34,5 @@ it('puts one line in the text, and more of them below it or in place of an empty
 })
 
 it('previews the text without its marks', () => {
-  expect(snippetPreview('# Hello\n\n**All** of `you`')).toBe('Hello All of you')
+  expect(snippetPreview('# Hello\n\n- **All** of `you`')).toBe('Hello All of you')
 })

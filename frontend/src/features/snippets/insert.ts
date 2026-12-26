@@ -36,6 +36,7 @@ export function insertSnippet(target: unknown, blocks: InsertedBlock[]): void {
 export function snippetPreview(body: string): string {
   return body
     .slice(0, 200)
+    .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/[*_`#>~]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
