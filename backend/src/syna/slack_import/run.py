@@ -14,6 +14,7 @@ import logging
 import mimetypes
 import re
 import tempfile
+import traceback
 import uuid
 from array import array
 from bisect import bisect_left
@@ -142,8 +143,11 @@ async def _working(import_id: uuid.UUID, state: State) -> AsyncIterator[None]:
         return
     except _Failed as exc:
         await _fail(import_id, state, str(exc))
-    except Exception:
-        log.exception("Slack import %s failed while %s", import_id, state)
+    except Exception as exc:
+        # Where and what kind, not its words: the database quotes the row it refuses.
+        kind = type(getattr(exc, "orig", None) or exc).__name__
+        where = "".join(traceback.format_tb(exc.__traceback__))
+        log.error("Slack import %s failed while %s: %s\n%s", import_id, state, kind, where)
         await _fail(import_id, state, "unexpected")
 
 

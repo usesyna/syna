@@ -10,9 +10,11 @@ from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import StatementError
 
 from syna.config import get_settings
+from syna.db import SessionLocal
 from syna.imports.archive import ArchiveRejected, Limits
 from syna.main import BODY_LIMITS
 from syna.memory.models import MemoryItem
@@ -449,6 +451,23 @@ async def test_a_failure_is_told_and_can_be_resumed(world, monkeypatch):
     done = await read(world.owner, found)
     assert done["state"] == "done"
     assert done["report"]["messages"] == 6
+
+
+async def test_an_error_leaves_no_message_in_the_logs(world, monkeypatch, caplog):
+    found = await analyzed(world.owner, world.acme, export())
+    await act(world.owner, found, "confirm")
+    row_of = run._Run._row
+    # The database refuses the row: its error quotes the whole of it.
+    monkeypatch.setattr(run._Run, "_row", lambda *args: row_of(*args) | {"conversation_id": None})
+    await run_jobs()
+    assert (await read(world.owner, found))["error"] == "unexpected"
+    assert "NotNullViolation" in caplog.text
+    assert "run.py" in caplog.text
+    assert not [body for body in ("_here_", "a reply", "zebra random") if body in caplog.text]
+    with pytest.raises(StatementError) as raised:
+        async with SessionLocal() as session:
+            await session.execute(text("SELECT :body, 1 / 0"), {"body": "segretissimo"})
+    assert "segretissimo" not in str(raised.value)
 
 
 async def test_another_upload_finishes_what_a_failed_one_began(world, db, monkeypatch):
