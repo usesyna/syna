@@ -13,4 +13,5 @@ from syna.grants import service as _service
 from syna.pages import service as _pages
 
 _pages.given_lookup = _service.given_to
+_pages.given_on_lookup = _service.given_on
 _row_access.given_away.append(_service.refuse_while_given)

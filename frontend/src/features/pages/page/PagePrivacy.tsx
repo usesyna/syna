@@ -97,6 +97,13 @@ export function PagePrivacy({
                 {t('privacy.lost')}{' '}
                 {preview.lost.map((p) => p.name).join(', ') || t('privacy.nobody')}
               </p>
+              {preview.unshared?.length ? (
+                <p>
+                  {t('privacy.unshared', {
+                    names: preview.unshared.map((p) => p.name).join(', '),
+                  })}
+                </p>
+              ) : null}
             </>
           ) : readOnly ? (
             people.filter((p) => p.reader).map((p) => <p key={p.user_id}>{p.name}</p>)

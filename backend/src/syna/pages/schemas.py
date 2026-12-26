@@ -574,6 +574,11 @@ class PagePrivacyPreview(BaseModel):
     preview_token: str
     gained: list[PageAudienceMember]
     lost: list[PageAudienceMember]
+    unshared: list[PageAudienceMember] = Field(
+        default_factory=list,
+        description="Who this page, or one inside it, was shared with one by one: it stops "
+        "being, also if the page is opened again later.",
+    )
 
 
 class LinkPreviewRequest(BaseModel):

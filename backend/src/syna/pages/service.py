@@ -136,6 +136,13 @@ class Given:
 given_lookup: Callable[[AsyncSession, uuid.UUID], Awaitable[list[Given]]] | None = None
 
 
+# Set by ``syna.grants`` too: ``(id, name)`` of who was given one of these pages itself. When it
+# becomes private the grant ends (``page.change_privacy``).
+given_on_lookup: (
+    Callable[[AsyncSession, Collection[uuid.UUID]], Awaitable[list[tuple[uuid.UUID, str]]]] | None
+) = None
+
+
 async def _given(session: AsyncSession, page_id: uuid.UUID | None) -> list[Given]:
     return await given_lookup(session, page_id) if given_lookup and page_id else []
 

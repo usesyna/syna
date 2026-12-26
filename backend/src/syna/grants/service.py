@@ -12,7 +12,8 @@ Whoever may share takes back what was shared, and an admin of the project always
 A grant opens a page while all of this holds, read again at every request: the membership is
 active (with two-step verification when the workspace requires it), the grant has not expired,
 the page is where it was shared, not in the trash and not private, and its level is within the
-clearance of the person and of who shared it.
+clearance of the person and of who shared it. A page made
+private is not shared any more: opened again, it is shared anew.
 """
 
 import uuid
@@ -361,12 +362,16 @@ async def take_back(session: AsyncSession, found: PageAccess, user_id: uuid.UUID
 
 
 async def refuse_while_given(session: AsyncSession, page_id: uuid.UUID) -> None:
-    """For ``syna.databases``: who was given the database is taken off by a person first."""
-    if await session.scalar(select(PageGrant.id).where(PageGrant.page_id == page_id).limit(1)):
+    """For ``syna.databases``: who was given the database, or a page in its rows, is taken off
+    by a person first."""
+    workspace_id = select(Page.workspace_id).where(Page.id == page_id).scalar_subquery()
+    given = _above(select(PageGrant.page_id).where(PageGrant.workspace_id == workspace_id))
+    if await session.scalar(select(given.c.start).where(given.c.id == page_id).limit(1)):
         raise _error(
             status.HTTP_409_CONFLICT,
             "page_grant.still_shared",
-            "This database is shared with people outside the project: remove them first",
+            "This database, or a page in its rows, is shared with people outside the project: "
+            "remove them first",
         )
 
 
@@ -386,7 +391,7 @@ async def _tell(
     )
 
 
-def _above(page_ids: Collection[uuid.UUID]):
+def _above(page_ids: Collection[uuid.UUID] | Select):
     """``(start, id, depth)``: these pages and every page they are inside of."""
     tree = (
         select(Page.id.label("start"), Page.id, Page.parent_id, literal(0).label("depth"))
@@ -407,6 +412,8 @@ async def _on_page_change(session: AsyncSession, event: events.Event) -> None:
     if event.target_type != "page" or event.workspace_id is None or not event.target_id:
         return
     ids.add(uuid.UUID(str(event.target_id)))
+    if event.action == "page.change_privacy" and event.metadata.get("private"):
+        await _end(session, event.workspace_id)
     tree = _above(ids)
     people = set(
         await session.scalars(
@@ -417,6 +424,50 @@ async def _on_page_change(session: AsyncSession, event: events.Event) -> None:
     )
     if people:
         await _tell(session, event.workspace_id, people)
+
+
+async def _end(session: AsyncSession, workspace_id: uuid.UUID) -> None:
+    """Take back what was given of pages now kept for some people, those inside included."""
+    kept = list(
+        await session.scalars(
+            select(PageGrant.page_id)
+            .join(Page, Page.id == PageGrant.page_id)
+            .where(PageGrant.workspace_id == workspace_id, Page.audience_id.is_not(None))
+        )
+    )
+    if not kept:
+        return
+    ended = (
+        await session.execute(
+            delete(PageGrant)
+            .where(PageGrant.page_id.in_(kept))
+            .returning(PageGrant.page_id, PageGrant.user_id)
+            .execution_options(synchronize_session=False)
+        )
+    ).all()
+    for page_id, user_id in ended:
+        await events.emit(
+            session,
+            "page.stop_sharing_with_person",
+            workspace_id=workspace_id,
+            target_type="page",
+            target_id=page_id,
+            metadata={"user_id": user_id, "email": await _email(session, user_id)},
+        )
+    if ended:
+        await _tell(session, workspace_id, {user_id for _, user_id in ended})
+
+
+async def given_on(
+    session: AsyncSession, page_ids: Collection[uuid.UUID]
+) -> list[tuple[uuid.UUID, str]]:
+    """For ``syna.pages``: who was given one of these pages itself."""
+    rows = await session.execute(
+        select(User.id, User.name)
+        .where(User.id.in_(select(PageGrant.user_id).where(PageGrant.page_id.in_(page_ids))))
+        .order_by(User.name, User.id)
+    )
+    return [(row.id, row.name) for row in rows]
 
 
 events.subscribe(
@@ -724,7 +775,13 @@ async def workspace_grants(
         .where(Page.workspace_id == workspace_id, Page.trashed_at.is_(None))
     )
     rows = await session.execute(
-        select(PageGrant, Page.title, Page.icon, Page.kind, Page.project_id)
+        select(
+            PageGrant,
+            Page.title,
+            Page.icon,
+            Page.kind,
+            Page.project_id,
+        )
         .join(Page, Page.id == PageGrant.page_id)
         .where(PageGrant.workspace_id == workspace_id, Page.id.in_(readable))
         .order_by(Page.title, PageGrant.id)

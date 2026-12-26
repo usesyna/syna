@@ -659,6 +659,7 @@
     "make": "Make private",
     "gained": "People who gain access",
     "lost": "People who lose access",
+    "unshared": "No longer shared with: {{names}}. If you open it again, share it with them again.",
     "nobody": "Nobody",
     "visibility": "Who can see this page",
     "people": "Selected people",

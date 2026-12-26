@@ -432,6 +432,59 @@ async def test_letting_a_guest_read_more_is_told_before_it_happens(
     assert "Gina Guest" in [who["name"] for who in told.json()["gained_access"]], told.text
 
 
+async def test_a_page_made_private_is_taken_back_and_says_so(
+    api: Api, world: World, guest: Actor
+) -> None:
+    top = await page(world.owner, world.general, "Top", level_rank=0)
+    draft = await page(world.owner, world.general, "Draft", parent_id=top["id"], level_rank=0)
+    inside = await page(world.owner, world.general, "Inside", parent_id=draft["id"], level_rank=0)
+    for one in (draft, inside):
+        await give(world.owner, one["id"], guest)
+    told = await change_privacy(world.owner, draft, "self", confirm=False)
+    assert "Gina Guest" in [person["name"] for person in told["lost"]]
+    assert [person["name"] for person in told["unshared"]] == ["Gina Guest"]
+    assert len(await mine(guest)) == 2
+    await change_privacy(world.owner, draft, "self")
+    assert await mine(guest) == []
+    ended = [
+        event
+        for event in await api.audit(world.owner, world.acme)
+        if event["action"] == "page.stop_sharing_with_person"
+    ]
+    assert {event["target_id"] for event in ended} == {draft["id"], inside["id"]}
+
+    told = await change_privacy(world.owner, draft, "project", confirm=False)
+    assert "Gina Guest" not in [person["name"] for person in told["gained"]]
+    await change_privacy(world.owner, draft, "project")
+    assert await mine(guest) == []
+
+    # Opened again where the pages inside are shared too: said among those who gain it.
+    await change_privacy(world.owner, draft, "self")
+    await give(world.owner, top["id"], guest, include_inside=True)
+    told = await change_privacy(world.owner, draft, "project", confirm=False)
+    assert "Gina Guest" in [person["name"] for person in told["gained"]]
+
+
+async def test_a_page_in_a_row_is_taken_back_when_the_row_is_limited(
+    world: World, guest: Actor
+) -> None:
+    deals = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    who = await add_property(world.owner, deals, "Who", "person")
+    row = await create_row(world.owner, deals, "One")
+    notes = await page(world.owner, world.general, "Notes", parent_id=row["id"], level_rank=0)
+    await give(world.owner, notes["id"], guest)
+    url = f"/databases/{deals['id']}"
+    # Keeping the database for some people waits for a person to take it back.
+    refused = await world.owner.client.patch(url, json={"restricted_to": []})
+    assert (refused.status_code, refused.json()["code"]) == (409, "page_grant.still_shared")
+    limited = await world.owner.client.patch(url, json={"restricted_by": [who["id"]]})
+    assert limited.is_success, limited.text
+    assert await mine(guest) == []
+    opened = await world.owner.client.patch(url, json={"restricted_by": None})
+    assert opened.is_success, opened.text
+    assert await mine(guest) == []
+
+
 async def test_a_move_counts_every_grant_that_opens_the_new_place(
     world: World, guest: Actor
 ) -> None:

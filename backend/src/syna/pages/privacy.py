@@ -163,6 +163,29 @@ async def change(
                 session, found.principal, child_id, page.workspace_id, page.project_id, rank
             )
 
+    # People without the project: what they were given ends when the page is kept for some
+    # people, and what is shared around it shows it to them once it is opened again.
+    gained_outside: list[PageAudienceMember] = []
+    lost_outside: list[PageAudienceMember] = []
+    unshared: list[PageAudienceMember] = []
+    if not page.audience_id:
+        lost_outside = [
+            PageAudienceMember(user_id=given.user_id, name=given.name)
+            for given in await service._given(session, page.id)
+            if given.ceiling >= page.level_rank
+        ]
+        if service.given_on_lookup:
+            unshared = [
+                PageAudienceMember(user_id=user_id, name=name)
+                for user_id, name in await service.given_on_lookup(session, [r.id for r in rows])
+            ]
+    elif change.mode == "project":
+        gained_outside = [
+            PageAudienceMember(user_id=given.user_id, name=given.name)
+            for given in await service._given(session, page.parent_id)
+            if given.inside is not None and given.inside >= page.level_rank
+        ]
+
     def people(ids: set) -> list[PageAudienceMember]:
         return [
             PageAudienceMember(user_id=p.user_id, name=p.name)
@@ -178,6 +201,7 @@ async def change(
             str(owner_id),
             sorted(map(str, current)),
             sorted(map(str, wanted)),
+            sorted(str(person.user_id) for person in gained_outside),
         ]
     ).encode()
     token = hmac.digest(
@@ -188,7 +212,10 @@ async def change(
             409, "page.preview_changed", "Preview the current audience before confirming"
         )
     preview = PagePrivacyPreview(
-        preview_token=token, gained=people(wanted - current), lost=people(current - wanted)
+        preview_token=token,
+        gained=people(wanted - current) + gained_outside,
+        lost=people(current - wanted) + lost_outside,
+        unshared=unshared,
     )
     if not change.confirm:
         return preview

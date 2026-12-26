@@ -659,6 +659,7 @@
     "make": "Rendi privata",
     "gained": "Chi ottiene l’accesso",
     "lost": "Chi perde l’accesso",
+    "unshared": "Non più condivisa con: {{names}}. Se la riapri, va condivisa di nuovo con loro.",
     "nobody": "Nessuno",
     "visibility": "Chi vede questa pagina",
     "people": "Persone selezionate",
