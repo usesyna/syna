@@ -124,6 +124,8 @@ test('at the first entry everything is theirs, told once', async () => {
   await told.click()
   await expect(theirs).toHaveURL(new RegExp(`/w/${SLUG}/tasks$`))
   const tasks = theirs.getByRole('main')
+  // The home lists the same rows, until the tasks take its place.
+  await expect(tasks.getByRole('heading', { name: 'My tasks', level: 1 })).toBeVisible()
   for (const title of ['Read the handbook', 'Meet the team', 'Call Rossi']) {
     await expect(tasks.getByRole('link', { name: new RegExp(title) })).toBeVisible()
   }
