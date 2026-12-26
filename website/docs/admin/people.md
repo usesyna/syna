@@ -80,6 +80,8 @@ Through the API, create an invitation with `POST /api/v1/workspaces/{workspace_i
 | `group_ids` | Optional list of groups the person is put in when accepting. |
 | `is_external` | `false` by default. `true` marks a person from outside the company. It needs `all_projects` set to `false`, and the role `editor` or `viewer`. |
 
+`POST /api/v1/workspaces/{workspace_id}/invites/preview` takes the same fields without the email and says what the person would have, groups included. Nothing is sent.
+
 To invite several people with the same role, clearance and projects, use `POST /api/v1/workspaces/{workspace_id}/invites/bulk` with a list of 1 to 100 emails. Addresses that already belong to a member are skipped and listed in the answer.
 
 ### Send the link
@@ -140,7 +142,7 @@ A group opens the same projects to several people. Whoever joins it sees them, w
 
 1. Choose **New group**, give it a name such as Sales, and pick its people. A new group opens nothing.
 2. Open its line. Under **What it opens**, add the projects and choose for each one **Reads**, **Writes** or **Manages**.
-3. Read the sentence above **Save**: "14 people will open Offers and be able to write. Sara and Luca will no longer open Prices." Syna works it out before anything changes. If something else changed while you were reading, it asks you to read again.
+3. Read the sentence above **Save**: "14 people will open Offers and be able to write. Sara and Luca will no longer open Prices." Syna works it out before anything changes. If something else changed while you were reading, it asks you to read again. If somebody else saved the group meanwhile, nothing of theirs is lost: **Add mine** puts your changes on top of theirs, **Keep theirs** drops yours. Whoever either of you took out stays out.
 
 A group can also give something in every project its people open, not only in its own: **In the whole workspace** makes them write, **Confidential things** raises the level they read. The screen says so, because it is easy to give more than you mean.
 
@@ -149,6 +151,7 @@ A group only adds. Somebody who writes in the workspace goes on writing in a pro
 - **Who looks after it.** The star next to a person puts them in charge: they add and remove people, and nothing else. They do not choose what the group opens, nor who else is in charge.
 - **Nobody puts themselves in.** Only an owner can add themselves to a group that opens something, or raise what they get from one.
 - **Suspended people** stay in the group and receive nothing until they are reactivated.
+- **How many.** A group has at most 200 people. Somebody who accepts an invite into a full one joins the workspace without it, and a notification tells the admins and who looks after the group.
 - **Mentions.** Every group can be mentioned in conversations with one word, such as `@sales`. The groups you already had for mentions are here too, and they open nothing until you add a project.
 - **Tokens.** An access token cannot create a group that opens something, nor change one.
 
@@ -166,7 +169,7 @@ A week before, Syna tells the person and whoever looks after it: who manages the
 
 - the projects, the pages open on a screen, the notifications to their devices and the answers being written stop within a minute;
 - agents working for that person stop, and their access tokens for this workspace are revoked. Extending the stay later does not bring the tokens back;
-- the person becomes suspended when the stay in the workspace ends. **Reactivate** brings them back, without an end.
+- the person becomes suspended when the stay in the workspace ends. **Reactivate** brings them back, without an end. Moving the last day once it has passed does not: it is already over, so reactivate them first.
 
 What already left Syna stays out: a file somebody downloaded, a text somebody copied, an e-mail already sent.
 
