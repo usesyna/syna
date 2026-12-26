@@ -17,6 +17,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '2s'")
     op.add_column(
         "databases",
         sa.Column("restricted_to", postgresql.JSONB(none_as_null=True), nullable=True),
@@ -24,6 +25,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '2s'")
     bind = op.get_bind()
     if bind.scalar(sa.text("SELECT 1 FROM databases WHERE restricted_to IS NOT NULL LIMIT 1")):
         raise RuntimeError("Open every database kept for some people before going back")
