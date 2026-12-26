@@ -202,7 +202,7 @@ def _unpaired(fact_id: uuid.UUID) -> ColumnElement[bool]:
                     FactContradiction.first_revision == text_revision(),
                 ),
             ),
-            _told(),
+            _judged(),
         )
         .correlate(MemoryItem)
         .exists()
@@ -499,8 +499,7 @@ async def _claim(session: AsyncSession, fact_id: uuid.UUID, other_id: uuid.UUID)
             FactContradiction.first_id == first_id,
             FactContradiction.second_id == second_id,
             current(first, second),
-            # What an answer to someone who edits neither says is not a comparison.
-            _told(),
+            _judged(),
         )
     )
     return compared is None
@@ -574,8 +573,10 @@ async def _store(
         .on_conflict_do_update(
             index_elements=_TEXTS,
             index_where=_OPEN,
-            set_={"relation": relation, "reason": reason, "confirmed": True},
-            where=and_(not_(FactContradiction.confirmed), literal(relation is not None)),
+            # Found to agree, what an answer said still waits for who edits both.
+            set_={"judged": True}
+            | ({"relation": relation, "reason": reason, "confirmed": True} if relation else {}),
+            where=not_(FactContradiction.confirmed),
         )
     )
 
@@ -791,6 +792,12 @@ def _standing(first: type[MemoryItem], second: type[MemoryItem]) -> ColumnElemen
         FactContradiction.status == Status.RESOLVED,
         and_(current(first, second), _in_use(first), _in_use(second)),
     )
+
+
+def _judged() -> ColumnElement[bool]:
+    """Whether the pair needs no comparison: it had one, or whoever edits both found it or
+    decided it. What an answer to someone else says is not one."""
+    return or_(FactContradiction.judged, _told())
 
 
 def _told() -> ColumnElement[bool]:
@@ -1298,6 +1305,7 @@ async def _report(
                 relation=Relation.CONTRADICT,
                 reason=reason,
                 confirmed=confirmed,
+                judged=False,
             )
             .on_conflict_do_nothing(index_elements=_TEXTS, index_where=_OPEN)
         )
@@ -1306,6 +1314,7 @@ async def _report(
         _open_again(row)
         row.first_revision, row.second_revision = texts
         row.relation, row.reason, row.confirmed = Relation.CONTRADICT, reason, confirmed
+        row.judged = False
     elif row.relation is None:
         # Found to agree when compared alone, to disagree about what was asked.
         row.relation, row.reason, row.confirmed = Relation.CONTRADICT, reason, confirmed

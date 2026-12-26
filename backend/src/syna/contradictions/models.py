@@ -95,6 +95,9 @@ class FactContradiction(UpdatedAtMixin, Base):
     # False: found only by an answer to someone who does not edit both. It is in the review of
     # who does, and told to nobody else until they decide.
     confirmed: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # Whether the worker compared the two as they read here, whatever it found: what only an
+    # answer says does not spare the comparison, and is not a reason to repeat it.
+    judged: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     status: Mapped[Status] = mapped_column(
         string_enum(Status, "status"), server_default=Status.OPEN.value
     )

@@ -1,5 +1,6 @@
 """Contradicting facts: found after approval, shown to who reads both, resolved, named by Ask."""
 
+import dataclasses
 import json
 import re
 import uuid
@@ -590,11 +591,47 @@ async def test_an_edited_fact_is_compared_and_decided_on_again(
     assert "disagree and no reviewer has decided yet" in prompt
 
 
+async def reported(
+    db: AsyncSession, reader: Actor, first_id: uuid.UUID, second_id: uuid.UUID
+) -> None:
+    """An answer to ``reader`` found that the two disagree."""
+    ids = [first_id, second_id]
+    rows = await db.execute(select(MemoryItem.id, service.text_revision()))
+    revisions = {item_id: revision for item_id, revision in rows if item_id in ids}
+    principal = dataclasses.replace(reader.principal, session_id=uuid.uuid4())
+    await service.report(db, principal, [dict.fromkeys(ids)], revisions)
+    await db.commit()
+
+
+@pytest.mark.parametrize("first_found", ["by the worker", "by an answer"])
+async def test_what_was_compared_is_not_compared_again_for_an_answer_to_a_reader(
+    world: World, fake: FakeChat, db: AsyncSession, first_found: str
+) -> None:
+    judge(fake, "agree")
+    if first_found == "by the worker":
+        ids = [uuid.UUID(entry["id"]) for entry in await pair(world, level_rank=0)]
+        await reported(db, world.viewer, *ids)
+    else:
+        ids = [
+            uuid.UUID((await fact(world.owner, world.general, body, level_rank=0))["id"])
+            for body in (THIRTY, SIXTY)
+        ]
+        await reported(db, world.viewer, *ids)
+        await run_jobs()
+    for item_id in ids * 2:
+        await service.check(item_id)
+    assert len(comparisons(fake)) == 1
+    # It still waits for who edits both, and only for them.
+    assert await db.scalar(select(FactContradiction.confirmed)) is False
+    assert len(await listed(world.owner)) == 1
+    assert await listed(world.viewer) == []
+
+
 async def test_a_comparison_confirms_what_an_answer_to_a_reader_found(
     world: World, fake: FakeChat, db: AsyncSession
 ) -> None:
     first, second = await pair(world, level_rank=0)
-    await db.execute(update(FactContradiction).values(confirmed=False, reason=None))
+    await db.execute(update(FactContradiction).values(confirmed=False, judged=False, reason=None))
     await db.commit()
     ids = [uuid.UUID(first["id"]), uuid.UUID(second["id"])]
     # Told to nobody: not next to a fact in search and in reads, nor to a model.
@@ -605,11 +642,6 @@ async def test_a_comparison_confirms_what_an_answer_to_a_reader_found(
     assert await listed(world.viewer) == []
     await db.rollback()
 
-    judge(fake, "agree")
-    await service.check(ids[0])
-    assert await db.scalar(select(FactContradiction.confirmed)) is False
-    await db.rollback()
-    judge(fake)
     await service.check(ids[0])
     assert await db.scalar(select(FactContradiction.confirmed)) is True
     [found] = await listed(world.viewer)
