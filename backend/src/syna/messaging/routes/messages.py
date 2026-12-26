@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep, allow_guests
 from syna.db import SessionDep
 from syna.errors import ApiError, declares, responses
-from syna.messaging import buttons, messages, reminders, taking_out
+from syna.messaging import buttons, language, messages, reminders, taking_out
 from syna.messaging.access import (
     ConversationAccess,
     ConversationDep,
@@ -74,6 +74,25 @@ async def set_message_reminder(
 
 
 allow_guests(set_message_reminder)
+
+
+@router.get("/conversations/{conversation_id}/language", responses=responses(404))
+async def get_language_tools(
+    access: ConversationDep, principal: SessionPrincipalDep, session: SessionDep
+) -> language.LanguageAvailability:
+    """Whether the model of the workspace may work on the texts of this conversation."""
+    return await language.availability(session, principal, access.conversation)
+
+
+@router.post("/messages/{message_id}/translation", responses=responses(404, 429))
+async def translate_message(
+    message_id: uuid.UUID,
+    payload: language.TranslationRequest,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> language.Translation:
+    """A message in the caller's language, for them alone: nothing is saved."""
+    return await language.translate(session, principal, message_id, payload.language)
 
 
 @router.post(

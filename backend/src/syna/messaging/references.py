@@ -143,6 +143,19 @@ def without_pages(body: str, hidden: set[uuid.UUID] | None = None) -> str:
     return "".join([*kept, body[offset:]])
 
 
+def reference_spans(body: str) -> list[tuple[int, int]]:
+    """Where the body refers to something, links to pages included: in order, never overlapping."""
+    spans = [(start, end) for start, end, _ in _page_ranges(body)]
+    spans += [match.span() for match in _REFERENCE.finditer(body)]
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if merged and start < merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
 async def unreadable_pages(
     session: AsyncSession,
     principal: Principal,
@@ -164,6 +177,11 @@ async def unreadable_pages(
         .where(Page.id.in_(ids), Page.trashed_at.is_(None))
     )
     return ids.difference(readable)
+
+
+async def without_unreadable(session: AsyncSession, principal: Principal, body: str) -> str:
+    """The body as this person reads it: without references to pages they cannot open."""
+    return without_pages(body, await unreadable_pages(session, principal, [body]))
 
 
 async def filter_message_payload(session: AsyncSession, principal: Principal, data: dict) -> bool:
@@ -219,6 +237,11 @@ def literal(text: str) -> str:
 def without_broadcasts(text: str) -> str:
     """``[[everyone]]``, ``[[here]]`` and the groups escaped: shown as written, notifying nobody."""
     return _BROADCAST.sub(lambda match: f"\\[\\[{match.group(1)}]]", text)
+
+
+def literal_references(text: str) -> str:
+    """Every reference escaped: shown as written, referring to nothing."""
+    return _REFERENCE.sub(lambda match: f"\\[\\[{match[0][2:]}", text)
 
 
 def mentioned_users(mentions: list[dict[str, Any]]) -> set[uuid.UUID]:

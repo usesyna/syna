@@ -903,5 +903,17 @@
       "limited": "This conversation is above the level the workspace sends to an AI model.",
       "failed": "Syna couldn't sum this up."
     }
+  },
+  "translation": {
+    "show": "Translate",
+    "hide": "Hide the translation",
+    "title": "Translation",
+    "working": "Syna is translating the message",
+    "state": {
+      "no_model": "This workspace has no AI model yet: an admin can choose one in Settings.",
+      "limited": "This message is above the level the workspace sends to an AI model.",
+      "too_long": "This message is too long to translate.",
+      "failed": "Syna couldn't translate this message."
+    }
   }
 }

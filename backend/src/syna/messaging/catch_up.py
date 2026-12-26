@@ -10,6 +10,7 @@ sentence names the messages it comes from, so the person can go and read them.
 import json
 import re
 import uuid
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -169,6 +170,39 @@ async def write(
     return CatchUp(state=states[0])
 
 
+@dataclass(frozen=True, slots=True)
+class UsableModel:
+    slot: llm.Slot
+    level_rank: int
+
+
+async def usable_model(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    conversations: list[Conversation],
+) -> UsableModel | Literal["no_model", "limited"]:
+    """The model of the workspace that may read these conversations, or why there is none."""
+    # A guest of the workspace never uses its models.
+    if await session.scalar(
+        select(permissions.guest_scope(principal, workspace_id=workspace_id).exists())
+    ):
+        return "no_model"
+    workspace = await session.get_one(Workspace, workspace_id)
+    ranks = [await question_rank(session, conversation) for conversation in conversations]
+    ceiling = get_settings(workspace).external_processing_max_rank
+    if ceiling is not None and any(rank is None or rank > ceiling for rank in ranks):
+        return "limited"
+    slots: tuple[llm.Slot, ...] = ("fast", "chat")
+    for slot in slots:
+        try:
+            await resolve(session, workspace, slot)
+        except llm.NotConfigured:
+            continue
+        return UsableModel(slot, max(rank or 0 for rank in ranks))
+    return "no_model"
+
+
 async def _write(
     session: AsyncSession,
     principal: Principal,
@@ -177,26 +211,9 @@ async def _write(
     messages: list[Message],
     language: str,
 ) -> tuple[State, list[CatchUpPoint]]:
-    # A guest of the workspace never uses its models.
-    if await session.scalar(
-        select(permissions.guest_scope(principal, workspace_id=workspace_id).exists())
-    ):
-        return "no_model", []
-    workspace = await session.get_one(Workspace, workspace_id)
-    ranks = [await question_rank(session, conversation) for conversation in conversations]
-    ceiling = get_settings(workspace).external_processing_max_rank
-    if ceiling is not None and any(rank is None or rank > ceiling for rank in ranks):
-        return "limited", []
-    slot: llm.Slot | None = None
-    for candidate in ("fast", "chat"):
-        try:
-            await resolve(session, workspace, candidate)
-        except llm.NotConfigured:
-            continue
-        slot = candidate
-        break
-    if slot is None:
-        return "no_model", []
+    model = await usable_model(session, principal, workspace_id, conversations)
+    if isinstance(model, str):
+        return model, []
 
     people = {message.author_id for message in messages if message.author_id}
     people.update(*(mentioned_users(message.mentions) for message in messages))
@@ -242,10 +259,10 @@ async def _write(
             [llm.Message("user", json.dumps({"messages": lines}, ensure_ascii=False))],
             system=f"{_RULE}\n{instruction}",
             feature="messaging.catch_up",
-            max_level_rank=max(rank or 0 for rank in ranks),
+            max_level_rank=model.level_rank,
             workspace_id=workspace_id,
             user_id=principal.user_id,
-            slot=slot,
+            slot=model.slot,
             max_tokens=900,
             json_schema=_SCHEMA,
         )

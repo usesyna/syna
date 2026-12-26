@@ -903,5 +903,17 @@
       "limited": "Questa conversazione è sopra il livello che lo spazio manda a un modello di AI.",
       "failed": "Syna non è riuscita a riassumere."
     }
+  },
+  "translation": {
+    "show": "Traduci",
+    "hide": "Nascondi la traduzione",
+    "title": "Traduzione",
+    "working": "Syna sta traducendo il messaggio",
+    "state": {
+      "no_model": "Questo spazio non ha ancora un modello di AI: un admin può sceglierlo nelle Impostazioni.",
+      "limited": "Questo messaggio è sopra il livello che lo spazio manda a un modello di AI.",
+      "too_long": "Questo messaggio è troppo lungo da tradurre.",
+      "failed": "Syna non è riuscita a tradurre il messaggio."
+    }
   }
 }

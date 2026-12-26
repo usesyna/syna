@@ -4,6 +4,7 @@ import {
   BookmarkCheck,
   Copy,
   Forward,
+  Languages,
   Link2,
   ListPlus,
   MailOpen,
@@ -73,6 +74,7 @@ import { Poll } from './Poll'
 import { Reactions } from './Reactions'
 import { ReminderDialog } from './ReminderDialog'
 import { SystemLine } from './SystemLine'
+import { Translation, useLanguageTools, useTranslationShown } from './Translation'
 import { UndoSend } from './UndoSend'
 
 const Composer = lazyWithRecovery(() =>
@@ -147,6 +149,9 @@ function MessageRowContent({
   const [menuOpen, setMenuOpen] = useState(false)
   const [reminding, setReminding] = useState(false)
   const [takingOut, setTakingOut] = useState<'forward' | 'row' | null>(null)
+  const [translated, setTranslated] = useTranslationShown(message.id)
+  // Asked once per conversation, when somebody opens the menu of a message.
+  const translates = useLanguageTools(message.conversation_id, menuOpen)
   const menuTrigger = useRef<HTMLButtonElement>(null)
   const touch = useMediaQuery(TOUCH)
   const openSheet = useCallback(() => setMenuOpen(true), [])
@@ -267,6 +272,13 @@ function MessageRowContent({
           void navigator.clipboard
             ?.writeText(message.body ?? '')
             .then(() => context.say(t('actions.textCopied'))),
+      },
+    translates &&
+      message.body &&
+      takeable && {
+        label: t(translated ? 'translation.hide' : 'translation.show'),
+        icon: <Languages aria-hidden />,
+        run: () => setTranslated(!translated),
       },
     takeable && {
       label: t('rows.make'),
@@ -579,6 +591,9 @@ function MessageRowContent({
                 )}
                 {message.edited_at ? <EditedMark message={message} /> : null}
               </div>
+            ) : null}
+            {translated && message.body && takeable ? (
+              <Translation message={message} me={people.me} onClose={() => setTranslated(false)} />
             ) : null}
             {message.poll ? (
               <Poll

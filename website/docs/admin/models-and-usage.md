@@ -101,6 +101,8 @@ The features you will see are:
 | `search.index` | Embedding content for search. |
 | `automation.summary`, `automation.facts`, `automation.classify`, `automation.living_block`, `automation.digest` | Rules. |
 | `automation.fill_property`, `database.fill` | Filling a database property, by a rule or on request. |
+| `messaging.catch_up` | What someone missed in a conversation. |
+| `messaging.translate` | A message translated for one reader. |
 | `messaging.voice` | Writing out a voice message. |
 | `admin.model_test` | The test of a slot. |
 

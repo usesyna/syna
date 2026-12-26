@@ -68,6 +68,10 @@ For 15 seconds after you send a message, **Undo send** appears under it. It dele
 
 What you write and do not send is kept as a draft and follows you to your other devices. Only you can read it. **Drafts & scheduled** in the sidebar lists your drafts, with **Keep writing**, above the scheduled messages; the entry shows when you have one or the other. A draft is kept for 30 days on the server, and only the 300 most recent ones.
 
+### Translate a message
+
+**Translate** in the menu of a message shows it in the language you use Syna in, under the original. Only you see the translation and it is not kept; the message stays as it was. The entry appears when the workspace has a model and the conversation is within its [external processing limit](../admin/models-and-usage.md#the-external-processing-ceiling). Names of people and the pages mentioned are not sent to the model. The answers of Syna are not translated, and guests are not offered it.
+
 ## Voice messages
 
 Select **Record a voice message** next to the message box, speak, then **Finish the recording**, or **Discard the recording**. It goes with the message you send, and a recording stops by itself after 10 minutes. Your browser asks for permission to use the microphone the first time. A voice message plays in place, with its wave, its length and a speed of 1, 1.5 or 2 times.

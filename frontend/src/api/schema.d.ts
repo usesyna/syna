@@ -3181,6 +3181,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/conversations/{conversation_id}/language': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Language Tools
+     * @description Whether the model of the workspace may work on the texts of this conversation.
+     */
+    get: operations['get_language_tools']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/conversations/{conversation_id}/leave': {
     parameters: {
       query?: never
@@ -7125,6 +7145,26 @@ export interface paths {
     get: operations['get_thread']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/messages/{message_id}/translation': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Translate Message
+     * @description A message in the caller's language, for them alone: nothing is saved.
+     */
+    post: operations['translate_message']
     delete?: never
     options?: never
     head?: never
@@ -22016,6 +22056,14 @@ export interface components {
        */
       user_id: string | null
     }
+    /** LanguageAvailability */
+    LanguageAvailability: {
+      /**
+       * Available
+       * @description The workspace has a model and the conversation is within its external processing ceiling.
+       */
+      available: boolean
+    }
     /** LevelChangeOut */
     LevelChangeOut: {
       audience: components['schemas']['AudienceOut']
@@ -31845,6 +31893,29 @@ export interface components {
      * @enum {string}
      */
     TranscriptState: 'pending' | 'done' | 'failed'
+    /** Translation */
+    Translation: {
+      /**
+       * State
+       * @description `limited`: the message is above the external processing ceiling, or was written from sources with readers of their own. Nothing was sent.
+       * @enum {string}
+       */
+      state: 'ready' | 'no_model' | 'limited' | 'too_long' | 'failed'
+      /**
+       * Text
+       * @description Markdown written by a model, as a message body.
+       * @default
+       */
+      text: string
+    }
+    /** TranslationRequest */
+    TranslationRequest: {
+      /**
+       * Language
+       * @enum {string}
+       */
+      language: 'en' | 'it'
+    }
     /** TrashConfirmation */
     TrashConfirmation: {
       /** Confirm Last Company Workspace */
@@ -43563,6 +43634,64 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_language_tools: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['LanguageAvailability']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -56509,6 +56638,77 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  translate_message: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        message_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TranslationRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Translation']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }

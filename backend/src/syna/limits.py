@@ -65,6 +65,9 @@ AUTOMATION_PREVIEWS_PER_CALLER_PER_HOUR = 60
 # Summaries of what they missed in conversations one person asks for per hour
 # (``syna.messaging.catch_up``).
 CATCH_UPS_PER_PERSON_PER_HOUR = 60
+# Messages one person has translated or rewritten by the model per hour
+# (``syna.messaging.language``).
+MESSAGE_TEXTS_PER_PERSON_PER_HOUR = 200
 # Synced blocks one person makes, changes, restores and unsyncs per minute, together
 # (``syna.synced_blocks``).
 SYNCED_BLOCK_CHANGES_PER_MINUTE = 60
