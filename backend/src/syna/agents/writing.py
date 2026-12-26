@@ -774,20 +774,36 @@ async def _trash_new_page(
     await pages.trash_page(session, found)
 
 
+async def _restore_rows(
+    session: AsyncSession, principal: Principal, changed: list[dict[str, Any]]
+) -> None:
+    """Give the row an agent changed, and those its date moved, the values they had."""
+    ids = [uuid.UUID(entry["id"]) for entry in changed]
+    row = await get_row(session, principal, ids[0], Role.EDITOR)
+    # The rows are of one database: from here to the commit nobody else writes in them.
+    await pages.lock_tree(session, row.page.project_id)
+    left = await _row_revisions(session, ids)
+    if any(
+        row_id not in left or left[row_id].version != entry["version"]
+        for row_id, entry in zip(ids, changed, strict=True)
+    ):
+        raise _changed_since()
+    for row_id, entry in zip(ids, changed, strict=True):
+        row = await get_row(session, principal, row_id, Role.EDITOR)
+        # Nothing is moved again: each row goes back to its own date.
+        await rows.update_row(
+            session, principal, row, values=entry["values"], title=entry["title"], shift=False
+        )
+    for row_id, entry in zip(ids, changed, strict=True):
+        now = await session.get_one(DatabaseRow, row_id, populate_existing=True)
+        if any(now.values.get(key) != value for key, value in entry["values"].items()):
+            # A property or something it named is no longer what it was.
+            raise _changed_since()
+
+
 async def _undo_rows(session: AsyncSession, principal: Principal, change: dict[str, Any]) -> None:
     if change["tool"] == "update_row":
-        [entry] = [entry for entry in change["rows"] if entry["id"] == change["id"]]
-        row = await get_row(session, principal, uuid.UUID(entry["id"]), Role.EDITOR)
-        if row.row.version != entry["version"]:
-            raise _changed_since()
-        await rows.update_row(
-            session,
-            principal,
-            row,
-            values=entry["values"],
-            title=entry["title"],
-            base_version=entry["version"],
-        )
+        await _restore_rows(session, principal, change["rows"])
         return
     for entry in change["rows"]:
         await rooms.flush(uuid.UUID(entry["id"]))

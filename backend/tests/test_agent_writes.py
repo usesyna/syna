@@ -22,6 +22,7 @@ from .agents_support import after, call, create_agent, queue_run, run_detail, ru
 from .conftest import Actor, World
 from .database_support import add_property, create_database, create_row, get_row, update_row
 from .test_ask_agent import ScriptedAgent, agent  # noqa: F401
+from .test_database_dependencies import _chain, _day, _plan, _starts
 from .test_pages import write as write_page
 from .test_workspace_agents import NEST, _has, falcon, model, notes  # noqa: F401
 
@@ -450,6 +451,62 @@ async def test_a_new_row_changed_while_it_is_undone_is_not_trashed(
     row = await page_now(row_id)
     values = (await get_row(world.owner, {"id": row_id}))["values"]
     assert row.trashed_at is None or values.get(prop["id"]) is None
+
+
+async def _moved(world: World, model: ScriptedAgent):  # noqa: F811
+    tasks, when, waits = await _plan(world)
+    chain = await _chain(world, tasks, when, waits)
+    created = await create_agent(world.owner, world)
+    first = await get_row(world.owner, chain[0])
+    model.script = [
+        call("get_row", id=chain[0]["id"]),
+        call(
+            "update_row",
+            row_id=chain[0]["id"],
+            values={"When": _day("2026-12-01", "2026-12-04")},
+            base_version=first["version"],
+        ),
+        "I moved it [1].",
+    ]
+    run = await run_now(world.owner, created)
+    assert await _starts(world, chain, when) == ["2026-12-01", "2026-12-05", "2026-12-06"], run
+    return run, chain, when
+
+
+async def test_undoing_a_date_puts_back_the_rows_it_moved(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+) -> None:
+    run, chain, when = await _moved(world, model)
+    undone = await undo(world.owner, run)
+    assert undone.status_code == 200, undone.text
+    assert await _starts(world, chain, when) == ["2026-12-01", "2026-12-02", "2026-12-03"]
+
+
+async def test_undoing_a_date_is_refused_once_someone_moved_a_row_it_moved(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+) -> None:
+    run, chain, when = await _moved(world, model)
+    await update_row(world.editor, chain[2], {when["id"]: _day("2026-12-20")})
+    refused = await undo(world.owner, run)
+    assert (refused.status_code, refused.json()["code"]) == (409, "agent_change.changed_since")
+    assert await _starts(world, chain, when) == ["2026-12-01", "2026-12-05", "2026-12-20"]
+
+
+async def test_undoing_one_date_can_be_retried_after_a_refusal(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+) -> None:
+    run, chain, when = await _moved(world, model)
+    # Someone renames a row it moved, and gives it the old name back: refused all the same,
+    # and nothing is half undone.
+    renamed = await world.editor.client.patch(f"/pages/{chain[1]['id']}", json={"title": "B2"})
+    assert renamed.status_code == 200, renamed.text
+    refused = await undo(world.owner, run)
+    assert (refused.status_code, refused.json()["code"]) == (409, "agent_change.changed_since")
+    assert (await run_detail(world.owner, run))["changes"][0]["undone_at"] is None
+    assert await _starts(world, chain, when) == ["2026-12-01", "2026-12-05", "2026-12-06"]
 
 
 async def test_an_undone_change_is_marked_with_it(
