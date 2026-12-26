@@ -3057,6 +3057,139 @@
         "title": "AskDatabase",
         "type": "object"
       },
+      "AskDisagreement": {
+        "description": "Two sources of the answer that say different things. Only who reads both is told.",
+        "properties": {
+          "can_decide": {
+            "description": "The caller can decide it, or undo the decision.",
+            "title": "Can Decide",
+            "type": "boolean"
+          },
+          "contradiction_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it is decided (`/memory/contradictions/{id}`). Null when it is not kept: a source is not in the memory, or it changed since.",
+            "title": "Contradiction Id"
+          },
+          "decided": {
+            "description": "Someone decided, and neither source changed since.",
+            "title": "Decided",
+            "type": "boolean"
+          },
+          "effective_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From when the chosen one applies.",
+            "title": "Effective On"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resolution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sides": {
+            "description": "Two, the older source first.",
+            "items": {
+              "$ref": "#/components/schemas/AskDisagreementSide"
+            },
+            "title": "Sides",
+            "type": "array"
+          },
+          "winner": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The number of the source chosen.",
+            "title": "Winner"
+          }
+        },
+        "required": [
+          "sides",
+          "contradiction_id",
+          "decided",
+          "resolution",
+          "winner",
+          "effective_on",
+          "can_decide"
+        ],
+        "title": "AskDisagreement",
+        "type": "object"
+      },
+      "AskDisagreementSide": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holds_when": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decided that both hold: when this one does.",
+            "title": "Holds When"
+          },
+          "number": {
+            "description": "The source, as `sources[].number`: its title and its date.",
+            "title": "Number",
+            "type": "integer"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the source says about it, word for word.",
+            "title": "Quote"
+          }
+        },
+        "required": [
+          "number",
+          "quote",
+          "author",
+          "holds_when"
+        ],
+        "title": "AskDisagreementSide",
+        "type": "object"
+      },
       "AskFeedbackIn": {
         "properties": {
           "reason": {
@@ -4392,6 +4525,14 @@
             "title": "Created At",
             "type": "string"
           },
+          "disagreements": {
+            "description": "The sources of the answer that say different things, two by two.",
+            "items": {
+              "$ref": "#/components/schemas/AskDisagreement"
+            },
+            "title": "Disagreements",
+            "type": "array"
+          },
           "feedback": {
             "anyOf": [
               {
@@ -4567,6 +4708,7 @@
           "withheld",
           "sources",
           "sources_unavailable",
+          "disagreements",
           "ceiling_limited",
           "workspaces_left_out",
           "retryable",
@@ -12517,8 +12659,22 @@
       "ContradictionFact": {
         "properties": {
           "body": {
+            "description": "The text of a fact; the beginning of any other source.",
             "title": "Body",
             "type": "string"
+          },
+          "dated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was written or last changed at its source. Null when not known.",
+            "title": "Dated At"
           },
           "evidence": {
             "description": "With an excerpt of each item.",
@@ -12530,21 +12686,69 @@
           },
           "item": {
             "$ref": "#/components/schemas/MemoryItemOut"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when it is a page: open it.",
+            "title": "Page Id"
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a source that an answer found to disagree says about it, word for word. Null for facts, and once the source no longer says it.",
+            "title": "Passage"
+          },
+          "revision": {
+            "description": "What a decision is bound to: send it back to resolve.",
+            "title": "Revision",
+            "type": "string"
+          },
+          "whiteboard_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when it is a whiteboard: open it.",
+            "title": "Whiteboard Id"
           }
         },
         "required": [
           "item",
           "body",
-          "evidence"
+          "evidence",
+          "dated_at",
+          "revision",
+          "passage",
+          "page_id",
+          "whiteboard_id"
         ],
         "title": "ContradictionFact",
         "type": "object"
       },
       "ContradictionOut": {
-        "description": "Two facts that disagree, both readable by the caller.",
+        "description": "Two facts, or other sources, that disagree, both readable by the caller.",
         "properties": {
           "can_resolve": {
-            "description": "The caller edits the project of the facts.",
+            "description": "The caller edits the project of both.",
             "title": "Can Resolve",
             "type": "boolean"
           },
@@ -12655,6 +12859,11 @@
           "relation": {
             "$ref": "#/components/schemas/Relation"
           },
+          "reopened": {
+            "description": "It was decided, then one of the two changed: the decision no longer counts and is to be taken again. `status` is then `open`.",
+            "title": "Reopened",
+            "type": "boolean"
+          },
           "resolution": {
             "anyOf": [
               {
@@ -12664,6 +12873,14 @@
                 "type": "null"
               }
             ]
+          },
+          "resolutions": {
+            "description": "What can be decided: only facts of one project can be kept or merged.",
+            "items": {
+              "$ref": "#/components/schemas/Resolution"
+            },
+            "title": "Resolutions",
+            "type": "array"
           },
           "second_context": {
             "anyOf": [
@@ -12716,6 +12933,8 @@
           "decided_by_id",
           "decided_at",
           "can_resolve",
+          "resolutions",
+          "reopened",
           "current"
         ],
         "title": "ContradictionOut",
@@ -12792,11 +13011,16 @@
             "description": "Merge.",
             "title": "Merged Text"
           },
+          "no_conflict": {
+            "description": "Both: they do not contradict each other, and no context is needed.",
+            "title": "No Conflict",
+            "type": "boolean"
+          },
           "resolution": {
             "$ref": "#/components/schemas/Resolution"
           },
           "revisions": {
-            "description": "The review revision of each fact as read: a change since gives 409.",
+            "description": "The `revision` of each of the two as read: a change since gives 409.",
             "items": {
               "type": "string"
             },
@@ -90790,7 +91014,7 @@
     },
     "/api/v1/memory/contradictions": {
       "get": {
-        "description": "Facts that disagree, when the caller can read both: open ones newest first, or the\ndecisions taken on them, newest first.",
+        "description": "Facts and other sources that disagree, when the caller can read both: open ones newest\nfirst, or the decisions taken on them, newest first.",
         "operationId": "list_contradictions",
         "parameters": [
           {
@@ -90837,7 +91061,7 @@
             }
           },
           {
-            "description": "Only the pairs of this fact.",
+            "description": "Only the pairs of this item.",
             "in": "query",
             "name": "item_id",
             "required": false,
@@ -90851,7 +91075,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Only the pairs of this fact.",
+              "description": "Only the pairs of this item.",
               "title": "Item Id"
             }
           },
@@ -90868,13 +91092,13 @@
             }
           },
           {
-            "description": "Only pairs whose facts still read as they were compared.",
+            "description": "Only pairs whose sources still read as they were compared.",
             "in": "query",
             "name": "current_only",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Only pairs whose facts still read as they were compared.",
+              "description": "Only pairs whose sources still read as they were compared.",
               "title": "Current Only",
               "type": "boolean"
             }
@@ -91111,9 +91335,101 @@
         ]
       }
     },
+    "/api/v1/memory/contradictions/{contradiction_id}/reopen": {
+      "post": {
+        "description": "Undo the last decision: the pair is open again, and a fact it set aside is approved\nagain (who may decide it, browser session).",
+        "operationId": "reopen_contradiction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "contradiction_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Contradiction Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContradictionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Reopen Contradiction",
+        "tags": [
+          "contradictions"
+        ]
+      }
+    },
     "/api/v1/memory/contradictions/{contradiction_id}/resolve": {
       "post": {
-        "description": "Keep one fact, supersede one by the other from a date, keep both with the context\nin which each holds, or merge them into a new fact (editors, browser session).\n\nRevisions and contexts follow the order of ``facts`` as the API lists them.",
+        "description": "Supersede one by the other from a date, or keep both with the context in which each\nholds or because they do not contradict each other. Two facts of one project: also keep\none of them, or merge them into a new fact. For who edits the project of both, in a\nbrowser session.\n\nRevisions and contexts follow the order of ``facts`` as the API lists them.",
         "operationId": "resolve_contradiction",
         "parameters": [
           {

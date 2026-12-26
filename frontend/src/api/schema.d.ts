@@ -6864,8 +6864,8 @@ export interface paths {
     }
     /**
      * List Contradictions
-     * @description Facts that disagree, when the caller can read both: open ones newest first, or the
-     *     decisions taken on them, newest first.
+     * @description Facts and other sources that disagree, when the caller can read both: open ones newest
+     *     first, or the decisions taken on them, newest first.
      */
     get: operations['list_contradictions']
     put?: never
@@ -6913,6 +6913,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/memory/contradictions/{contradiction_id}/reopen': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Reopen Contradiction
+     * @description Undo the last decision: the pair is open again, and a fact it set aside is approved
+     *     again (who may decide it, browser session).
+     */
+    post: operations['reopen_contradiction']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/memory/contradictions/{contradiction_id}/resolve': {
     parameters: {
       query?: never
@@ -6924,8 +6945,10 @@ export interface paths {
     put?: never
     /**
      * Resolve Contradiction
-     * @description Keep one fact, supersede one by the other from a date, keep both with the context
-     *     in which each holds, or merge them into a new fact (editors, browser session).
+     * @description Supersede one by the other from a date, or keep both with the context in which each
+     *     holds or because they do not contradict each other. Two facts of one project: also keep
+     *     one of them, or merge them into a new fact. For who edits the project of both, in a
+     *     browser session.
      *
      *     Revisions and contexts follow the order of ``facts`` as the API lists them.
      */
@@ -14860,6 +14883,62 @@ export interface components {
       /** View Id */
       view_id?: string | null
     }
+    /**
+     * AskDisagreement
+     * @description Two sources of the answer that say different things. Only who reads both is told.
+     */
+    AskDisagreement: {
+      /**
+       * Can Decide
+       * @description The caller can decide it, or undo the decision.
+       */
+      can_decide: boolean
+      /**
+       * Contradiction Id
+       * @description Where it is decided (`/memory/contradictions/{id}`). Null when it is not kept: a source is not in the memory, or it changed since.
+       */
+      contradiction_id: string | null
+      /**
+       * Decided
+       * @description Someone decided, and neither source changed since.
+       */
+      decided: boolean
+      /**
+       * Effective On
+       * @description From when the chosen one applies.
+       */
+      effective_on: string | null
+      resolution: components['schemas']['Resolution'] | null
+      /**
+       * Sides
+       * @description Two, the older source first.
+       */
+      sides: components['schemas']['AskDisagreementSide'][]
+      /**
+       * Winner
+       * @description The number of the source chosen.
+       */
+      winner: number | null
+    }
+    /** AskDisagreementSide */
+    AskDisagreementSide: {
+      author: components['schemas']['AuthorOut'] | null
+      /**
+       * Holds When
+       * @description Decided that both hold: when this one does.
+       */
+      holds_when: string | null
+      /**
+       * Number
+       * @description The source, as `sources[].number`: its title and its date.
+       */
+      number: number
+      /**
+       * Quote
+       * @description What the source says about it, word for word.
+       */
+      quote: string | null
+    }
     /** AskFeedbackIn */
     AskFeedbackIn: {
       /** Reason */
@@ -15393,6 +15472,11 @@ export interface components {
        * Format: date-time
        */
       created_at: string
+      /**
+       * Disagreements
+       * @description The sources of the answer that say different things, two by two.
+       */
+      disagreements: components['schemas']['AskDisagreement'][]
       /** Feedback */
       feedback: ('up' | 'down') | null
       /**
@@ -18718,23 +18802,51 @@ export interface components {
     }
     /** ContradictionFact */
     ContradictionFact: {
-      /** Body */
+      /**
+       * Body
+       * @description The text of a fact; the beginning of any other source.
+       */
       body: string
+      /**
+       * Dated At
+       * @description When it was written or last changed at its source. Null when not known.
+       */
+      dated_at: string | null
       /**
        * Evidence
        * @description With an excerpt of each item.
        */
       evidence: components['schemas']['RelatedItem'][]
       item: components['schemas']['MemoryItemOut']
+      /**
+       * Page Id
+       * @description Set when it is a page: open it.
+       */
+      page_id: string | null
+      /**
+       * Passage
+       * @description What a source that an answer found to disagree says about it, word for word. Null for facts, and once the source no longer says it.
+       */
+      passage: string | null
+      /**
+       * Revision
+       * @description What a decision is bound to: send it back to resolve.
+       */
+      revision: string
+      /**
+       * Whiteboard Id
+       * @description Set when it is a whiteboard: open it.
+       */
+      whiteboard_id: string | null
     }
     /**
      * ContradictionOut
-     * @description Two facts that disagree, both readable by the caller.
+     * @description Two facts, or other sources, that disagree, both readable by the caller.
      */
     ContradictionOut: {
       /**
        * Can Resolve
-       * @description The caller edits the project of the facts.
+       * @description The caller edits the project of both.
        */
       can_resolve: boolean
       /**
@@ -18783,7 +18895,17 @@ export interface components {
        */
       reason: string | null
       relation: components['schemas']['Relation']
+      /**
+       * Reopened
+       * @description It was decided, then one of the two changed: the decision no longer counts and is to be taken again. `status` is then `open`.
+       */
+      reopened: boolean
       resolution: components['schemas']['Resolution'] | null
+      /**
+       * Resolutions
+       * @description What can be decided: only facts of one project can be kept or merged.
+       */
+      resolutions: components['schemas']['Resolution'][]
       /** Second Context */
       second_context: string | null
       status: components['schemas']['Status']
@@ -18822,10 +18944,15 @@ export interface components {
        * @description Merge.
        */
       merged_text?: string | null
+      /**
+       * No Conflict
+       * @description Both: they do not contradict each other, and no context is needed.
+       */
+      no_conflict?: boolean
       resolution: components['schemas']['Resolution']
       /**
        * Revisions
-       * @description The review revision of each fact as read: a change since gives 409.
+       * @description The `revision` of each of the two as read: a change since gives 409.
        */
       revisions: string[]
       /**
@@ -60064,11 +60191,11 @@ export interface operations {
         status?: components['schemas']['Status']
         workspace_id?: string | null
         project_id?: string | null
-        /** @description Only the pairs of this fact. */
+        /** @description Only the pairs of this item. */
         item_id?: string | null
         /** @description Only what the caller can resolve. */
         resolvable?: boolean
-        /** @description Only pairs whose facts still read as they were compared. */
+        /** @description Only pairs whose sources still read as they were compared. */
         current_only?: boolean
         cursor?: string | null
         limit?: number
@@ -60180,6 +60307,73 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  reopen_contradiction: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        contradiction_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ContradictionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
