@@ -6,15 +6,17 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import User
 from syna.comments.models import Comment
 from syna.databases.invited import INVITED
+from syna.db import engine
+from syna.messaging.models import Message, ThreadFollower
 from syna.notifications.email import headline
 from syna.pages.models import Page, PageReference, PageRevision, ReferenceTarget
-from syna.workspaces import invites
+from syna.workspaces import invited_mentions, invites
 
 from .automation_support import run_due
 from .conftest import Actor, Api, World, wait_until_blocked
@@ -273,6 +275,51 @@ async def test_a_page_read_after_they_joined_counts_too(api: Api, world: World) 
     await store(plan["id"], paragraph(t("More "), person(SimpleNamespace(id=invited.id))))
     await run_due()
     assert len(await told(luca)) == 1
+
+
+async def test_many_mentions_take_as_many_queries_as_a_few(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(invited_mentions, "_BATCH", 2, raising=False)
+    invited, other = await invite(world), await invite(world, "other@example.com")
+    plan = await page(world.owner, world.general, "Plan", level_rank=0)
+    channels = [await create_channel(world.owner, world.general, f"c{n}") for n in range(3)]
+    for channel in channels:
+        first = await post(world.editor, channel, "Hello")
+        for _ in range(4):
+            body = f"[[user:{invited.id}]] [[user:{other.id}]] [[user:{invited.id.upper()}]]"
+            await post(world.editor, channel, body, thread_root_id=first["id"])
+    thread = await open_thread(world.editor, plan["id"], [named(invited), named(other)])
+    for _ in range(4):
+        await reply(world.editor, thread["thread"]["id"], [t("See "), named(invited)])
+    statements: list[str] = []
+
+    def count(conn, cursor, statement, *_) -> None:
+        if statement.lstrip().startswith(("UPDATE messages", "UPDATE comments", "INSERT INTO th")):
+            statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", count)
+    try:
+        luca = await accept(api, invited)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", count)
+    assert statements == []
+    [notice] = await told(luca)
+    assert [place["title"] for place in notice["places"]] == ["Plan", "#c2", "#c1", "#c0"]
+    assert set(await db.scalars(select(Message.body).where(Message.body.contains("[[user:")))) == {
+        f"[[user:{luca.id}]] [[user:{other.id}]] [[user:{luca.id}]]"
+    }
+    mentions = await db.scalars(select(Message.mentions).where(Message.body.contains("[[user:")))
+    assert all(
+        found == [{"type": "user", "id": str(luca.id)}, {"type": "invited", "id": other.id}]
+        for found in mentions
+    )
+    followers = select(ThreadFollower.id).where(ThreadFollower.user_id == luca.id)
+    assert len((await db.scalars(followers)).all()) == 3
+    comments = (await db.scalars(select(Comment).order_by(Comment.created_at))).all()
+    assert invited.id not in json.dumps([comment.body for comment in comments])
+    assert set(comments[0].mentioned_user_ids) == {luca.id, uuid.UUID(other.id)}
+    assert {comment.edited_at for comment in comments} == {None}
 
 
 async def test_single_sign_on_tells_too(

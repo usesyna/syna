@@ -12,6 +12,7 @@ then hears of the places that mention them once, together, and only of those the
 """
 
 import asyncio
+import itertools
 import re
 import time
 import uuid
@@ -22,17 +23,20 @@ from typing import Any
 
 from fastapi import status
 from sqlalchemy import (
+    ARRAY,
     ColumnElement,
+    Row,
     Select,
+    Text,
     Uuid,
     and_,
+    bindparam,
     exists,
     func,
     or_,
     select,
     text,
     true,
-    update,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +57,10 @@ from syna.workspaces.models import Invite, Project, Workspace
 
 # How many of the places are kept, the latest first.
 MAX_PLACES = 200
+# Of the same discussion or conversation, how many mentions are tried until one can be opened.
+_PER_PLACE = 3
+# How many places are looked up at a time.
+_BATCH = 500
 # A page is read for mentions a moment after it is written: one that comes this long after
 # the person joined still counts as waiting for them.
 _LATE = timedelta(minutes=15)
@@ -106,16 +114,109 @@ def renamed(body: str, joined: Mapping[uuid.UUID, uuid.UUID]) -> str:
 # --- Joining -----------------------------------------------------------------------------
 
 
+# The mentions of who joined, all at once: a text may have waited in thousands of messages. Each
+# returns the latest of every destination, which the notice names once.
+_IN_MESSAGES = text(
+    """
+    WITH waiting AS (
+        SELECT messages.id
+        FROM messages JOIN conversations ON conversations.id = messages.conversation_id
+        WHERE conversations.workspace_id = :workspace_id AND messages.deleted_at IS NULL
+          -- In the words of ``ix_messages_invited``.
+          AND messages.mentions @> '[{"type": "invited"}]'
+          AND EXISTS (
+              SELECT 1 FROM jsonb_array_elements(messages.mentions) AS mention
+              WHERE mention ->> 'type' = 'invited' AND lower(mention ->> 'id') = ANY(:ids)
+          )
+        ORDER BY messages.id
+        FOR NO KEY UPDATE OF messages
+    ), named AS (
+        UPDATE messages SET
+            body = regexp_replace(body, '\\[\\[user:(' || :either || ')\\]\\]',
+                                  '[[user:' || :person || ']]', 'gi'),
+            mentions = (
+                SELECT jsonb_agg(mention ORDER BY place) FROM (
+                    SELECT mention, min(place) AS place FROM (
+                        SELECT CASE
+                            WHEN mention ->> 'type' = 'invited'
+                                 AND lower(mention ->> 'id') = ANY(:ids)
+                            THEN jsonb_build_object('type', 'user', 'id', CAST(:person AS text))
+                            ELSE mention
+                        END AS mention, place
+                        FROM jsonb_array_elements(messages.mentions)
+                             WITH ORDINALITY AS stored(mention, place)
+                    ) AS renamed GROUP BY mention
+                ) AS once
+            )
+        FROM waiting WHERE messages.id = waiting.id
+        RETURNING messages.id, messages.conversation_id AS place, messages.thread_root_id,
+                  messages.created_at
+    ), following AS (
+        -- As who is mentioned in a reply does.
+        INSERT INTO thread_followers (root_id, user_id)
+        SELECT DISTINCT thread_root_id, CAST(:person AS uuid) FROM named
+        WHERE thread_root_id IS NOT NULL
+        ON CONFLICT DO NOTHING
+    )
+    SELECT id, created_at FROM (
+        SELECT *, row_number() OVER (PARTITION BY place ORDER BY created_at DESC, id DESC) AS nth
+        FROM named
+    ) AS ranked WHERE nth <= :each
+    """
+).bindparams(bindparam("ids", type_=ARRAY(Text)))
+_IN_COMMENTS = text(
+    """
+    WITH waiting AS (
+        SELECT comments.id
+        FROM comments JOIN comment_threads ON comment_threads.id = comments.thread_id
+        WHERE comment_threads.workspace_id = :workspace_id AND comments.deleted_at IS NULL
+          AND comments.mentioned_user_ids && CAST(:ids AS uuid[])
+        ORDER BY comments.id
+        FOR NO KEY UPDATE OF comments
+    ), named AS (
+        UPDATE comments SET
+            body = CAST(regexp_replace(CAST(body AS text), '"(' || :either || ')"',
+                                       '"' || :person || '"', 'gi') AS jsonb),
+            mentioned_user_ids = ARRAY(
+                SELECT DISTINCT CASE WHEN one = ANY(CAST(:ids AS uuid[]))
+                                THEN CAST(:person AS uuid) ELSE one END AS one
+                FROM unnest(mentioned_user_ids) AS one ORDER BY one
+            )
+        FROM waiting WHERE comments.id = waiting.id
+        RETURNING comments.id, comments.thread_id AS place, comments.created_at
+    )
+    SELECT id, created_at FROM (
+        SELECT *, row_number() OVER (PARTITION BY place ORDER BY created_at DESC, id DESC) AS nth
+        FROM named
+    ) AS ranked WHERE nth <= :each
+    """
+).bindparams(bindparam("ids", type_=ARRAY(Text)))
+
+
 async def accepted(
     session: AsyncSession, workspace_id: uuid.UUID, ids: Collection[uuid.UUID], user_id: uuid.UUID
 ) -> list[Ref]:
     """Have comments and messages name the account in the place of these invitations; returns
-    every place that mentioned them, the latest first."""
-    joined = dict.fromkeys(ids, user_id)
+    the places that mentioned them, the latest first."""
+    values = {
+        "workspace_id": workspace_id,
+        "ids": [str(id_) for id_ in ids],
+        "either": "|".join(str(id_) for id_ in ids),
+        "person": str(user_id),
+        "each": _PER_PLACE,
+    }
     found = [
-        *await _in_messages(session, workspace_id, joined),
-        *await _in_comments(session, workspace_id, joined),
+        *(("message", *row) for row in await session.execute(_IN_MESSAGES, values)),
+        *(("comment", *row) for row in await session.execute(_IN_COMMENTS, values)),
+        *(("page", *row) for row in await _in_pages(session, workspace_id, ids)),
     ]
+    found.sort(key=lambda entry: entry[2], reverse=True)
+    return [{"type": kind, "id": str(id_)} for kind, id_, _ in found]
+
+
+async def _in_pages(
+    session: AsyncSession, workspace_id: uuid.UUID, ids: Collection[uuid.UUID]
+) -> list[Row]:
     pages = await session.execute(
         select(Page.id, PageReference.created_at)
         .join(PageReference, PageReference.page_id == Page.id)
@@ -125,80 +226,7 @@ async def accepted(
             PageReference.target_id.in_(ids),
         )
     )
-    found += [("page", page_id, at) for page_id, at in pages]
-    found.sort(key=lambda entry: entry[2], reverse=True)
-    return [{"type": kind, "id": str(id_)} for kind, id_, _ in found]
-
-
-async def _in_messages(
-    session: AsyncSession, workspace_id: uuid.UUID, joined: Mapping[uuid.UUID, uuid.UUID]
-) -> list[tuple]:
-    from syna.messaging.messages import _follow
-
-    rows = await session.execute(
-        select(Message.id, Message.body, Message.mentions, Message.thread_root_id)
-        .add_columns(Message.created_at)
-        .join(Conversation, Conversation.id == Message.conversation_id)
-        .where(
-            Conversation.workspace_id == workspace_id,
-            Message.deleted_at.is_(None),
-            # In the words of ``ix_messages_invited``.
-            text("""messages.mentions @> '[{"type": "invited"}]'"""),
-            or_(
-                *(
-                    Message.mentions.contains([{"type": "invited", "id": str(old)}])
-                    for old in joined
-                )
-            ),
-        )
-        .order_by(Message.id)
-        .with_for_update(of=Message, key_share=True)
-    )
-    found = []
-    for row in rows.all():
-        mentions: list[dict[str, Any]] = []
-        for mention in row.mentions:
-            if mention["type"] == "invited" and uuid.UUID(mention["id"]) in joined:
-                mention = {"type": "user", "id": str(joined[uuid.UUID(mention["id"])])}
-            if mention not in mentions:
-                mentions.append(mention)
-        await session.execute(
-            update(Message)
-            .where(Message.id == row.id)
-            .values(body=renamed(row.body, joined), mentions=mentions)
-        )
-        if row.thread_root_id is not None:
-            # As who is mentioned in a reply does.
-            await _follow(session, row.thread_root_id, {*joined.values()})
-        found.append(("message", row.id, row.created_at))
-    return found
-
-
-async def _in_comments(
-    session: AsyncSession, workspace_id: uuid.UUID, joined: Mapping[uuid.UUID, uuid.UUID]
-) -> list[tuple]:
-    rows = await session.execute(
-        select(Comment.id, Comment.body, Comment.mentioned_user_ids, Comment.created_at)
-        .join(CommentThread, CommentThread.id == Comment.thread_id)
-        .where(
-            CommentThread.workspace_id == workspace_id,
-            Comment.deleted_at.is_(None),
-            Comment.mentioned_user_ids.overlap(list(joined)),
-        )
-        .order_by(Comment.id)
-        .with_for_update(of=Comment, key_share=True)
-    )
-    names = {str(old): str(new) for old, new in joined.items()}
-    found = []
-    for row in rows.all():
-        people = {joined.get(user_id, user_id) for user_id in row.mentioned_user_ids}
-        await session.execute(
-            update(Comment)
-            .where(Comment.id == row.id)
-            .values(body=invited.renamed(row.body, names), mentioned_user_ids=sorted(people))
-        )
-        found.append(("comment", row.id, row.created_at))
-    return found
+    return list(pages)
 
 
 async def in_page(
@@ -235,9 +263,14 @@ async def _add_late(session: AsyncSession, invite: Invite, ref: Ref) -> None:
 async def readable(session: AsyncSession, invite: Invite, refs: list[Ref]) -> list[Ref]:
     """Of these places, those who accepted the invitation can open now, each once."""
     principal = Principal(user_id=invite.accepted_by_id, two_step_verified=True)
-    return [ref for ref, _, _ in await _places(session, principal, invite.workspace_id, refs)][
-        :MAX_PLACES
-    ]
+    found: list[Ref] = []
+    met: set[tuple[str, uuid.UUID]] = set()
+    for batch in itertools.batched(refs, _BATCH):
+        there = await _places(session, principal, invite.workspace_id, batch, met)
+        found += [ref for ref, _, _ in there]
+        if len(found) >= MAX_PLACES:
+            break
+    return found[:MAX_PLACES]
 
 
 async def places(
@@ -307,8 +340,13 @@ class _Found:
 
 
 async def _places(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, refs: Iterable[Ref]
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    refs: Iterable[Ref],
+    met: set[tuple[str, uuid.UUID]] | None = None,
 ) -> list[tuple[Ref, Place, int]]:
+    """``met``: the places found before, which are not found again."""
     refs = list(refs)
     ids: dict[str, set[uuid.UUID]] = {"page": set(), "comment": set(), "message": set()}
     for ref in refs:
@@ -321,7 +359,8 @@ async def _places(
         **await _message_places(session, principal, workspace_id, slug, ids["message"]),
         **await _page_places(session, principal, workspace_id, slug, ids["page"]),
     }
-    result, met = [], set()
+    met = set() if met is None else met
+    result = []
     for ref in refs:
         one = found.get((ref["type"], uuid.UUID(ref["id"])))
         if one is not None and one.key not in met:
