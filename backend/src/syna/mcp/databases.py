@@ -815,7 +815,19 @@ class MapDatabases(Arguments):
 )
 async def map_databases(call: Call, args: MapDatabases) -> Outcome:
     access = await permissions.require_project_access(call.session, call.principal, args.project_id)
-    found = await project_map.database_map(call.session, call.principal, access.project_id)
+    # As for the rows of one database (:func:`_fingerprint_rows`): how many of which.
+    counted = project_map.readable_rows(Reader(call.principal), access.project_id)
+    await call.authorization.fingerprint(
+        call.session,
+        counted.with_only_columns(
+            Page.parent_id, func.count(), func.bit_xor(func.uuid_hash_extended(Page.id, 0))
+        ).group_by(Page.parent_id),
+    )
+    used = _used(call)
+    found = await project_map.database_map(
+        call.session, call.principal, access.project_id, used=used
+    )
+    depend_on(call, used, access.workspace_id)
     names = await Names.load(
         call.session, {access.workspace_id}, {database.project_id for database in found.databases}
     )

@@ -10,10 +10,11 @@ from contextlib import suppress
 from typing import Any
 
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases.access import Reader
+from syna.databases.compute import Used
 from syna.databases.models import Database
 from syna.databases.properties import PropertyType, Schema, default_schema
 from syna.pages.models import Page, PageKind
@@ -73,10 +74,24 @@ def _relations(schema: Schema) -> dict[str, uuid.UUID]:
     return targets
 
 
+def readable_rows(reader: Reader, project_id: uuid.UUID) -> Select:
+    """The rows of the databases of a project the reader can read."""
+    return select(Page.id, Page.project_id, Page.level_rank, Page.parent_id).where(
+        Page.kind == PageKind.ROW,
+        Page.trashed_at.is_(None),
+        reader.project_rows_visible(project_id),
+    )
+
+
 async def database_map(
-    session: AsyncSession, principal: Principal, project_id: uuid.UUID
+    session: AsyncSession,
+    principal: Principal,
+    project_id: uuid.UUID,
+    *,
+    used: Used | None = None,
 ) -> DatabaseMap:
-    """The map of a project the caller can open (checked by who calls)."""
+    """The map of a project the caller can open (checked by who calls). ``used`` receives the
+    rows it counts."""
     reader = Reader(principal)
     readable = (
         Page.kind == PageKind.DATABASE,
@@ -118,17 +133,12 @@ async def database_map(
             back[page.id, property_id] = target
     counts: dict[uuid.UUID, int] = {}
     if own:
-        counted = await session.execute(
-            select(Page.parent_id, func.count())
-            .where(
-                Page.parent_id.in_(own),
-                Page.kind == PageKind.ROW,
-                Page.trashed_at.is_(None),
-                reader.project_rows_visible(project_id),
-            )
-            .group_by(Page.parent_id)
-        )
-        counts = {parent_id: count for parent_id, count in counted if parent_id is not None}
+        rows = readable_rows(reader, project_id).where(Page.parent_id.in_(own))
+        if used is not None:
+            await used.count(session, rows)
+        counted = rows.with_only_columns(Page.parent_id, func.count()).group_by(Page.parent_id)
+        for parent_id, count in await session.execute(counted):
+            counts[parent_id] = count
 
     ends = targets | back
     relations: list[MapRelation] = []

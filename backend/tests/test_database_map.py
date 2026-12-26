@@ -5,8 +5,11 @@ import uuid
 import pytest
 from sqlalchemy import update
 
+from syna.auth.principal import principal_of_token
 from syna.databases.project_map import database_map
 from syna.db import SessionLocal
+from syna.mcp import tools
+from syna.mcp.invoke import invoke
 from syna.pages.models import Page
 
 from .conftest import Actor, Api, World
@@ -202,3 +205,28 @@ async def test_a_relation_that_goes_both_ways_does_so_across_projects(
     assert removed.is_success, removed.text
     [line] = (await read_map(world.owner, world.general))["relations"]
     assert line["to_property_id"] is None
+
+
+async def test_the_rows_a_map_counts_are_held_and_checked_again(api: Api, world: World) -> None:
+    deals = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    await create_row(world.owner, deals, "Open", level_rank=0)
+    reserved = uuid.UUID((await create_row(world.owner, deals, "Reserved", level_rank=10))["id"])
+    _, created = await api.token(world.editor)
+    async with SessionLocal() as session:
+        principal = await principal_of_token(session, uuid.UUID(created["id"]))
+    assert principal is not None
+    arguments = {"project_id": world.general}
+
+    actor = tools.AssistantActor(uuid.uuid4())
+    read = await invoke(principal, actor, "map_databases", arguments)
+    assert read.error is None, read.error and read.error.message
+    assert read.computed[(Page, (reserved,))]["level_rank"] == 10
+
+    async def raise_row(call: tools.Call, outcome: tools.Outcome) -> tuple:
+        raised = await world.owner.client.put(f"/pages/{reserved}/level", json={"level_rank": 20})
+        assert raised.status_code == 200, raised.text
+        return ()
+
+    refused = await invoke(principal, tools.MCP, "map_databases", arguments, after=raise_row)
+    assert refused.outcome is None
+    assert (refused.error and refused.error.code) == "server.busy"
