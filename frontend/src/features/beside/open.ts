@@ -55,10 +55,9 @@ export function listenForClicks(userId: string): () => void {
     event.preventDefault()
     event.stopPropagation()
     const path = `${pathname}${search}${hash}`
-    // What has no half of its own opens as usual: left alone, the browser would download it.
     if (opensBeside(pathname)) openBeside(userId, path)
-    else if (framed) tell({ type: 'open', path })
-    else openFirst(path)
+    // What has no half of its own opens as usual: with Alt the browser would download it.
+    else link.click()
   }
   window.addEventListener('click', onClick, true)
   return () => window.removeEventListener('click', onClick, true)
