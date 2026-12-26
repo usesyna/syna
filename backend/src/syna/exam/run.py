@@ -25,13 +25,13 @@ from syna.memory import service as memory
 from syna.memory.content import SourceItem
 from syna.permissions import Principal, Role
 from syna.search import service as search
+from syna.workspaces import access as workspace_access
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import (
     FactReviewMode,
     Project,
     ProjectVisibility,
     WorkspaceKind,
-    WorkspaceMember,
 )
 
 STAFF_LEVEL, BOARD_LEVEL = 10, 20
@@ -98,15 +98,9 @@ async def seed(session: AsyncSession, exam: Exam, *, only: Sequence[str] | None 
     workspace = await workspaces.create_workspace(
         session, name="Lumalta", kind=WorkspaceKind.COMPANY, owner_id=board.id
     )
-    session.add(
-        WorkspaceMember(
-            workspace_id=workspace.id,
-            user_id=staff.id,
-            role=Role.VIEWER,
-            clearance_rank=STAFF_LEVEL,
-        )
+    await workspace_access.join(
+        session, workspace.id, staff.id, role=Role.VIEWER, clearance_rank=STAFF_LEVEL
     )
-    await session.flush()
     access = await permissions.require_workspace_access(session, Principal(board.id), workspace.id)
     private = await workspaces.create_project(
         session,
