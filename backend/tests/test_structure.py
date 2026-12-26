@@ -30,6 +30,7 @@ def test_every_domain_is_discovered() -> None:
         "favourites",
         "files",
         "google",
+        "grants",
         "graph",
         "health",
         "home",

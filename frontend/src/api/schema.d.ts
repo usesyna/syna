@@ -7626,6 +7626,26 @@ export interface paths {
     patch: operations['update_page']
     trace?: never
   }
+  '/api/v1/pages/{page_id}/access': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List People With Access
+     * @description Everyone who can see the page and why, guests it was shared with included.
+     */
+    get: operations['list_people_with_access']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/backlinks': {
     parameters: {
       query?: never
@@ -7766,6 +7786,52 @@ export interface paths {
     put?: never
     post?: never
     delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/grant-candidates': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Grant Candidates
+     * @description The people the caller may share the page with, one by one: guests, and for a database
+     *     the members who do not have its project. Empty when the caller may not share it.
+     */
+    get: operations['list_grant_candidates']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/grants/{user_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Share Page With Person
+     * @description Share the page with a person, to read or to read and comment, or change what they were
+     *     given. They read this page only, with the pages inside it when `include_inside`.
+     */
+    put: operations['share_page_with_person']
+    post?: never
+    /**
+     * Stop Sharing Page With Person
+     * @description Take back what was shared with the person: they stop reading it at once.
+     */
+    delete: operations['stop_sharing_page_with_person']
     options?: never
     head?: never
     patch?: never
@@ -9835,6 +9901,150 @@ export interface paths {
      *     title word. Results depend on the caller's access.
      */
     get: operations['suggest_memory']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/shared-pages': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Pages Shared With Me
+     * @description The pages and databases shared with the caller, one by one.
+     */
+    get: operations['list_pages_shared_with_me']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/shared-pages/{grant_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Read Shared Page
+     * @description What was shared, with nothing beyond it.
+     */
+    get: operations['read_shared_page']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/shared-pages/{grant_id}/pages/{page_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Read Page Inside Shared Page
+     * @description A page inside the one that was shared, or a row of the database.
+     */
+    get: operations['read_page_inside_shared_page']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/shared-pages/{grant_id}/pages/{page_id}/attachments/{attachment_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Download Shared Attachment
+     * @description A file shown in a page that was shared.
+     */
+    get: operations['download_shared_attachment']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/shared-pages/{grant_id}/pages/{page_id}/discussions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Shared Page Discussions
+     * @description The discussions the caller opened on the page. Those of the team are not listed.
+     */
+    get: operations['list_shared_page_discussions']
+    put?: never
+    /**
+     * Comment On Shared Page
+     * @description Open a discussion on the page, which everyone who reads it in the workspace sees.
+     */
+    post: operations['comment_on_shared_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/shared-pages/{grant_id}/pages/{page_id}/discussions/{thread_id}/replies': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Reply On Shared Page
+     * @description Answer in a discussion the caller opened.
+     */
+    post: operations['reply_on_shared_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/shared-pages/{grant_id}/pages/{page_id}/views/{view_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Read Shared Database View
+     * @description Another view of a database that was shared.
+     */
+    get: operations['read_shared_database_view']
     put?: never
     post?: never
     delete?: never
@@ -12042,6 +12252,26 @@ export interface paths {
      * @description Count and list only live pages the caller can open that set a display override.
      */
     get: operations['list_page_display_overrides']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/page-grants': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Workspace Page Grants
+     * @description What was shared with single people, for the admins: only pages the caller can open.
+     */
+    get: operations['list_workspace_page_grants']
     put?: never
     post?: never
     delete?: never
@@ -20350,6 +20580,59 @@ export interface components {
        */
       revocation: 'revoked' | 'pending' | 'shared' | 'abandoned' | 'none'
     }
+    /** GrantCandidate */
+    GrantCandidate: {
+      /** Avatar Url */
+      avatar_url: string | null
+      /**
+       * Cleared
+       * @description Whether their clearance covers the level of the page: without it, it cannot be shared with them.
+       */
+      cleared: boolean
+      /** External */
+      external: boolean
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
+    /** GrantOut */
+    GrantOut: {
+      /**
+       * Access
+       * @enum {string}
+       */
+      access: 'read' | 'comment'
+      /**
+       * Expired
+       * @description Past its expiry date: it opens nothing any more.
+       */
+      expired: boolean
+      /** Expires At */
+      expires_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Include Inside */
+      include_inside: boolean
+      /** @description The page it was given with, when it is not this one. */
+      via: components['schemas']['GrantVia'] | null
+    }
+    /** GrantVia */
+    GrantVia: {
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /** Title */
+      title: string
+    }
     /** GraphCluster */
     GraphCluster: {
       /**
@@ -20470,6 +20753,36 @@ export interface components {
        */
       total_nodes: number
     }
+    /** GuestComment */
+    GuestComment: {
+      /**
+       * Author
+       * @description Null when the account was deleted.
+       */
+      author: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Mine */
+      mine: boolean
+      /**
+       * Text
+       * @description As plain text. People who take no part in the discussion and pages that were not shared are left out, without a name.
+       */
+      text: string
+    }
+    /** GuestCommentWrite */
+    GuestCommentWrite: {
+      /** Text */
+      text: string
+    }
     /** GuestConversion */
     GuestConversion: {
       /**
@@ -20511,6 +20824,21 @@ export interface components {
        */
       projects: components['schemas']['GainedProject'][]
       role: components['schemas']['Role']
+    }
+    /**
+     * GuestDiscussion
+     * @description A discussion the caller opened on a page shared with them.
+     */
+    GuestDiscussion: {
+      /** Comments */
+      comments: components['schemas']['GuestComment'][]
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Resolved */
+      resolved: boolean
     }
     /** GuestInvite */
     GuestInvite: {
@@ -24091,6 +24419,23 @@ export interface components {
       count: number
       origin: components['schemas']['FileOrigin']
     }
+    /**
+     * PageAccessList
+     * @description Who can see a page and why.
+     */
+    PageAccessList: {
+      /** Can Remove */
+      can_remove: boolean
+      /** Can Share With Guests */
+      can_share_with_guests: boolean
+      /**
+       * Can Share With Members
+       * @description Databases only: with members who do not have the project.
+       */
+      can_share_with_members: boolean
+      /** People */
+      people: components['schemas']['PersonWithAccess'][]
+    }
     /** PageAnswer */
     PageAnswer: {
       /**
@@ -24478,6 +24823,21 @@ export interface components {
        * Format: uuid
        */
       workspace_id: string
+    }
+    /** PageGrantWrite */
+    PageGrantWrite: {
+      /**
+       * Access
+       * @enum {string}
+       */
+      access?: 'read' | 'comment'
+      /** Expires At */
+      expires_at?: string | null
+      /**
+       * Include Inside
+       * @description Whether the person also reads the pages inside this one, those added later too, up to their clearance. The rows of a database always go with it.
+       */
+      include_inside?: boolean
     }
     /**
      * PageKind
@@ -25429,6 +25789,32 @@ export interface components {
     Person: {
       /** Name */
       name: string
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
+    /** PersonWithAccess */
+    PersonWithAccess: {
+      /** Avatar Url */
+      avatar_url: string | null
+      /**
+       * External
+       * @description A guest, from outside the workspace.
+       */
+      external: boolean
+      grant: components['schemas']['GrantOut'] | null
+      /** Name */
+      name: string
+      /**
+       * Reason
+       * @description `workspace_admin`: owners and admins of the workspace read every project; `project`: they were added to the project; `workspace`: the project is open to the workspace; `chosen`: one of the people the page is kept for; `shared`: this page, or one it is inside of, was shared with them (`grant`).
+       * @enum {string}
+       */
+      reason: 'workspace_admin' | 'project' | 'workspace' | 'chosen' | 'shared'
+      /** @description Their role in the project; null when `shared`. */
+      role: components['schemas']['Role'] | null
       /**
        * User Id
        * Format: uuid
@@ -26804,6 +27190,12 @@ export interface components {
       show_subpages: boolean
       /** Title */
       title: string
+      /**
+       * Truncated
+       * @description There are more pages or rows than one reader is served: `pages` and the views leave the rest out. Say so.
+       * @default false
+       */
+      truncated: boolean
       /** @description The first of `views`, with only the rows the link serves. A cell `target` is always a page of the link; a value the public may not read (people, files, formulas, emails, relations and links to pages outside the link) is a `placeholder`. */
       view: components['schemas']['SiteView'] | null
       /**
@@ -29585,6 +29977,49 @@ export interface components {
       params: {
         [key: string]: unknown
       }
+    }
+    /**
+     * SharedPage
+     * @description A page or a database shared with the caller.
+     */
+    SharedPage: {
+      /** Can Comment */
+      can_comment: boolean
+      /** Expires At */
+      expires_at: string | null
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       * @description Read it with /shared-pages/{id}.
+       */
+      id: string
+      kind: components['schemas']['PageKind']
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /** Title */
+      title: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * SharedPageRead
+     * @description A page as the person it was shared with reads it: like a page of a public link, with
+     *     its files at /shared-pages/{id}/pages/{page_id}/attachments/{attachment_id}.
+     */
+    SharedPageRead: {
+      /** Can Comment */
+      can_comment: boolean
+      /** Expires At */
+      expires_at: string | null
+      page: components['schemas']['PublicPage']
     }
     /** SidebarContents */
     SidebarContents: {
@@ -33407,6 +33842,30 @@ export interface components {
        * @description IANA time zone (`Europe/Rome`); the instance's when omitted.
        */
       time_zone?: string | null
+    }
+    /** WorkspaceGrant */
+    WorkspaceGrant: {
+      grant: components['schemas']['GrantOut']
+      /** Icon */
+      icon: string | null
+      kind: components['schemas']['PageKind']
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Title */
+      title: string
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
     }
     /**
      * WorkspaceKind
@@ -58494,6 +58953,64 @@ export interface operations {
       }
     }
   }
+  list_people_with_access: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageAccessList']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_page_backlinks: {
     parameters: {
       query?: never
@@ -58833,6 +59350,195 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_grant_candidates: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['GrantCandidate'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  share_page_with_person: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        user_id: string
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PageGrantWrite']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageAccessList']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  stop_sharing_page_with_person: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        user_id: string
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageAccessList']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -66290,6 +66996,467 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_pages_shared_with_me: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SharedPage'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  read_shared_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        grant_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SharedPageRead']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  read_page_inside_shared_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        grant_id: string
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SharedPageRead']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  download_shared_attachment: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        grant_id: string
+        page_id: string
+        attachment_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/octet-stream': unknown
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_shared_page_discussions: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        grant_id: string
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['GuestDiscussion'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  comment_on_shared_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        grant_id: string
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GuestCommentWrite']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['GuestDiscussion'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  reply_on_shared_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        grant_id: string
+        page_id: string
+        thread_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GuestCommentWrite']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['GuestDiscussion'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  read_shared_database_view: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        grant_id: string
+        page_id: string
+        view_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SiteView']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -74090,6 +75257,64 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PageDisplayOverrides']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_workspace_page_grants: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WorkspaceGrant'][]
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

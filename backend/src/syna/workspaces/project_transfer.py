@@ -36,6 +36,7 @@ from syna.comments.models import Comment, CommentThread
 from syna.connections.models import Connection, ConnectionRun
 from syna.databases.models import Database, DatabaseForm, DatabaseRow, DatabaseTemplate
 from syna.favourites.models import Favourite
+from syna.grants.models import PageGrant
 from syna.imports.models import Import, ImportAsset, ImportState
 from syna.memory.access import reachable
 from syna.memory.models import MemoryItem, MemoryItemInputs
@@ -893,6 +894,8 @@ async def move_content(session, source, target, ranks, container_id):
             suspended_reason=SuspendReason.MOVED,
         )
     )
+    # Shared with people of the workspace it leaves: they are not in the other one.
+    await session.execute(delete(PageGrant).where(PageGrant.page_id.in_(page_ids)))
     await _move_favourites(session, source, target, page_ids, board_ids, channel_ids)
     return content_ids
 

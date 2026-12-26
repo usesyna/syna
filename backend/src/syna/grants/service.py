@@ -1,0 +1,701 @@
+"""Sharing a page with one person, and what each person was given.
+
+Who may share, from a browser session only:
+
+* with a guest, whoever the workspace setting ``guests`` lets bring guests in: its admins, and
+  with ``managers`` also the admins of the project and who wrote the page while an editor;
+* a database with a member who does not have its project: the admins of the project, and who
+  made the database while an editor.
+
+Whoever may share takes back what was shared, and an admin of the project always can.
+
+A grant opens a page while all of this holds, read again at every request: the membership is
+active (with two-step verification when the workspace requires it), the grant has not expired,
+the page is where it was shared, not in the trash and not private, and its level is within the
+clearance of the person and of who shared it.
+"""
+
+import uuid
+from collections.abc import Collection
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from fastapi import status
+from sqlalchemy import Select, and_, case, delete, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from syna import events, permissions, realtime
+from syna.audiences.models import Audience
+from syna.auth.models import User, avatar_url
+from syna.errors import ApiError
+from syna.grants.models import GrantAccess, PageGrant
+from syna.grants.schemas import (
+    AccessReason,
+    GrantCandidate,
+    GrantOut,
+    GrantVia,
+    PageAccessList,
+    PageGrantWrite,
+    PersonWithAccess,
+    SharedPage,
+    WorkspaceGrant,
+)
+from syna.pages import dependencies
+from syna.pages import service as pages
+from syna.pages.models import Page, PageKind
+from syna.pages.service import PageAccess
+from syna.permissions import Principal, Role
+from syna.workspaces import settings as workspace_settings
+from syna.workspaces.models import (
+    MembershipStatus,
+    Project,
+    ProjectVisibility,
+    Workspace,
+    WorkspaceMember,
+)
+
+# What can be shared with one person: the kinds a public link shows on their own.
+SHAREABLE = frozenset({PageKind.DOC, PageKind.DATABASE})
+
+
+def _error(code_: int, code: str, detail: str) -> ApiError:
+    return ApiError(code_, code, detail)
+
+
+def not_found() -> ApiError:
+    return _error(status.HTTP_404_NOT_FOUND, "page_grant.not_found", "Not found")
+
+
+# --- What a person was given ------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Held:
+    """A grant that opens its page to the caller now."""
+
+    id: uuid.UUID
+    page_id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    kind: PageKind
+    title: str
+    icon: str | None
+    access: GrantAccess
+    include_inside: bool
+    expires_at: datetime | None
+    # The highest level it shows, whatever is inside.
+    ceiling: int
+    is_guest: bool
+
+
+def _running() -> list:
+    return [
+        or_(PageGrant.expires_at.is_(None), PageGrant.expires_at > func.clock_timestamp()),
+        Page.workspace_id == PageGrant.workspace_id,
+        Page.trashed_at.is_(None),
+        Page.audience_id.is_(None),
+        Page.kind.in_(SHAREABLE),
+        permissions.active_project(Page.project_id),
+        ~dependencies.has_inputs(Page.id),
+    ]
+
+
+def _held(principal: Principal) -> Select:
+    """The one place that decides what was shared with the caller. Never for a token."""
+    scope = permissions.workspace_scope(principal, guests=True).subquery()
+    ceiling = func.least(scope.c.clearance_rank, PageGrant.max_level_rank)
+    return (
+        select(
+            PageGrant.id,
+            PageGrant.page_id,
+            PageGrant.workspace_id,
+            Page.project_id,
+            Page.kind,
+            Page.title,
+            Page.icon,
+            PageGrant.access,
+            PageGrant.include_inside,
+            PageGrant.expires_at,
+            ceiling.label("ceiling"),
+            (scope.c.role == Role.GUEST).label("is_guest"),
+        )
+        .join(Page, Page.id == PageGrant.page_id)
+        .join(scope, scope.c.workspace_id == PageGrant.workspace_id)
+        .where(
+            literal(principal.token_id is None),
+            PageGrant.user_id == principal.user_id,
+            *_running(),
+            Page.level_rank <= ceiling,
+        )
+    )
+
+
+async def held(session: AsyncSession, principal: Principal, grant_id: uuid.UUID) -> Held | None:
+    row = (await session.execute(_held(principal).where(PageGrant.id == grant_id))).one_or_none()
+    return Held(*row) if row is not None else None
+
+
+async def shared_with_me(session: AsyncSession, principal: Principal) -> list[SharedPage]:
+    """What was shared with the caller, without what their own projects show them already."""
+    rows = [
+        Held(*row)
+        for row in await session.execute(_held(principal).order_by(Page.title, PageGrant.id))
+    ]
+    readable = await _readable(session, principal, {row.page_id for row in rows})
+    return [
+        SharedPage(
+            id=row.id,
+            page_id=row.page_id,
+            workspace_id=row.workspace_id,
+            title=row.title,
+            icon=row.icon,
+            kind=row.kind,
+            can_comment=row.access.allows(GrantAccess.COMMENT),
+            expires_at=row.expires_at,
+        )
+        for row in rows
+        if row.page_id not in readable
+    ]
+
+
+async def _readable(
+    session: AsyncSession, principal: Principal, page_ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    if not page_ids:
+        return set()
+    return set(
+        await session.scalars(
+            pages.visible_pages(principal)
+            .with_only_columns(Page.id)
+            .where(Page.id.in_(page_ids), Page.trashed_at.is_(None))
+        )
+    )
+
+
+# --- Who may share ----------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class CanShare:
+    guests: bool
+    members: bool
+    # Taking back only: what was shared stays removable when nobody may share any more.
+    remove: bool
+
+
+async def can_share(session: AsyncSession, found: PageAccess) -> CanShare:
+    page, principal = found.page, found.principal
+    if principal.token_id is not None:
+        return CanShare(False, False, False)
+    workspace = await session.get_one(Workspace, page.workspace_id)
+    mine = await permissions.get_workspace_access(session, principal, page.workspace_id)
+    setting = workspace_settings.get_settings(workspace).guests
+    runs = found.access.role.at_least(Role.ADMIN) or (
+        page.created_by_id == principal.user_id and found.access.role.at_least(Role.EDITOR)
+    )
+    admin = mine is not None and mine.role.at_least(Role.ADMIN)
+    guests = (setting == "admins" and admin) or (setting == "managers" and (admin or runs))
+    open_ = page.kind in SHAREABLE and page.audience_id is None and page.trashed_at is None
+    members = runs and page.kind is PageKind.DATABASE
+    return CanShare(
+        guests=open_ and guests,
+        members=open_ and members,
+        remove=guests or members or found.access.role.at_least(Role.ADMIN),
+    )
+
+
+async def _ensure_shareable(session: AsyncSession, found: PageAccess) -> None:
+    page = found.page
+    if page.audience_id is not None:
+        raise _error(
+            status.HTTP_409_CONFLICT,
+            "page_grant.private_page",
+            "This page is kept for some people: it cannot be shared with others",
+        )
+    if page.kind not in SHAREABLE:
+        raise _error(
+            status.HTTP_409_CONFLICT,
+            "page_grant.unsupported_kind",
+            "Only pages and databases can be shared with single people",
+        )
+    if page.has_inserted_answer or await session.scalar(select(dependencies.has_inputs(page.id))):
+        raise _error(
+            status.HTTP_409_CONFLICT,
+            "page_grant.source_audience",
+            "This page holds content written from sources that only some people read",
+        )
+
+
+# --- Sharing and taking back ------------------------------------------------
+
+
+async def share(
+    session: AsyncSession, found: PageAccess, user_id: uuid.UUID, change: PageGrantWrite
+) -> None:
+    """Give the page to a person, or change what they were given."""
+    permissions.ensure_browser_session(found.principal)
+    # What the caller may do is read again once nobody can change it.
+    await permissions.lock_membership(session, found.principal, found.page.workspace_id)
+    found = await pages.get_page(session, found.principal, found.page.id, in_trash=False)
+    page = found.page
+    allowed = await can_share(session, found)
+    member = await session.scalar(
+        select(WorkspaceMember)
+        .join(User, User.id == WorkspaceMember.user_id)
+        .where(
+            WorkspaceMember.workspace_id == page.workspace_id,
+            WorkspaceMember.user_id == user_id,
+            WorkspaceMember.status == MembershipStatus.ACTIVE,
+            User.is_active,
+        )
+        .with_for_update(read=True, of=WorkspaceMember)
+    )
+    if not (allowed.guests or allowed.members):
+        await _ensure_shareable(session, found)
+        raise _error(
+            status.HTTP_403_FORBIDDEN,
+            "page_grant.not_allowed",
+            "You cannot share this page with single people",
+        )
+    await _ensure_shareable(session, found)
+    if member is None:
+        raise _error(
+            status.HTTP_404_NOT_FOUND, "page_grant.unknown_person", "They are not in this workspace"
+        )
+    guest = member.role is Role.GUEST
+    if not guest and page.kind is not PageKind.DATABASE:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "page_grant.guests_only",
+            "A page is shared this way with guests only: add members to the project",
+        )
+    if not (allowed.guests if guest else allowed.members):
+        raise _error(
+            status.HTTP_403_FORBIDDEN,
+            "page_grant.not_allowed",
+            "You cannot share this page with this person",
+        )
+    if not guest and await permissions.readers_of(
+        session, page.workspace_id, page.project_id, page.level_rank, [user_id]
+    ):
+        raise _error(
+            status.HTTP_409_CONFLICT, "page_grant.already_reads", "They already read this page"
+        )
+    clearance = member.clearance_rank
+    if member.role is not Role.OWNER and clearance < page.level_rank:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "page_grant.clearance",
+            "The level of the page is above the clearance of this person",
+        )
+    if change.expires_at is not None and change.expires_at <= datetime.now(UTC):
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "page_grant.expiry_past",
+            "The expiry date is in the past",
+        )
+    before = await session.scalar(
+        select(PageGrant.id).where(PageGrant.page_id == page.id, PageGrant.user_id == user_id)
+    )
+    values = {
+        "workspace_id": page.workspace_id,
+        "access": GrantAccess(change.access),
+        "include_inside": change.include_inside,
+        "max_level_rank": found.access.clearance_rank,
+        "expires_at": change.expires_at,
+        "created_by_id": found.principal.user_id,
+    }
+    await session.execute(
+        insert(PageGrant)
+        .values(page_id=page.id, user_id=user_id, **values)
+        .on_conflict_do_update(
+            index_elements=["page_id", "user_id"], set_={**values, "updated_at": func.now()}
+        )
+    )
+    await events.emit(
+        session,
+        "page.share_with_person" if before is None else "page.change_person_access",
+        workspace_id=page.workspace_id,
+        target_type="page",
+        target_id=page.id,
+        metadata={
+            "user_id": user_id,
+            "guest": guest,
+            "access": change.access,
+            "include_inside": change.include_inside,
+            "expires_at": change.expires_at,
+        },
+    )
+    await _tell(session, page.workspace_id, {user_id})
+
+
+async def take_back(session: AsyncSession, found: PageAccess, user_id: uuid.UUID) -> None:
+    permissions.ensure_browser_session(found.principal)
+    if not (await can_share(session, found)).remove:
+        raise _error(
+            status.HTTP_403_FORBIDDEN,
+            "page_grant.not_allowed",
+            "You cannot change who this page is shared with",
+        )
+    removed = await session.scalar(
+        delete(PageGrant)
+        .where(PageGrant.page_id == found.page.id, PageGrant.user_id == user_id)
+        .returning(PageGrant.id)
+    )
+    if removed is None:
+        raise not_found()
+    await events.emit(
+        session,
+        "page.stop_sharing_with_person",
+        workspace_id=found.page.workspace_id,
+        target_type="page",
+        target_id=found.page.id,
+        metadata={"user_id": user_id},
+    )
+    await _tell(session, found.page.workspace_id, {user_id})
+
+
+async def _tell(
+    session: AsyncSession, workspace_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+) -> None:
+    """Have what these people keep open read again now: it is closed if it no longer is theirs."""
+    await realtime.publish_ephemeral(
+        session,
+        "access.changed",
+        {"workspace_id": workspace_id},
+        realtime.to_users(sorted(user_ids), workspace_id=workspace_id),
+    )
+
+
+def _above(page_ids: Collection[uuid.UUID]):
+    """``(start, id, depth)``: these pages and every page they are inside of."""
+    tree = (
+        select(Page.id.label("start"), Page.id, Page.parent_id, literal(0).label("depth"))
+        .where(Page.id.in_(page_ids))
+        .cte("above", recursive=True)
+    )
+    parent = aliased(Page)
+    return tree.union_all(
+        select(tree.c.start, parent.id, parent.parent_id, tree.c.depth + 1).join(
+            parent, parent.id == tree.c.parent_id
+        )
+    )
+
+
+async def _on_page_change(session: AsyncSession, event: events.Event) -> None:
+    """A page closed, moved or raised: who was given it, or a page around it, reads again."""
+    ids = {uuid.UUID(str(i)) for i in event.payload.get("page_ids") or [] if i}
+    if event.target_type != "page" or event.workspace_id is None or not event.target_id:
+        return
+    ids.add(uuid.UUID(str(event.target_id)))
+    tree = _above(ids)
+    people = set(
+        await session.scalars(
+            select(PageGrant.user_id)
+            .where(PageGrant.workspace_id == event.workspace_id)
+            .where(PageGrant.page_id.in_(select(tree.c.id)))
+        )
+    )
+    if people:
+        await _tell(session, event.workspace_id, people)
+
+
+events.subscribe(
+    _on_page_change,
+    actions=["page.trash", "page.move", "page.change_level", "page.change_privacy"],
+)
+
+
+# --- Who reads a page, and why ----------------------------------------------
+
+
+def _grant_out(grant: PageGrant, via: GrantVia | None = None) -> GrantOut:
+    return GrantOut(
+        id=grant.id,
+        access="comment" if grant.access.allows(GrantAccess.COMMENT) else "read",
+        include_inside=grant.include_inside,
+        expires_at=grant.expires_at,
+        expired=grant.expires_at is not None and grant.expires_at <= datetime.now(UTC),
+        via=via,
+    )
+
+
+def _reason(row, open_project: bool, chosen: bool) -> AccessReason:
+    if chosen:
+        return "chosen"
+    if row.role in (Role.OWNER, Role.ADMIN) and row.workspace_role in (Role.OWNER, Role.ADMIN):
+        return "workspace_admin"
+    if row.added or not open_project:
+        return "project"
+    return "workspace"
+
+
+async def people_with_access(session: AsyncSession, found: PageAccess) -> PageAccessList:
+    """Everyone who reads the page now, each with the reason, then who it was shared with."""
+    page = found.page
+    overview = permissions.workspace_access_overview(page.workspace_id).subquery()
+    rows = (
+        await session.execute(
+            select(
+                User.id,
+                User.name,
+                User.avatar_key,
+                overview.c.role,
+                overview.c.added,
+                WorkspaceMember.role.label("workspace_role"),
+            )
+            .join(overview, overview.c.user_id == User.id)
+            .join(
+                WorkspaceMember,
+                and_(
+                    WorkspaceMember.user_id == User.id,
+                    WorkspaceMember.workspace_id == page.workspace_id,
+                ),
+            )
+            .where(overview.c.project_id == page.project_id)
+            .order_by(User.name, User.id)
+        )
+    ).all()
+    readers = await permissions.readers_of(
+        session, page.workspace_id, page.project_id, page.level_rank, {row.id for row in rows}
+    )
+    if page.audience_id is not None:
+        readers &= await pages.audiences.list_audience_members(session, page.audience_id)
+    visibility = await session.scalar(
+        select(Project.visibility).where(Project.id == page.project_id)
+    )
+    people = [
+        PersonWithAccess(
+            user_id=row.id,
+            name=row.name,
+            avatar_url=avatar_url(row.id, row.avatar_key),
+            external=False,
+            reason=_reason(
+                row, visibility is ProjectVisibility.WORKSPACE, page.audience_id is not None
+            ),
+            role=row.role,
+        )
+        for row in rows
+        if row.id in readers
+    ]
+    allowed = await can_share(session, found)
+    return PageAccessList(
+        people=people + await _shared_with(session, found, readers),
+        can_share_with_guests=allowed.guests,
+        can_share_with_members=allowed.members,
+        can_remove=allowed.remove,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Cover:
+    """A running grant of a page, or of one it is inside of, for somebody without its project."""
+
+    grant: PageGrant
+    name: str
+    avatar_url: str | None
+    role: Role
+    ceiling: int
+    via: GrantVia | None
+
+
+async def _covering(session: AsyncSession, page: Page) -> list[_Cover]:
+    """Who the page was given to, whatever its level: once each, by the nearest page."""
+    tree = _above([page.id])
+    private = and_(Page.audience_id.is_not(None), Audience.row_id.is_(None)).label("private")
+    path = {
+        row.id: row
+        for row in await session.execute(
+            select(tree.c.id, tree.c.depth, Page.title, Page.kind, private)
+            .join(Page, Page.id == tree.c.id)
+            .outerjoin(Audience, Audience.id == Page.audience_id)
+        )
+    }
+    # A private page, or one around it, is not shared any more; who reads a row is up to its rule.
+    closed = min((row.depth for row in path.values() if row.private), default=len(path))
+    member = _membership(PageGrant.user_id, PageGrant.workspace_id)
+    active = permissions.workspace_members_with_access(page.workspace_id, guests=True).subquery()
+    rows = await session.execute(
+        select(
+            PageGrant,
+            User.name,
+            User.avatar_key,
+            WorkspaceMember.role,
+            case(
+                (WorkspaceMember.role == Role.OWNER, PageGrant.max_level_rank),
+                else_=func.least(WorkspaceMember.clearance_rank, PageGrant.max_level_rank),
+            ).label("ceiling"),
+        )
+        .join(User, User.id == PageGrant.user_id)
+        .join(active, active.c.user_id == PageGrant.user_id)
+        .join(WorkspaceMember, member)
+        .where(
+            PageGrant.workspace_id == page.workspace_id,
+            PageGrant.page_id.in_([i for i, r in path.items() if r.depth < closed]),
+        )
+        .order_by(User.name, User.id)
+    )
+    nearest: dict[uuid.UUID, tuple[int, _Cover]] = {}
+    for grant, name, avatar_key, role, ceiling in rows:
+        above = path[grant.page_id]
+        # The rows of a database go with it, one step down.
+        with_rows = (
+            above.depth == 1 and page.kind is PageKind.ROW and above.kind is PageKind.DATABASE
+        )
+        if above.depth and not grant.include_inside and not with_rows:
+            continue
+        via = GrantVia(page_id=grant.page_id, title=above.title) if above.depth else None
+        if grant.user_id not in nearest or above.depth < nearest[grant.user_id][0]:
+            nearest[grant.user_id] = (
+                above.depth,
+                _Cover(
+                    grant=grant,
+                    name=name,
+                    avatar_url=avatar_url(grant.user_id, avatar_key),
+                    role=role,
+                    ceiling=ceiling,
+                    via=via,
+                ),
+            )
+    return [cover for _, cover in nearest.values()]
+
+
+def _membership(user_id, workspace_id):
+    return and_(WorkspaceMember.user_id == user_id, WorkspaceMember.workspace_id == workspace_id)
+
+
+async def given_to(session: AsyncSession, page_id: uuid.UUID) -> list[pages.Given]:
+    """For ``syna.pages``: who reads the page, or would at a lower level, without its project."""
+    page = await session.get(Page, page_id)
+    covers = await _covering(session, page) if page is not None else []
+    if page is None or not covers:
+        return []
+    readers = await permissions.readers_of(
+        session, page.workspace_id, page.project_id, 0, {c.grant.user_id for c in covers}
+    )
+    now = datetime.now(UTC)
+    return [
+        pages.Given(
+            user_id=cover.grant.user_id,
+            name=cover.name,
+            role=cover.role,
+            ceiling=cover.ceiling,
+            inside=cover.grant.include_inside,
+        )
+        for cover in covers
+        if cover.grant.user_id not in readers
+        and (cover.grant.expires_at is None or cover.grant.expires_at > now)
+    ]
+
+
+async def _shared_with(
+    session: AsyncSession, found: PageAccess, readers: set[uuid.UUID]
+) -> list[PersonWithAccess]:
+    """Who the page was given to and can read it, expired grants included."""
+    page = found.page
+    covers = [
+        cover
+        for cover in await _covering(session, page)
+        if cover.grant.user_id not in readers and cover.ceiling >= page.level_rank
+    ]
+    if page.audience_id is not None:
+        # A row kept for some people, or a page inside it: only who the rule gives it to.
+        named = await pages.audiences.list_audience_members(session, page.audience_id)
+        covers = [cover for cover in covers if cover.grant.user_id in named]
+    return [
+        PersonWithAccess(
+            user_id=cover.grant.user_id,
+            name=cover.name,
+            avatar_url=cover.avatar_url,
+            external=cover.role is Role.GUEST,
+            reason="shared",
+            role=None,
+            grant=_grant_out(cover.grant, cover.via),
+        )
+        for cover in covers
+    ]
+
+
+async def candidates(session: AsyncSession, found: PageAccess) -> list[GrantCandidate]:
+    """The people the caller may share the page with: guests, and for a database the members
+    who do not read it."""
+    allowed = await can_share(session, found)
+    page = found.page
+    if not (allowed.guests or allowed.members):
+        return []
+    given = select(PageGrant.user_id).where(
+        PageGrant.page_id == page.id, PageGrant.workspace_id == page.workspace_id
+    )
+    kinds = []
+    if allowed.guests:
+        kinds.append(WorkspaceMember.role == Role.GUEST)
+    if allowed.members:
+        overview = permissions.workspace_access_overview(page.workspace_id).subquery()
+        kinds.append(
+            and_(
+                WorkspaceMember.role != Role.GUEST,
+                WorkspaceMember.user_id.not_in(
+                    select(overview.c.user_id).where(overview.c.project_id == page.project_id)
+                ),
+            )
+        )
+    rows = await session.execute(
+        select(
+            User.id,
+            User.name,
+            User.avatar_key,
+            WorkspaceMember.role,
+            WorkspaceMember.clearance_rank,
+        )
+        .join(User, User.id == WorkspaceMember.user_id)
+        .where(
+            WorkspaceMember.workspace_id == page.workspace_id,
+            WorkspaceMember.status == MembershipStatus.ACTIVE,
+            User.is_active,
+            WorkspaceMember.user_id.not_in(given),
+            or_(*kinds),
+        )
+        .order_by(User.name, User.id)
+    )
+    return [
+        GrantCandidate(
+            user_id=row.id,
+            name=row.name,
+            avatar_url=avatar_url(row.id, row.avatar_key),
+            external=row.role is Role.GUEST,
+            cleared=row.clearance_rank >= page.level_rank,
+        )
+        for row in rows
+    ]
+
+
+async def workspace_grants(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> list[WorkspaceGrant]:
+    """What was shared with single people in the workspace, for its admins: only the pages the
+    caller can open themselves."""
+    readable = (
+        pages.visible_pages(principal)
+        .with_only_columns(Page.id)
+        .where(Page.workspace_id == workspace_id, Page.trashed_at.is_(None))
+    )
+    rows = await session.execute(
+        select(PageGrant, Page.title, Page.icon, Page.kind, Page.project_id)
+        .join(Page, Page.id == PageGrant.page_id)
+        .where(PageGrant.workspace_id == workspace_id, Page.id.in_(readable))
+        .order_by(Page.title, PageGrant.id)
+    )
+    return [
+        WorkspaceGrant(
+            user_id=grant.user_id,
+            page_id=grant.page_id,
+            project_id=project_id,
+            title=title,
+            icon=icon,
+            kind=kind,
+            grant=_grant_out(grant),
+        )
+        for grant, title, icon, kind, project_id in rows
+    ]

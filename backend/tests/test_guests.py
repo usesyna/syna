@@ -65,6 +65,8 @@ ALLOWED_PREFIXES = (
     "/scheduled-messages/",
     # Guests start calls too: their own Google account, for Google Meet calls.
     "/google/",
+    # The pages shared with them, one by one (``test_page_grants``).
+    "/shared-pages",
 )
 ALLOWED = {
     ("GET", "/health"),
