@@ -20,6 +20,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # What came before is saved, and its locks end.
+    with op.get_context().autocommit_block():
+        pass
     op.execute("SET LOCAL lock_timeout = '2s'")
     op.execute(
         "INSERT INTO groups (id, workspace_id, name, created_at) "
@@ -41,6 +44,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '2s'")
     op.create_table(
         "mention_groups",
         sa.Column("workspace_id", sa.Uuid(), nullable=False),

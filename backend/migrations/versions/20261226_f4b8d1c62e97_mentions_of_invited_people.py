@@ -33,6 +33,9 @@ def _reference_targets(values: tuple[str, ...]) -> None:
 
 
 def upgrade() -> None:
+    # What came before is saved, and its locks end.
+    with op.get_context().autocommit_block():
+        pass
     op.execute("SET LOCAL lock_timeout = '2s'")
     # It can run again: the validation below commits what comes before it.
     op.add_column(
@@ -58,13 +61,17 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # First and on its own, so that messages are never held. The rest is one transaction with
+    # the steps after it: one that refuses undoes them all, and leaves only the index out.
+    with op.get_context().autocommit_block():
+        op.execute("DROP INDEX CONCURRENTLY IF EXISTS ix_messages_invited")
+    op.execute("SET LOCAL lock_timeout = '2s'")
     # A mention goes back to the reference it was written as, which names nobody.
     op.execute(
         "UPDATE messages SET mentions = (SELECT coalesce(jsonb_agg(item), '[]') "
         "FROM jsonb_array_elements(mentions) AS item WHERE item->>'type' <> 'invited') "
         """WHERE mentions @> '[{"type": "invited"}]'"""
     )
-    op.drop_index("ix_messages_invited", table_name="messages")
     # The notifications of a kind the version before does not know.
     op.execute("DELETE FROM notifications WHERE kind = 'invited_mentions'")
     op.execute("DELETE FROM page_references WHERE target_type = 'invite'")

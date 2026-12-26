@@ -26,47 +26,80 @@ def _end(name: str) -> sa.Column:
     return sa.Column(name, sa.DateTime(timezone=True), nullable=True)
 
 
-def upgrade() -> None:
-    op.execute("SET LOCAL lock_timeout = '2s'")
-    for table in TABLES:
-        op.add_column(table, sa.Column("given_role", sa.String(length=16), nullable=True))
-        op.add_column(table, _end("ends_at"))
-        op.add_column(table, _end("valid_until"))
-        op.create_check_constraint(op.f(f"ck_{table}_given_role"), table, f"given_role IN {ROLES}")
-        op.create_index(
-            op.f(f"ix_{table}_valid_until"),
-            table,
-            ["valid_until"],
-            postgresql_where=sa.text("valid_until IS NOT NULL"),
-        )
-    op.add_column(
-        "workspace_members", sa.Column("given_clearance_rank", sa.Integer(), nullable=True)
-    )
-    op.add_column(
+def _constraint(table: str, name: str, definition: str) -> None:
+    """Added without reading the rows: ``upgrade`` validates it later, holding nobody back."""
+    op.execute(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {name}")
+    op.execute(f"ALTER TABLE {table} ADD CONSTRAINT {name} {definition} NOT VALID")
+
+
+_FILL = (
+    "UPDATE workspace_members SET given_role = role, given_clearance_rank = clearance_rank "
+    "WHERE (given_role, given_clearance_rank) IS DISTINCT FROM (role, clearance_rank)",
+    "UPDATE project_members SET given_role = role WHERE given_role IS DISTINCT FROM role",
+)
+
+_CONSTRAINTS = (
+    *((table, f"ck_{table}_given_role", f"CHECK (given_role IN {ROLES})") for table in TABLES),
+    (
+        "workspace_members",
+        "fk_workspace_members_given_clearance_level",
+        "FOREIGN KEY (workspace_id, given_clearance_rank) "
+        "REFERENCES confidentiality_levels (workspace_id, rank)",
+    ),
+    (
         "project_members",
-        sa.Column("by_hand", sa.Boolean(), server_default=sa.text("true"), nullable=False),
-    )
-    op.execute(
-        "UPDATE workspace_members SET given_role = role, given_clearance_rank = clearance_rank"
-    )
-    op.execute("UPDATE project_members SET given_role = role WHERE role IS NOT NULL")
+        "ck_project_members_given_role_not_owner",
+        "CHECK (given_role <> 'owner')",
+    ),
+    (
+        "project_members",
+        "ck_project_members_given_by_hand",
+        "CHECK (by_hand OR (given_role IS NULL AND ends_at IS NULL))",
+    ),
+)
+
+
+def _saved() -> None:
+    """Commit what is done, so that its locks end. Every step can run again."""
+    with op.get_context().autocommit_block():
+        pass
+
+
+def upgrade() -> None:
+    _saved()
+    for table in TABLES:
+        op.execute("SET LOCAL lock_timeout = '2s'")
+        given = [sa.Column("given_role", sa.String(length=16), nullable=True)]
+        if table == "workspace_members":
+            given.append(sa.Column("given_clearance_rank", sa.Integer(), nullable=True))
+        else:
+            given.append(
+                sa.Column("by_hand", sa.Boolean(), server_default=sa.text("true"), nullable=False)
+            )
+        for column in (*given, _end("ends_at"), _end("valid_until")):
+            op.add_column(table, column, if_not_exists=True)
+        for of, name, definition in _CONSTRAINTS:
+            if of == table:
+                _constraint(table, name, definition)
+        _saved()
+    with op.get_context().autocommit_block():
+        for fill in _FILL:
+            op.execute(fill)
+        for table, name, _ in _CONSTRAINTS:
+            op.execute(f"ALTER TABLE {table} VALIDATE CONSTRAINT {name}")
+        for table in TABLES:
+            op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS ix_{table}_valid_until")
+            op.execute(
+                f"CREATE INDEX CONCURRENTLY ix_{table}_valid_until ON {table} (valid_until) "
+                "WHERE valid_until IS NOT NULL"
+            )
+    op.execute("SET LOCAL lock_timeout = '2s'")
+    # Who joined or was changed meanwhile.
+    op.execute("LOCK TABLE workspace_members, project_members IN SHARE ROW EXCLUSIVE MODE")
+    for fill in _FILL:
+        op.execute(fill)
     op.alter_column("workspace_members", "given_role", nullable=False)
     op.alter_column("workspace_members", "given_clearance_rank", nullable=False)
-    op.create_foreign_key(
-        "fk_workspace_members_given_clearance_level",
-        "workspace_members",
-        "confidentiality_levels",
-        ["workspace_id", "given_clearance_rank"],
-        ["workspace_id", "rank"],
-    )
-    op.create_check_constraint(
-        op.f("ck_project_members_given_role_not_owner"), "project_members", "given_role <> 'owner'"
-    )
-    op.create_check_constraint(
-        op.f("ck_project_members_given_by_hand"),
-        "project_members",
-        "by_hand OR (given_role IS NULL AND ends_at IS NULL)",
-    )
 
 
 def downgrade() -> None:

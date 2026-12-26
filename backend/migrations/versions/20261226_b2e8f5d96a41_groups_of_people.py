@@ -37,6 +37,9 @@ def _origin() -> sa.Column:
 
 
 def upgrade() -> None:
+    # What came before is saved, and its locks end.
+    with op.get_context().autocommit_block():
+        pass
     op.execute("SET LOCAL lock_timeout = '2s'")
     op.create_table(
         "groups",
@@ -141,6 +144,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '2s'")
     op.drop_table("group_projects")
     op.drop_table("group_members")
     op.drop_table("groups")

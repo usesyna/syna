@@ -8,10 +8,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import and_, func, select, text, update
+from sqlalchemy import Engine, and_, event, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -32,6 +33,7 @@ from syna.workspaces.models import (
 )
 
 from .conftest import BACKEND_DIR, Actor, Api, World
+from .migration_support import run_migration
 from .test_derived_text_readers import _place
 from .test_derived_text_readers import model as writing_model  # noqa: F401
 from .test_invited_people import accept, invite
@@ -597,6 +599,55 @@ async def test_everybody_has_the_same_access_after_the_migration_and_back(world:
         await asyncio.to_thread(command.upgrade, config, "head")
     assert await _saved() == before
     assert (await owner.get(f"/workspaces/{world.acme}/mention-groups")).json() == listed
+
+
+async def test_the_migrations_do_not_hold_the_members_while_they_go_on(world: World) -> None:
+    """Each step waits a moment for its locks and gives them back before the next one: people
+    keep working on the version before."""
+    config = Config(BACKEND_DIR / "alembic.ini")
+    url = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+    patient, holding = [], []
+
+    def watch(connection, cursor, statement: str, *_) -> None:
+        words = statement.split()
+        if words[0] not in ("ALTER", "CREATE", "DROP", "LOCK", "INSERT", "UPDATE", "DELETE"):
+            return
+        if "alembic_version" in statement:
+            return
+        changes = words[0] in ("ALTER", "LOCK") or words[:2] == ["DROP", "TABLE"]
+        with psycopg.connect(url, autocommit=True) as other:
+            pid = connection.connection.driver_connection.info.backend_pid
+            held = other.execute(
+                "SELECT count(*) FROM pg_locks WHERE pid = %s AND granted "
+                "AND relation = 'workspace_members'::regclass AND mode IN "
+                "('ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock')",
+                [pid],
+            ).fetchone()[0]
+        # The tables of the groups are made together, and are empty.
+        its_own = "_members" in statement or (
+            words[0] in ("CREATE", "DROP") and "group" in words[2]
+        )
+        if held and not its_own:
+            holding.append(statement)
+        if "CONCURRENTLY" not in statement and "VALIDATE" not in statement and changes:
+            cursor.execute("SHOW lock_timeout")
+            if cursor.fetchone()[0] == "0":
+                patient.append(statement)
+        if words[:2] == ["DROP", "INDEX"] and words[2] != "CONCURRENTLY":
+            holding.append(statement)
+
+    try:
+        event.listen(Engine, "before_cursor_execute", watch)
+        await asyncio.to_thread(command.downgrade, config, "e7a3c5d81f26")
+        # The way back is one transaction, so that a step that refuses undoes it whole.
+        assert all("DROP INDEX" not in statement for statement in holding)
+        holding.clear()
+        # As after a run stopped halfway: what it did is found there.
+        await run_migration("a1d7e4c85f30")
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+        event.remove(Engine, "before_cursor_execute", watch)
+    assert (patient, holding) == ([], [])
 
 
 async def test_on_the_way_back_nobody_gains(world: World) -> None:

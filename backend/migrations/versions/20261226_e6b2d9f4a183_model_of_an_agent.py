@@ -16,6 +16,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # What came before is saved, and its locks end.
+    with op.get_context().autocommit_block():
+        pass
     op.execute("SET LOCAL lock_timeout = '2s'")
     op.add_column(
         "agents", sa.Column("model", sa.String(length=16), server_default="chat", nullable=False)
@@ -24,5 +27,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '2s'")
     op.drop_constraint(op.f("ck_agents_model"), "agents", type_="check")
     op.drop_column("agents", "model")
