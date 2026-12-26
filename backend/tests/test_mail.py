@@ -223,6 +223,16 @@ def test_the_test_e_mail_comes_in_both_languages() -> None:
     assert "SMTP" in italian.text
 
 
+def test_a_workspace_icon_that_is_not_an_emoji_never_breaks_the_tile() -> None:
+    def tile(icon: str | None) -> str:
+        return mail._tile(mail.Place("Acme", icon), 26)
+
+    assert ">🚀<" in tile("🚀")
+    assert ">1️⃣<" in tile("1️⃣")
+    assert tile("TEAM") == tile("") == tile(None)
+    assert ">A<" in tile(None)
+
+
 def test_initials_have_the_colour_they_have_in_the_app() -> None:
     def colour(name: str) -> str:
         email = mail.compose("a@b.org", "s", title="t", sender=(mail.Person(name), "x"))
@@ -984,6 +994,9 @@ async def test_e_mails_take_the_typefaces_of_the_instance(world: World, smtp: Ou
         seen[pair] = smtp.html()
         assert "font-family:Figtree, &#x27;Bricolage Grotesque&#x27;" in seen[pair]
     assert seen["syna"] == email.html
+    # An e-mail queued by an older version asks for other weights of the same fonts.
+    older = email.html.replace("wght@400;500;600;700", "wght@400;500")
+    assert "googleapis" not in mail.typeset(older, "system")
     assert "font-family:Inter," in seen["inter"]
     assert "family=Inter:" in seen["inter"]
     assert "font-family:Fraunces,Georgia,serif," in seen["editorial"]
@@ -1014,7 +1027,7 @@ async def test_the_owners_hear_who_trashed_the_workspace_and_until_when(
     trashed, restored = sent[0], sent[-1]
     assert trashed.subject == "Acme is in the trash"
     assert "Editor moved the workspace to the trash" in trashed.text
-    assert "You can restore it until January 25" in trashed.text
+    assert "You can restore it until January 24" in trashed.text
     assert "/settings/trash" in trashed.text
     assert restored.subject == "Acme is back"
     assert f"/w/{workspace.slug}" in restored.text

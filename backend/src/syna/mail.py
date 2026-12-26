@@ -296,7 +296,8 @@ def _avatar(person: Person, size: int) -> str:
 
 
 def _tile(place: Place, size: int) -> str:
-    if place.icon:
+    # An icon is an emoji, but the API takes any short text.
+    if place.icon and not re.search(r"\w\w", place.icon):
         style = "background:#FFFFFF;box-shadow:0 0 0 1px rgba(16,38,30,.09);"
         return _box("em-soft", size, size // 4, 0.56, style, place.icon)
     style = f"background:{_identity(place.name)};color:#FFFFFF;"
@@ -746,6 +747,8 @@ _PAIRS = {
     "system": ("", "", ""),
 }
 
+_LINKED_FONTS = re.compile(r'<link href="https://fonts\.googleapis\.com/[^"]*" rel="stylesheet">')
+
 
 def typeset(html_text: str, pair: str) -> str:
     """The HTML of an e-mail in the typefaces of ``pair``."""
@@ -762,7 +765,7 @@ def typeset(html_text: str, pair: str) -> str:
         )
 
     link = _FONT_LINK.format(_FONTS.format(families=families)) if families else ""
-    return _STYLED.sub(reset, html_text).replace(_WEB_FONTS, link, 1)
+    return _LINKED_FONTS.sub(link, _STYLED.sub(reset, html_text), count=1)
 
 
 async def _look() -> tuple[str, str]:
