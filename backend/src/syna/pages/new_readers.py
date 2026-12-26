@@ -338,6 +338,14 @@ async def _follow_people(session: AsyncSession, workspace_id: uuid.UUID) -> None
     ).all()
     if not rows:
         return
+    # Held before their readers are read: another change of people was saved by then, or
+    # waits, and works them out again after this one.
+    await session.execute(
+        select(Audience.id)
+        .where(matches_ids(Audience.id, {page.audience_id for page, _ in rows}))
+        .order_by(Audience.id)
+        .with_for_update(key_share=True)
+    )
     sources = await _placed(session, {source for _, ids in rows for source in ids})
     needed: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     pages = {page.id: page for page, _ in rows}

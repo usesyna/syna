@@ -1,6 +1,7 @@
 """Text written from other projects is read only by who reads what it was written from, also
 when it is a person whose access changes and not the content."""
 
+import asyncio
 import json
 import uuid
 from dataclasses import dataclass
@@ -16,9 +17,10 @@ from syna.memory.models import MemoryItem
 from syna.messaging.models import Message
 from syna.pages import dependencies
 from syna.pages.models import ContentDependency, Page, PageKind
+from syna.workspaces import access
 
 from .automation_support import FakeModel, create_rule, install_model, only_defaults, run_due
-from .conftest import PASSWORD, Actor, Api, World
+from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
 from .database_support import add_property, create_database, create_row, get_row, update_row
 from .mcp_support import call, connect
 from .messaging import add_member, create_channel, history, open_direct, post
@@ -600,6 +602,28 @@ async def test_a_kept_page_leaves_their_readers_to_what_is_in_it(
     assert await reads(viewer) == []
     await place.limit(viewer, place.alpha, place.beta)
     assert await reads(viewer) == ["made", "inner", "database", "viewer"]
+
+
+async def test_two_changes_of_people_at_once_keep_the_readers_right(
+    place: Place, db: AsyncSession
+) -> None:
+    """One takes a project from a person while another adds somebody: neither undoes the other."""
+    world, owner, viewer = place.world, place.world.owner, place.world.viewer
+    made = await create(owner, place.alpha, "Made from Beta", level_rank=0)
+    await _record(db, place, "page", made["id"])
+    await place.limit(viewer, place.alpha, place.beta)
+    editor = await _joins(place)
+    url, acme = f"/pages/{made['id']}", uuid.UUID(world.acme)
+    assert (await viewer.client.get(url)).status_code == 200
+    async with SessionLocal() as session:
+        await access.take_from_projects(session, acme, viewer.id, [uuid.UUID(place.beta)])
+        await access.announce(session, acme, [viewer.id])
+        adding = asyncio.create_task(place.add(editor, place.beta))
+        await wait_until_blocked(adding)
+        await session.commit()
+    await adding
+    assert (await viewer.client.get(url)).status_code == 404
+    assert (await editor.client.get(url)).status_code == 200
 
 
 async def test_a_change_of_many_people_is_one_pass(
