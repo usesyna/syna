@@ -10,6 +10,9 @@ from httpx import Response
 
 from .leak_world import LeakWorld
 
+# Content of another server, for the one person who linked it: test_linked_servers.
+LINKED = "nothing of this server"
+
 # Reads nothing of a workspace, or needs another system to answer.
 NOT_WALKED: dict[str, str] = {
     "/auth/oidc/{provider_id}/start": "sends the browser to an identity provider",
@@ -21,6 +24,21 @@ NOT_WALKED: dict[str, str] = {
     "/databases/{database_id}/places": "asks the address service, about no content",
     "/capture/{capture_id}/files/{file_id}": "files come only by e-mail: test_capture_mail",
     "/connections/{connection_id}/capture-address": "needs the mail connector",
+    "/linked/hello": "what this server says of itself: test_linked_servers",
+    "/linked/me": "the caller themselves, for a linked server only",
+    "/linked-servers/callback": "the answer of another server",
+    "/linked-servers/{server_id}/workspaces": LINKED,
+    "/linked-servers/{server_id}/workspaces/{workspace_id}": LINKED,
+    "/linked-servers/{server_id}/projects/{project_id}/pages": LINKED,
+    "/linked-servers/{server_id}/pages/{page_id}": LINKED,
+    "/linked-servers/{server_id}/pages/{page_id}/children": LINKED,
+    "/linked-servers/{server_id}/files/{attachment_id}": LINKED,
+    "/linked-servers/{server_id}/databases/{database_id}": LINKED,
+    "/linked-servers/{server_id}/databases/{database_id}/rows": LINKED,
+    "/linked-servers/{server_id}/rows/{row_id}": LINKED,
+    "/linked-servers/{server_id}/search": LINKED,
+    "/linked-servers/{server_id}/notifications": LINKED,
+    "/linked-servers/{server_id}/notifications/count": LINKED,
 }
 
 # Asked, and refused to everybody in this company: what is open is proved elsewhere.
@@ -577,6 +595,9 @@ WRITES = """
 /instance/status/jobs/{job_id}/retry
 /instance/users/{user_id}/two-step/reset
 /instance/workspaces/trash/{workspace_id}/restore
+/linked-servers
+/linked-servers/{server_id}/check
+/linked-servers/{server_id}/notifications/read
 /mcp/claude-code/hooks/finish
 /mcp/claude-code/hooks/skills/usage
 /mcp/claude-code/hooks/tasks

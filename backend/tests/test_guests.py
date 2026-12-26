@@ -163,7 +163,8 @@ async def test_a_guest_reaches_nothing_beyond_the_allow_list(
         outcome = (route.method, route.path, response.status_code)
         assert response.status_code < 500, outcome
         key = (route.method, route.path)
-        if key in PUBLIC_FORM_AND_SITE_ROUTES:
+        # Coming back from another server without having left leads to the settings, for anyone.
+        if key in PUBLIC_FORM_AND_SITE_ROUTES or route.path == "/linked-servers/callback":
             public = await anonymous.request(route.method, url, **body)
             assert (response.status_code, response.content) == (public.status_code, public.content)
             continue
