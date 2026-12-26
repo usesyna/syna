@@ -487,3 +487,16 @@
     transform: scale(var(--press-scale));
   }
 }
+
+/* On a phone what floats stays inside the screen; a component that sets its own height keeps it. */
+@layer components {
+  @media (max-width: 760px) {
+    .fit-dialog {
+      max-height: calc(100dvh - 2rem);
+    }
+    .fit-popper {
+      max-height: var(--radix-popper-available-height);
+      overflow-y: auto;
+    }
+  }
+}

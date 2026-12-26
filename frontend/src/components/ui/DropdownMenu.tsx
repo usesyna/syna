@@ -17,7 +17,7 @@ export const DropdownMenuSub = MenuPrimitive.Sub
 export const menuSurfaceClasses = cn(
   'glass z-(--z-float) min-w-56 rounded-lg p-1 text-sm text-fg outline-none',
   // On a phone a long menu scrolls inside what the screen has left.
-  'max-w-[calc(100vw-1rem)] max-[760px]:max-h-(--radix-popper-available-height) max-[760px]:overflow-y-auto',
+  'max-w-[calc(100vw-1rem)] fit-popper',
   'origin-(--radix-dropdown-menu-content-transform-origin) data-[state=open]:anim-pop data-[state=closed]:anim-exit',
 )
 

@@ -722,7 +722,7 @@ export function AskPage() {
             <DialogContent
               id="ask-history"
               aria-describedby={undefined}
-              className="top-0 left-0 flex h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col rounded-none"
+              className="top-0 left-0 flex h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col rounded-none"
               onCloseAutoFocus={(event) => {
                 event.preventDefault()
                 if (!privacyOpen) historyButton.current?.focus()

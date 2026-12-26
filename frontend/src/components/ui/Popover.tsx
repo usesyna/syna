@@ -32,7 +32,7 @@ export function PopoverContent({
         className={cn(
           popoverSurfaceClasses,
           'w-72 max-w-[calc(100vw-1rem)] p-3',
-          'max-[760px]:max-h-(--radix-popover-content-available-height) max-[760px]:overflow-y-auto',
+          'fit-popper',
           inModal && 'z-(--z-menu)',
           className,
         )}

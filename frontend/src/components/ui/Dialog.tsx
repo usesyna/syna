@@ -38,7 +38,7 @@ export function DialogContent({
           'glass-modal overflow-hidden rounded-xl text-fg outline-none',
           'data-[state=open]:anim-rise data-[state=closed]:anim-exit',
           // On a phone, more so with the keyboard open, any dialog can be taller than the screen.
-          'max-[760px]:max-h-[calc(100dvh-2rem)] max-[760px]:overflow-y-auto',
+          'fit-dialog max-[760px]:overflow-y-auto',
           className,
         )}
         onCloseAutoFocus={(event) => {
