@@ -1035,6 +1035,7 @@
     "toggleRule": "Enable {{name}}",
     "modelUnavailable": "Waiting for a model",
     "repeatedFailures": "Paused after repeated failures. Open its history to see why.",
+    "inviteWithdrawn": "Paused: the invitation of a person it names was withdrawn. Choose someone else before resuming it.",
     "chainPolicy": "Rules run with their owner’s access, checked every time. Up to three rules can run in a chain per row.",
     "name": "Rule name",
     "layout": "Rule layout",

@@ -16187,7 +16187,7 @@ export interface components {
       owner_id: string | null
       /**
        * Pause Code
-       * @description `owner_lost_access`, `two_step_required` (the workspace requires two-step verification and the owner has not turned it on), `repeated_failures`, `block_removed` or `agent_token_revoked` (the token of `agent_limits` was revoked together with the rules written with it).
+       * @description `owner_lost_access`, `two_step_required` (the workspace requires two-step verification and the owner has not turned it on), `repeated_failures`, `block_removed`, `invite_withdrawn` (it names a person whose invitation was withdrawn) or `agent_token_revoked` (the token of `agent_limits` was revoked together with the rules written with it).
        */
       pause_code: string | null
       /** Pause Reason */

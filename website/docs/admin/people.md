@@ -78,7 +78,7 @@ The link is valid for `SYNA_INVITE_LIFETIME_DAYS` days, 7 by default. The person
 
 Pending and expired invitations are the **Invites** of **People and access**. Open one to read what the person will open and when the link expires, to **Make a new link** (the previous one stops working at once and the expiry starts again) or to **Withdraw the invite**.
 
-Rows of databases can be [assigned to someone invited](../use/databases.md#assign-to-someone-who-has-not-joined-yet). They follow the invitation when it expires, gets a new link or is sent again to the same address. When you withdraw it, Syna says how many rows you can see are assigned to the person and asks whether to pass them to a member or leave them unassigned. The choice applies to every database of the workspace, also those you cannot open. A person invited again after that starts with nothing assigned.
+Rows of databases can be [assigned to someone invited](../use/databases.md#assign-to-someone-who-has-not-joined-yet). They follow the invitation when it expires, gets a new link or is sent again to the same address. When you withdraw it, Syna says how many rows you can see are assigned to the person and asks whether to pass them to a member or leave them unassigned. The choice applies to every database of the workspace, also those you cannot open. It is about the rows there are: templates and rules stop giving work to the person and give it to nobody in their place, and a rule that names only that person is paused, with a notification to its owner. A person invited again after that starts with nothing assigned.
 
 Through the API:
 

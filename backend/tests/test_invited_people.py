@@ -567,6 +567,183 @@ async def test_passing_rows_limited_to_their_people_opens_them_to_the_member(
     assert await titles(world.editor, work) == ["Theirs"]
 
 
+@pytest.mark.parametrize("passed", [True, False], ids=["passed on", "left unassigned"])
+async def test_withdrawing_gives_nobody_the_work_to_come(
+    world: World, db: AsyncSession, passed: bool
+) -> None:
+    await only_defaults(world.acme)
+    invited = await invite(world)
+    work, owner = await table(world)
+    stage = (await add_property(world.owner, work, "Stage", "text"))["id"]
+
+    async def giving(name: str, *people: str, **trigger) -> dict:
+        return await create_rule(
+            world.owner,
+            world.acme,
+            project_id=world.general,
+            name=name,
+            trigger={"type": "property_changed", "property": stage, **trigger},
+            action={
+                "type": "database_action",
+                "database_id": work["id"],
+                "operation": "steps",
+                "steps": [
+                    {
+                        "type": "set_properties",
+                        "values": [{"property": owner, "source": "value", "value": list(people)}],
+                    }
+                ],
+            },
+        )
+
+    alone = await giving("Only to Luca", invited.id)
+    shared = await giving("To both", invited.id, str(world.owner.id))
+    waiting = await create_rule(
+        world.owner,
+        world.acme,
+        project_id=world.general,
+        name="Once it is his",
+        trigger={"type": "property_changed", "property": owner, "to": [invited.id]},
+        action={
+            "type": "database_action",
+            "database_id": work["id"],
+            "operation": "steps",
+            "steps": [
+                {
+                    "type": "set_properties",
+                    "values": [{"property": stage, "source": "value", "value": "his"}],
+                }
+            ],
+        },
+    )
+    template = await world.owner.client.post(
+        f"/databases/{work['id']}/templates",
+        json={"name": "Brief", "values": {owner: [invited.id]}},
+    )
+    assert template.status_code == 201, template.text
+    row = await create_row(world.owner, work, "Brief", values={owner: [invited.id]})
+    alice = str(world.editor.id)
+    done = await withdraw(
+        world.owner,
+        world,
+        invited,
+        **({"reassign_to": alice} if passed else {"assignments": "clear"}),
+    )
+    assert done.status_code == 204, done.text
+    held = (await get_row(world.owner, row))["values"].get(owner) or []
+    assert held == ([alice] if passed else [])
+    assert (await db.scalar(select(DatabaseTemplate.values))) == {}
+
+    async def rule(made: dict) -> dict:
+        return (await world.owner.client.get(f"/automation-rules/{made['id']}")).json()
+
+    for made in (alone, shared, waiting):
+        assert alice not in json.dumps(await rule(made))
+    assert (await rule(shared))["state"] == "active"
+    [step] = (await rule(shared))["action"]["steps"]
+    assert step["values"][0]["value"] == [str(world.owner.id)]
+    for made in (alone, waiting):
+        found = await rule(made)
+        assert (found["state"], found["pause_code"]) == ("paused", "invite_withdrawn")
+    told = (await world.owner.client.get("/notifications")).json()["items"]
+    assert sorted(item["place"] for item in told if item["kind"] == "automation_paused") == [
+        "Once it is his",
+        "Only to Luca",
+    ]
+
+
+@pytest.mark.parametrize("passed", [True, False], ids=["passed on", "left unassigned"])
+async def test_a_rule_change_can_be_undone_after_the_withdrawal(world: World, passed: bool) -> None:
+    invited, _, owner, row = await _freed_by_a_rule(world)
+    choice = {"reassign_to": str(world.editor.id)} if passed else {"assignments": "clear"}
+    assert (await withdraw(world.owner, world, invited, **choice)).status_code == 204
+    await _undo_the_rule(world, row)
+    held = (await get_row(world.owner, row))["values"].get(owner) or []
+    assert held == ([str(world.editor.id)] if passed else [])
+
+
+async def test_an_edit_on_the_row_as_it_was_does_not_undo_the_handover(
+    api: Api, world: World
+) -> None:
+    invited = await invite(world)
+    work, owner = await table(world)
+    row = await create_row(world.owner, work, "Brief", values={owner: [invited.id]})
+    before = await get_row(world.editor, row)
+    joined = await accept(api, invited)
+    stale = await world.editor.client.patch(
+        f"/database-rows/{row['id']}",
+        json={"base_version": before["version"], "values": {owner: []}},
+    )
+    assert stale.status_code == 409, stale.text
+    assert (await get_row(world.owner, row))["values"][owner] == [str(joined.id)]
+
+
+async def test_an_undone_conversion_brings_back_filters_met_by_a_handover(
+    api: Api, world: World
+) -> None:
+    invited = await invite(world)
+    work, owner = await table(world)
+    base = f"/databases/{work['id']}"
+    label = await add_property(world.owner, work, "Label", "select", options=[{"name": "Luca"}])
+    luca = label["config"]["options"][0]["id"]
+    await create_row(world.owner, work, "Brief", values={owner: [invited.id], label["id"]: luca})
+    both = {
+        "and": [
+            {"property": label["id"], "operator": "equals", "value": luca},
+            {"property": owner, "operator": "contains", "value": invited.id},
+        ]
+    }
+    view = await world.owner.client.post(
+        f"{base}/views", json={"name": "His", "layout": "table", "config": {"filter": both}}
+    )
+    assert view.status_code == 201, view.text
+    parents, _ = await table(world, "Projects")
+    relation = await add_property(world.owner, parents, "Work", "relation", database_id=work["id"])
+    rollup = await add_property(
+        world.owner,
+        parents,
+        "Of Luca",
+        "rollup",
+        relation_property_id=relation["id"],
+        target_property_id="title",
+        function="count",
+        filter=both,
+    )
+    change = {"type": "person", "mapping": {"Luca": [invited.id]}}
+    url = f"{base}/properties/{label['id']}/convert"
+    preview = await world.owner.client.post(url, json={**change, "dry_run": True})
+    assert preview.status_code == 200, preview.text
+    converted = await world.owner.client.post(
+        url,
+        json={
+            **change,
+            "preview_token": preview.json()["preview_token"],
+            "confirm_loss": True,
+        },
+    )
+    assert converted.status_code == 200, converted.text
+    joined = await accept(api, invited)
+    undone = await world.owner.client.post(
+        f"{base}/properties/{label['id']}/undo-conversion",
+        json={"undo_id": converted.json()["undo_id"]},
+    )
+    assert undone.status_code == 200, undone.text
+    now = json.loads(json.dumps(both).replace(invited.id, str(joined.id)))
+
+    def read(tree: dict) -> dict:
+        # What an operand is about is noted by any conversion, undone or not.
+        return {
+            "and": [{k: v for k, v in leaf.items() if k != "reference"} for leaf in tree["and"]]
+        }
+
+    views = (await world.owner.client.get(f"{base}/views")).json()
+    his = next(item for item in views if item["name"] == "His")
+    assert read(his["config"]["filter"]) == now
+    shown = (await world.owner.client.get(f"/databases/{parents['id']}")).json()
+    kept = next(prop for prop in shown["properties"] if prop["id"] == rollup["id"])
+    assert read(kept["config"]["filter"]) == now
+
+
 # --- At the same moment ------------------------------------------------------------------
 
 
@@ -1003,9 +1180,8 @@ async def test_a_project_that_changes_workspace_leaves_them_behind(api: Api, wor
     assert (await get_row(world.owner, left))["values"][kept] == [invited.id]
 
 
-async def test_a_rule_change_undone_after_they_joined_names_the_account(
-    api: Api, world: World
-) -> None:
+async def _freed_by_a_rule(world: World) -> tuple[Invited, dict, str, dict]:
+    """A row a rule took from an invited person, which can be undone."""
     await only_defaults(world.acme)
     invited = await invite(world)
     work, owner = await table(world)
@@ -1032,12 +1208,54 @@ async def test_a_rule_change_undone_after_they_joined_names_the_account(
     await update_row(world.owner, row, {stage: "done"})
     await run_due()
     assert not (await get_row(world.owner, row))["values"].get(owner)
-    luca = await accept(api, invited)
+    return invited, work, owner, row
+
+
+async def _undo_the_rule(world: World, row: dict) -> None:
     history = f"/database-rows/{row['id']}/automation-history"
     [change] = (await world.owner.client.get(history)).json()
     undone = await world.owner.client.post(f"{history}/{change['id']}/undo")
     assert undone.status_code == 204, undone.text
+
+
+async def test_a_rule_change_undone_after_they_joined_names_the_account(
+    api: Api, world: World
+) -> None:
+    invited, _, owner, row = await _freed_by_a_rule(world)
+    luca = await accept(api, invited)
+    await _undo_the_rule(world, row)
     assert (await get_row(world.owner, row))["values"][owner] == [str(luca.id)]
+
+
+async def test_a_rule_change_the_handover_meets_can_still_be_undone(api: Api, world: World) -> None:
+    """The row is written again, by the handover, after the rule."""
+    await only_defaults(world.acme)
+    invited = await invite(world)
+    work, owner = await table(world)
+    stage = (await add_property(world.owner, work, "Stage", "text"))["id"]
+    note = (await add_property(world.owner, work, "Note", "text"))["id"]
+    values = [{"property": note, "source": "value", "value": "seen"}]
+    await create_rule(
+        world.owner,
+        world.acme,
+        project_id=world.general,
+        name="Note it",
+        trigger={"type": "property_changed", "property": stage},
+        action={
+            "type": "database_action",
+            "database_id": work["id"],
+            "operation": "steps",
+            "steps": [{"type": "set_properties", "values": values}],
+        },
+    )
+    row = await create_row(world.owner, work, "Brief", values={owner: [invited.id]})
+    await update_row(world.owner, row, {stage: "done"})
+    await run_due()
+    assert (await get_row(world.owner, row))["values"][note] == "seen"
+    luca = await accept(api, invited)
+    await _undo_the_rule(world, row)
+    kept = (await get_row(world.owner, row))["values"]
+    assert (kept.get(note), kept[owner]) == (None, [str(luca.id)])
 
 
 def test_the_notification_says_how_many_outside_syna_too() -> None:

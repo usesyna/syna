@@ -398,7 +398,9 @@ function RuleListItem({
             <Pause aria-hidden className="mt-0.5 size-4 shrink-0" />
             {rule.pause_code === 'repeated_failures'
               ? t('automation.repeatedFailures')
-              : rule.pause_reason}
+              : rule.pause_code === 'invite_withdrawn'
+                ? t('automation.inviteWithdrawn')
+                : rule.pause_reason}
           </p>
         )}
       </div>

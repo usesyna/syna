@@ -1035,6 +1035,7 @@
     "toggleRule": "Attiva {{name}}",
     "modelUnavailable": "In attesa di un modello",
     "repeatedFailures": "In pausa dopo più errori consecutivi. Apri lo storico per vedere il motivo.",
+    "inviteWithdrawn": "In pausa: l’invito di una persona che nomina è stato ritirato. Scegli qualcun altro prima di riattivarla.",
     "chainPolicy": "Ogni regola usa l’accesso di chi la possiede, verificato a ogni esecuzione. Possono partire fino a tre regole in catena per riga.",
     "name": "Nome della regola",
     "layout": "Come si scrive la regola",

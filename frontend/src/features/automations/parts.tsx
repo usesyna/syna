@@ -145,7 +145,8 @@ export function StateNote({
         code === 'agent_token_revoked' ||
         code === 'database_moved' ||
         code === 'project_merged' ||
-        code === 'project_workspace_moved') &&
+        code === 'project_workspace_moved' ||
+        code === 'invite_withdrawn') &&
       rule.can_edit
     ) {
       fix = (
@@ -175,7 +176,8 @@ export function StateNote({
     rule.pause_code !== 'agent_token_revoked' &&
     rule.pause_code !== 'database_moved' &&
     rule.pause_code !== 'project_merged' &&
-    rule.pause_code !== 'project_workspace_moved'
+    rule.pause_code !== 'project_workspace_moved' &&
+    rule.pause_code !== 'invite_withdrawn'
       ? rule.pause_reason
       : null
   return (

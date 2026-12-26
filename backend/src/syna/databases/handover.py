@@ -6,10 +6,11 @@ is not an edit: no rule or agent starts, and the rows keep their version.
 """
 
 import asyncio
+import json
 import random
 import time
 import uuid
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from fastapi import status
@@ -164,13 +165,16 @@ async def replace(
     new: uuid.UUID | None,
     *,
     project_id: uuid.UUID | None = None,
+    withdrawn: bool = False,
 ) -> dict[uuid.UUID, list[uuid.UUID]]:
     """Put ``new`` in the place of the invitations ``old`` in every database of the workspace,
     or of one project, trash included; returns the rows changed, by database.
 
     The caller holds the workspace (:func:`hold_writers`) and settles who reads the rows.
-    Without ``new`` the rows and the templates lose the person; what selects by them (filters,
-    rules) stays and finds nobody, as after a member left.
+    Without ``new`` the rows and the templates lose the person; what selects by them (filters)
+    stays and finds nobody, as after a member left. When the invitation is ``withdrawn``,
+    ``new`` takes the rows there are and not the work to come: templates and rules lose the
+    person, and a rule that has nobody left is paused.
     """
     if not old:
         return {}
@@ -197,19 +201,20 @@ async def replace(
             )
         )
 
+    later = None if withdrawn else person
     locked = {"populate_existing": True}
     templates = select(DatabaseTemplate).where(
         DatabaseTemplate.database_id.in_(databases), naming(DatabaseTemplate.values)
     )
     for template in await session.scalars(templates.with_for_update().execution_options(**locked)):
-        template.values = _without_empty(swapped(template.values, ids, person))
+        template.values = _without_empty(swapped(template.values, ids, later))
         touched.add(template.database_id)
 
     undoable = select(Database.id, Database.conversion_undo).where(
         Database.id.in_(databases), naming(Database.conversion_undo)
     )
     for database_id, undo in (await session.execute(undoable)).all():
-        undo = swapped(undo, ids, person)
+        undo = swapped(undo, ids, person) | {"templates": swapped(undo["templates"], ids, later)}
         for kept in ("rows", "templates"):
             # What it wrote, as the row says it: an emptied value is no value.
             undo[kept] = {
@@ -222,7 +227,11 @@ async def replace(
 
     if person is not None:
         touched |= await _replace_in_settings(session, databases, naming, ids, person)
+    if withdrawn:
+        await _drop_from_rules(session, workspace_id, naming, ids)
+    elif person is not None:
         await _replace_in_rules(session, workspace_id, naming, ids, person)
+    await _replace_in_history(session, workspace_id, project_id, naming, ids, person)
     await session.flush()
     await mirror.mark_for_sync(session, [row_id for rows in changed.values() for row_id in rows])
     for database_id in sorted(touched):
@@ -303,8 +312,17 @@ async def _replace_in_settings(
 async def _replace_in_rules(
     session: AsyncSession, workspace_id: uuid.UUID, naming: Any, ids: list[str], person: str
 ) -> None:
-    """What rules wait for, look for and write, and what they wrote and can be undone."""
-    for rule in await session.scalars(
+    """What rules wait for, look for and write."""
+    for rule in await _rules_naming(session, workspace_id, naming):
+        rule.trigger = swapped(rule.trigger, ids, person)
+        rule.conditions = swapped(rule.conditions, ids, person)
+        rule.action = swapped(rule.action, ids, person)
+
+
+async def _rules_naming(
+    session: AsyncSession, workspace_id: uuid.UUID, naming: Any
+) -> Iterable[AutomationRule]:
+    return await session.scalars(
         select(AutomationRule)
         .where(
             AutomationRule.workspace_id == workspace_id,
@@ -312,22 +330,75 @@ async def _replace_in_rules(
         )
         .with_for_update()
         .execution_options(populate_existing=True)
-    ):
-        rule.trigger = swapped(rule.trigger, ids, person)
-        rule.conditions = swapped(rule.conditions, ids, person)
-        rule.action = swapped(rule.action, ids, person)
+    )
+
+
+def _names(value: Any, ids: Collection[str]) -> bool:
+    return any(invite_id in json.dumps(value) for invite_id in ids)
+
+
+def _only_names(value: Any, ids: Collection[str]) -> bool:
+    """Whether some list in ``value`` names nobody else than ``ids``."""
+    if isinstance(value, Mapping):
+        return any(_only_names(item, ids) for item in value.values())
+    if not isinstance(value, list) or not value:
+        return False
+    if all(isinstance(item, str) for item in value):
+        return all(item in ids for item in value)
+    return any(_only_names(item, ids) for item in value)
+
+
+async def _drop_from_rules(
+    session: AsyncSession, workspace_id: uuid.UUID, naming: Any, ids: list[str]
+) -> None:
+    """Rules stop giving rows to a person whose invitation is withdrawn. One that gives them to
+    nobody else, or waits for that person, is paused as it is, and its owner is told."""
+    from syna.automations import engine
+
+    for rule in list(await _rules_naming(session, workspace_id, naming)):
+        action = swapped(rule.action, ids, None)
+        if _names(rule.trigger, ids) or _names(action, ids) or _only_names(rule.action, ids):
+            if rule.enabled and rule.paused_at is None:
+                await engine.pause(
+                    session,
+                    rule,
+                    engine.PAUSE_INVITE_WITHDRAWN,
+                    "The invitation of a person this rule names was withdrawn",
+                )
+        else:
+            rule.action = action
+
+
+async def _replace_in_history(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID | None,
+    naming: Any,
+    ids: list[str],
+    person: str | None,
+) -> None:
+    """What rules wrote and can be undone, or proposed and waits for a yes."""
+
+    def settled(values: Mapping[str, Any]) -> dict[str, Any]:
+        found = swapped(values, ids, person)
+        return {key: None if value == [] else value for key, value in found.items()}
+
     for change in await session.scalars(
         select(AutomationRowChange)
         .join(Page, Page.id == AutomationRowChange.row_id)
         .where(
             Page.workspace_id == workspace_id,
+            true() if project_id is None else Page.project_id == project_id,
             naming(AutomationRowChange.previous, AutomationRowChange.proposed),
         )
         .with_for_update(of=AutomationRowChange)
         .execution_options(populate_existing=True)
     ):
-        change.previous = swapped(change.previous, ids, person)
-        change.proposed = swapped(change.proposed, ids, person)
+        if change.state == "pending" and person is None and _only_names(change.proposed, ids):
+            # A proposal to give the row to them does not become one to take it from everyone.
+            change.state = "dismissed"
+        change.previous = settled(change.previous)
+        change.proposed = settled(change.proposed)
 
 
 # --- Joining -----------------------------------------------------------------------------
@@ -537,7 +608,7 @@ async def withdraw(
             "unassigned",
             params={"count": count},
         )
-    changed = await replace(session, workspace_id, [invite_id], reassign_to)
+    changed = await replace(session, workspace_id, [invite_id], reassign_to, withdrawn=True)
     if reassign_to is not None:
         for database_id in sorted(changed):
             await row_access.sync(session, database_id, changed[database_id])

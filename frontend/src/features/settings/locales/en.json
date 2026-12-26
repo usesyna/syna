@@ -1456,7 +1456,7 @@
       "choose": "Choose",
       "leave": "Leave unassigned",
       "pass": "Pass to",
-      "everywhere": "The choice applies to every database of the workspace, also those you can't open.",
+      "everywhere": "The choice applies to every database of the workspace, also those you can't open. Templates and automations stop giving things to this person, and pass nothing to anyone else.",
       "unassigned": "Anything assigned to this person in the databases of the workspace, also those you can't open, stays unassigned.",
       "confirm": "Withdraw",
       "withdrawn": "Invite withdrawn.",
