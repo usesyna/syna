@@ -3392,6 +3392,12 @@
             "title": "Rows",
             "type": "array"
           },
+          "stops_sharing": {
+            "default": false,
+            "description": "Changes of what is read outside its project now, through a public link, a site or as given to single people: it stops, since the text comes from other content.",
+            "title": "Stops Sharing",
+            "type": "boolean"
+          },
           "target": {
             "anyOf": [
               {
@@ -3455,7 +3461,8 @@
           "thread",
           "rows",
           "names",
-          "linked"
+          "linked",
+          "stops_sharing"
         ],
         "title": "AskProposalPreview",
         "type": "object"
@@ -56103,7 +56110,7 @@
     },
     "/api/v1/ask/conversations/{conversation_id}/proposals/{proposal_id}/apply": {
       "post": {
-        "description": "Confirm a proposal: the write is made as the asker, recorded as written by the\nassistant (`assistant.write` in the audit log). A browser session of the asker only\n(403 `auth.session_required`).\n\n`edits` may change the project, the level (never below `level_floor`: 422\n`ask.proposal_level_below_floor`) and the title, as `editable` lists. Refusals: 409\n`ask.proposal_not_pending`, `ask.proposal_expired`, `ask.proposal_stale` (more people\nwould read it than the preview showed: `params.preview` is the new preview, confirm\nagain), `ask.proposal_outdated` (what it was made from, its target or the page changed\nsince: it can no longer be applied), `ask.proposal_failed` (`params.code` is the\nrefusal of the write); 422 `ask.proposal_edit_invalid`, `ask.proposal_edit_refused`.",
+        "description": "Confirm a proposal: the write is made as the asker, recorded as written by the\nassistant (`assistant.write` in the audit log). A browser session of the asker only\n(403 `auth.session_required`).\n\n`edits` may change the project, the level (never below `level_floor`: 422\n`ask.proposal_level_below_floor`) and the title, as `editable` lists. Refusals: 409\n`ask.proposal_not_pending`, `ask.proposal_expired`, `ask.proposal_stale` (more people\nwould read it than the preview showed, or it would stop being shared, as `params.reason`\nsays, `readers` or `sharing`: `params.preview` is the new preview, confirm again),\n`ask.proposal_outdated` (what it was made from, its target or the page changed\nsince: it can no longer be applied), `ask.proposal_failed` (`params.code` is the\nrefusal of the write); 422 `ask.proposal_edit_invalid`, `ask.proposal_edit_refused`.",
         "operationId": "apply_ask_proposal",
         "parameters": [
           {

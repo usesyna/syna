@@ -32,6 +32,7 @@ from syna.synced_blocks.models import (
     SyncedBlock,
     SyncedBlockRevision,
 )
+from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Role
 
 # The most synced blocks a search returns, and the most revisions a block lists.
@@ -548,12 +549,15 @@ type DetachRefusal = Literal["audience", "public", "original"]
 
 async def published_outside(session: AsyncSession, page: Page) -> bool:
     """Whether people outside the workspace read the page: through a link of its own (even
-    suspended) or of an ancestor that serves it, or the published site of its project when
-    the site serves it now, as it opens for its public (``syna.sites.scope.open_site``)."""
+    suspended) or of an ancestor that serves it, or the published site of its project."""
+    return await has_public_link(session, page.id) or await on_site(session, page)
+
+
+async def on_site(session: AsyncSession, page: Page | Whiteboard) -> bool:
+    """Whether the published site of its project serves it now, as it opens for its public
+    (``syna.sites.scope.open_site``)."""
     from syna.sites.scope import open_site
 
-    if await has_public_link(session, page.id):
-        return True
     slug = await session.scalar(
         select(PublicSite.slug).where(
             PublicSite.project_id == page.project_id, PublicSite.published_at.is_not(None)

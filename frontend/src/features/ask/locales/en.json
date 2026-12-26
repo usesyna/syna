@@ -210,6 +210,8 @@
       "stale": "Outdated",
       "failed": "Not applied"
     },
+    "stopsSharing": "Once confirmed, it is no longer open to the people outside the project it is shared with: its text comes from other content.",
+    "sharingChanged": "It was shared after this was proposed. Look at the preview again and confirm if it is still right.",
     "staleTitle": "More people would read this now.",
     "staleBody_one": "The preview is up to date: {{count}} person will read it. Look at it again and confirm if it is still right.",
     "staleBody_other": "The preview is up to date: {{count}} people will read it. Look at it again and confirm if it is still right.",

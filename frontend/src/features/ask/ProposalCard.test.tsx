@@ -49,6 +49,7 @@ function preview(readers = 14): ProposalPreview {
     rows: [],
     names: {},
     linked: [],
+    stops_sharing: false,
     thread: null,
   }
 }
@@ -197,6 +198,31 @@ describe('ProposalCard', () => {
     // Still waiting: nothing was written.
     fireEvent.click(screen.getByRole('button', { name: /Confirm/ }))
     await waitFor(() => expect(card()).toHaveTextContent('Done'))
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  it('says when a change ends the sharing, also when it started since the preview', async () => {
+    const line = /no longer open to the people outside the project/
+    const ending = { ...preview(), stops_sharing: true }
+    const send = stubFetch(
+      json(
+        {
+          code: 'ask.proposal_stale',
+          detail: 'This would stop being shared',
+          params: { preview: ending, reason: 'sharing' },
+        },
+        409,
+      ),
+      json(proposal({ status: 'applied', preview: ending, result: {} })),
+    )
+    renderCard(proposal())
+    expect(card()).not.toHaveTextContent(line)
+    fireEvent.click(screen.getByRole('button', { name: /Confirm/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('It was shared after this')
+    expect(card()).toHaveTextContent(line)
+    fireEvent.click(screen.getByRole('button', { name: /Confirm/ }))
+    await waitFor(() => expect(card()).toHaveTextContent('Done'))
+    expect(card()).not.toHaveTextContent(line)
     expect(send).toHaveBeenCalledTimes(2)
   })
 

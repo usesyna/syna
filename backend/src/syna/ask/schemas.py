@@ -565,6 +565,12 @@ class AskProposalPreview(BaseModel):
     linked: list[AskProposalLinked] = Field(
         default_factory=list, description="Changes of rows: the rows and pages it links."
     )
+    stops_sharing: bool = Field(
+        default=False,
+        description="Changes of what is read outside its project now, through a public link, "
+        "a site or as given to single people: it stops, since the text comes from other "
+        "content.",
+    )
 
 
 class AskProposalEdits(BaseModel):

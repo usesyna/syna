@@ -210,6 +210,8 @@
       "stale": "Non più valida",
       "failed": "Non applicata"
     },
+    "stopsSharing": "Se confermi, non sarà più aperto a chi è fuori dal progetto e lo riceve in condivisione: il testo viene da altri contenuti.",
+    "sharingChanged": "È stato condiviso dopo la proposta. Ricontrolla l'anteprima e conferma se va ancora bene.",
     "staleTitle": "Ora la leggerebbero più persone.",
     "staleBody_one": "L'anteprima è aggiornata: la leggerà {{count}} persona. Ricontrollala e conferma se va ancora bene.",
     "staleBody_other": "L'anteprima è aggiornata: la leggeranno {{count}} persone. Ricontrollala e conferma se va ancora bene.",

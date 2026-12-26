@@ -1,15 +1,22 @@
 """Agents and the assistant on pages given to single people, or read outside the workspace."""
 
 import json
+import uuid
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.pages.models import Page
+
+from . import test_sharing as sharing
 from .agents_support import call, create_agent, run_now, runs_of
 from .conftest import Actor, World
+from .database_support import add_property, create_database, create_row
 from .messaging import create_channel
 from .search_support import run_jobs
 from .test_agent_writes import text_now
 from .test_ask_agent import ScriptedAgent, agent  # noqa: F401
+from .test_ask_proposals import _apply, _conversation, _propose
 from .test_comments import reply
 from .test_page_grants import _storage, give, grant_of, guest, opens  # noqa: F401
 from .test_pages import create as create_page
@@ -123,3 +130,81 @@ async def test_what_was_given_to_somebody_is_proposed(
     assert [change["proposed"] for change in run["changes"]] == [True, True, False], run
     assert await text_now(brief["id"]) == "Terms of the job."
     assert await opens(guest, await grant_of(guest, brief["id"]))
+
+
+async def test_a_confirmation_says_that_sharing_ends(
+    world: World,
+    db: AsyncSession,
+    guest: Actor,  # noqa: F811
+) -> None:
+    owner = world.owner
+    source = await create_page(owner, world.general, "Source", level_rank=0)
+    database = await create_database(owner, world.general, "Birds", level_rank=0)
+    await add_property(owner, database, "Place", "text")
+    await add_property(owner, database, "Other", "relation", database_id=database["id"])
+    row = await create_row(owner, database, "Falcon")
+    brief = await create_page(owner, world.general, "Brief", level_rank=0)
+    beside = await create_page(owner, world.general, "Beside", level_rank=0)
+    served = await sharing.page(owner, world.general, "Handbook", level_rank=0)
+    for target in (brief, database):
+        await give(owner, target["id"], guest)
+    await sharing.allow(world)
+    await sharing.publish(owner, served["id"])
+    conversation = await _conversation(db, owner, world.acme)
+
+    async def said(tool: str, arguments: dict, *read: dict) -> bool:
+        proposed = await _propose(
+            owner,
+            conversation,
+            tool,
+            arguments,
+            [(Page, uuid.UUID(page["id"])) for page in read],
+        )
+        return proposed.proposal.preview["stops_sharing"]
+
+    def page(target: dict) -> dict:
+        return {"id": target["id"], "markdown": "New.", "mode": "append"}
+
+    def values(**given: object) -> dict:
+        return {"row_id": row["id"], "values": given}
+
+    assert await said("update_page", page(brief), source, brief)
+    assert await said("update_page", page(served), source)
+    assert await said("update_row", values(Place="tower"), source)
+    assert await said("update_rows", {"rows": [values(Place="tower")]}, source)
+    # Nothing of the sources goes in, nobody else reads it, or it is new.
+    assert not await said("update_page", page(brief), brief)
+    assert not await said("update_page", page(beside), source)
+    assert not await said("update_row", values(Place="tower"), database)
+    assert not await said("update_row", values(Other=[row["id"]]), source)
+    assert not await said(
+        "create_page", {"project_id": world.general, "title": "New", "markdown": "New."}, source
+    )
+
+
+async def test_sharing_started_since_the_preview_is_shown_first(
+    world: World,
+    db: AsyncSession,
+    guest: Actor,  # noqa: F811
+) -> None:
+    owner = world.owner
+    source = await create_page(owner, world.general, "Source", level_rank=0)
+    brief = await create_page(owner, world.general, "Brief", level_rank=0)
+    conversation = await _conversation(db, owner, world.acme)
+    proposed = await _propose(
+        owner,
+        conversation,
+        "update_page",
+        {"id": brief["id"], "markdown": "New.", "mode": "append"},
+        [(Page, uuid.UUID(source["id"]))],
+    )
+    await give(owner, brief["id"], guest)
+    grant = await grant_of(guest, brief["id"])
+    stale = await _apply(owner, conversation, proposed.proposal.id)
+    assert (stale.status_code, stale.json()["code"]) == (409, "ask.proposal_stale")
+    assert stale.json()["params"]["reason"] == "sharing"
+    assert stale.json()["params"]["preview"]["stops_sharing"] is True
+    assert await opens(guest, grant)
+    applied = await _apply(owner, conversation, proposed.proposal.id)
+    assert applied.status_code == 200, applied.text
+    assert await opens(guest, grant) is None

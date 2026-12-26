@@ -85,6 +85,7 @@ from syna.databases.access import get_database
 from syna.databases.models import Database, DatabaseForm, DatabaseRow, DatabaseView
 from syna.databases.properties import (
     OPTION_TYPES,
+    REFERENCE_TYPES,
     PropertyType,
     Schema,
     mention_key,
@@ -100,7 +101,7 @@ from syna.memory.service import matches_ids
 from syna.messaging import access as conversation_access
 from syna.messaging import messages
 from syna.messaging.models import Conversation, Message
-from syna.pages import branch_history
+from syna.pages import branch_history, dependencies
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
 from syna.permissions import Principal, Role
@@ -165,6 +166,16 @@ TRASH_TOOLS = frozenset({"trash_page", "trash_rows", "trash_whiteboard"})
 _ROW_TOOLS = frozenset({"create_rows", "update_row", "update_rows"})
 # Nothing of what the turn read is stored as the content of what these write.
 _NO_CONTENT = TRASH_TOOLS | {"create_view"}
+# Tools that write in content that is there already.
+_CHANGES = frozenset(
+    {
+        "update_page",
+        "update_row",
+        "update_rows",
+        "add_whiteboard_elements",
+        "add_whiteboard_diagram",
+    }
+)
 # Tools that create content at a level of their own (``level_rank``).
 _LEVEL_TOOLS = frozenset({"create_page", "create_note", "create_whiteboard", "add_fact"})
 # What the person may change before confirming, by tool.
@@ -778,12 +789,59 @@ _ACTIONS: dict[str, Literal["create", "update", "trash", "post"]] = {
 }
 
 
+async def _stops_sharing(
+    session: AsyncSession,
+    tool: str,
+    args: Mapping[str, Any],
+    resolved: _Resolved,
+    stored: Provenance,
+) -> bool:
+    """Whether a change of content read outside its project ends that: what holds text from
+    other content is served by no link or site, nor to those it was given to."""
+    from syna.databases.access import load_database
+    from syna.grants.service import given_to
+    from syna.sharing.service import share_state
+    from syna.synced_blocks.service import on_site
+
+    if tool not in _CHANGES or resolved.subject is None:
+        return False
+    entries = {resolved.subject[1]: args}
+    if tool == "update_rows":
+        entries = {uuid.UUID(str(entry["row_id"])): entry for entry in args["rows"]}
+    kind = Whiteboard if resolved.subject[0] == "whiteboard" else Page
+    for content_id, entry in entries.items():
+        content = await session.get_one(kind, content_id)
+        own = {content.id}
+        if tool in ("update_row", "update_rows"):
+            own.add(content.parent_id)
+            schema = Schema((await load_database(session, content.parent_id)).properties)
+            given = [
+                schema.get(key) or schema.by_name_folded(key) for key in entry.get("values") or ()
+            ]
+            if entry.get("title") is None and all(
+                prop is not None and prop.type in REFERENCE_TYPES for prop in given
+            ):
+                continue
+        if {source.id for source in stored.sources.values()} <= own or await session.scalar(
+            select(dependencies.has_inputs(content.id))
+        ):
+            continue
+        if (
+            await on_site(session, content)
+            or (await share_state(session, content.id)).published
+            or any(one.ceiling >= content.level_rank for one in await given_to(session, content.id))
+        ):
+            return True
+    return False
+
+
 async def _preview(
     session: AsyncSession,
     tool: str,
     args: Mapping[str, Any],
     resolved: _Resolved,
     level_rank: int | None,
+    stored: Provenance,
     *,
     current_markdown: str | None = None,
     base_version: int | None = None,
@@ -830,6 +888,7 @@ async def _preview(
         rows=[AskProposalNamed(id=row.id, name=row.title) for row in resolved.rows]
         if tool == "update_rows"
         else [],
+        stops_sharing=await _stops_sharing(session, tool, args, resolved, stored),
     )
     return {**preview.model_dump(mode="json"), "reader_ids": reader_ids}
 
@@ -1084,6 +1143,7 @@ async def propose(
         args,
         resolved,
         level,
+        stored,
         current_markdown=current_markdown,
         base_version=base_version,
     )
@@ -1511,6 +1571,7 @@ async def apply(
         args,
         resolved,
         level,
+        stored,
         current_markdown=shown.get("current_markdown"),
         base_version=shown.get("base_version"),
     )
@@ -1526,7 +1587,15 @@ async def apply(
             status.HTTP_409_CONFLICT,
             "ask.proposal_stale",
             "More people would read this than the preview showed: look at it again",
-            params={"preview": _public(preview)},
+            params={"preview": _public(preview), "reason": "readers"},
+        )
+    if preview["stops_sharing"] and not shown.get("stops_sharing"):
+        await session.commit()
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "ask.proposal_stale",
+            "This would stop being shared, which the preview did not say: look at it again",
+            params={"preview": _public(preview), "reason": "sharing"},
         )
     proposal.status = "applying"
     proposal.decided_at = datetime.now(UTC)

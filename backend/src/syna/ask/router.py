@@ -862,8 +862,9 @@ async def apply_ask_proposal(
     `edits` may change the project, the level (never below `level_floor`: 422
     `ask.proposal_level_below_floor`) and the title, as `editable` lists. Refusals: 409
     `ask.proposal_not_pending`, `ask.proposal_expired`, `ask.proposal_stale` (more people
-    would read it than the preview showed: `params.preview` is the new preview, confirm
-    again), `ask.proposal_outdated` (what it was made from, its target or the page changed
+    would read it than the preview showed, or it would stop being shared, as `params.reason`
+    says, `readers` or `sharing`: `params.preview` is the new preview, confirm again),
+    `ask.proposal_outdated` (what it was made from, its target or the page changed
     since: it can no longer be applied), `ask.proposal_failed` (`params.code` is the
     refusal of the write); 422 `ask.proposal_edit_invalid`, `ask.proposal_edit_refused`.
     """

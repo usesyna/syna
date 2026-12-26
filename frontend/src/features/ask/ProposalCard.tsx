@@ -58,7 +58,7 @@ import type {
   RowChange,
 } from './proposals'
 
-type Notice = { kind: 'stale' } | { kind: 'error'; message: string }
+type Notice = { kind: 'stale'; reason: 'readers' | 'sharing' } | { kind: 'error'; message: string }
 
 // A proposal the person just asked for: its row takes the keyboard when it is shown.
 let focusOnShow: string | null = null
@@ -165,11 +165,14 @@ export function ProposalCard({
     const params = error.params
     switch (error.code) {
       case 'ask.proposal_stale':
-        // More people would read it now: the new preview, to look at and confirm again.
+        // More people would read it now, or it would stop being shared: the new preview, to
+        // look at and confirm again.
         store({ ...withEdits(proposal, edits), preview: params.preview as ProposalPreview })
-        setNotice({ kind: 'stale' })
+        setNotice({ kind: 'stale', reason: params.reason === 'sharing' ? 'sharing' : 'readers' })
         setOpen(true)
-        setAnnouncement(t('proposal.staleTitle'))
+        setAnnouncement(
+          t(params.reason === 'sharing' ? 'proposal.stopsSharing' : 'proposal.staleTitle'),
+        )
         return
       case 'ask.proposal_outdated':
         store({ ...proposal, status: 'stale' })
@@ -356,6 +359,9 @@ export function ProposalCard({
       below={
         <>
           {notice ? <NoticeLine notice={notice} preview={preview} /> : null}
+          {pending && preview.stops_sharing ? (
+            <p className="text-xs text-warning-text">{t('proposal.stopsSharing')}</p>
+          ) : null}
           {state === 'stale' ? (
             <p className="text-xs text-fg-muted">{t('proposal.outdatedBody')}</p>
           ) : null}
@@ -507,6 +513,14 @@ function ResultLink({ link }: { link: NonNullable<ReturnType<typeof resultLink>>
 
 function NoticeLine({ notice, preview }: { notice: Notice; preview: ProposalPreview }) {
   const { t } = useTranslation('ask')
+  if (notice.kind === 'stale' && notice.reason === 'sharing') {
+    // What ends is said right below.
+    return (
+      <p role="alert" className="text-xs text-warning-text">
+        {t('proposal.sharingChanged')}
+      </p>
+    )
+  }
   if (notice.kind === 'stale') {
     return (
       <div
