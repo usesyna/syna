@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.comments.models import Comment
+from syna.pages import dependencies
 from syna.pages.models import ContentDependency, Page
 
 from .agents_support import call, create_agent, run_now, runs_of
@@ -16,7 +17,7 @@ from .database_support import add_property, create_database, create_row, get_row
 from .search_support import run_jobs
 from .test_agent_writes import text_now, undo
 from .test_ask_agent import ScriptedAgent, agent  # noqa: F401
-from .test_ask_proposals import _apply, _conversation, _propose
+from .test_ask_proposals import _apply, _conversation, _propose, _url
 from .test_pages import create as create_page
 from .test_pages import write as write_page
 from .test_workspace_agents import falcon, model  # noqa: F401
@@ -141,6 +142,40 @@ async def test_rows_the_assistant_changed_together_outlive_their_source(
     for row, name in zip(now, ("Falcon", "Heron"), strict=True):
         assert row["values"][mine["id"]] == f"my {name}"
         assert not row["values"].get(place["id"])
+
+
+@pytest.mark.parametrize("tool", ["update_row", "update_rows"])
+async def test_a_change_undone_no_longer_depends_on_its_source(
+    world: World, db: AsyncSession, tool: str
+) -> None:
+    editor = world.editor
+    source = await create_page(editor, world.general, "Source")
+    database = await create_database(editor, world.general, "Birds")
+    place = await add_property(editor, database, "Place", "text")
+    row = await create_row(editor, database, "Falcon", values={place["id"]: "cliff"})
+    conversation = await _conversation(db, editor, world.acme)
+    change = {"row_id": row["id"], "values": {"Place": SECRET}}
+    proposal = (
+        await _propose(
+            editor,
+            conversation,
+            tool,
+            change if tool == "update_row" else {"rows": [change]},
+            [(Page, uuid.UUID(source["id"]))],
+        )
+    ).proposal
+    applied = await _apply(editor, conversation, proposal.id)
+    assert applied.status_code == 200, applied.text
+    row_id = uuid.UUID(row["id"])
+    assert await db.scalar(select(dependencies.has_inputs(row_id)))
+    undone = await editor.client.post(_url(conversation, proposal.id, "undo"))
+    assert undone.status_code == 200, undone.text
+    assert not await db.scalar(select(dependencies.has_inputs(row_id)))
+    # The value a person writes again is theirs, whatever becomes of the source.
+    await update_row(editor, await get_row(editor, row), {place["id"]: "cliff side"})
+    await _trash(world, source)
+    now = await get_row(world.owner, row)
+    assert (now["title"], now["values"][place["id"]]) == ("Falcon", "cliff side")
 
 
 @pytest.mark.parametrize("target_type", ["page", "memory_item"])

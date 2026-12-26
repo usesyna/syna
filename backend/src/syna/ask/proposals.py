@@ -1611,6 +1611,11 @@ async def apply(
             replaced.update(await _replaced(call, proposal.tool, model))
 
     inverse: Json = {}
+    actor = tools.AssistantActor(
+        conversation_id,
+        proposal.id,
+        tuple(stored.dump()) if proposal.tool not in _NO_CONTENT else (),
+    )
 
     async def after(call: "tools.Call", outcome: "tools.Outcome") -> tuple[()]:
         found = _inverse(proposal.tool, args, outcome.data, replaced)
@@ -1618,16 +1623,15 @@ async def apply(
             if proposal.tool in _UNDONE_UNCHANGED:
                 await call.session.flush()
                 found["left"] = await _left(call.session, found)
+            if actor.recorded:
+                await call.session.flush()
+                found["dependencies"] = [record.id for record in actor.recorded]
             inverse.update(to_jsonable_python(found))
         return ()
 
     invocation = await invoke.invoke(
         principal,
-        tools.AssistantActor(
-            conversation_id,
-            proposal.id,
-            tuple(stored.dump()) if proposal.tool not in _NO_CONTENT else (),
-        ),
+        actor,
         proposal.tool,
         args,
         before=before,
@@ -1784,6 +1788,13 @@ async def undo(
         if "left" in inverse and await _left(call.session, inverse) != inverse["left"]:
             raise tools.ToolError("database.conflict", "It changed since.")
 
+    async def after(call: "tools.Call", outcome: "tools.Outcome") -> tuple[()]:
+        # What came from the sources is no longer there to be withdrawn with them.
+        await dependencies.set_aside(
+            call.session, [uuid.UUID(value) for value in inverse.get("dependencies", ())]
+        )
+        return ()
+
     try:
         invocation = await invoke.invoke(
             dataclasses.replace(principal, workspace_id=proposal.workspace_id),
@@ -1791,6 +1802,7 @@ async def undo(
             inverse["tool"],
             inverse["arguments"],
             before=before,
+            after=after,
         )
         done = invocation.error is None
     except BaseException:

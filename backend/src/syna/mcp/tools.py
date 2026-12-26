@@ -150,6 +150,8 @@ class AssistantActor:
     conversation_id: uuid.UUID
     proposal_id: uuid.UUID | None = None
     provenance: tuple[dict, ...] = ()
+    # What the write recorded of where its content comes from, for its undo.
+    recorded: list[ContentDependency] = field(default_factory=list, compare=False)
 
 
 class AgentRecord(Protocol):
@@ -884,11 +886,10 @@ async def _audit_entry(
                 elements=parts,
                 within=() if written_kind == "message" else within,
             )
-            if (
-                dependency is not None
-                and isinstance(call.actor, AgentActor)
-                and call.actor.record is not None
-            ):
+            if dependency is None:
+                continue
+            call.actor.recorded.append(dependency)
+            if isinstance(call.actor, AgentActor) and call.actor.record is not None:
                 call.actor.record.depends(dependency)
     # The person, whichever request or room transaction records it; an MCP write keeps the
     # caller of its request.
