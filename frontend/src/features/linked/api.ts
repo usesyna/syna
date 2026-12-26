@@ -24,6 +24,7 @@ export type LinkedNotification = Schemas['LinkedNotification']
  */
 export const linkedKeys = {
   servers: ['linked-servers'] as const,
+  all: ['linked'] as const,
   of: (serverId: string) => ['linked', serverId] as const,
 }
 
@@ -36,13 +37,22 @@ export function useLinkingOn(): boolean {
   return useInstance().data?.capabilities.includes('linked_servers') ?? false
 }
 
-export function useLinkedServers(enabled = true) {
+/** The person's servers; none, and nothing read from them, while linking is off here. */
+export function useLinkedServers() {
   const on = useLinkingOn()
-  return useQuery({
+  const queryClient = useQueryClient()
+  const servers = useQuery({
     queryKey: linkedKeys.servers,
     queryFn: () => unwrap(api.GET('/api/v1/linked-servers')),
-    enabled: on && enabled,
+    enabled: on,
   })
+  useEffect(() => {
+    if (on) return
+    queryClient.removeQueries({ queryKey: linkedKeys.servers })
+    queryClient.removeQueries({ queryKey: linkedKeys.all })
+  }, [queryClient, on])
+  // A query that is switched off still holds its last answer.
+  return { ...servers, data: on ? servers.data : undefined, isError: on && servers.isError }
 }
 
 export function useLinkServer() {
