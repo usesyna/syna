@@ -48,7 +48,7 @@
 /* layout */
 .docs{display:grid;grid-template-columns:248px minmax(0,1fr) 208px;gap:48px;width:min(1360px,100% - 44px);margin:0 auto;padding:40px 0 96px;align-items:start}
 .docs-side{position:sticky;top:calc(var(--nav-h) + 24px);display:flex;flex-direction:column;gap:16px;max-height:calc(100vh - var(--nav-h) - 40px);min-height:0}
-.docs-nav{overflow-y:auto;min-height:0;padding-right:4px;margin-right:-4px}
+.docs-nav{overflow-y:auto;overscroll-behavior:contain;min-height:0;padding-right:4px;margin-right:-4px}
 .docs-menu{display:none}
 .dnav,.dnav ul{list-style:none;margin:0;padding:0}
 .dnav-section+.dnav-section{margin-top:6px}
