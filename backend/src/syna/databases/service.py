@@ -205,6 +205,8 @@ async def update_database(
         )
     if "restricted_by" in changes:
         await row_access.set_restricted(session, found, changes["restricted_by"])
+    if "restricted_to" in changes:
+        await row_access.set_people(session, found, changes["restricted_to"])
     description = changes.get("description")
     if description is not None and description != found.database.description:
         database = await load_database(session, found.id, for_update=True)

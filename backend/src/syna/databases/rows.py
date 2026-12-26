@@ -1290,7 +1290,7 @@ async def create_rows(
         )
         database.next_number += 1
     await session.flush()
-    if database.restricted_by is not None:
+    if database.restricted_by is not None or database.restricted_to is not None:
         await row_access.sync(session, found.id, [page.id for page in created])
     for page, stored in zip(created, stored_rows, strict=True):
         await _sync_two_way(session, schema, page.id, {}, stored, related)

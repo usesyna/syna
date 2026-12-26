@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
-from syna.databases import pull_requests, rows, views
+from syna.databases import pull_requests, row_access, rows, views
 from syna.databases.access import DatabaseAccess
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
 from syna.databases.properties import Property, PropertyType, Schema, without_source
@@ -78,6 +78,7 @@ async def copy_database(
         page_layout=source.database.page_layout,
         # A copy is read by no more people: its rows take their readers as they are created.
         restricted_by=source.database.restricted_by,
+        restricted_to=source.database.restricted_to,
         # Properties deleted and waiting for their restore are not part of the copy.
         properties=[
             pull_requests.copied(copy.deepcopy(prop))
@@ -87,6 +88,7 @@ async def copy_database(
         next_number=1,
     )
     session.add(database)
+    await row_access.sync_people(session, page.id)
     view_ids: dict[str, str] = {}
     copies: list[DatabaseView] = []
     for view in await views.list_views(session, source.id):

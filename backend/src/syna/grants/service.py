@@ -29,6 +29,7 @@ from sqlalchemy.orm import aliased
 from syna import events, permissions, realtime
 from syna.audiences.models import Audience
 from syna.auth.models import User, avatar_url
+from syna.databases.models import Database
 from syna.errors import ApiError
 from syna.grants.models import GrantAccess, PageGrant
 from syna.grants.schemas import (
@@ -358,6 +359,16 @@ async def take_back(session: AsyncSession, found: PageAccess, user_id: uuid.UUID
     await _tell(session, found.page.workspace_id, {user_id})
 
 
+async def refuse_while_given(session: AsyncSession, page_id: uuid.UUID) -> None:
+    """For ``syna.databases``: who was given the database is taken off by a person first."""
+    if await session.scalar(select(PageGrant.id).where(PageGrant.page_id == page_id).limit(1)):
+        raise _error(
+            status.HTTP_409_CONFLICT,
+            "page_grant.still_shared",
+            "This database is shared with people outside the project: remove them first",
+        )
+
+
 async def _email(session: AsyncSession, user_id: uuid.UUID) -> str | None:
     return await session.scalar(select(User.email).where(User.id == user_id))
 
@@ -427,10 +438,12 @@ def _grant_out(grant: PageGrant, via: GrantVia | None = None) -> GrantOut:
     )
 
 
-def _reason(row, open_project: bool, chosen: bool) -> AccessReason:
-    if chosen:
+def _reason(row, open_project: bool, chosen: bool, by_database: bool) -> AccessReason:
+    admin = row.role in (Role.OWNER, Role.ADMIN) and row.workspace_role in (Role.OWNER, Role.ADMIN)
+    # The admins read what is kept by a database for some people, not a private page.
+    if chosen and not (admin and by_database):
         return "chosen"
-    if row.role in (Role.OWNER, Role.ADMIN) and row.workspace_role in (Role.OWNER, Role.ADMIN):
+    if admin:
         return "workspace_admin"
     if row.added or not open_project:
         return "project"
@@ -468,6 +481,9 @@ async def people_with_access(session: AsyncSession, found: PageAccess) -> PageAc
     )
     if page.audience_id is not None:
         readers &= await pages.audiences.list_audience_members(session, page.audience_id)
+    by_database = page.audience_id is not None and bool(
+        await session.scalar(select(Audience.row_id).where(Audience.id == page.audience_id))
+    )
     visibility = await session.scalar(
         select(Project.visibility).where(Project.id == page.project_id)
     )
@@ -478,7 +494,10 @@ async def people_with_access(session: AsyncSession, found: PageAccess) -> PageAc
             avatar_url=avatar_url(row.id, row.avatar_key),
             external=False,
             reason=_reason(
-                row, visibility is ProjectVisibility.WORKSPACE, page.audience_id is not None
+                row,
+                visibility is ProjectVisibility.WORKSPACE,
+                page.audience_id is not None,
+                by_database,
             ),
             role=row.role,
         )
@@ -491,6 +510,13 @@ async def people_with_access(session: AsyncSession, found: PageAccess) -> PageAc
         can_share_with_guests=allowed.guests,
         can_share_with_members=allowed.members,
         can_remove=allowed.remove,
+        limited_to=await session.scalar(
+            select(Database.restricted_to).where(Database.id == page.id)
+        ),
+        can_limit=page.kind is PageKind.DATABASE
+        and page.trashed_at is None
+        and found.principal.token_id is None
+        and found.access.role.at_least(Role.ADMIN),
     )
 
 

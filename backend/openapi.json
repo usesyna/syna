@@ -12927,6 +12927,22 @@
             "description": "The person properties that decide who reads each row: the people in them, who created the row and the admins of the project. Null when everyone who reads the database reads its rows. Admins change it, at a browser session.",
             "title": "Restricted By"
           },
+          "restricted_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The people of the project the database is kept for, besides its admins: nobody else reads it or its rows. Null when the whole project reads it. Admins change it, at a browser session.",
+            "title": "Restricted To"
+          },
           "role": {
             "$ref": "#/components/schemas/Role",
             "description": "Role of the caller: viewers read only."
@@ -13005,6 +13021,7 @@
           "page_layout_set",
           "page_layout_default",
           "restricted_by",
+          "restricted_to",
           "source",
           "deleted_properties",
           "schema_version",
@@ -15115,6 +15132,23 @@
             ],
             "description": "The person properties that decide who reads each row: the people in them, who created the row and the admins of the project. Null when everyone who reads the database reads its rows. Admins change it, at a browser session.",
             "title": "Restricted By"
+          },
+          "restricted_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The people of the project the database is kept for, besides its admins: nobody else reads it or its rows. Null when the whole project reads it. Admins change it, at a browser session.",
+            "title": "Restricted To"
           },
           "task_settings": {
             "anyOf": [
@@ -28323,6 +28357,12 @@
       "PageAccessList": {
         "description": "Who can see a page and why.",
         "properties": {
+          "can_limit": {
+            "default": false,
+            "description": "Whether the caller may change `limited_to`, with `restricted_to` of `PATCH /databases/{database_id}`.",
+            "title": "Can Limit",
+            "type": "boolean"
+          },
           "can_remove": {
             "title": "Can Remove",
             "type": "boolean"
@@ -28336,6 +28376,22 @@
             "title": "Can Share With Members",
             "type": "boolean"
           },
+          "limited_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Databases only: the people of the project it is kept for, besides its admins; null when the whole project reads it.",
+            "title": "Limited To"
+          },
           "people": {
             "items": {
               "$ref": "#/components/schemas/PersonWithAccess"
@@ -28348,7 +28404,9 @@
           "people",
           "can_share_with_guests",
           "can_share_with_members",
-          "can_remove"
+          "can_remove",
+          "limited_to",
+          "can_limit"
         ],
         "title": "PageAccessList",
         "type": "object"

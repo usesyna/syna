@@ -252,6 +252,7 @@ async def _database_out(
         page_layout_set=found.database.page_layout is not None,
         page_layout_default=layout,
         restricted_by=found.database.restricted_by,
+        restricted_to=found.database.restricted_to,
         source=await synced.describe(session, principal, page.id),
         properties=[
             DatabasePropertyOut.model_validate(prop.dump()) for prop in shown if not prop.deleted_at

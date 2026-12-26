@@ -901,7 +901,8 @@ async def create_pages(
     else:
         await ensure_level_exists(session, access.workspace_id, level_rank)
     permissions.ensure_can_assign_level(access, level_rank)
-    if private or audience_id is not None:
+    # A row starts with the readers of its database: ``syna.databases.row_access`` narrows them.
+    if private or (audience_id is not None and kind is not PageKind.ROW):
         if kind not in PRIVATE_PAGE_KINDS:
             raise ApiError(
                 409, "page.private_doc_only", "Only document and HTML pages can be private"

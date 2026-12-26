@@ -64,6 +64,16 @@ class PageAccessList(BaseModel):
         description="Databases only: with members who do not have the project."
     )
     can_remove: bool
+    limited_to: list[uuid.UUID] | None = Field(
+        default=None,
+        description="Databases only: the people of the project it is kept for, besides its "
+        "admins; null when the whole project reads it.",
+    )
+    can_limit: bool = Field(
+        default=False,
+        description="Whether the caller may change `limited_to`, with `restricted_to` of "
+        "`PATCH /databases/{database_id}`.",
+    )
 
 
 class GrantCandidate(BaseModel):

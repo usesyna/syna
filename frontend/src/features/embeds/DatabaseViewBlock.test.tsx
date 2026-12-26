@@ -97,6 +97,7 @@ function setup(
     role,
     schema_version: 1,
     restricted_by: null,
+    restricted_to: null,
     created_at: date,
     updated_at: date,
     trashed_at: null,

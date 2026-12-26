@@ -8,7 +8,9 @@ one place only, the routes of this package, which show it the way a public link 
 (``syna.sharing.content``): what is not part of it is left out, without its name.
 """
 
+from syna.databases import row_access as _row_access
 from syna.grants import service as _service
 from syna.pages import service as _pages
 
 _pages.given_lookup = _service.given_to
+_row_access.given_away.append(_service.refuse_while_given)

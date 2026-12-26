@@ -1,10 +1,15 @@
-"""Databases whose rows are read only by the people they are assigned to.
+"""Databases kept for some people of the project, and rows for who they are assigned to.
 
 An admin of the project names the person properties that decide (``Database.restricted_by``).
 Each row then has an audience of its own (``syna.audiences``), the one its page, its
 sub-pages, its mirror in the memory and the files uploaded to it carry: the people in those
 properties, who created the row and the admins of the project. The audience only narrows: the
 project and the level of the row still have to allow the person.
+
+An admin can also keep the whole database for some people (``Database.restricted_to``), them
+and the admins of the project. Its page then has an audience too, which its rows and what is
+in them carry when no property decides; when one does, only people of both read a row. A row
+starts in the audience of its database, so that it is never open for lack of a change here.
 
 The audience follows the row in the transaction of every change: of its values, of the
 setting, and of who is in the workspace, in the project and with which role.
@@ -13,7 +18,7 @@ setting, and of who is in the workspace, in the project and with which role.
 import itertools
 import uuid
 from collections import defaultdict
-from collections.abc import Collection, Iterable
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 
 from fastapi import status
 from sqlalchemy import Text, and_, cast, delete, exists, func, insert, or_, select, true, update
@@ -28,7 +33,9 @@ from syna.databases.properties import PropertyType, Schema, invalid
 from syna.errors import ApiError
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind
+from syna.pages import service as pages
 from syna.pages.models import PRIVATE_PAGE_KINDS, Page, PageKind, PageReference, ReferenceTarget
+from syna.sharing.content import attachment_ids
 from syna.storage.models import Attachment, AttachmentPurpose
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import ProjectMember, Role, WorkspaceMember
@@ -70,6 +77,141 @@ async def set_restricted(
         metadata={"private": property_ids is not None},
     )
     await sync(session, found.id)
+
+
+async def set_people(
+    session: AsyncSession, found: DatabaseAccess, user_ids: Collection[uuid.UUID] | None
+) -> None:
+    """Keep the database for these people and the admins, or open it again with ``None``."""
+    permissions.ensure_browser_session(found.principal)
+    permissions.ensure_role(found.access, Role.ADMIN)
+    # No page is made in the database, or moved, until its readers are settled.
+    await pages.lock_tree(session, found.page.project_id)
+    database = await load_database(session, found.id, for_update=True)
+    page = await session.get_one(Page, found.id, populate_existing=True)
+    people = None if user_ids is None else sorted(str(user_id) for user_id in set(user_ids))
+    if people == database.restricted_to:
+        return
+    if user_ids is not None:
+        if page.audience_id is not None and database.restricted_to is None:
+            raise ApiError(status.HTTP_409_CONFLICT, "page.private", "This database is private")
+        readers = await permissions.readers_of(
+            session, page.workspace_id, page.project_id, page.level_rank, set(user_ids)
+        )
+        if not set(user_ids) <= readers:
+            raise ApiError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "page.private_ineligible",
+                "Everyone selected must have project access and sufficient clearance",
+            )
+        await _ensure_restrictable(session, found.id)
+        for refuse in given_away:
+            await refuse(session, found.id)
+    before = database.restricted_to
+    database.restricted_to = people
+    database.schema_version += 1
+    await session.flush()
+    await events.emit(
+        session,
+        "database.change_people",
+        workspace_id=page.workspace_id,
+        target_type="database",
+        target_id=page.id,
+        metadata={
+            "private": people is not None,
+            "people": None if people is None else len(people),
+            "people_before": None if before is None else len(before),
+        },
+    )
+    await sync_people(session, page.id)
+
+
+# Refuse to keep for some people a database that was given to others (``syna.grants``).
+given_away: list[Callable[[AsyncSession, uuid.UUID], Awaitable[None]]] = []
+
+
+async def sync_people(session: AsyncSession, database_id: uuid.UUID) -> None:
+    """Give the database, then its rows, the readers they have now."""
+    await session.flush()
+    restricted_to = await session.scalar(
+        select(Database.restricted_to).where(Database.id == database_id)
+    )
+    page = await session.get_one(Page, database_id, populate_existing=True)
+    if page.audience_id in set(await session.scalars(_withdrawn(page.workspace_id))):
+        return
+    old = await session.scalar(select(Audience.id).where(Audience.row_id == database_id))
+    if restricted_to is None:
+        if old is None:
+            return
+        carried = list(await session.scalars(select(Page.id).where(Page.audience_id == old)))
+        await _release(session, [old], None)
+        # The rows a property limits get their files back.
+        await sync(session, database_id)
+        await _announce(session, page, database_id, private=False, page_ids=carried)
+        await _refresh(session, page, None)
+        return
+    wanted = await _members(
+        session, page, {uuid.UUID(i) for i in restricted_to} | await _admins(session, page)
+    )
+    audience_id = old
+    if audience_id is None:
+        audience_id = uuid.uuid4()
+        await session.execute(
+            insert(Audience).values(
+                id=audience_id, workspace_id=page.workspace_id, row_id=database_id
+            )
+        )
+    current = set(
+        await session.scalars(
+            select(AudienceMember.user_id).where(AudienceMember.audience_id == audience_id)
+        )
+    )
+    if wanted - current:
+        await session.execute(
+            insert(AudienceMember),
+            [
+                {"workspace_id": page.workspace_id, "audience_id": audience_id, "user_id": user_id}
+                for user_id in wanted - current
+            ],
+        )
+    if current - wanted:
+        await session.execute(
+            delete(AudienceMember).where(
+                AudienceMember.audience_id == audience_id,
+                AudienceMember.user_id.in_(current - wanted),
+            )
+        )
+    if page.audience_id != audience_id:
+        await _place(session, [database_id], audience_id)
+        await _align_files(session, {database_id: audience_id}, database_id)
+    await sync(session, database_id)
+    if old is None or current - wanted:
+        # What carries the audience of the database loses the same readers.
+        carried = await session.scalars(select(Page.id).where(Page.audience_id == audience_id))
+        await _announce(session, page, database_id, private=True, page_ids=list(carried))
+    if old is None or current != wanted:
+        await _refresh(session, page, None if old is None else current ^ wanted)
+
+
+def _withdrawn(workspace_id: uuid.UUID):
+    """The audiences of what was closed to everyone (``syna.pages.privacy``): it stays closed."""
+    return select(Audience.id).where(
+        Audience.workspace_id == workspace_id, Audience.closed_at.is_not(None)
+    )
+
+
+async def _limit(
+    session: AsyncSession, database_id: uuid.UUID
+) -> tuple[uuid.UUID | None, set[uuid.UUID] | None]:
+    """The audience of the database and who is in it, when it is kept for some people."""
+    audience_id = await session.scalar(select(Page.audience_id).where(Page.id == database_id))
+    if audience_id is None:
+        return None, None
+    return audience_id, set(
+        await session.scalars(
+            select(AudienceMember.user_id).where(AudienceMember.audience_id == audience_id)
+        )
+    )
 
 
 def ensure_not_deciding(database: Database, property_id: str) -> None:
@@ -148,10 +290,22 @@ async def sync(
     restricted_by = await session.scalar(
         select(Database.restricted_by).where(Database.id == database_id)
     )
-    chosen = select(Page.id).where(Page.parent_id == database_id, Page.kind == PageKind.ROW)
+    limit_id, limit = await _limit(session, database_id)
+    chosen = select(Page.id).where(
+        Page.parent_id == database_id,
+        Page.kind == PageKind.ROW,
+        or_(
+            Page.audience_id.is_(None),
+            Page.audience_id.not_in(
+                select(Audience.id).where(
+                    Audience.id == Page.audience_id, Audience.closed_at.is_not(None)
+                )
+            ),
+        ),
+    )
     if restricted_by is None:
-        # Nothing to do for the rows of a database that never limited them.
-        chosen = chosen.where(Page.audience_id.is_not(None))
+        # Nothing to do for the rows that are read like their database.
+        chosen = chosen.where(Page.audience_id.is_distinct_from(limit_id))
     if row_ids is not None:
         chosen = chosen.where(Page.id.in_(list(row_ids)))
     ids = list(await session.scalars(chosen.order_by(Page.id)))
@@ -160,11 +314,11 @@ async def sync(
     database = await session.get_one(Page, database_id)
     if restricted_by is None:
         for batch in itertools.batched(ids, _BATCH):
-            await _open(session, database, batch)
+            await _open(session, database, batch, limit_id)
         return
     admins = await _admins(session, database)
     for batch in itertools.batched(ids, _BATCH):
-        await _restrict(session, database, batch, restricted_by, admins)
+        await _restrict(session, database, batch, restricted_by, admins, limit_id, limit)
 
 
 async def _restrict(
@@ -173,11 +327,20 @@ async def _restrict(
     row_ids: tuple[uuid.UUID, ...],
     restricted_by: list[str],
     admins: set[uuid.UUID],
+    limit_id: uuid.UUID | None,
+    limit: set[uuid.UUID] | None,
 ) -> None:
     rows = (
         await session.execute(
-            select(Page.id, Page.created_by_id, Page.audience_id, DatabaseRow.values)
+            select(
+                Page.id,
+                Page.created_by_id,
+                # Its own: a new row still carries the audience of the database, if any.
+                Audience.id.label("audience_id"),
+                DatabaseRow.values,
+            )
             .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
+            .outerjoin(Audience, and_(Audience.id == Page.audience_id, Audience.row_id == Page.id))
             .where(Page.id.in_(row_ids))
             .order_by(Page.id)
             .with_for_update(of=Page)
@@ -191,17 +354,9 @@ async def _restrict(
             for person in (row.values or {}).get(property_id) or []
         }
         wanted[row.id] = people | admins | ({row.created_by_id} if row.created_by_id else set())
-    # Guests and people who left are in no audience, whatever a cell still names.
-    everyone = set().union(*wanted.values())
-    members = set(
-        await session.scalars(
-            select(WorkspaceMember.user_id).where(
-                WorkspaceMember.workspace_id == database.workspace_id,
-                WorkspaceMember.user_id.in_(everyone),
-                WorkspaceMember.role != Role.GUEST,
-            )
-        )
-    )
+        if limit is not None:
+            wanted[row.id] &= limit
+    members = await _members(session, database, set().union(*wanted.values()))
     new = {row.id: uuid.uuid4() for row in rows if row.audience_id is None}
     if new:
         await session.execute(
@@ -240,62 +395,120 @@ async def _restrict(
         await session.execute(delete(AudienceMember).where(or_(*removed)))
     if new:
         await _carry(session, {row_id: audience_of[row_id] for row_id in new})
-    await _align_files(session, audience_of)
+    await _align_files(session, await _inside(session, audience_of), database.id, limit_id)
     for row_id in narrowed:
         await _announce(session, database, row_id, private=True)
     await _refresh(session, database, None if new else touched)
 
 
-async def _open(session: AsyncSession, database: Page, row_ids: tuple[uuid.UUID, ...]) -> None:
-    old = list(await session.scalars(select(Audience.id).where(Audience.row_id.in_(row_ids))))
-    await _carry(session, dict.fromkeys(row_ids))
-    # A page moved out of its row kept the readers of the row.
-    await session.execute(update(Page).where(Page.audience_id.in_(old)).values(audience_id=None))
-    await session.execute(
-        update(Attachment)
-        .where(Attachment.audience_id.in_(old))
-        .values(audience_id=None)
-        .execution_options(synchronize_session=False)
+async def _members(
+    session: AsyncSession, page: Page, user_ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Guests and people who left are in no audience, whatever still names them."""
+    return set(
+        await session.scalars(
+            select(WorkspaceMember.user_id).where(
+                WorkspaceMember.workspace_id == page.workspace_id,
+                WorkspaceMember.user_id.in_(user_ids),
+                WorkspaceMember.role != Role.GUEST,
+            )
+        )
     )
-    items = await session.scalars(select(MemoryItem.id).where(MemoryItem.audience_id.in_(old)))
-    await memory.set_audience(session, list(items), None, retire_conflicts=True)
-    await session.execute(delete(Audience).where(Audience.id.in_(old)))
+
+
+async def _open(
+    session: AsyncSession,
+    database: Page,
+    row_ids: tuple[uuid.UUID, ...],
+    limit_id: uuid.UUID | None,
+) -> None:
+    """Have the rows read like their database: by the project, or by who it is kept for."""
+    old = list(await session.scalars(select(Audience.id).where(Audience.row_id.in_(row_ids))))
+    audience_of = dict.fromkeys(row_ids, limit_id)
+    await _carry(session, audience_of)
+    if limit_id is not None:
+        await _align_files(session, await _inside(session, audience_of), database.id)
+    await _release(session, old, limit_id)
     for row_id in row_ids:
-        await _announce(session, database, row_id, private=False)
+        await _announce(session, database, row_id, private=limit_id is not None)
     await _refresh(session, database, None)
+
+
+async def _release(
+    session: AsyncSession, old: list[uuid.UUID], audience_id: uuid.UUID | None
+) -> None:
+    """Put what is still in these audiences in the other one, and end them."""
+    from syna.messaging.models import Conversation
+
+    # A page moved out of its row kept the readers of the row.
+    await session.execute(
+        update(Page).where(Page.audience_id.in_(old)).values(audience_id=audience_id)
+    )
+    for model in (Attachment, Conversation):
+        await session.execute(
+            update(model)
+            .where(model.audience_id.in_(old))
+            .values(audience_id=audience_id)
+            .execution_options(synchronize_session=False)
+        )
+    items = await session.scalars(select(MemoryItem.id).where(MemoryItem.audience_id.in_(old)))
+    await memory.set_audience(session, list(items), audience_id, retire_conflicts=True)
+    await session.execute(delete(Audience).where(Audience.id.in_(old)))
+
+
+async def _inside(
+    session: AsyncSession, audience_of: dict[uuid.UUID, uuid.UUID | None]
+) -> dict[uuid.UUID, uuid.UUID | None]:
+    """The rows and the pages in them, each with the audience of its row."""
+    tree = _tree(list(audience_of), private=False)
+    return {
+        page_id: audience_of[row_id]
+        for page_id, row_id in await session.execute(select(tree.c.id, tree.c.row_id))
+    }
 
 
 async def _carry(session: AsyncSession, audience_of: dict[uuid.UUID, uuid.UUID | None]) -> None:
     """Put the pages of the rows, their conversations and what the memory keeps of them in
     the audience. A page somebody keeps private below a row stays as it is."""
+    carried: dict[uuid.UUID | None, list[uuid.UUID]] = defaultdict(list)
+    for page_id, audience_id in (await _inside(session, audience_of)).items():
+        carried[audience_id].append(page_id)
+    for audience_id, ids in carried.items():
+        await _place(session, ids, audience_id)
+
+
+async def _place(
+    session: AsyncSession, ids: list[uuid.UUID], audience_id: uuid.UUID | None
+) -> None:
     from syna.messaging.models import Conversation
 
-    tree = _tree(list(audience_of), private=False)
-    pages: dict[uuid.UUID | None, list[uuid.UUID]] = defaultdict(list)
-    for page_id, row_id in await session.execute(select(tree.c.id, tree.c.row_id)):
-        pages[audience_of[row_id]].append(page_id)
-    for audience_id, ids in pages.items():
-        await session.execute(update(Page).where(Page.id.in_(ids)).values(audience_id=audience_id))
-        await session.execute(
-            update(Conversation)
-            .where(Conversation.page_id.in_(ids))
-            .values(audience_id=audience_id)
-        )
-        mirrors = list(
-            await session.scalars(
-                select(MemoryItem.id).where(
-                    MemoryItem.kind == MemoryKind.PAGE,
-                    MemoryItem.external_id.in_([str(page_id) for page_id in ids]),
-                )
+    await session.execute(update(Page).where(Page.id.in_(ids)).values(audience_id=audience_id))
+    await session.execute(
+        update(Conversation).where(Conversation.page_id.in_(ids)).values(audience_id=audience_id)
+    )
+    mirrors = list(
+        await session.scalars(
+            select(MemoryItem.id).where(
+                MemoryItem.kind == MemoryKind.PAGE,
+                MemoryItem.external_id.in_([str(page_id) for page_id in ids]),
             )
         )
-        if mirrors:
-            await memory.set_audience(session, mirrors, audience_id, retire_conflicts=True)
+    )
+    if mirrors:
+        await memory.set_audience(session, mirrors, audience_id, retire_conflicts=True)
 
 
-async def _align_files(session: AsyncSession, audience_of: dict[uuid.UUID, uuid.UUID]) -> None:
-    """The files uploaded to a row are read by who reads the row. One that another page shows
-    too, or of the project's own files, stays as it is."""
+async def _align_files(
+    session: AsyncSession,
+    audience_of: Mapping[uuid.UUID, uuid.UUID | None],
+    database_id: uuid.UUID,
+    limit_id: uuid.UUID | None = None,
+) -> None:
+    """The files uploaded to a row, or to a page in it, are read by who reads the row. One that
+    a page outside the database shows too, or of the project's own files, stays as it is; so
+    does one that several rows show, unless the database is kept for some people."""
+    limited = await session.scalar(select(Page.audience_id).where(Page.id == database_id))
+    unplaced = or_(Attachment.audience_id.is_(None), Attachment.audience_id == limit_id)
     item = func.jsonb_each(DatabaseRow.values).table_valued("key", "value").lateral()
     in_values = (
         select(DatabaseRow.id, Attachment.id)
@@ -304,14 +517,14 @@ async def _align_files(session: AsyncSession, audience_of: dict[uuid.UUID, uuid.
         .join(Attachment, item.c.value.op("@>")(func.to_jsonb(cast(Attachment.id, Text))))
     )
     row_ids = list(audience_of)
-    files: dict[uuid.UUID, uuid.UUID] = {}
+    files: dict[uuid.UUID, dict[uuid.UUID | None, None]] = defaultdict(dict)
     candidates = [
         in_values.where(
             DatabaseRow.id.in_(row_ids),
             func.jsonb_typeof(item.c.value) == "array",
             Attachment.workspace_id
             == select(Page.workspace_id).where(Page.id == DatabaseRow.id).scalar_subquery(),
-            Attachment.audience_id.is_(None),
+            unplaced,
             Attachment.purpose.in_(_ROW_FILES),
         ),
         select(PageReference.page_id, Attachment.id)
@@ -319,39 +532,69 @@ async def _align_files(session: AsyncSession, audience_of: dict[uuid.UUID, uuid.
         .where(
             PageReference.page_id.in_(row_ids),
             PageReference.target_type == ReferenceTarget.ATTACHMENT,
-            Attachment.audience_id.is_(None),
+            unplaced,
             Attachment.purpose.in_(_ROW_FILES),
         ),
         select(Page.id, Attachment.id)
         .join(Attachment, Attachment.id == Page.cover_attachment_id)
-        .where(Page.id.in_(row_ids), Attachment.audience_id.is_(None)),
+        .where(Page.id.in_(row_ids), unplaced),
     ]
     for statement in candidates:
         for row_id, file_id in await session.execute(statement):
-            files.setdefault(file_id, row_id)
-    if not files:
-        return
-    shared = set(
+            files[file_id][audience_of[row_id]] = None
+    # The references of a page are kept by a job: its content says what was added just now.
+    shown: dict[uuid.UUID, set[uuid.UUID]] = {
+        page_id: attachment_ids(content)
+        for page_id, content in await session.execute(
+            select(Page.id, Page.content_json).where(
+                Page.id.in_(row_ids), cast(Page.content_json, Text).contains("/attachments/")
+            )
+        )
+    }
+    placeable = set(
         await session.scalars(
-            select(PageReference.target_id).where(
-                PageReference.target_type == ReferenceTarget.ATTACHMENT,
-                PageReference.target_id.in_(files),
-                PageReference.page_id.not_in(row_ids),
+            select(Attachment.id).where(
+                Attachment.id.in_(set().union(*shown.values())),
+                unplaced,
+                Attachment.purpose.in_(_ROW_FILES),
             )
         )
     )
-    for file_id, row_id in files.items():
-        if file_id not in shared:
-            await session.execute(
-                update(Attachment)
-                .where(Attachment.id == file_id)
-                .values(audience_id=audience_of[row_id])
-                .execution_options(synchronize_session=False)
-            )
+    for page_id, file_ids in shown.items():
+        for file_id in file_ids & placeable:
+            files[file_id][audience_of[page_id]] = None
+    if not files:
+        return
+    tree = _tree([database_id])
+    elsewhere: dict[uuid.UUID, set[bool]] = defaultdict(set)
+    for file_id, here in await session.execute(
+        select(PageReference.target_id, PageReference.page_id.in_(select(tree.c.id))).where(
+            PageReference.target_type == ReferenceTarget.ATTACHMENT,
+            PageReference.target_id.in_(files),
+            PageReference.page_id.not_in(row_ids),
+        )
+    ):
+        elsewhere[file_id].add(here)
+    for file_id, audiences in files.items():
+        if False in elsewhere[file_id] or (elsewhere[file_id] and limited is None):
+            continue
+        # Shown by several rows: whoever the database is kept for.
+        several = limited is not None and (elsewhere[file_id] or len(audiences) > 1)
+        await session.execute(
+            update(Attachment)
+            .where(Attachment.id == file_id)
+            .values(audience_id=limited if several else next(iter(audiences)))
+            .execution_options(synchronize_session=False)
+        )
 
 
 async def _announce(
-    session: AsyncSession, database: Page, row_id: uuid.UUID, *, private: bool
+    session: AsyncSession,
+    database: Page,
+    row_id: uuid.UUID,
+    *,
+    private: bool,
+    page_ids: list[uuid.UUID] | None = None,
 ) -> None:
     """What was derived from the row, its open editors and its links follow the change."""
     await events.emit(
@@ -360,8 +603,8 @@ async def _announce(
         workspace_id=database.workspace_id,
         target_type="page",
         target_id=row_id,
-        metadata={"private": private, "page_ids": [row_id]},
-        payload={"page_ids": [row_id]},
+        metadata={"private": private, "page_ids": page_ids or [row_id]},
+        payload={"page_ids": page_ids or [row_id]},
         audit=False,
     )
 
@@ -389,7 +632,7 @@ async def _on_rows(session: AsyncSession, event: events.Event) -> None:
         return
     # Whoever writes a row holds the lock of its database: the one in the session is current.
     database = await session.get(Database, uuid.UUID(str(event.payload["database_id"])))
-    if database is None or database.restricted_by is None:
+    if database is None or (database.restricted_by is None and database.restricted_to is None):
         return
     ids = event.payload.get("row_ids") or [event.target_id]
     await sync(session, database.id, [uuid.UUID(str(row_id)) for row_id in ids])
@@ -403,15 +646,18 @@ async def _on_page(session: AsyncSession, event: events.Event) -> None:
 
 
 async def _on_people(session: AsyncSession, event: events.Event) -> None:
-    for database_id in list(
-        await session.scalars(
-            select(Database.id)
+    for database_id, limited in (
+        await session.execute(
+            select(Database.id, Database.restricted_to.is_not(None))
             .join(Page, Page.id == Database.id)
-            .where(Page.workspace_id == event.workspace_id, Database.restricted_by.is_not(None))
+            .where(
+                Page.workspace_id == event.workspace_id,
+                or_(Database.restricted_by.is_not(None), Database.restricted_to.is_not(None)),
+            )
             .order_by(Database.id)
         )
-    ):
-        await sync(session, database_id)
+    ).all():
+        await (sync_people if limited else sync)(session, database_id)
 
 
 events.subscribe(

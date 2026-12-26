@@ -18049,6 +18049,11 @@ export interface components {
        * @description The person properties that decide who reads each row: the people in them, who created the row and the admins of the project. Null when everyone who reads the database reads its rows. Admins change it, at a browser session.
        */
       restricted_by: string[] | null
+      /**
+       * Restricted To
+       * @description The people of the project the database is kept for, besides its admins: nobody else reads it or its rows. Null when the whole project reads it. Admins change it, at a browser session.
+       */
+      restricted_to: string[] | null
       /** @description Role of the caller: viewers read only. */
       role: components['schemas']['Role']
       /** Schema Version */
@@ -18919,6 +18924,11 @@ export interface components {
        * @description The person properties that decide who reads each row: the people in them, who created the row and the admins of the project. Null when everyone who reads the database reads its rows. Admins change it, at a browser session.
        */
       restricted_by?: string[] | null
+      /**
+       * Restricted To
+       * @description The people of the project the database is kept for, besides its admins: nobody else reads it or its rows. Null when the whole project reads it. Admins change it, at a browser session.
+       */
+      restricted_to?: string[] | null
       task_settings?: components['schemas']['TaskSettingsInput'] | null
       /** Title */
       title?: string | null
@@ -24424,6 +24434,12 @@ export interface components {
      * @description Who can see a page and why.
      */
     PageAccessList: {
+      /**
+       * Can Limit
+       * @description Whether the caller may change `limited_to`, with `restricted_to` of `PATCH /databases/{database_id}`.
+       * @default false
+       */
+      can_limit: boolean
       /** Can Remove */
       can_remove: boolean
       /** Can Share With Guests */
@@ -24433,6 +24449,11 @@ export interface components {
        * @description Databases only: with members who do not have the project.
        */
       can_share_with_members: boolean
+      /**
+       * Limited To
+       * @description Databases only: the people of the project it is kept for, besides its admins; null when the whole project reads it.
+       */
+      limited_to: string[] | null
       /** People */
       people: components['schemas']['PersonWithAccess'][]
     }

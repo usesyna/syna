@@ -113,6 +113,13 @@ class DatabaseUpdate(BaseModel):
         "who created the row and the admins of the project. Null when everyone who reads the "
         "database reads its rows. Admins change it, at a browser session.",
     )
+    restricted_to: list[uuid.UUID] | None = Field(
+        default=None,
+        max_length=500,
+        description="The people of the project the database is kept for, besides its admins: "
+        "nobody else reads it or its rows. Null when the whole project reads it. Admins change "
+        "it, at a browser session.",
+    )
 
 
 class DatabaseSummary(BaseModel):
@@ -220,6 +227,12 @@ class DatabaseOut(BaseModel):
         description="The person properties that decide who reads each row: the people in them, "
         "who created the row and the admins of the project. Null when everyone who reads the "
         "database reads its rows. Admins change it, at a browser session.",
+    )
+    restricted_to: list[uuid.UUID] | None = Field(
+        default=None,
+        description="The people of the project the database is kept for, besides its admins: "
+        "nobody else reads it or its rows. Null when the whole project reads it. Admins change "
+        "it, at a browser session.",
     )
     source: DatabaseSourceOut | None = Field(
         default=None, description="What a synced database follows; null for the others."
