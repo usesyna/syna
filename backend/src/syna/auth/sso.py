@@ -43,7 +43,7 @@ from syna.auth.schemas import IdentityProviderCreate, IdentityProviderOut, Ident
 from syna.config import get_settings
 from syna.errors import ApiError, raise_on_unique
 from syna.workspaces import invites
-from syna.workspaces.models import Invite
+from syna.workspaces.models import Invite, Role
 
 CALLBACK_PATH = "/api/v1/auth/oidc/callback"
 FLOW_COOKIE = "syna_oidc"
@@ -305,10 +305,14 @@ async def _pending_invites(session: AsyncSession, email: str) -> list[Invite]:
     from syna.databases.handover import hold_writers
 
     # Before the invites, as every acceptance does: rows assigned to them change hands.
-    await hold_writers(
-        session, *set(await session.scalars(pending.with_only_columns(Invite.workspace_id)))
+    held = set(await session.scalars(pending.with_only_columns(Invite.workspace_id)))
+    await hold_writers(session, *held)
+    # One sent meanwhile by another workspace keeps waiting: its link still works.
+    rows = await session.scalars(
+        pending.where(Invite.workspace_id.in_(held))
+        .order_by(Invite.role == Role.GUEST, Invite.created_at)
+        .with_for_update()
     )
-    rows = await session.scalars(pending.order_by(Invite.created_at).with_for_update())
     return [invite for invite in rows.all() if await invites.still_grants(session, invite)]
 
 
@@ -364,6 +368,9 @@ async def resolve_account(
     )
     if existing is None:
         for invite in pending:
+            await session.refresh(invite)
+            if invite.accepted_at is not None:
+                continue  # Closed by a better one of the same workspace.
             await invites.accept_invite(session, invite, user)
     return user
 

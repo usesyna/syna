@@ -165,6 +165,33 @@ async def test_single_sign_on_hands_over_too(
     assert [item["count"] for item in await notices(joined)] == [1]
 
 
+async def test_single_sign_on_accepts_only_the_invitations_it_holds(
+    api: Api,
+    idp: FakeIdentityProvider,  # noqa: F811
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = await add_provider(world.owner)
+    await invite(world)
+    hold = handover.hold_writers
+
+    async def another_meanwhile(session: AsyncSession, *workspaces: uuid.UUID) -> None:
+        await hold(session, *workspaces)
+        monkeypatch.setattr(handover, "hold_writers", hold)
+        made = await world.owner.client.post(
+            f"/workspaces/{world.other}/invites",
+            json={"email": EMAIL, "role": "editor", "clearance_rank": 0},
+        )
+        assert made.status_code == 201, made.text
+
+    monkeypatch.setattr(handover, "hold_writers", another_meanwhile)
+    client = api.client()
+    assert sso_error(await sign_in(client, provider["id"], idp, email=EMAIL)) is None
+    mine = {space["id"] for space in (await client.get("/auth/me")).json()["workspaces"]}
+    assert world.acme in mine
+    assert world.other not in mine
+
+
 async def test_only_what_they_can_open_is_theirs_and_counted(api: Api, world: World) -> None:
     invited = await invite(world, role="viewer", clearance_rank=0)
     work, owner = await table(world)
