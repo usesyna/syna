@@ -1,5 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, Eye, EyeOff, Send, ShieldCheck, TriangleAlert } from 'lucide-react'
+import {
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Send,
+  ShieldCheck,
+  TriangleAlert,
+  UsersRound,
+} from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,6 +21,7 @@ import { FormAlert } from '@/components/FormAlert'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
+import { Checkbox } from '@/components/ui/Checkbox'
 import {
   Dialog,
   DialogBody,
@@ -28,6 +37,8 @@ import { ServiceNotice } from '@/features/notices/ServiceNotice'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { peopleKeys, useMembers } from './api'
+import { useGroups } from './groups'
+import type { PeopleGroup } from './groups'
 import { LimitChoice, LimitClash } from './LimitFields'
 import { grantsOf, isOpen, NEW_REACH, seenBy } from './reach'
 import type { Reach, ReachProject } from './reach'
@@ -89,10 +100,14 @@ function InviteForm({
   const projects = useReachProjects(workspace.id)
   const general = useProjects(workspace.id).data?.find((project) => project.is_default)
   const members = useMembers(workspace.id).data
+  const groups = useGroups(workspace.id).data ?? []
+  const inGroups = groups.filter((group) => groupIds.includes(group.id))
   const [emails, setEmails] = useState('')
   const [left, setLeft] = useState(false)
   const [role, setRole] = useState<InviteRole>('editor')
   const [reach, setReach] = useState<Reach>(NEW_REACH)
+  const [groupIds, setGroupIds] = useState<string[]>([])
+  const [isExternal, setExternal] = useState(false)
   const [chosenRank, setRank] = useState<number | null>(null)
   const [advanced, setAdvanced] = useState(false)
   const [told, setTold] = useState(false)
@@ -122,7 +137,10 @@ function InviteForm({
         : null
   const emailStop = wrong ?? (invited.length ? null : t('wsPeople.invite.emailRequired'))
   const emailError = told ? emailStop : left ? wrong : null
-  const nothing = role !== 'admin' && !reach.all && !reach.only.length
+  const limited = role !== 'admin' && !reach.all
+  // Only who is limited to some projects can be external.
+  const external = isExternal && limited
+  const nothing = limited && !reach.only.length && !inGroups.some((group) => group.projects?.length)
 
   const create = useMutation({
     mutationFn: (body: Schemas['InviteBulkCreate']) =>
@@ -191,6 +209,8 @@ function InviteForm({
       clearance_rank: rank,
       all_projects: role === 'admin' || reach.all,
       projects: role === 'admin' ? [] : grantsOf(reach),
+      group_ids: groupIds,
+      is_external: external,
     })
   }
 
@@ -294,7 +314,45 @@ function InviteForm({
               onChange={setReach}
             />
           )}
+          {limited ? (
+            <div className="mt-1 grid gap-1">
+              <Checkbox
+                checked={isExternal}
+                onCheckedChange={(on) => setExternal(on === true)}
+                label={t('wsPeople.external.label')}
+                className="min-h-8.5 justify-self-start max-[760px]:min-h-11"
+              />
+              {external ? (
+                <p className="text-sm text-pretty text-fg-muted">{t('wsPeople.external.invite')}</p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
+        {groups.length ? (
+          <div className="grid gap-1">
+            <p className="text-sm font-semibold">{t('wsPeople.groups.invite')}</p>
+            <div className="grid gap-x-5 sm:grid-cols-2">
+              {groups.map((group) => (
+                <Checkbox
+                  key={group.id}
+                  checked={groupIds.includes(group.id)}
+                  onCheckedChange={(on) =>
+                    setGroupIds(
+                      on === true
+                        ? [...groupIds, group.id]
+                        : groupIds.filter((id) => id !== group.id),
+                    )
+                  }
+                  label={<span className="min-w-0 truncate">{group.name}</span>}
+                  className="flex min-h-8.5 min-w-0 max-[760px]:min-h-11"
+                />
+              ))}
+            </div>
+            {inGroups.length ? (
+              <p className="text-sm text-fg-muted">{t('wsPeople.groups.inviteHint')}</p>
+            ) : null}
+          </div>
+        ) : null}
         {rank !== null && levels.data ? (
           <div>
             <button
@@ -336,6 +394,8 @@ function InviteForm({
           who={who}
           role={role}
           reach={reach}
+          groups={inGroups}
+          external={external}
           rank={rank}
           usual={rank === usual}
           mine={mine}
@@ -371,8 +431,10 @@ const shorten = (word: string) => (word.length > 26 ? `${word.slice(0, 25)}…` 
 function Answer({
   who,
   role,
-  reach,
-  rank,
+  reach: chosen,
+  groups,
+  external,
+  rank: chosenRank,
   usual,
   mine,
   levels,
@@ -383,6 +445,9 @@ function Answer({
   who: string
   role: InviteRole
   reach: Reach
+  /** The groups they are put in: what these open and give counts too. */
+  groups: PeopleGroup[]
+  external: boolean
   rank: number
   usual: boolean
   mine: number
@@ -394,8 +459,17 @@ function Answer({
 }) {
   const { t, i18n } = useTranslation('settings')
   const { naming, limit } = useReachWords()
-  const able = t(`wsPeople.able.${role}`)
   const admin = role === 'admin'
+  const able = t(
+    `wsPeople.able.${role === 'viewer' && groups.some((group) => group.role === 'editor') ? 'editor' : role}`,
+  )
+  const rank = Math.max(chosenRank, ...groups.map((group) => group.clearance_rank ?? 0))
+  const through = groups.flatMap((group) => group.projects ?? [])
+  const reach: Reach = {
+    ...chosen,
+    plus: [...chosen.plus, ...through],
+    only: [...chosen.only, ...through],
+  }
   const seen = admin ? projects : seenBy(reach, projects)
   const hidden = projects.filter((project) => !seen.includes(project))
   const extra = seen.filter((project) => !isOpen(project))
@@ -432,12 +506,19 @@ function Answer({
         : second
           ? t('wsPeople.answer.hiddenTwo', { first: first.name, second: second.name })
           : t('wsPeople.answer.hidden', { project: first.name })
-  const inside = usual
+  const inside =
+    usual && rank === chosenRank
+      ? null
+      : t(admin ? 'wsPeople.limit.inside' : 'wsPeople.limit.insideThose', {
+          sentence: limit(rank, levels, 'will'),
+        })
+  // An open project is read by everybody: there they learn every name.
+  const names = !external
     ? null
-    : t(admin ? 'wsPeople.limit.inside' : 'wsPeople.limit.insideThose', {
-        sentence: limit(rank, levels, 'will'),
-      })
-  const spoken = useSettled([text, without, inside].filter(Boolean).join(' '))
+    : seen.some(isOpen)
+      ? `${t('wsPeople.external.answer')} ${t('wsPeople.external.open')}`
+      : t('wsPeople.external.answer')
+  const spoken = useSettled([text, without, inside, names].filter(Boolean).join(' '))
 
   return (
     <div
@@ -459,6 +540,11 @@ function Answer({
       {inside ? (
         <Told icon={<ShieldCheck />} className="text-fg-muted">
           {inside}
+        </Told>
+      ) : null}
+      {names ? (
+        <Told icon={<UsersRound />} className="text-fg-muted">
+          {names}
         </Told>
       ) : null}
       {!admin && seen.some((project) => project.default_level_rank > rank) ? (

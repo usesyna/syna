@@ -9,6 +9,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Select } from '@/components/ui/Input'
 import { peopleKeys, useInvites, useMembers } from '@/features/people/api'
 import type { Invite } from '@/features/people/api'
+import { useGroups } from '@/features/people/groups'
 import { isOpen, seenBy } from '@/features/people/reach'
 import type { ReachProject } from '@/features/people/reach'
 import { memberLabel } from '@/features/people/rules'
@@ -87,8 +88,11 @@ function InviteThing({
   onWithdraw: () => void
 }) {
   const { t, i18n } = useTranslation('settings')
-  const { naming, reach, limit } = useReachWords()
-  const levels = useLevels(useCurrentWorkspace().id).data ?? []
+  const { join, naming, reach, limit } = useReachWords()
+  const workspace = useCurrentWorkspace()
+  const levels = useLevels(workspace.id).data ?? []
+  const groups = useGroups(workspace.id).data ?? []
+  const inGroups = groups.filter((group) => invite.group_ids?.includes(group.id))
   const left = daysLeft(invite.expires_at)
   const expired = isExpired(invite.expires_at)
   const expires = expired
@@ -106,13 +110,20 @@ function InviteThing({
   const guest = invite.role === 'guest'
   const runs = invite.role === 'owner' || invite.role === 'admin'
   const seen = seenBy(value, projects ?? [])
+  const total = (projects ?? []).filter(
+    (project) =>
+      seen.includes(project) ||
+      inGroups.some((group) => group.projects?.some((one) => one.project_id === project.id)),
+  )
   const extra = seen.filter((project) => !isOpen(project))
   const opens = guest
     ? t('wsPeople.guests.help')
     : runs
       ? t('wsPeople.invites.opensEvery')
       : !seen.length
-        ? t('wsPeople.invites.opensNone')
+        ? total.length
+          ? t('wsPeople.invites.opensOnly', { projects: naming(total, 5) })
+          : t('wsPeople.invites.opensNone')
         : !value.all
           ? t('wsPeople.invites.opensOnly', { projects: naming(seen, 5) })
           : extra.length
@@ -134,7 +145,7 @@ function InviteThing({
           <span className="font-regular text-fg">
             {invite.role === 'guest'
               ? t('wsPeople.invites.guest', { count: invite.conversation_ids?.length ?? 0 })
-              : `${t(`wsPeople.invites.can.${invite.role}`)}, ${reach(invite.role, value, projects)}`}
+              : `${t(`wsPeople.invites.can.${invite.role}`)}, ${reach(invite.role, value, projects, true, total)}`}
             <span className={left < 2 ? 'text-warning-text' : 'text-fg-muted'}>, {expires}</span>
           </span>
         ) : undefined
@@ -142,7 +153,17 @@ function InviteThing({
     >
       <div className="grid gap-3">
         <div className="grid gap-1">
-          <p>{opens}</p>
+          <p>
+            {[
+              opens,
+              inGroups.length
+                ? t('wsPeople.invites.groups', { groups: join(inGroups.map((one) => one.name)) })
+                : null,
+              invite.is_external ? t('wsPeople.invites.external') : null,
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          </p>
           {guest || !levels.length ? null : (
             <p className="text-sm text-fg-muted">
               {t(runs ? 'wsPeople.limit.inside' : 'wsPeople.limit.insideThose', {

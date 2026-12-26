@@ -52,5 +52,6 @@
     "editor": "Vedrai solo {{projects}}, e potrai scrivere."
   },
   "getsNothing": "Per ora non vedrai nessun progetto: chi ti ha invitato può aggiungertene.",
-  "getsNoOther": "Non vedrai altri progetti."
+  "getsNoOther": "Non vedrai altri progetti.",
+  "external": "Entri come persona esterna: vedrai solo le persone dei tuoi progetti e delle tue conversazioni."
 }

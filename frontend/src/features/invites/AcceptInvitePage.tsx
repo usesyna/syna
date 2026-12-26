@@ -143,6 +143,7 @@ function InviteForm({ token, invite, me }: { token: string; invite: InviteInfo; 
               t(`getsApart.${role}`, { projects: names(projects) }),
             ),
             limited && others.length > 0 ? t('getsNoOther') : null,
+            invite.is_external ? t('external') : null,
           ]
             .filter(Boolean)
             .join(' ')}
