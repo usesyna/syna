@@ -1836,3 +1836,27 @@ async def test_the_context_names_only_what_its_person_reads(api: Api, world: Wor
     after = await context()
     assert (after["pages"], after["tasks"]) == (0, 0)
     assert "Quiet" not in after["context"]
+
+
+async def test_a_task_alert_follows_who_reads_its_rows(api: Api, world: World, db):
+    actor = world.editor
+    channel = await create_channel(actor, world.general, "task-alerts", level_rank=0)
+    grant = await prepare(actor, world.general, ["tasks"], level_rank=0, channel_id=channel["id"])
+    token = await redeem_confirmed(api, actor, grant)
+    sent = await credential(api, token.text).post(
+        f"{PREFIX}/hooks/tasks", json={"session_id": "one", "tasks": ["Quiet task"]}
+    )
+    assert sent.status_code == 204, sent.text
+    row = await db.scalar(select(Page).where(Page.kind == "row", Page.title == "Quiet task"))
+    alerts = (await world.viewer.client.get("/notifications")).json()
+    assert (len(alerts["items"]), alerts["unread_count"]) == (1, 1)
+
+    database = {"id": str(row.parent_id)}
+    person = await add_property(world.owner, database, "Doing it", "person")
+    limited = await world.owner.client.patch(
+        f"/databases/{row.parent_id}", json={"restricted_by": [person["id"]]}
+    )
+    assert limited.status_code == 200, limited.text
+    assert (await world.viewer.client.get(f"/pages/{row.id}")).status_code == 404
+    alerts = (await world.viewer.client.get("/notifications")).json()
+    assert (alerts["items"], alerts["unread_count"]) == ([], 0)

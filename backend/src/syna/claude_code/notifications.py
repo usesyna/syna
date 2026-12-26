@@ -39,7 +39,7 @@ class _TaskReportSource:
                 row.id == any_(ClaudeCodeTaskReport.row_ids),
                 row.kind == PageKind.ROW,
                 row.trashed_at.is_(None),
-                reader.can_read(row.project_id, row.level_rank),
+                reader.can_read(row.project_id, row.level_rank, row.audience_id),
             )
             .exists()
         )
@@ -48,7 +48,7 @@ class _TaskReportSource:
             .join(Page, Page.id == ClaudeCodeTaskReport.tracker_id)
             .where(
                 Page.trashed_at.is_(None),
-                reader.can_read(Page.project_id, Page.level_rank),
+                reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
                 readable_row,
             )
         )
