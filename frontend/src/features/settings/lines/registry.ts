@@ -55,6 +55,11 @@ export const LINES = [
   { id: 'you.language', page: 'profile', keywords: 'italiano inglese english italian english' },
   { id: 'you.memories', page: 'profile', keywords: 'memory remember about me' },
   {
+    id: 'you.whoKnows',
+    page: 'profile',
+    keywords: 'chiedetemi di non propormi esperto colleghi suggerire ask me about expert suggest',
+  },
+  {
     id: 'you.google',
     page: 'profile',
     advanced: true,
@@ -311,6 +316,13 @@ export const LINES = [
     member: 'read',
     company: true,
     keywords: 'memoria conversazioni private impara ricorda chat memory conversations',
+  },
+  {
+    id: 'ws.whoKnows',
+    page: 'models',
+    member: 'read',
+    company: true,
+    keywords: 'esperto a chi chiedere persone colleghi competenze expert who to ask people',
   },
   {
     id: 'ws.cost',

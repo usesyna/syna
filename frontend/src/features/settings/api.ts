@@ -14,6 +14,7 @@ export type WorkspaceRules = Schemas['WorkspaceRules']
 export const settingsKeys = {
   settings: (workspaceId: string) => ['workspaces', workspaceId, 'settings'] as const,
   rules: (workspaceId: string) => ['workspaces', workspaceId, 'rules'] as const,
+  whoKnows: (workspaceId: string) => ['workspaces', workspaceId, 'who-knows', 'me'] as const,
   models: (workspaceId: string) => ['workspaces', workspaceId, 'models'] as const,
   usage: (workspaceId: string, days: number) => ['workspaces', workspaceId, 'usage', days] as const,
   access: (workspaceId: string) => ['workspaces', workspaceId, 'access'] as const,
@@ -42,6 +43,19 @@ export function useWorkspaceRules(workspaceId: string, enabled = true) {
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/rules', {
+          params: { path: { workspace_id: workspaceId } },
+        }),
+      ),
+  })
+}
+
+/** Whether the caller may be suggested to colleagues, and what to ask them about. */
+export function useWhoKnowsChoice(workspaceId: string) {
+  return useQuery({
+    queryKey: settingsKeys.whoKnows(workspaceId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/who-knows/me', {
           params: { path: { workspace_id: workspaceId } },
         }),
       ),

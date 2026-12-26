@@ -31,6 +31,7 @@ import { Advanced, Line, Section } from '../lines/Line'
 import { joinNames, useLineName } from '../lines/names'
 import { SettingsPage } from '../lines/SettingsPage'
 import { PictureChoices } from '../lines/pictures'
+import { WhoKnowsLine } from './profile/WhoKnowsLine'
 
 const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', it: 'Italiano' }
 
@@ -76,6 +77,7 @@ export default function ProfilePage() {
       </Section>
       <Section title={t('youProfile.sections.knows')}>
         <MemoriesLine userId={user.id} />
+        <WhoKnowsLine />
       </Section>
       <Advanced>
         <GoogleLine />

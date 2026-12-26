@@ -502,6 +502,7 @@
       "textSize": "Dimensione del testo",
       "language": "Lingua",
       "memories": "Ricordi",
+      "whoKnows": "Chi sa che cosa",
       "google": "Account Google",
       "transparency": "Trasparenza",
       "firstSteps": "Guida dei primi passi",
@@ -556,6 +557,7 @@
       "requireTwoStep": "Codice dal telefono per tutti",
       "aiLimit": "Cosa può leggere l'AI",
       "directMessages": "Messaggi diretti",
+      "whoKnows": "Chi sa che cosa",
       "cost": "Quanto costa",
       "modelAnswers": "Modello per rispondere",
       "modelJobs": "Modello per i lavori automatici",
@@ -796,6 +798,19 @@
       "none": "Ancora niente",
       "help": "Le usa solo quando fai una domanda tu. Non le legge nessun altro, nemmeno chi amministra."
     },
+    "who": {
+      "suggested": "Syna può proporti",
+      "about": "Chiedetemi di: {{topics}}",
+      "left": "Syna non ti propone",
+      "help": "Quando qualcuno chiede a Syna chi sa di una cosa, può uscire il tuo nome per ciò che hai deciso, verificato o scritto e che chi chiede può già leggere.",
+      "choice": "Syna può fare il tuo nome?",
+      "yes": "Sì, proponimi",
+      "no": "Non propormi",
+      "noHint": "Nessuno saprà che lo hai scelto, nemmeno chi amministra.",
+      "askAbout": "Chiedetemi di",
+      "askAboutHelp": "Facoltativo. Per esempio: dogane, contratti con i fornitori. Lo può leggere chiunque lavori in questo spazio.",
+      "perWorkspace": "Scegli per ogni spazio"
+    },
     "google": {
       "none": "Non collegato",
       "connected": "Collegato",
@@ -987,6 +1002,16 @@
     "direct": {
       "on": "Syna li ricorda, ma solo per chi c'era",
       "off": "Syna non li ricorda"
+    },
+    "who": {
+      "on": "Sì, Syna propone fino a tre persone",
+      "off": "Spento",
+      "owner": "Può accenderlo solo un proprietario.",
+      "askTitle": "Accendere «Chi sa che cosa»?",
+      "askConfirm": "Accendi",
+      "ask1": "A domande come «Chi sa di dogane?» Syna risponderà con al massimo tre persone e il motivo: che cosa hanno deciso, verificato o scritto.",
+      "ask2": "Conta solo ciò che chi chiede può già leggere. Messaggi diretti, pagine private ed email non contano mai. Non ci sono punteggi, classifiche o elenchi, e i nomi non vengono salvati.",
+      "ask3": "Prima di accenderlo avvisa tutti: nel proprio profilo ognuno può scegliere di non essere proposto. Non usarlo per valutare le persone."
     },
     "cost": {
       "value": "Circa {{cost}} negli ultimi {{days}} giorni",

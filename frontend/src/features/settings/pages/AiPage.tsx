@@ -6,6 +6,7 @@ import { CostLine } from './ai/CostLine'
 import { DirectMessagesLine, LimitLine } from './ai/LimitLine'
 import { ModelLine } from './ai/ModelLine'
 import { SearchIndexLine } from './ai/SearchIndexLine'
+import { WhoKnowsLine } from './ai/WhoKnowsLine'
 
 export default function AiPage() {
   const manages = pageEditable('ws.models', useViewer())
@@ -14,6 +15,7 @@ export default function AiPage() {
       <Section>
         <LimitLine />
         <DirectMessagesLine />
+        <WhoKnowsLine />
         <CostLine />
       </Section>
       <Advanced>

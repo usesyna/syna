@@ -502,6 +502,7 @@
       "textSize": "Text size",
       "language": "Language",
       "memories": "Memories",
+      "whoKnows": "Who knows what",
       "google": "Google account",
       "transparency": "Transparency",
       "firstSteps": "First steps guide",
@@ -556,6 +557,7 @@
       "requireTwoStep": "Code from the phone for everyone",
       "aiLimit": "What AI can read",
       "directMessages": "Direct messages",
+      "whoKnows": "Who knows what",
       "cost": "What it costs",
       "modelAnswers": "Model for answers",
       "modelJobs": "Model for automatic jobs",
@@ -796,6 +798,19 @@
       "none": "Nothing yet",
       "help": "It uses them only when you ask a question. Nobody else reads them, not even the people who manage the workspace."
     },
+    "who": {
+      "suggested": "Syna can suggest you",
+      "about": "Ask me about: {{topics}}",
+      "left": "Syna does not suggest you",
+      "help": "When a colleague asks who knows about something, Syna can name you for what you decided, verified or wrote and they can already read.",
+      "choice": "Can Syna give your name?",
+      "yes": "Yes, suggest me",
+      "no": "Don’t suggest me",
+      "noHint": "Nobody will know you chose this, not even who manages the workspace.",
+      "askAbout": "Ask me about",
+      "askAboutHelp": "Optional. For example: customs, supplier contracts. Anyone working in this workspace can read it.",
+      "perWorkspace": "Choose for each workspace"
+    },
     "google": {
       "none": "Not connected",
       "connected": "Connected",
@@ -987,6 +1002,16 @@
     "direct": {
       "on": "Syna remembers them, but only for who was there",
       "off": "Syna doesn't remember them"
+    },
+    "who": {
+      "on": "Yes, Syna suggests up to three people",
+      "off": "Off",
+      "owner": "Only an owner can turn it on.",
+      "askTitle": "Turn on “Who knows what”?",
+      "askConfirm": "Turn on",
+      "ask1": "Questions like “Who knows about customs?” will be answered with at most three people and why: what they decided, verified or wrote.",
+      "ask2": "Only what the person asking can already read counts. Direct messages, private pages and emails never do. There are no scores, rankings or lists, and the names are not saved.",
+      "ask3": "Tell everyone before you turn it on: in their own profile, each person can choose not to be suggested. Do not use it to judge people."
     },
     "cost": {
       "value": "About {{cost}} in the last {{days}} days",
