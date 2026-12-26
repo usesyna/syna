@@ -89,6 +89,7 @@ from syna.skills.schemas import (
     SkillVersionOut,
     SkillVersionSummary,
 )
+from syna.workspaces import hold
 from syna.workspaces.models import ConfidentialityLevel, Project, Role
 from syna.workspaces.schemas import AudienceGain, ContentMoveChange
 from syna.workspaces.service import ensure_level_exists, ensure_widening_confirmed, move_change
@@ -2332,7 +2333,7 @@ async def delete_comment(
     if version_id is None:
         raise _comment_not_found()
     try:
-        await get_version(session, principal, version_id, Role.EDITOR, lock=True)
+        found, _ = await get_version(session, principal, version_id, Role.EDITOR, lock=True)
     except ApiError as error:
         if error.status_code == 404:
             raise _comment_not_found() from error
@@ -2347,6 +2348,7 @@ async def delete_comment(
         raise _comment_not_found()
     if comment.author_id != principal.user_id:
         raise ApiError(403, "skill.not_comment_author", "Only its author deletes a comment")
+    await hold.ensure_not_held(session, found.skill.workspace_id)
     await session.delete(comment)
     await session.flush()
 
@@ -2511,6 +2513,7 @@ async def purge_skill(session: AsyncSession, found: SkillAccess) -> None:
     found = await get_skill(
         session, found.principal, found.skill.id, Role.ADMIN, in_trash=True, lock=True
     )
+    await hold.ensure_not_held(session, found.skill.workspace_id)
     await session.execute(delete(Skill).where(Skill.id == found.skill.id))
     await _record_purge(session, found.skill.workspace_id, found.skill.id, "manual")
 
@@ -2523,7 +2526,11 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
     change of the project waiting for the skill would otherwise wait for each other.
     """
     cutoff = (now or _now()) - TRASH_RETENTION
-    expired = (Skill.trashed_at < cutoff, permissions.active_project(Skill.project_id))
+    expired = (
+        Skill.trashed_at < cutoff,
+        permissions.active_project(Skill.project_id),
+        hold.not_held(Skill.workspace_id),
+    )
     projects = await _lock_projects(
         session, set(await session.scalars(select(Skill.project_id).where(*expired).distinct()))
     )

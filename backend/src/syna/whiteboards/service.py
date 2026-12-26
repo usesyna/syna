@@ -51,6 +51,7 @@ from syna.whiteboards.schemas import (
     WhiteboardTrashed,
     WhiteboardUpdate,
 )
+from syna.workspaces import hold
 from syna.workspaces.models import Project, Role
 from syna.workspaces.schemas import ContentMoveChange
 from syna.workspaces.service import (
@@ -874,6 +875,7 @@ async def purge_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> No
     transaction is committed.
     """
     board = (await _fresh(session, found, Role.ADMIN, in_trash=True)).whiteboard
+    await hold.ensure_not_held(session, board.workspace_id)
     images = await _image_ids(session, board.id)
     await session.execute(delete(Whiteboard).where(Whiteboard.id == board.id))
     await _record_purge(
@@ -892,7 +894,11 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
     For a scheduler; the caller commits. Returns the number of whiteboards deleted.
     """
     cutoff = (now or datetime.now(UTC)) - TRASH_RETENTION
-    eligible = (Whiteboard.trashed_at < cutoff, permissions.active_project(Whiteboard.project_id))
+    eligible = (
+        Whiteboard.trashed_at < cutoff,
+        permissions.active_project(Whiteboard.project_id),
+        hold.not_held(Whiteboard.workspace_id),
+    )
     expired = select(Whiteboard.id).where(*eligible)
     images = list(
         await session.scalars(

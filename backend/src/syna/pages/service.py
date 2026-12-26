@@ -100,6 +100,7 @@ from syna.storage import service as storage
 from syna.storage.download import INLINE_TYPES
 from syna.storage.models import LISTED_PURPOSES, Attachment, AttachmentPurpose
 from syna.whiteboards.models import Whiteboard
+from syna.workspaces import hold
 from syna.workspaces.models import ConfidentialityLevel, Project, Role
 from syna.workspaces.schemas import AudienceGain, ContentMoveChange, StayingFile
 from syna.workspaces.service import (
@@ -2294,6 +2295,7 @@ async def purge_page(
     """Delete a trashed page and its subtree for good; returns the ids of the pages deleted."""
     found = await _relock(session, found, Role.ADMIN, in_trash=True)
     page = found.page
+    await hold.ensure_not_held(session, page.workspace_id)
     await _lock_boards(session, page.id)
     if not await session.scalar(select(Page.id).where(Page.id == page.id, _trash_root())):
         raise _conflict("Only a trash entry can be purged independently")
@@ -2322,11 +2324,12 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
     number of pages deleted.
     """
     cutoff = (now or datetime.now(UTC)) - TRASH_RETENTION
-    expired = (
-        select(Page.id)
-        .where(Page.trashed_at < cutoff, permissions.active_project(Page.project_id))
-        .cte("expired", recursive=True)
+    trashed = (
+        Page.trashed_at < cutoff,
+        permissions.active_project(Page.project_id),
+        hold.not_held(Page.workspace_id),
     )
+    expired = select(Page.id).where(*trashed).cte("expired", recursive=True)
     expired = expired.union_all(select(Page.id).join(expired, Page.parent_id == expired.c.id))
     boards = list(
         await session.scalars(
@@ -2335,11 +2338,7 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
     )
     covers = list(await session.scalars(_cover_images(select(expired.c.id))))
     rows = (
-        await session.execute(
-            delete(Page)
-            .where(Page.trashed_at < cutoff, permissions.active_project(Page.project_id))
-            .returning(Page.id, Page.workspace_id)
-        )
+        await session.execute(delete(Page).where(*trashed).returning(Page.id, Page.workspace_id))
     ).all()
     await storage.purge_attachments(session, covers)
     for index, row in enumerate(rows):

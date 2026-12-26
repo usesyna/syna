@@ -72,6 +72,7 @@ from syna.permissions import Principal
 from syna.search.service import page_verifications
 from syna.search.text import fold
 from syna.whiteboards.models import Whiteboard
+from syna.workspaces import hold
 
 TITLE_LENGTH = 120
 TITLE_TIMEOUT = 5
@@ -216,6 +217,8 @@ async def delete_conversation(
 ) -> None:
     """Immediate and complete: the turns go with it."""
     conversation = await get_conversation(session, principal, conversation_id, lock=True)
+    if conversation.workspace_id is not None:
+        await hold.ensure_not_held(session, conversation.workspace_id)
     await session.execute(delete(AskConversation).where(AskConversation.id == conversation.id))
 
 

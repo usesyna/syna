@@ -127,6 +127,7 @@ from syna.pages.models import Page
 from syna.permissions import Principal
 from syna.storage import service as storage
 from syna.storage.models import Attachment
+from syna.workspaces import hold
 
 # Different emoji on one message, and pinned messages in one conversation.
 MAX_REACTIONS = 50
@@ -1526,6 +1527,7 @@ async def delete_message(
             "message.delete_not_allowed",
             "Only its author or a channel manager can delete a message",
         )
+    await hold.ensure_not_held(session, conversation.workspace_id)
     await remove_content(session, conversation, message)
 
 

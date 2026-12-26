@@ -68,6 +68,7 @@ from syna.memory.types import AudienceChange, ReviewDecision, UpsertOutcome
 from syna.pages.models import Page
 from syna.permissions import Principal, ProjectAccess, Role
 from syna.whiteboards.models import MirrorState, Whiteboard
+from syna.workspaces import hold
 from syna.workspaces.models import FactReviewMode, Project
 from syna.workspaces.service import ensure_level_exists
 
@@ -549,7 +550,11 @@ async def purge_expired(
     cutoff = (now or datetime.now(UTC)) - timedelta(days=get_settings().trash_retention_days)
     expired = await session.scalars(
         select(MemoryItem.id)
-        .where(MemoryItem.trashed_at < cutoff, permissions.active_project(MemoryItem.project_id))
+        .where(
+            MemoryItem.trashed_at < cutoff,
+            permissions.active_project(MemoryItem.project_id),
+            hold.not_held(MemoryItem.workspace_id),
+        )
         .order_by(MemoryItem.trashed_at)
         .limit(limit)
     )

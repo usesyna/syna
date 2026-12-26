@@ -161,6 +161,12 @@ class WorkspaceSettings(BaseModel):
         "not private (``syna.messaging.call_rows``). Null: calls are not registered.",
     )
 
+    legal_hold: bool = Field(
+        default=False,
+        description="Nothing of the workspace is deleted for good while it is on "
+        "(``syna.workspaces.hold``): messages do not expire, the trash is not emptied.",
+    )
+
     @field_validator("call_link_hosts")
     @classmethod
     def _lowercase_hosts(cls, value: list[str]) -> list[str]:
@@ -232,9 +238,11 @@ _PUBLIC_LINKS_ORDER = ("off", "admins", "editors")
 
 
 def widens(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
-    """Whether ``patch`` lets more people publish, shows more on public pages or sends more
-    content to model providers."""
+    """Whether ``patch`` lets more people publish, shows more on public pages, sends more
+    content to model providers or ends a legal hold."""
     fields = patch.model_fields_set
+    if "legal_hold" in fields and current.legal_hold and not patch.legal_hold:
+        return True
     if "public_links" in fields and _PUBLIC_LINKS_ORDER.index(
         patch.public_links
     ) > _PUBLIC_LINKS_ORDER.index(current.public_links):

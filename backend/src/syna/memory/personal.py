@@ -32,6 +32,7 @@ from syna.errors import ApiError
 from syna.memory import service
 from syna.memory.access import PERSONAL_SOURCE_TYPE, readable_items
 from syna.memory.models import MemoryItem, MemoryKind
+from syna.workspaces import hold
 from syna.workspaces.models import ConfidentialityLevel, Project
 
 __all__ = [
@@ -213,6 +214,7 @@ async def update(
 async def delete(session: AsyncSession, principal: Principal, item_id: uuid.UUID) -> None:
     """Forget an entry for good, with the audience that kept it private."""
     item = await _entry(session, principal, item_id)
+    await hold.ensure_not_held(session, item.workspace_id)
     audience_id = item.audience_id
     await service.purge_item(session, item.id, reason="manual")
     if audience_id is not None:

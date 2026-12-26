@@ -63,6 +63,7 @@ from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
 from syna.pages.references import resolve_mentions
 from syna.pages.service import AgentRevision
 from syna.permissions import Principal, Role
+from syna.workspaces import hold
 from syna.workspaces.models import Project, WorkspaceMember
 
 Status = Literal["open", "resolved", "all"]
@@ -1121,6 +1122,7 @@ async def delete_comment(
         raise _forbidden(
             "comment.not_author", "Only the author or an admin of the project can delete it"
         )
+    await hold.ensure_not_held(session, thread.workspace_id)
     await _remove(session, comment, thread, target, own=comment.author_id == principal.user_id)
 
 

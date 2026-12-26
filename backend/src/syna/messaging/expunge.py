@@ -112,6 +112,16 @@ async def expunge(
     return Expunged(sum(row.deleted_at is None for row in going.values()), files)
 
 
+async def announce(session: AsyncSession, conversation: Conversation) -> None:
+    """Have the open clients read the conversation again."""
+    await realtime.publish(
+        session,
+        "messages.removed",
+        {"conversation_id": conversation.id},
+        conversations.recipients(conversation),
+    )
+
+
 async def _remove_copies(
     session: AsyncSession,
     conversation: Conversation,

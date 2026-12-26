@@ -11,7 +11,7 @@ from typing import Protocol
 
 from fastapi import status
 from pydantic import BaseModel
-from sqlalchemy import and_, delete, event, func, select, tuple_, update
+from sqlalchemy import and_, delete, event, func, or_, select, tuple_, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, SessionTransaction
@@ -29,6 +29,7 @@ from syna.storage.models import (
     Attachment,
     AttachmentPurpose,
 )
+from syna.workspaces import hold
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, Workspace, WorkspaceKind
 
@@ -408,7 +409,10 @@ async def get_visible(
                 Attachment.id == attachment_id,
                 and_(
                     Attachment.trashed_at.is_not(None),
-                    Attachment.trashed_at > func.now() - TRASH_RETENTION,
+                    or_(
+                        Attachment.trashed_at > func.now() - TRASH_RETENTION,
+                        Attachment.workspace_id.in_(hold.held()),
+                    ),
                 )
                 if in_trash
                 else Attachment.trashed_at.is_(None),
@@ -563,7 +567,7 @@ async def purge_trashed(
     """
     expired_before = func.now() - TRASH_RETENTION
     candidates = select(Attachment.id, Attachment.trashed_at).where(
-        Attachment.trashed_at < expired_before
+        Attachment.trashed_at < expired_before, hold.not_held(Attachment.workspace_id)
     )
     if after is not None:
         candidates = candidates.where(tuple_(Attachment.trashed_at, Attachment.id) > tuple_(*after))

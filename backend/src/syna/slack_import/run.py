@@ -37,7 +37,13 @@ from syna.auth.principal import principal_of_user
 from syna.db import SessionLocal
 from syna.imports.archive import ArchiveRejected
 from syna.messaging import conversations, mirror
-from syna.messaging.expunge import Expunged, count_replies, delete_conversation, expunge
+from syna.messaging.expunge import (
+    Expunged,
+    announce,
+    count_replies,
+    delete_conversation,
+    expunge,
+)
 from syna.messaging.messages import MAX_PINS
 from syna.messaging.models import (
     SLACK_SOURCE,
@@ -68,6 +74,7 @@ from syna.slack_import.service import State, advance, message_id
 from syna.storage import service as storage
 from syna.storage.backend import BlobNotFound, get_storage
 from syna.storage.models import Attachment
+from syna.workspaces import hold
 from syna.workspaces.models import Workspace
 
 log = logging.getLogger(__name__)
@@ -122,7 +129,7 @@ async def _fail(import_id: uuid.UUID, state: State, reason: str) -> None:
         service.set_state(row, State.FAILED)
         row.error = reason
         await session.flush()
-        await service.emit(session, row, "fail", reason=reason)
+        await service.log_step(session, row, "fail", reason=reason)
         await session.commit()
 
 
@@ -774,7 +781,7 @@ async def run(import_id: uuid.UUID) -> None:
         row.finished_at = datetime.now(UTC)
         await service.drop_archive(session, row)
         await session.flush()
-        await service.emit(session, row, "complete", **row.report)
+        await service.log_step(session, row, "complete", **row.report)
         await session.commit()
 
 
@@ -832,7 +839,9 @@ async def remove(import_id: uuid.UUID) -> None:
         row.choices = {"people": {}, "channels": {}}
         service.set_state(row, State.REMOVED)
         await session.flush()
-        await service.emit(session, row, "removed", messages=removed.messages, files=removed.files)
+        await service.log_step(
+            session, row, "removed", messages=removed.messages, files=removed.files
+        )
         await session.commit()
 
 
@@ -848,6 +857,8 @@ async def _remove_from(import_id: uuid.UUID, target: dict[str, Any]) -> Expunged
             )
             if conversation is None:
                 return removed
+            if await hold.is_held(session, conversation.workspace_id):
+                raise _Stopped
             ids = list(
                 await session.scalars(
                     select(Message.id)
@@ -863,6 +874,7 @@ async def _remove_from(import_id: uuid.UUID, target: dict[str, Any]) -> Expunged
             )
             if ids:
                 removed += await expunge(session, conversation, ids)
+                await announce(session, conversation)
             else:
                 await _close(session, conversation)
             await session.commit()

@@ -26,6 +26,7 @@ from syna.messaging.models import Conversation, ConversationKind
 from syna.permissions import Role, WorkspaceAccess
 from syna.slack_import.models import SlackImport, SlackImportState
 from syna.storage import service as storage
+from syna.workspaces import hold
 from syna.workspaces.models import Project, WorkspaceMember
 from syna.workspaces.service import ensure_level_exists
 
@@ -68,7 +69,7 @@ def _conflict(code: str, detail: str) -> ApiError:
     return ApiError(status.HTTP_409_CONFLICT, f"slack_import.{code}", detail)
 
 
-async def emit(session: AsyncSession, row: SlackImport, verb: str, **metadata: Any) -> None:
+async def log_step(session: AsyncSession, row: SlackImport, verb: str, **metadata: Any) -> None:
     await events.emit(
         session,
         f"slack_import.{verb}",
@@ -122,7 +123,7 @@ async def create(session: AsyncSession, access: WorkspaceAccess, upload: UploadF
     session.add(row)
     await session.flush()
     await enqueue(session, row)
-    await emit(session, row, "create", size_bytes=row.size_bytes)
+    await log_step(session, row, "create", size_bytes=row.size_bytes)
     return row
 
 
@@ -307,7 +308,7 @@ async def confirm(session: AsyncSession, principal: Principal, row: SlackImport)
     await session.flush()
     await enqueue(session, row)
     kinds = [c["kind"] for c in row.analysis["channels"] if c["id"] in chosen]
-    await emit(
+    await log_step(
         session, row, "confirm", channels=len(kinds), private=sum(k != "public" for k in kinds)
     )
 
@@ -329,7 +330,7 @@ async def cancel(session: AsyncSession, row: SlackImport) -> None:
     row.progress = None
     set_state(row, State.CANCELLED)
     await session.flush()
-    await emit(session, row, "cancel")
+    await log_step(session, row, "cancel")
 
 
 async def remove(session: AsyncSession, row: SlackImport) -> None:
@@ -338,12 +339,13 @@ async def remove(session: AsyncSession, row: SlackImport) -> None:
     await lock(session, row)
     if not row.targets or row.state in (State.REMOVING, State.REMOVED):
         raise _conflict("cannot_remove", "There is nothing of this import to remove")
+    await hold.ensure_not_held(session, row.workspace_id)
     row.progress = None
     row.error = None
     set_state(row, State.REMOVING)
     await session.flush()
     await enqueue(session, row)
-    await emit(session, row, "remove")
+    await log_step(session, row, "remove")
 
 
 # --- What the admin is shown ------------------------------------------------

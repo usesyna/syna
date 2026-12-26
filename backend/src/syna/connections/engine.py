@@ -82,6 +82,7 @@ from syna.memory.content import SourceItem
 from syna.memory.models import MemoryItem
 from syna.memory.service import UpsertOutcome
 from syna.permissions import Role
+from syna.workspaces import hold
 from syna.workspaces.models import ConfidentialityLevel
 
 logger = logging.getLogger("syna.connections")
@@ -1966,6 +1967,7 @@ async def remove_connection(connection_id: uuid.UUID) -> bool:
             connection is None
             or connection.remove_requested_at is None
             or not await target_is_active(session, connection)
+            or await hold.is_held(session, connection.workspace_id)
         ):
             return False
         purged = await memory.purge_connection_items(session, connection.id)

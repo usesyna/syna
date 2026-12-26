@@ -101,6 +101,7 @@ from syna.storage.models import (
     Attachment,
     AttachmentPurpose,
 )
+from syna.workspaces import hold
 from syna.workspaces.models import Project, Workspace, WorkspaceKind
 from syna.workspaces.service import ensure_level_exists
 
@@ -262,7 +263,10 @@ def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE
     else:
         visible = and_(
             Attachment.trashed_at.is_not(None),
-            Attachment.trashed_at > func.now() - storage.TRASH_RETENTION,
+            or_(
+                Attachment.trashed_at > func.now() - storage.TRASH_RETENTION,
+                Attachment.workspace_id.in_(hold.held()),
+            ),
             or_(
                 and_(
                     MemoryItem.id.is_(None),

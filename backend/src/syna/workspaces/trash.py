@@ -31,7 +31,7 @@ from syna.storage.backend import get_storage
 from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.service import visible_whiteboards
-from syna.workspaces import service
+from syna.workspaces import hold, service
 from syna.workspaces.models import (
     FactReviewMode,
     Invite,
@@ -374,6 +374,9 @@ async def move_to_trash(
     if confirmation.name != target.name:
         raise ApiError(409, "trash.name_mismatch", "Type the exact name to confirm")
     workspace_id = _workspace_id(target)
+    if kind == "workspace":
+        # Its admins could no longer end the hold.
+        await hold.ensure_not_held(session, workspace_id)
     recipients: set[uuid.UUID] = set()
     if isinstance(target, Workspace):
         if not confirmation.confirm_last_company_workspace and await _last_company(
@@ -444,7 +447,7 @@ async def list_trash(session: AsyncSession, principal: permissions.Principal) ->
     projects = await session.scalars(
         select(Project).where(
             Project.id.in_(permissions.managed_trashed_projects(principal)),
-            Project.trashed_at > cutoff,
+            or_(Project.trashed_at > cutoff, Project.workspace_id.in_(hold.held())),
         )
     )
     return sorted(
@@ -565,7 +568,9 @@ async def restore(
     target = await session.scalar(stmt.with_for_update(key_share=True))
     if target is None:
         raise _not_found()
-    if target.trashed_at <= (datetime.now(UTC) - RETENTION):
+    if target.trashed_at <= (datetime.now(UTC) - RETENTION) and not await hold.is_held(
+        session, _workspace_id(target)
+    ):
         raise ApiError(409, "trash.expired", "The restore period has ended")
     if isinstance(target, Project) and target.was_default_when_trashed:
         if target.trash_replacement_id is not None:
@@ -607,7 +612,8 @@ async def sweep(session: AsyncSession) -> int:
     count = 0
     for kind in ("workspace", "project"):
         model = _model(kind)
-        expired = select(model.id).where(model.trashed_at <= cutoff)
+        workspace_id = Workspace.id if kind == "workspace" else Project.workspace_id
+        expired = select(model.id).where(model.trashed_at <= cutoff, hold.not_held(workspace_id))
         for target_id in await session.scalars(expired.order_by(model.trashed_at).limit(100)):
             await enqueue_purge(session, kind, target_id)
             count += 1
@@ -635,6 +641,8 @@ async def purge(session: AsyncSession, kind: TrashKind, target_id: uuid.UUID) ->
     if target is None:
         return False
     workspace_id = _workspace_id(target)
+    if await hold.is_held(session, workspace_id):
+        return False
     project_id = target.id if isinstance(target, Project) else None
     conversation_ids = select(Conversation.id).where(Conversation.workspace_id == workspace_id)
     files = select(Attachment.id).where(Attachment.workspace_id == workspace_id)

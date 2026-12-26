@@ -66,6 +66,7 @@ from syna.memory import service as memory
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import MemoryItem
 from syna.permissions import Principal, ProjectAccess, Role
+from syna.workspaces import hold
 from syna.workspaces.models import Project
 from syna.workspaces.service import ensure_level_exists
 
@@ -1214,6 +1215,7 @@ async def delete_connection(
     if _running(connection):
         raise _conflict("An import of this connection is running: pause it first")
     if items == "purge":
+        await hold.ensure_not_held(session, connection.workspace_id)
         await _ensure_can_purge(session, principal, connection)
     await _emit(session, "delete", connection, items=items)
     if items == "keep":
