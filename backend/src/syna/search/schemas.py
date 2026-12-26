@@ -65,8 +65,9 @@ class SearchHitContradiction(BaseModel):
     relation: Literal["contradict", "update"] = Field(
         description="contradict: both cannot be true; update: one is a newer version of the other."
     )
-    newer: bool = Field(
-        description="The other fact was written later and ranks before this hit: it may hold."
+    newer: bool | None = Field(
+        description="The other fact is dated later and ranks before this hit: it may hold. "
+        "Null when it is not certain which of the two is later."
     )
 
 

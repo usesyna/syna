@@ -248,12 +248,12 @@ function ResultRow({
             }}
           />
           {hit.contradictions.length ? (
-            // Of two facts that disagree, the newer ranks first: each names the other, even
+            // Of two facts that disagree, the newer ranks first when it is known: each names the other, even
             // when it is on a page further down.
             <ul className="mt-1.5 grid gap-0.5 text-xs text-fg-muted">
               {hit.contradictions.map((entry) => {
                 const other = hrefOf({ item_id: entry.item_id })
-                const side = entry.newer ? 'Newer' : 'Older'
+                const side = entry.newer === null ? 'Other' : entry.newer ? 'Newer' : 'Older'
                 return (
                   <li key={entry.item_id} className="flex flex-wrap items-center gap-x-1.5">
                     <GitCompareArrows aria-hidden className={cn(iconXs, 'shrink-0')} />

@@ -57,8 +57,11 @@
       "contradictOlder": "An older fact said otherwise.",
       "updateNewer": "A newer fact may update this one.",
       "updateOlder": "This fact may update an older one.",
+      "contradictOther": "Another fact says otherwise.",
+      "updateOther": "This fact and another one differ: one may update the other.",
       "seeNewer": "See the newer fact",
-      "seeOlder": "See the older fact"
+      "seeOlder": "See the older fact",
+      "seeOther": "See the other fact"
     }
   },
   "notice": {

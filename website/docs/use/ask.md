@@ -42,7 +42,7 @@ Next to each source is the date it was written or last changed where it comes fr
 
 The model gets the same dates. When two sources disagree, the answer should give both versions with their dates instead of choosing one without telling you. The more recent one is not always the right one: open the sources and check.
 
-Above such an answer a box says **Two sources say different things**. For each source it shows the sentence, word for word, with its date and its author. The model only points at the two sources: the sentences, dates and names come from Syna. A small model may miss a disagreement, so the dates are always there to compare.
+Above such an answer a box says **Two sources say different things**. For each source it shows the sentence, word for word, with its date and its author. When Syna is not certain which source is later, it says nothing about it. The model only points at the two sources: the sentences, dates and names come from Syna. A small model may miss a disagreement, so the dates are always there to compare.
 
 The box appears only when you can read both sources. When you can read only one, nothing tells you that another one exists, not even in the answer. The same holds for agents, for access tokens and for answers in a channel, which use only what everyone there can read.
 

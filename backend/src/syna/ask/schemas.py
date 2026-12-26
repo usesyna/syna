@@ -291,7 +291,9 @@ class AskDisagreementSide(BaseModel):
 class AskDisagreement(BaseModel):
     """Two sources of the answer that say different things. Only who reads both is told."""
 
-    sides: list[AskDisagreementSide] = Field(description="Two, the older source first.")
+    sides: list[AskDisagreementSide] = Field(
+        description="Two, the older source first when it is known which one is."
+    )
     contradiction_id: uuid.UUID | None = Field(
         description="Where it is decided (`/memory/contradictions/{id}`). Null when it is not "
         "kept: a source is not in the memory, or it changed since."

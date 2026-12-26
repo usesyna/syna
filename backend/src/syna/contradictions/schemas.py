@@ -44,7 +44,9 @@ class ContradictionOut(BaseModel):
     reason: str | None = Field(description="What differs, in the model's words.")
     status: Status
     level_rank: int = Field(description="The highest level of the two facts.")
-    facts: list[ContradictionFact] = Field(description="The older fact first.")
+    facts: list[ContradictionFact] = Field(
+        description="In the order they came to Syna: `dated_at` says which one is later."
+    )
     created_at: datetime
     resolution: Resolution | None
     winner_id: uuid.UUID | None

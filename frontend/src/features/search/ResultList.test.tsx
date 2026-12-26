@@ -128,6 +128,33 @@ it('names the older fact next to a newer hit, though the older one is on no page
   )
 })
 
+it('says only that another fact differs when it is not known which is later', async () => {
+  await i18n.changeLanguage('en')
+  render(
+    <MemoryRouter>
+      <TooltipProvider>
+        <ResultList
+          hits={[
+            {
+              ...fact,
+              contradictions: [{ item_id: 'f3', title: null, relation: 'contradict', newer: null }],
+            },
+          ]}
+          words={['offline']}
+          hrefFor={() => '/fact/f3'}
+          selectedId={null}
+          showWorkspace={false}
+          onOpen={() => {}}
+          inputRef={createRef()}
+          listRef={createRef()}
+        />
+      </TooltipProvider>
+    </MemoryRouter>,
+  )
+  expect(screen.getByText('Another fact says otherwise.')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'See the other fact' })).toBeInTheDocument()
+})
+
 it('says a newer fact may update a hit, in the language of the person', async () => {
   await i18n.changeLanguage('it')
   render(

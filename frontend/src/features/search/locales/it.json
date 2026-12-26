@@ -57,8 +57,11 @@
       "contradictOlder": "Un fatto più vecchio diceva il contrario.",
       "updateNewer": "Un fatto più recente potrebbe aggiornare questo.",
       "updateOlder": "Questo fatto potrebbe aggiornarne uno più vecchio.",
+      "contradictOther": "Un altro fatto dice il contrario.",
+      "updateOther": "Questo fatto e un altro sono diversi: uno potrebbe aggiornare l'altro.",
       "seeNewer": "Vedi il fatto più recente",
-      "seeOlder": "Vedi il fatto più vecchio"
+      "seeOlder": "Vedi il fatto più vecchio",
+      "seeOther": "Vedi l'altro fatto"
     }
   },
   "notice": {

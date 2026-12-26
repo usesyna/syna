@@ -637,6 +637,16 @@ def relation_notes(
             notes.append(
                 f"Sources [{first}] and [{second}] disagree and no reviewer has decided yet: "
                 "give both, say that they disagree, and do not choose one."
+        elif (
+            relation.status is PairStatus.OPEN
+            and relation.relation is Relation.UPDATE
+            and relation.newer_id is None
+        ):
+            notes.append(
+                f"One of sources [{first}] and [{second}] may update the other, it is not known "
+                "which is later, and no reviewer has decided yet: give both, say that they "
+                "differ, and do not choose one."
+            )
             )
         elif relation.resolution is Resolution.SUPERSEDE and relation.effective_on:
             new, old = (

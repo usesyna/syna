@@ -14,11 +14,12 @@ import uuid
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna.memory.access import read_from_scans
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind
@@ -103,6 +104,52 @@ async def _with_scans(
         if item_id in scans or not scans.isdisjoint(evidence.get(item_id, ())):
             found[item_id] = replace(found[item_id], from_scan=True)
     return found
+
+
+def later(first: datetime | None, second: datetime | None) -> bool | None:
+    """Whether the first of two dates is the later one; None when that is not certain: one is
+    unknown, or on the same day one says no hour."""
+    if first is None or second is None or first == second:
+        return None
+    days = [at.astimezone(UTC) for at in (first, second)]
+    if days[0].date() == days[1].date() and any(at.time() == time.min for at in days):
+        return None
+    return first > second
+
+
+def latest_of(item: type[MemoryItem]) -> ColumnElement[datetime | None]:
+    """:attr:`Dates.latest` of an item, in SQL."""
+    source = aliased(MemoryItem)
+    taken = (
+        select(func.max(_own_latest(source)))
+        .join(FactEvidence, FactEvidence.source_id == source.id)
+        .where(FactEvidence.fact_id == item.id)
+        .correlate(item)
+        .scalar_subquery()
+    )
+    return case(
+        (and_(item.kind == MemoryKind.FACT, item.origin == FactOrigin.AUTO), taken),
+        else_=_own_latest(item),
+    )
+
+
+def _own_latest(item: type[MemoryItem]) -> ColumnElement[datetime | None]:
+    """The latest of the dates of :func:`_own`, in SQL."""
+    return case(
+        (item.kind == MemoryKind.FACT, func.coalesce(item.written_at, item.created_at)),
+        (
+            item.kind == MemoryKind.PAGE,
+            func.coalesce(item.written_at, item.source_updated_at, item.occurred_at),
+        ),
+        (
+            or_(item.source_created_at.is_not(None), item.source_updated_at.is_not(None)),
+            func.coalesce(item.source_updated_at, item.source_created_at),
+        ),
+        (
+            item.source_type.in_(WRITTEN_HERE),
+            func.coalesce(item.content_changed_at, item.occurred_at),
+        ),
+    )
 
 
 async def of_rows(

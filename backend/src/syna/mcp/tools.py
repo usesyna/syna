@@ -1195,13 +1195,18 @@ def _disagreements_data(entries: Sequence[Disagreement]) -> list[Json]:
 
 
 def _disagreements_lines(entries: Sequence[Disagreement]) -> list[str]:
-    """What an open contradiction tells of a fact: which of the two is newer, and that no
-    reviewer has decided, so neither is confirmed."""
+    """What an open contradiction tells of a fact: which of the two is newer, when it is
+    known, and that no reviewer has decided, so neither is confirmed."""
     lines = []
     for entry in entries:
         other = f"{entry.other_title or '(untitled)'} {content.memory_uri(entry.other_id)}"
         updates = entry.relation is Relation.UPDATE
-        if entry.other_is_newer:
+        if entry.other_is_newer is None:
+            lines.append(
+                f"Open contradiction: another fact says otherwise: {other}. It is not known "
+                "which is later and no reviewer has decided: give both and do not choose one."
+            )
+        elif entry.other_is_newer:
             lines.append(
                 f"A newer fact may update this one: {other}. No reviewer has confirmed it: "
                 "prefer the newer fact and say that an older one said otherwise."

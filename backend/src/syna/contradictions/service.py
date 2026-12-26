@@ -63,7 +63,7 @@ from syna.audit.models import AuditEvent
 from syna.contradictions.models import FactContradiction, Relation, Resolution, Status
 from syna.db import SessionLocal
 from syna.errors import ApiError
-from syna.memory import access
+from syna.memory import access, dating
 from syna.memory import service as memory
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind, ReviewStatus
@@ -427,28 +427,31 @@ async def _neighbours(fact_id: uuid.UUID, workspace_id: uuid.UUID) -> _Neighbour
     return _Neighbours(revision or "", found)
 
 
-def _record(item: MemoryItem) -> dict[str, str]:
-    return {
-        "title": item.title or "",
-        "text": item.body,
-        "written_on": item.created_at.date().isoformat(),
-    }
+def _record(item: MemoryItem, dates: dating.Dates) -> dict[str, str]:
+    record = {"title": item.title or "", "text": item.body}
+    if dates.latest is not None:
+        record["written_on"] = dates.latest.date().isoformat()
+    return record
 
 
 async def _judge(
-    first: MemoryItem, second: MemoryItem
+    first: MemoryItem, second: MemoryItem, dates: Mapping[uuid.UUID, dating.Dates]
 ) -> tuple[Relation | None, str | None] | None:
     """What the fast model says of two facts: a relation worth reviewing or None when
     they agree, with the reason; None when the answer is unreadable."""
     older, newer = sorted((first, second), key=lambda item: (item.created_at, item.id))
     async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
+    if dating.later(dates[older.id].latest, dates[newer.id].latest):
+        older, newer = newer, older
+    records = {
+        "first": _record(older, dates[older.id]),
+        "second": _record(newer, dates[newer.id]),
+    }
         completion = await llm.complete(
             [
                 llm.Message(
                     "user",
-                    json.dumps(
-                        {"first": _record(older), "second": _record(newer)}, ensure_ascii=False
-                    ),
+                    json.dumps(records, ensure_ascii=False),
                 )
             ],
             system=_SYSTEM,
@@ -534,7 +537,7 @@ async def _compare(
             and other.project_id == fact.project_id
             and await _claim(session, fact.id, other.id)
         ):
-            judged = await _judge(fact, other)
+            judged = await _judge(fact, other, await dating.dates(session, [fact.id, other.id]))
             # An agreement is kept too, so the same two texts are not sent again.
             if judged is not None:
                 await _store(session, fact, other, *judged)
@@ -1267,8 +1270,8 @@ class Between:
     first_id: uuid.UUID
     second_id: uuid.UUID
     relation: Relation
-    # Written later: the one that may update the other.
-    newer_id: uuid.UUID
+    # Dated later: the one that may update the other. None when that is not certain.
+    newer_id: uuid.UUID | None
     status: Status
     resolution: Resolution | None
     winner_id: uuid.UUID | None
@@ -1291,9 +1294,8 @@ async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> lis
     rows = await session.execute(
         select(
             FactContradiction,
-            (tuple_(first.created_at, first.id) > tuple_(second.created_at, second.id)).label(
-                "first_is_newer"
-            ),
+            dating.latest_of(first).label("first_at"),
+            dating.latest_of(second).label("second_at"),
         )
         .join(first, first.id == FactContradiction.first_id)
         .join(second, second.id == FactContradiction.second_id)
@@ -1317,7 +1319,7 @@ async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> lis
             row.first_id,
             row.second_id,
             row.relation,
-            row.first_id if first_is_newer else row.second_id,
+            {True: row.first_id, False: row.second_id}.get(dating.later(first_at, second_at)),
             row.status,
             row.resolution,
             row.winner_id,
@@ -1325,7 +1327,7 @@ async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> lis
             row.first_context,
             row.second_context,
         )
-        for row, first_is_newer in rows
+        for row, first_at, second_at in rows
     ]
 
 
@@ -1405,8 +1407,8 @@ class Disagreement:
     other_id: uuid.UUID
     other_title: str | None
     relation: Relation
-    # The other fact was written later: it may be the one that holds.
-    other_is_newer: bool
+    # The other fact is dated later: it may be the one that holds. None: not certain.
+    other_is_newer: bool | None
     # The pair behind it: what :func:`still_open` reads again.
     pair_id: uuid.UUID | None = None
 
@@ -1452,10 +1454,10 @@ def disagreements_query(
         FactContradiction.relation,
         first.id.label("first_id"),
         first.title.label("first_title"),
-        first.created_at.label("first_at"),
+        dating.latest_of(first).label("first_at"),
         second.id.label("second_id"),
         second.title.label("second_title"),
-        second.created_at.label("second_at"),
+        dating.latest_of(second).label("second_at"),
         FactContradiction.created_at.label("found_at"),
         maintain_column_froms=True,
     )
@@ -1477,7 +1479,7 @@ def told_by_fact(
         ):
             if fact_id not in wanted:
                 continue
-            partner_is_newer = (partner_at, partner_id) > (fact_at, fact_id)
+            partner_is_newer = dating.later(partner_at, fact_at)
             found.setdefault(fact_id, []).append(
                 Disagreement(partner_id, partner_title, row.relation, partner_is_newer, row.pair_id)
             )
@@ -1519,7 +1521,7 @@ def told(entries: Sequence[Disagreement], *preferred: Collection[uuid.UUID]) -> 
         (
             entry
             for entry in chosen
-            if preferred and not entry.other_is_newer and entry.other_id in preferred[0]
+            if preferred and entry.other_is_newer is False and entry.other_id in preferred[0]
         ),
         None,
     )
