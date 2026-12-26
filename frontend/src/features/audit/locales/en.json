@@ -125,7 +125,12 @@
     "workspacePurge": "A workspace was permanently deleted after 30 days.",
     "projectTrash": "{{actor}} moved a project to the trash.",
     "projectRestore": "{{actor}} restored a project.",
-    "projectPurge": "A project was permanently deleted after 30 days."
+    "projectPurge": "A project was permanently deleted after 30 days.",
+    "linkedServerLink": "{{actor}} linked the server {{server}}",
+    "linkedServerUnlink": "{{actor}} removed the linked server {{server}}",
+    "linkedServerStop": "The link of {{actor}} with {{server}} ended",
+    "linkedServerEnd": "{{server}} ended the link of {{actor}}",
+    "linkAccept": "{{actor}} let another server work here as them: {{name}}"
   },
   "plain": {
     "invite_regenerate": "{{actor}} made a new invite link for {{email}}",
@@ -484,7 +489,10 @@
     "project_restore": "Project restored",
     "project_purge": "Project permanently deleted",
     "server_workspace_restore": "Workspace restored",
-    "server_workspace_purge": "Workspace permanently deleted"
+    "server_workspace_purge": "Workspace permanently deleted",
+    "linked_server_link": "Another server linked",
+    "linked_server_unlink": "Linked server removed",
+    "linked_server_end": "Link ended by the other server"
   },
   "log": {
     "filters": "Filters",

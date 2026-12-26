@@ -395,7 +395,16 @@ export function describeEvent(
       return meta.exclude_from_memory
         ? t('events.conversationOutOfMemory', { actor, name: conversation })
         : t('events.conversationInMemory', { actor, name: conversation })
+    case 'linked_server.link':
+      return t('events.linkedServerLink', { actor, server: text(meta.server) })
+    case 'linked_server.unlink':
+      return meta.reason
+        ? t('events.linkedServerStop', { actor: email || actor, server: text(meta.server) })
+        : t('events.linkedServerUnlink', { actor, server: text(meta.server) })
+    case 'linked_server.end':
+      return t('events.linkedServerEnd', { actor, server: text(meta.server) })
     case 'token.create':
+      if (meta.linked) return t('events.linkAccept', { actor, name: text(meta.name) })
       return t('events.tokenCreate', { actor, name: text(meta.name) })
     case 'token.revoke':
       return t('events.tokenRevoke', { actor, name: text(meta.name) })
@@ -529,6 +538,9 @@ export const INSTANCE_ACTIONS = [
   'instance.change_settings',
   'token.create',
   'token.revoke',
+  'linked_server.link',
+  'linked_server.unlink',
+  'linked_server.end',
   'mcp.feedback',
   'job.retry',
   'server_workspace.restore',
@@ -548,7 +560,7 @@ function areaOf(action: (typeof WORKSPACE_ACTIONS)[number]): WorkspaceArea {
 
 function instanceAreaOf(action: (typeof INSTANCE_ACTIONS)[number]): InstanceArea {
   if (action.startsWith('auth.')) return 'signIns'
-  if (/^(user|token)\./.test(action)) return 'accounts'
+  if (/^(user|token|linked_server)\./.test(action)) return 'accounts'
   return action === 'job.retry' ? 'jobs' : 'server'
 }
 

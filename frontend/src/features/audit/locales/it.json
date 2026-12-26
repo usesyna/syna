@@ -125,7 +125,12 @@
     "workspacePurge": "Uno spazio è stato eliminato definitivamente dopo 30 giorni.",
     "projectTrash": "{{actor}} ha spostato un progetto nel cestino.",
     "projectRestore": "{{actor}} ha ripristinato un progetto.",
-    "projectPurge": "Un progetto è stato eliminato definitivamente dopo 30 giorni."
+    "projectPurge": "Un progetto è stato eliminato definitivamente dopo 30 giorni.",
+    "linkedServerLink": "{{actor}} ha collegato il server {{server}}",
+    "linkedServerUnlink": "{{actor}} ha rimosso il server collegato {{server}}",
+    "linkedServerStop": "Il collegamento di {{actor}} con {{server}} è terminato",
+    "linkedServerEnd": "{{server}} ha chiuso il collegamento di {{actor}}",
+    "linkAccept": "{{actor}} ha permesso a un altro server di lavorare qui al posto suo: {{name}}"
   },
   "plain": {
     "invite_regenerate": "{{actor}} ha creato un nuovo link d'invito per {{email}}",
@@ -484,7 +489,10 @@
     "project_restore": "Progetto ripristinato",
     "project_purge": "Progetto eliminato definitivamente",
     "server_workspace_restore": "Spazio ripristinato",
-    "server_workspace_purge": "Spazio eliminato definitivamente"
+    "server_workspace_purge": "Spazio eliminato definitivamente",
+    "linked_server_link": "Altro server collegato",
+    "linked_server_unlink": "Server collegato rimosso",
+    "linked_server_end": "Collegamento chiuso dall'altro server"
   },
   "log": {
     "filters": "Filtri",
