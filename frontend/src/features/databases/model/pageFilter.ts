@@ -4,7 +4,7 @@
  * becomes part of the view.
  */
 import { daySpan, PERIODS, toApiFilter } from './filters'
-import type { FilterLeaf, FilterNode, Property, View, ViewConfig } from './types'
+import type { FilterLeaf, FilterNode, Property, PropertyType, View, ViewConfig } from './types'
 import type { QuerySpec } from './viewState'
 
 export interface PageFilter {
@@ -26,10 +26,13 @@ export function isEmptyPageFilter(filter: PageFilter | null | undefined): boolea
   return !filter || (!filter.dates && !filter.person)
 }
 
+// The dates of a view can be those of the row itself.
+const DATED = new Set<PropertyType>(['date', 'created_time', 'last_edited_time'])
+
 /** The date a view is about: that of its chart or calendar, else the first of the database. */
 export function dateFor(properties: Property[], view: Pick<View, 'layout'>, config: ViewConfig) {
   const dated = (id: string | null | undefined) =>
-    id ? properties.find((prop) => prop.id === id && prop.type === 'date') : undefined
+    id ? properties.find((prop) => prop.id === id && DATED.has(prop.type)) : undefined
   return (
     (view.layout === 'chart' ? dated(config.chart?.axis) : undefined) ??
     (view.layout === 'calendar' || view.layout === 'timeline'

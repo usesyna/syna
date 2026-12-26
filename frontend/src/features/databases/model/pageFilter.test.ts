@@ -37,6 +37,23 @@ it('follows the date a chart or a calendar is about', () => {
   ])
 })
 
+it('follows a calendar of when rows were made or changed', () => {
+  const timed = [
+    prop('due', 'date'),
+    prop('made', 'created_time'),
+    prop('seen', 'last_edited_time'),
+  ]
+  for (const [layout, id] of [
+    ['calendar', 'seen'],
+    ['timeline', 'made'],
+  ] as const) {
+    const [leaf] = ask({ dates: 'this_week' }, timed, { date_property: id }, layout).leaves
+    expect(leaf?.property).toBe(id)
+  }
+  const chart = { chart: { axis: 'made' } }
+  expect(ask({ dates: 'this_week' }, timed, chart, 'chart').on).toEqual([timed[1]])
+})
+
 it('falls back to who added the row and when, and leaves other databases alone', () => {
   const plain = [prop('made', 'created_time'), prop('by', 'created_by')]
   expect(ask({ dates: '2026-01-01..2026-01-31', person: 'u' }, plain).leaves).toEqual([
