@@ -58,7 +58,8 @@ from syna.automations import origin
 from syna.comments import service as comments
 from syna.databases import rows
 from syna.databases.access import get_row
-from syna.databases.models import DatabaseRow
+from syna.databases.models import Database, DatabaseRow
+from syna.databases.properties import PropertyType, Schema
 from syna.databases.schemas import DatabaseRowRevision
 from syna.errors import ApiError
 from syna.mcp import content, invoke, tools
@@ -66,7 +67,7 @@ from syna.messaging import messages
 from syna.messaging.references import without_broadcasts
 from syna.pages import document, revisions
 from syna.pages import service as pages
-from syna.pages.models import ContentDependency, Page, PageRevision
+from syna.pages.models import ContentDependency, Page, PageKind, PageRevision
 from syna.pages.realtime import DocumentTooLarge, PageGone, VersionConflict, rooms
 from syna.permissions import Principal, Role
 
@@ -467,7 +468,10 @@ async def write(
         getattr(model, "conversation_id", None),
         getattr(model, "thread_id", None),
     )
-    if resolved.project_id not in reach.write and not answers:
+    if not answers and (
+        resolved.project_id not in reach.write
+        or await _reaches_further(session, tool, model, resolved, reach)
+    ):
         if conversation is None:
             raise Rejected("agent.not_allowed", "You may not write there.")
         return await _propose(
@@ -522,6 +526,42 @@ async def write(
         marked(result, await private_projects(session, principal.user_id)),
         "Done.",
     )
+
+
+async def _reaches_further(
+    session: AsyncSession, tool: str, model: Any, resolved: "proposals._Resolved", reach: Reach
+) -> bool:
+    """Whether a change where the agent may write shows or changes something elsewhere, which
+    is for a person to decide: on the web, or in the rows of a project it only proposes in,
+    through the other side of a relation."""
+    from syna.sharing.service import has_public_link
+
+    place = resolved.subject[1] if resolved.subject else getattr(resolved.parent, "id", None)
+    if tool == "post_message" or place is None:
+        return False
+    if await has_public_link(session, place):
+        return True
+    if tool not in ("create_rows", "update_row"):
+        return False
+    page = await session.get_one(Page, place)
+    database = await session.get_one(
+        Database, page.parent_id if page.kind is PageKind.ROW else page.id
+    )
+    schema = Schema(database.properties)
+    entries = model.rows if tool == "create_rows" else [model]
+    others = set()
+    keys = {key for entry in entries for key in entry.values or ()}
+    if any(getattr(entry, "template_id", None) for entry in entries):
+        # The template gives values of its own.
+        keys.update(prop.id for prop in schema.active)
+    for key in keys:
+        prop = schema.get(key) or schema.by_name_folded(str(key))
+        if prop is not None and prop.type is PropertyType.RELATION and prop.config.get("two_way"):
+            others.add(uuid.UUID(str(prop.config["database_id"])))
+    if not others:
+        return False
+    projects = set(await session.scalars(select(Page.project_id).where(Page.id.in_(others))))
+    return not projects <= set(reach.write)
 
 
 def _recorded(record: "Record") -> Callable[["tools.Call", "tools.Outcome"], Awaitable[Any]]:

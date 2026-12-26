@@ -18,6 +18,7 @@ from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, VersionConflict, rooms
 
+from . import test_sharing as sharing
 from .agents_support import after, call, create_agent, queue_run, run_detail, run_now
 from .conftest import Actor, World
 from .database_support import add_property, create_database, create_row, get_row, update_row
@@ -551,3 +552,77 @@ async def test_an_undone_change_is_marked_with_it(
     first, second = sorted(answer.status_code for answer in answers)
     assert (first, second in (404, 409)) == (200, True)
     assert (await run_detail(world.owner, run))["changes"][0]["undone_at"] is not None
+
+
+# --- What reaches further than its projects ---------------------------------------------------
+
+
+async def test_the_other_side_of_a_relation_is_not_changed_where_it_only_proposes(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+) -> None:
+    people = await create_database(world.owner, world.secret, "Clients")
+    tasks = await create_database(world.owner, world.general, "Tasks")
+    relation = await add_property(
+        world.owner,
+        tasks,
+        "Client",
+        "relation",
+        database_id=people["id"],
+        two_way=True,
+        related_property_name="Tasks",
+    )
+    note = await add_property(world.owner, tasks, "Note", "text")
+    client = await create_row(world.owner, people, "Alpha")
+    task = await create_row(world.owner, tasks, "Design")
+    created = await create_agent(
+        world.owner, world, read_project_ids=[world.general, world.secret], max_level_rank=20
+    )
+    before = await get_row(world.owner, client)
+    model.script = [
+        call("get_row", row_id=task["id"]),
+        call(
+            "update_row",
+            row_id=task["id"],
+            base_version=task["version"],
+            values={"Client": [client["id"]]},
+        ),
+        call(
+            "create_rows",
+            database_id=tasks["id"],
+            rows=[{"title": "Build", "values": {relation["id"]: [client["id"]]}}],
+        ),
+        # Any other value it writes by itself.
+        call(
+            "update_row", row_id=task["id"], base_version=task["version"], values={"Note": "mine"}
+        ),
+        "Done [1].",
+    ]
+    run = await run_now(world.owner, created)
+    assert [change["proposed"] for change in run["changes"]] == [True, True, False], run
+    assert await get_row(world.owner, client) == before
+    now = await get_row(world.owner, task)
+    assert now["values"].get(relation["id"]) in (None, [])
+    assert now["values"][note["id"]] == "mine"
+
+
+async def test_what_the_web_reads_is_proposed(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+) -> None:
+    page = await sharing.page(world.owner, world.general, "Handbook", level_rank=0)
+    await write_page(world.owner, page, "For everyone.")
+    await sharing.allow(world)
+    await sharing.publish(world.owner, page["id"])
+    created = await create_agent(world.owner, world)
+    model.script = [
+        call("get_page", id=falcon["id"]),
+        call("update_page", id=page["id"], markdown="It nests on the tower [1].", mode="append"),
+        "Done [1].",
+    ]
+    run = await run_now(world.owner, created)
+    assert [change["proposed"] for change in run["changes"]] == [True], run
+    assert await text_now(page["id"]) == "For everyone."
+    assert (await sharing.state(world.owner, page["id"]))["link"]["status"] == "active"
