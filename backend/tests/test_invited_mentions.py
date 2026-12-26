@@ -298,6 +298,7 @@ async def test_a_page_read_long_after_they_joined_counts_too(
         "UPDATE invites SET accepted_at = accepted_at - interval '20 minutes'",
         "UPDATE pages SET memory_sync_requested_at = memory_sync_requested_at "
         "- interval '20 minutes'",
+        "UPDATE page_references SET created_at = created_at - interval '20 minutes'",
     ):
         await db.execute(text(change))
     await db.commit()
