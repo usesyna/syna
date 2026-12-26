@@ -22,6 +22,7 @@ vi.mock('../emoji/data', () => ({ useEmojiSections: () => ({ data: [] }) }))
 vi.mock('../groups', () => ({ useMentionGroups: () => ({ data: [] }) }))
 vi.mock('@/features/snippets/api', () => ({ useSnippets: () => ({ data: [] }) }))
 vi.mock('../message/Translation', () => ({ useLanguageTools: () => false }))
+vi.mock('@/features/files/useUploadLimit', () => ({ useUploadLimit: () => 25 * 1024 * 1024 }))
 vi.mock('../people', () => ({ usePeopleDirectory: () => ({ name: () => 'Andrea Rossi' }) }))
 
 async function mentionSecondNamesake(role: 'member' | 'guest') {

@@ -308,7 +308,8 @@
     "pausedHint": "{{name}} ha sospeso le notifiche. Vedrà il tuo messaggio al rientro.",
     "synaHelp": "Risponde con ciò che tutti qui possono leggere",
     "placeholderSyna": "{{placeholder}}, o chiedi a @Syna",
-    "localTime": "Ora locale di {{name}}: {{time}}"
+    "localTime": "Ora locale di {{name}}: {{time}}",
+    "more": "Aggiungi altro"
   },
   "references": {
     "privateChannel": "canale privato"
@@ -925,6 +926,23 @@
       "limited": "Questa conversazione è sopra il livello che lo spazio manda a un modello di AI.",
       "too_long": "Questo testo è troppo lungo.",
       "failed": "Syna non è riuscita a cambiare il testo."
+    }
+  },
+  "clip": {
+    "title": "Registra un video",
+    "camera": "Registra te",
+    "screen": "Registra lo schermo",
+    "help": "Fino a {{time}}, con la tua voce. Vedi il video prima di inviarlo.",
+    "noScreen": "Questo browser non può registrare lo schermo.",
+    "unsupported": "Questo browser non può registrare un video qui. Usa un browser aggiornato, a un indirizzo che inizia con https.",
+    "silent": "Senza audio: il microfono non è disponibile.",
+    "preview": "Il tuo video",
+    "stop": "Ferma",
+    "again": "Registra di nuovo",
+    "use": "Aggiungi al messaggio",
+    "refused": {
+      "camera": "La fotocamera o il microfono non sono disponibili. Consentili per questo sito nel browser, poi riprova.",
+      "screen": "Lo schermo non è stato condiviso. Scegli cosa mostrare, poi riprova."
     }
   }
 }

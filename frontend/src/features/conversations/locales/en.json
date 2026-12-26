@@ -308,7 +308,8 @@
     "pausedHint": "{{name}} has paused notifications. They'll see your message when they're back.",
     "synaHelp": "Answers from what everyone here can read",
     "placeholderSyna": "{{placeholder}}, or ask @Syna",
-    "localTime": "{{name}}'s local time: {{time}}"
+    "localTime": "{{name}}'s local time: {{time}}",
+    "more": "Add more"
   },
   "references": {
     "privateChannel": "private channel"
@@ -925,6 +926,23 @@
       "limited": "This conversation is above the level the workspace sends to an AI model.",
       "too_long": "This text is too long.",
       "failed": "Syna couldn't change this text."
+    }
+  },
+  "clip": {
+    "title": "Record a video",
+    "camera": "Record yourself",
+    "screen": "Record the screen",
+    "help": "Up to {{time}}, with your voice. You see the video before you send it.",
+    "noScreen": "This browser cannot record the screen.",
+    "unsupported": "This browser cannot record a video here. Use an up to date browser, at an address that starts with https.",
+    "silent": "Without sound: the microphone is not available.",
+    "preview": "Your video",
+    "stop": "Stop",
+    "again": "Record again",
+    "use": "Add to the message",
+    "refused": {
+      "camera": "The camera or the microphone is not available. Allow them for this site in the browser, then try again.",
+      "screen": "The screen was not shared. Choose what to show, then try again."
     }
   }
 }

@@ -22173,6 +22173,18 @@
             "title": "Setup Required",
             "type": "boolean"
           },
+          "upload_max_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How large one uploaded file may be. Only when authenticated.",
+            "title": "Upload Max Mb"
+          },
           "version": {
             "anyOf": [
               {
@@ -22200,6 +22212,7 @@
           "page_layout",
           "can_create_workspace",
           "ask_agent_mode",
+          "upload_max_mb",
           "maps"
         ],
         "title": "InstanceInfo",

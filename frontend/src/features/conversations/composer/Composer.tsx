@@ -15,8 +15,10 @@ import {
   CaseSensitive,
   ChartBar,
   Paperclip,
+  Plus,
   Smile,
   TriangleAlert,
+  Video,
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
@@ -25,10 +27,17 @@ import { useRealtimeSend } from '@/api/RealtimeProvider'
 import { errorMessage } from '@/api/errors'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Checkbox } from '@/components/ui/Checkbox'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
 import { iconSm } from '@/components/ui/icon'
 import { Kbd } from '@/components/ui/Kbd'
 import '@/features/pages/editor/editor.css'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { useUploadLimit } from '@/features/files/useUploadLimit'
 import { editorTheme } from '@/features/pages/editor/theme'
 import { EditorColorScheme } from '@/features/pages/editor/EditorColorScheme'
 import { useToast } from '@/lib/toast'
@@ -38,6 +47,7 @@ import type { Attachment, Conversation } from '../api'
 import type { Readable } from '../audience'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import type { PeopleDirectory } from '../people'
+import { ClipDialog } from './ClipDialog'
 import { FormatBar, useFormatBar } from './FormatBar'
 import { PollDialog } from './PollDialog'
 import { PendingFiles } from './PendingFiles'
@@ -208,6 +218,8 @@ function ComposerEditor({
   const phone = useMediaQuery(PHONE)
   const [formatting, toggleFormatting] = useFormatBar(!phone)
   const [asking, setAsking] = useState(false)
+  const [clipping, setClipping] = useState(false)
+  const maxBytes = useUploadLimit()
   const [pendingSend, setPendingSend] = useState<'send' | 'schedule' | null>(null)
   const pendingSendRef = useRef<typeof pendingSend>(null)
   const locked = pendingSend === 'send'
@@ -737,6 +749,25 @@ function ComposerEditor({
             onClick={() => setAsking(true)}
           />
         )}
+        {editing ? null : (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton label={t('composer.more')} icon={<Plus aria-hidden />} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="start">
+              <DropdownMenuItem icon={<Video aria-hidden />} onSelect={() => setClipping(true)}>
+                {t('clip.title')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {clipping ? (
+          <ClipDialog
+            maxBytes={maxBytes}
+            onClip={(file) => addFiles([file])}
+            onClose={() => setClipping(false)}
+          />
+        ) : null}
         {writes && !empty ? (
           <WritingButton
             conversationId={conversation.id}

@@ -80,6 +80,10 @@ Select **Record a voice message** next to the message box, speak, then **Finish 
 
 When the operator has set up a model for it (see [Model providers](../operate/model-providers.md#written-transcripts-of-voice-messages)), Syna writes out what is said under the recording, a moment after you send it. The text is for reading: search does not find it. A recording above the workspace's [external processing limit](../admin/models-and-usage.md#the-external-processing-ceiling) is not sent to the model, and in direct and group conversations any limit keeps it in Syna.
 
+## Video clips
+
+**Add more**, then **Record a video**, records your camera or your screen with your voice. **Stop** shows you the clip: **Add to the message** puts it with the files of the message, **Record again** starts over. A clip lasts at most 5 minutes, less when the upload limit of the instance is small: with the usual 25 MB it is a little over 2 minutes, and the window says how long before you start. Recording needs an address with HTTPS and an up to date browser, and phones cannot record their screen. A clip plays in the message; what is said in it is not written out.
+
 ## Polls
 
 Select **New poll** next to the message box, write the question and 2 to 10 options, choose whether **People can choose several options**, and **Post**. Everyone in the conversation, guests included, votes and sees who chose what. You can change your vote while the poll is open. Its author, or a manager of the channel, can **Close the poll**.

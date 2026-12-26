@@ -44,6 +44,7 @@ vi.mock('@/features/shell/WorkspaceContext', () => ({
 }))
 vi.mock('@/lib/toast', () => ({ useToast: () => () => {} }))
 vi.mock('../message/Translation', () => ({ useLanguageTools: () => false }))
+vi.mock('@/features/files/useUploadLimit', () => ({ useUploadLimit: () => 25 * 1024 * 1024 }))
 vi.mock('./menus', () => ({ ComposerMenus: () => null }))
 vi.mock('../emoji/EmojiPicker', () => ({
   EmojiPicker: ({ children }: { children: ReactNode }) => children,

@@ -103,6 +103,9 @@ class InstanceInfo(BaseModel):
         description="Whether Ask Syna may answer in agent mode: the instance admin can switch "
         "it off (`ask_agent_mode` of the instance settings)."
     )
+    upload_max_mb: int | None = Field(
+        default=None, description="How large one uploaded file may be. Only when authenticated."
+    )
     # Null for who is signed out, and on an instance without maps.
     maps: MapsInfo | None = None
 
@@ -166,6 +169,7 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
         capabilities=sorted(capabilities),
         mcp_url=mcp_url() if settings.mcp_enabled else None,
         version=version("syna") if authenticated else None,
+        upload_max_mb=get_config().upload_max_mb if authenticated else None,
         services=services.configured() if authenticated else None,
         push_public_key=channels.push_public_key(),
         palette=settings.palette,

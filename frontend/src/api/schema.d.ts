@@ -21492,6 +21492,11 @@ export interface components {
       /** Setup Required */
       setup_required: boolean
       /**
+       * Upload Max Mb
+       * @description How large one uploaded file may be. Only when authenticated.
+       */
+      upload_max_mb: number | null
+      /**
        * Version
        * @description Only for authenticated callers.
        */

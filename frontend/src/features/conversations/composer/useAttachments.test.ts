@@ -4,6 +4,7 @@ import { useAttachments } from './useAttachments'
 
 const { uploadAttachment } = vi.hoisted(() => ({ uploadAttachment: vi.fn() }))
 
+vi.mock('@/features/files/useUploadLimit', () => ({ useUploadLimit: () => 25 * 1024 * 1024 }))
 vi.mock('../api', () => ({
   uploadAttachment,
   attachmentUrl: (conversationId: string, attachmentId: string) =>

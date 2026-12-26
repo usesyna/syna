@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError } from '@/api/client'
 import { isAbort } from '@/api/upload'
-import { MAX_FILE_BYTES } from '@/features/files/limits'
+import { useUploadLimit } from '@/features/files/useUploadLimit'
 import { attachmentUrl, uploadAttachment } from '../api'
 import type { Attachment } from '../api'
 
@@ -55,6 +55,7 @@ export function useAttachments(
   resolveDestination?: () => Promise<string>,
   initialCopies: Record<string, AttachmentCopy[]> = {},
 ) {
+  const maxBytes = useUploadLimit()
   const [files, setFiles] = useState<PendingFile[]>(() =>
     initial.map((attachment) => ({
       localId: `restored-${attachment.id}`,
@@ -110,7 +111,7 @@ export function useAttachments(
       const added: PendingFile[] = []
       incoming.forEach((file, index) => {
         if (index >= room) return refused.push({ name: file.name, reason: 'tooMany' })
-        if (file.size > MAX_FILE_BYTES) return refused.push({ name: file.name, reason: 'tooLarge' })
+        if (file.size > maxBytes) return refused.push({ name: file.name, reason: 'tooLarge' })
         const localId = `file-${nextId++}`
         sources.current.set(localId, file)
         added.push({
@@ -133,7 +134,7 @@ export function useAttachments(
       }
       return refused
     },
-    [conversationId, files.length, start],
+    [conversationId, files.length, start, maxBytes],
   )
 
   const retry = useCallback(
