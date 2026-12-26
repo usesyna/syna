@@ -348,7 +348,7 @@ function UploadRow({ entry, file }: { entry: UploadEntry; file: MemoryFile | und
       }
       const settled = file && !isPending(file.extraction.state)
       fix =
-        file && canRetry(file.extraction.state) ? (
+        file && canRetry(file.extraction) ? (
           <Button size="xs" loading={retry.isPending} onClick={() => retry.mutate(file.item.id)}>
             <RotateCcw aria-hidden className={iconSm} />
             {t('row.retryReading')}

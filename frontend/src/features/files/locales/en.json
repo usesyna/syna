@@ -15,7 +15,7 @@
     "lead": "Choose files for the memory of this workspace, then the project and who can read them.",
     "drop": "Drop files here, or choose them",
     "dropHint": "Syna reads the text of documents so it can answer from them.",
-    "limits": "Up to {{count}} files, {{mb}} MB each. PDF, Word, Markdown, HTML, CSV and text are read; other files are kept and found by name.",
+    "limits": "Up to {{count}} files, {{mb}} MB each. PDF, Word, Markdown, HTML, CSV, text, scans and photos of documents are read; other files are stored and found by name.",
     "chosen": "Chosen files",
     "remove": "Remove {{name}}",
     "summary_one": "{{count}} file",
@@ -77,13 +77,17 @@
     "done": "Text ready",
     "truncatedHelp": "The file is long, so only the beginning of its text is kept.",
     "noText": "No text found",
-    "noTextHelp": "The file is stored and findable by name. A scan becomes searchable once it goes through text recognition.",
+    "noTextHelp": "The file is stored and found by its name.",
     "unsupported": "Stored, text not read",
     "unsupportedHelp": "This type of file is kept and found by name, but Syna can't read text from it.",
     "tooLarge": "Too large to read",
     "tooLargeHelp": "The file is stored. Split it into smaller files to have its text read, or try again if the limit was raised.",
     "failed": "Couldn't read the text",
-    "failedHelp": "The file is stored. Try reading it again; if that keeps failing, upload a fresh copy."
+    "failedHelp": "The file is stored. Try reading it again; if that keeps failing, upload a fresh copy.",
+    "scanning": "Reading the scan",
+    "scanningHelp": "It is already in your memories. The text of the scanned pages will appear in a few minutes: scans are read one at a time.",
+    "fromScan": "Read from a scan",
+    "fromScanHelp": "A letter or a digit may be wrong: check amounts and dates on the original."
   },
   "reason": {
     "type": "Text can't be read from this type of file.",
@@ -100,7 +104,18 @@
     "scan": "No text found: the PDF may be a scan.",
     "empty": "The file has no text.",
     "tooSlow": "Reading its text took too long: the file is too complex.",
-    "tooMuchMemory": "Reading its text needs too much memory: the file is too complex."
+    "tooMuchMemory": "Reading its text needs too much memory: the file is too complex.",
+    "scanEmpty": "It is a scan or a photo in which no text was recognized.",
+    "scanOff": "It is a scan or a photo, and this server does not read scans yet. Whoever runs the server can turn it on.",
+    "scannedOff_one": "The text of {{count}} scanned page is missing: this server does not read scans yet.",
+    "scannedOff_other": "The text of {{count}} scanned pages is missing: this server does not read scans yet.",
+    "scannedUnread_one": "{{count}} of {{total}} scanned pages could not be read.",
+    "scannedUnread_other": "{{count}} of {{total}} scanned pages could not be read.",
+    "scannedLimit_one": "The file has {{total}} scanned pages: only the first was read.",
+    "scannedLimit_other": "The file has {{total}} scanned pages: only the first {{count}} were read.",
+    "imageLarge": "The image is too large: the limit is {{limit}} million pixels.",
+    "imagePages_one": "The image has {{count}} page, over the limit of {{limit}}.",
+    "imagePages_other": "The image has {{count}} pages, over the limit of {{limit}}."
   },
   "palette": {
     "upload": "Upload files"

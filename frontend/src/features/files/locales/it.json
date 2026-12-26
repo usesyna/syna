@@ -15,7 +15,7 @@
     "lead": "Scegli i file da aggiungere ai ricordi di questo spazio, poi il progetto e chi può leggerli.",
     "drop": "Trascina qui i file, oppure scegli",
     "dropHint": "Syna legge il testo dei documenti per poter rispondere basandosi su di essi.",
-    "limits": "Fino a {{count}} file, {{mb}} MB ciascuno. PDF, Word, Markdown, HTML, CSV e testo vengono letti; gli altri file si conservano e si trovano dal nome.",
+    "limits": "Fino a {{count}} file, {{mb}} MB ciascuno. PDF, Word, Markdown, HTML, CSV, testo, scansioni e foto di documenti vengono letti; gli altri file si conservano e si trovano dal nome.",
     "chosen": "File scelti",
     "remove": "Rimuovi {{name}}",
     "summary_one": "{{count}} file",
@@ -77,13 +77,17 @@
     "done": "Testo pronto",
     "truncatedHelp": "Il file è lungo, quindi si conserva solo l'inizio del testo.",
     "noText": "Nessun testo trovato",
-    "noTextHelp": "Il file è conservato e si trova dal nome. Una scansione diventa ricercabile dopo averla passata al riconoscimento del testo.",
+    "noTextHelp": "Il file è conservato e si trova dal nome.",
     "unsupported": "Conservato, testo non letto",
     "unsupportedHelp": "Questo tipo di file si conserva e si trova dal nome, ma Syna non può leggerne il testo.",
     "tooLarge": "Troppo grande per essere letto",
     "tooLargeHelp": "Il file è conservato. Dividilo in file più piccoli per farne leggere il testo, oppure riprova se il limite è stato alzato.",
     "failed": "Impossibile leggere il testo",
-    "failedHelp": "Il file è conservato. Prova a leggerlo di nuovo; se continua a non funzionare, carica una copia nuova."
+    "failedHelp": "Il file è conservato. Prova a leggerlo di nuovo; se continua a non funzionare, carica una copia nuova.",
+    "scanning": "Lettura della scansione",
+    "scanningHelp": "È già nei ricordi. Il testo delle pagine scansionate comparirà tra qualche minuto: le scansioni si leggono una alla volta.",
+    "fromScan": "Letto da una scansione",
+    "fromScanHelp": "Qualche lettera o cifra può essere sbagliata: controlla importi e date sull'originale."
   },
   "reason": {
     "type": "Da questo tipo di file non si può leggere il testo.",
@@ -100,7 +104,18 @@
     "scan": "Nessun testo trovato: il PDF potrebbe essere una scansione.",
     "empty": "Il file non contiene testo.",
     "tooSlow": "Leggerne il testo richiedeva troppo tempo: il file è troppo complesso.",
-    "tooMuchMemory": "Leggerne il testo richiedeva troppa memoria: il file è troppo complesso."
+    "tooMuchMemory": "Leggerne il testo richiedeva troppa memoria: il file è troppo complesso.",
+    "scanEmpty": "È una scansione o una foto in cui non è stato riconosciuto alcun testo.",
+    "scanOff": "È una scansione o una foto, e su questo server la lettura delle scansioni non è attiva. Chi gestisce il server può attivarla.",
+    "scannedOff_one": "Manca il testo di {{count}} pagina scansionata: su questo server la lettura delle scansioni non è attiva.",
+    "scannedOff_other": "Manca il testo di {{count}} pagine scansionate: su questo server la lettura delle scansioni non è attiva.",
+    "scannedUnread_one": "Non è stato possibile leggere {{count}} pagina scansionata su {{total}}.",
+    "scannedUnread_other": "Non è stato possibile leggere {{count}} pagine scansionate su {{total}}.",
+    "scannedLimit_one": "Il file ha {{total}} pagine scansionate: è stata letta solo la prima.",
+    "scannedLimit_other": "Il file ha {{total}} pagine scansionate: sono state lette solo le prime {{count}}.",
+    "imageLarge": "L'immagine è troppo grande: il limite è di {{limit}} milioni di pixel.",
+    "imagePages_one": "L'immagine ha {{count}} pagina, oltre il limite di {{limit}}.",
+    "imagePages_other": "L'immagine ha {{count}} pagine, oltre il limite di {{limit}}."
   },
   "palette": {
     "upload": "Carica file"

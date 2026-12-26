@@ -14,6 +14,7 @@ function fileWith(extraction: Partial<MemoryFile['extraction']>): MemoryFile {
       requested_at: '2026-01-01T00:00:00Z',
       finished_at: null,
       page_count: null,
+      scanned_pages: null,
       truncated: false,
       ...extraction,
     },
@@ -54,21 +55,28 @@ describe('describeExtraction', () => {
     expect(describeExtraction(fileWith({ truncated: true }), en).help).toMatch(/only the beginning/)
   })
 
-  it('explains a scan and what to do about it', () => {
-    const note = describeExtraction(
-      fileWith({ state: 'no_text', detail: 'No text found: the PDF may be a scan' }),
-      en,
-    )
-    expect(note.label).toBe('No text found')
-    expect(note.help).toMatch(/may be a scan/)
-    expect(note.help).toMatch(/text recognition/)
+  it('says what was read from a scan, what is missing and when there is nothing to read', () => {
+    const read = describeExtraction(fileWith({ scanned_pages: 2 }), en)
+    expect(read).toMatchObject({ label: 'Read from a scan', tone: 'success' })
+    expect(read.help).toMatch(/check amounts and dates/)
+    const partly = fileWith({ detail: '1 of 3 scanned pages could not be read', scanned_pages: 2 })
+    expect(describeExtraction(partly, en).tone).toBe('warning')
+    expect(describeExtraction(partly, it_).help).toMatch(/1 pagina scansionata su 3/)
+    const off = 'Scans and photos are not read here: Tesseract is not installed on this server'
+    const note = describeExtraction(fileWith({ state: 'no_text', detail: off }), en)
+    expect(note.help).toMatch(/does not read scans yet/)
   })
 
   it('offers a retry only where trying again can help', () => {
-    expect(canRetry('failed')).toBe(true)
-    expect(canRetry('too_large')).toBe(true)
-    expect(canRetry('no_text')).toBe(false)
-    expect(canRetry('done')).toBe(false)
-    expect(canRetry('queued')).toBe(false)
+    const can = (extraction: Partial<MemoryFile['extraction']>) =>
+      canRetry(fileWith(extraction).extraction)
+    expect(can({ state: 'failed' })).toBe(true)
+    expect(can({ state: 'too_large' })).toBe(true)
+    expect(can({ state: 'no_text' })).toBe(false)
+    expect(can({ state: 'no_text', detail: 'Scans and photos are not read here: x' })).toBe(true)
+    expect(can({})).toBe(false)
+    expect(can({ detail: '1 of 3 scanned pages could not be read' })).toBe(true)
+    expect(can({ state: 'queued' })).toBe(false)
+    expect(can({ state: 'scanning' })).toBe(false)
   })
 })

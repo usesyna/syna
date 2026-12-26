@@ -102,7 +102,7 @@ export function FileBlock({ itemId, canManage }: { itemId: string; canManage: bo
           <p role="status" className={cn('font-medium', toneText[note.tone])}>
             {note.label}
           </p>
-          {canManage && canRetry(file.extraction.state) ? (
+          {canManage && canRetry(file.extraction) ? (
             <Button
               size="xs"
               className="ml-auto"
