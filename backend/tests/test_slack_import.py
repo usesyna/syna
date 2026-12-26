@@ -14,6 +14,8 @@ import pytest
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import StatementError
 
+from syna.agents.models import AgentRun
+from syna.auth import principal as auth
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.db import SessionLocal
@@ -28,11 +30,13 @@ from syna.slack_import import run, service
 from syna.slack_import.convert import Context, emoji_of, to_markdown
 from syna.storage.models import Attachment
 
+from .agents_support import VERIFIED, create_agent, run_now
 from .ask_support import install_models
 from .automation_support import create_rule, due_now, install_model, waiting_jobs
 from .conftest import World
 from .documents import PNG, make_zip
 from .messaging import create_channel, history, my_conversations, post
+from .route_walk import api_routes
 from .search_support import run_jobs
 from .slack_support import (
     ANNA,
@@ -56,6 +60,7 @@ from .slack_support import (
     ts,
     upload,
 )
+from .test_ask_agent import agent, tool_results  # noqa: F401
 from .test_retention import nightly, schedule, turn_on, waiting
 
 LIMITS = Limits(max_files=1000, max_unpacked_bytes=10 * 2**20)
@@ -204,6 +209,62 @@ async def remember() -> None:
     """Have the memory follow the conversations now."""
     await due_now("messaging.sync_memory")
     await run_jobs()
+
+
+async def test_no_agent_starts_from_what_comes_in_or_reads_what_was_private(
+    world,
+    db,
+    agent,  # noqa: F811
+):
+    agent.fake.reply = VERIFIED
+    keeper = await create_agent(
+        world.owner,
+        world,
+        abilities=["pages", "conversations"],
+        write_project_ids=[],
+        on_mention=True,
+        event={"type": "item_added", "project_id": world.general},
+    )
+    files = {
+        "board/2023-11-14.json": [said(ANNA, 50, "merger secretissimo")],
+        "random/2023-11-14.json": [said(ANNA, 40, f"[[user:{keeper['user_id']}]] zebra random")],
+    }
+    # The admin behind the agent was in the private channel.
+    await bring_in(world.owner, world.acme, export(**files), **everything(world))
+    await remember()
+    assert await db.scalar(select(func.count()).select_from(AgentRun)) == 0
+    board, general = made(world, f"{BOARD}:{world.owner.id}"), made(world, GENERAL)
+    assert board in await my_conversations(world.owner, world.acme)
+    told = []
+
+    def noted(body: dict) -> tuple:
+        told.extend(tool_results(body))
+        return "Done.", []
+
+    agent.script = [
+        (
+            "",
+            [
+                ("list_conversations", {"workspace_id": world.acme}),
+                ("read_conversation", {"conversation_id": board}),
+                ("search", {"query": "secretissimo"}),
+                ("read_conversation", {"conversation_id": general}),
+            ],
+        ),
+        noted,
+    ]
+    await run_now(world.owner, keeper)
+    said_to_it = "\n".join(told)
+    assert "Hello" in said_to_it
+    assert "merger" not in said_to_it
+    assert board not in said_to_it.replace(f'"{board}"', "")
+
+
+def test_no_guest_linked_server_or_bot_reaches_an_import_or_a_rule():
+    routes = [r for r in api_routes() if "slack-import" in r.path or "retention" in r.path]
+    assert len(routes) > 10
+    opened = auth._guest_endpoints | auth._link_endpoints | auth._bot_endpoints
+    assert not [route.path for route in routes if route.endpoint in opened]
 
 
 async def test_private_conversations_are_only_for_who_was_in_them(world, db, api):

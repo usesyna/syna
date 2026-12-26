@@ -36,7 +36,7 @@ An account belongs to whoever opened the invitation sent to its email. Send invi
 | Files | Fetched from Slack if the link in the archive still answers and the file is within the upload limit of the server. Otherwise the name of the file stays in the message. |
 | Joins, renames and other notices | Left out. |
 
-Nobody gets a notification, nothing is marked as unread, and no automation, webhook or bot starts. Search, Ask and agents find the messages with the same access rules as any other conversation. They read them as text from Slack, not as something the member wrote in Syna, because the words are those of the archive.
+Nobody gets a notification, nothing is marked as unread, and no automation, agent, webhook or bot starts. Search, Ask and agents find the messages with the same access rules as any other conversation. They read them as text from Slack, not as something the member wrote in Syna, because the words are those of the archive. An [agent](agents.md) of the workspace reads a private conversation brought from Slack only after someone in it adds the agent.
 
 A channel opens to people once all its messages are in.
 
@@ -52,4 +52,4 @@ The uploaded zip is deleted when the import ends, when you discard it, or after 
 
 ## Size
 
-An archive can be as large as the other imports accept (500 MB unless the server says otherwise). On a common server 200,000 messages are read in a few seconds and take about five minutes to come in.
+An archive can be as large as the other imports accept (500 MB unless the server says otherwise). On a common server 200,000 messages are read in a few seconds and take about five minutes to come in. If an export was put together by hand and the files of a channel cover the same period with more than 100,000 messages, Syna refuses it rather than lose some.
