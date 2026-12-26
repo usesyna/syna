@@ -216,6 +216,26 @@ async def remove_group(session: AsyncSession, group: Group) -> None:
         await settle(session, group.workspace_id, people.all(), reason="group")
 
 
+async def hold_group_people(session: AsyncSession, project_id: uuid.UUID) -> list[uuid.UUID]:
+    """Who is in a group that opens the project, their memberships locked: before the project
+    is, as any change of access does."""
+    stmt = (
+        select(WorkspaceMember.user_id)
+        .join(
+            GroupMember,
+            and_(
+                GroupMember.workspace_id == WorkspaceMember.workspace_id,
+                GroupMember.user_id == WorkspaceMember.user_id,
+            ),
+        )
+        .join(GroupProject, GroupProject.group_id == GroupMember.group_id)
+        .where(GroupProject.project_id == project_id)
+        .order_by(WorkspaceMember.id)
+        .with_for_update(of=WorkspaceMember, key_share=True)
+    )
+    return list(await session.scalars(stmt))
+
+
 async def _gives(session: AsyncSession, group: Group) -> bool:
     """Whether the group opens anything, or is only mentioned."""
     if group.role is not None or group.clearance_rank is not None:

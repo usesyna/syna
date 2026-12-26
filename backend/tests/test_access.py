@@ -229,6 +229,22 @@ async def test_text_from_a_project_goes_when_a_group_lets_a_reader_in(
     assert await place.reads(world.editor) == (False, False, False)
 
 
+async def test_a_group_keeps_its_people_in_a_project_closed_and_opened_again(
+    world: World,
+) -> None:
+    owner, editor, url = world.owner.client, world.editor, f"/projects/{world.general}"
+    await group_of(world, "g", editor, projects={world.general: Role.VIEWER})
+    assert (await reach(world, editor))[world.general][0] is Role.EDITOR
+    closed = await owner.patch(url, json={"visibility": "private"})
+    assert closed.is_success, closed.text
+    assert (await reach(world, editor))[world.general][0] is Role.VIEWER
+    assert world.general not in await reach(world, world.viewer)
+    opened = await owner.patch(url, json={"visibility": "workspace", "confirm_widening": True})
+    assert opened.is_success, opened.text
+    # The least of the two no longer counts.
+    assert (await reach(world, editor))[world.general][0] is Role.EDITOR
+
+
 # --- Ends ---------------------------------------------------------------------
 
 

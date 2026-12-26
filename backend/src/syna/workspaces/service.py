@@ -1084,6 +1084,8 @@ async def update_project(
     ``confirm_widening`` (409 ``project.widening_confirmation_required`` carries the
     preview). The audience is computed again under a lock when applying, and audited.
     """
+    if visibility is not None and not dry_run:
+        await access.hold_group_people(session, actor.project_id)
     project = await session.get_one(
         Project, actor.project_id, with_for_update=True, populate_existing=True
     )
@@ -1143,6 +1145,9 @@ async def update_project(
                 group.model_dump(mode="json") for group in change.gained_access
             ],
         )
+        # A group gives a place in the project to who does not reach it anyway.
+        people = await access.hold_group_people(session, project.id)
+        await access.settle(session, project.workspace_id, people, reason="group")
         if widening:
             from syna.pages import dependencies
 
