@@ -84,40 +84,40 @@ test('Saved dragged above Threads stays there, after a reload and on another dev
   browser,
 }) => {
   await openSolo(page)
-  // Nothing is scheduled: no Scheduled row.
-  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved'])
+  // The drafts and scheduled keep their place even when there is nothing in them.
+  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved', 'Drafts & scheduled'])
   const save = saved(page)
   await expect(viewRows(page).last()).toHaveAttribute('draggable', 'true')
   await viewRows(page)
     .filter({ hasText: 'Saved' })
     .dragTo(viewRows(page).filter({ hasText: 'Threads' }), { targetPosition: { x: 20, y: 2 } })
-  await expect.poll(() => viewNames(page)).toEqual(['Saved', 'Threads'])
+  await expect.poll(() => viewNames(page)).toEqual(['Saved', 'Threads', 'Drafts & scheduled'])
   await save
   await page.reload()
-  await expect.poll(() => viewNames(page)).toEqual(['Saved', 'Threads'])
+  await expect.poll(() => viewNames(page)).toEqual(['Saved', 'Threads', 'Drafts & scheduled'])
 
   const other = await signedIn(browser, ada)
   const second = await other.newPage()
   await openSolo(second)
-  await expect.poll(() => viewNames(second)).toEqual(['Saved', 'Threads'])
+  await expect.poll(() => viewNames(second)).toEqual(['Saved', 'Threads', 'Drafts & scheduled'])
   await other.close()
 })
 
 test('the keyboard moves a view with the row menu', async () => {
   await page.goto(`/w/${workspace.slug}`)
-  await expect.poll(() => viewNames(page)).toEqual(['Saved', 'Threads'])
+  await expect.poll(() => viewNames(page)).toEqual(['Saved', 'Threads', 'Drafts & scheduled'])
   await sidebarOf(page).getByRole('link', { name: 'Threads', exact: true }).focus()
   await page.keyboard.press('Shift+F10')
   const menu = page.getByRole('menu')
-  await expect(menu.getByRole('menuitem', { name: 'Move down' })).toBeDisabled()
+  await expect(menu.getByRole('menuitem', { name: 'Move down' })).toBeEnabled()
   const save = saved(page)
   await menu.getByRole('menuitem', { name: 'Move up' }).focus()
   await page.keyboard.press('Enter')
-  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved'])
+  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved', 'Drafts & scheduled'])
   await save
 })
 
-test('Scheduled shows while something is scheduled, with its count, and hides like the rest', async () => {
+test('Drafts and scheduled counts what is scheduled, and hides like the rest', async () => {
   const scheduledId = await schedule()
   await page.goto(`/w/${workspace.slug}`)
   await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved', 'Drafts & scheduled'])
@@ -158,7 +158,7 @@ test('Scheduled shows while something is scheduled, with its count, and hides li
     .click()
   await expect(page).toHaveURL(new RegExp(`/c/scheduled$`))
 
-  // Shown again, it obeys its rule: here while something waits to be sent.
+  // Shown again, it stays when nothing waits to be sent any more.
   await page.goto(`/w/${workspace.slug}`)
   await page.getByRole('button', { name: /^More/ }).click()
   const back = saved(page)
@@ -168,12 +168,12 @@ test('Scheduled shows while something is scheduled, with its count, and hides li
   const removed = await adaContext.request.delete(`/api/v1/scheduled-messages/${scheduledId}`)
   expect(removed.ok()).toBe(true)
   await page.reload()
-  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved'])
+  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved', 'Drafts & scheduled'])
 })
 
 test('a view hidden from a right click comes back with the reset, in the usual order', async () => {
   await page.goto(`/w/${workspace.slug}`)
-  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved'])
+  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved', 'Drafts & scheduled'])
   // Saved first again, then Threads hidden. Each change is saved before the next: the move
   // is sent a moment after it is made, and its answer must not pass for the hide's.
   const moved = saved(page)
@@ -181,19 +181,19 @@ test('a view hidden from a right click comes back with the reset, in the usual o
   await viewRows(page)
     .filter({ hasText: 'Saved' })
     .dragTo(viewRows(page).filter({ hasText: 'Threads' }), { targetPosition: { x: 20, y: 2 } })
-  await expect.poll(() => viewNames(page)).toEqual(['Saved', 'Threads'])
+  await expect.poll(() => viewNames(page)).toEqual(['Saved', 'Threads', 'Drafts & scheduled'])
   await moved
   const save = saved(page)
   await sidebarOf(page)
     .getByRole('link', { name: 'Threads', exact: true })
     .click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Hide', exact: true }).click()
-  await expect.poll(() => viewNames(page)).toEqual(['Saved'])
+  await expect.poll(() => viewNames(page)).toEqual(['Saved', 'Drafts & scheduled'])
   await save
   // Hidden, its address still opens it.
   await page.goto(`/w/${workspace.slug}/c/threads`)
   await expect(page.getByRole('heading', { name: 'Threads' })).toBeVisible()
-  await expect.poll(() => viewNames(page)).toEqual(['Saved'])
+  await expect.poll(() => viewNames(page)).toEqual(['Saved', 'Drafts & scheduled'])
 
   await page.getByRole('button', { name: /^More/ }).click()
   await page.getByRole('button', { name: 'Reset sidebar' }).click()
@@ -202,8 +202,8 @@ test('a view hidden from a right click comes back with the reset, in the usual o
   )
   await page.getByRole('dialog').getByRole('button', { name: 'Reset' }).click()
   await reset
-  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved'])
+  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved', 'Drafts & scheduled'])
   await page.reload()
-  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved'])
+  await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved', 'Drafts & scheduled'])
   expect(problems).toEqual([])
 })
