@@ -67,7 +67,7 @@ A database has exactly one `title` property, which is the title of each row's pa
 | `place` | A name or an address, with its position on a map. See [Places and maps](#places-and-maps). |
 | `checkbox` | True or false. |
 | `url`, `email`, `phone` | A link, an address, a number. |
-| `person` | People of the workspace. |
+| `person` | People of the workspace, also those [invited who have not joined yet](#assign-to-someone-who-has-not-joined-yet). |
 | `files` | Files attached to the row. |
 | `relation` | Rows of a database of the workspace. |
 | `page` | Standalone pages of the project, picked in each row. |
@@ -86,7 +86,18 @@ A number, and a formula or rollup that gives a number, can be drawn as a bar or 
 
 Option properties hold up to 200 options, each with a color. Property names have up to 100 characters.
 
-### Mention anything in a column
+### Assign to someone who has not joined yet
+
+Whoever manages the workspace finds, under the members in a person cell, the group **Invited**: the people with an invitation still valid. They show in grey with their address and **Pending**. Filters, groups, boards and the change of a labels column into a person column take them too.
+
+- **When they join**, everything assigned to them passes to their account, in every database of the workspace, trash included, and in the filters, views, templates and rules that name them. They get one notification that says how many things they have, and find them in **My tasks**. Things in a project or at a level they cannot open are not counted.
+- **Until then** an assignment gives no access and sends nothing: no e-mail, no notification, and rules that notify the person skip them. Passing the rows to the account starts no rule and no agent.
+- **If the invitation expires** the rows stay assigned and show **Invitation expired**. A new link brings back **Pending**.
+- **If the invitation is withdrawn**, Syna asks what becomes of the rows: see [Manage pending invitations](../admin/people.md#manage-pending-invitations).
+
+The address shows only to who manages the workspace. Everyone else reads **Invited person**, and so do exports, formulas, search, public pages and the answers of Ask, whoever asks. Editors can keep or remove an invited person already in a row, but do not find them in the list.
+
+## Mention anything in a column
 
 A **Mentions** property names whatever a row is about, mixed in one cell: the people involved, a contract, a client's row, a whole database, a day. Open the cell and type a name, a title or a date; pages, rows and databases can be in any project of the workspace you can open. They look like the mentions in the text of a page, and a click opens them.
 

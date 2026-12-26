@@ -76,10 +76,15 @@ The link is valid for `SYNA_INVITE_LIFETIME_DAYS` days, 7 by default. The person
 
 ### Manage pending invitations
 
-Pending invitations are the **Invites** of **People and access**. Open one to read what the person will open and when the link expires, to **Make a new link** (the previous one stops working at once and the expiry starts again) or to **Withdraw the invite**. Through the API:
+Pending and expired invitations are the **Invites** of **People and access**. Open one to read what the person will open and when the link expires, to **Make a new link** (the previous one stops working at once and the expiry starts again) or to **Withdraw the invite**.
+
+Rows of databases can be [assigned to someone invited](../use/databases.md#assign-to-someone-who-has-not-joined-yet). They follow the invitation when it expires, gets a new link or is sent again to the same address. When you withdraw it, Syna says how many rows you can see are assigned to the person and asks whether to pass them to a member or leave them unassigned. The choice applies to every database of the workspace, also those you cannot open. A person invited again after that starts with nothing assigned.
+
+Through the API:
 
 - List them with `GET /api/v1/workspaces/{workspace_id}/invites`. Each shows the email, role, clearance, projects, who invited, and when it expires.
-- Revoke one with `DELETE /api/v1/workspaces/{workspace_id}/invites/{invite_id}`.
+- Read how many rows are assigned to the person with `GET /api/v1/workspaces/{workspace_id}/invites/{invite_id}/assignments`. Only the rows you can read count.
+- Withdraw one with `DELETE /api/v1/workspaces/{workspace_id}/invites/{invite_id}`. Add `?reassign_to=<user id>` to pass the rows to a member who is not a guest, or `?assignments=clear` to leave them unassigned. Without either, an invitation with rows you can read is not withdrawn and the answer is `409` with the code `invite.has_assignments` and the count in `params`. If the only rows assigned are ones you cannot read, the answer never says so: the invitation is withdrawn and they are left unassigned.
 - Replace a lost link with `POST /api/v1/workspaces/{workspace_id}/invites/{invite_id}/regenerate`. The previous link stops working, the new one is shown once, and the expiry restarts.
 - A new invitation to an address that already has a pending one replaces it.
 
