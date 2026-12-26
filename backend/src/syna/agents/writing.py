@@ -264,6 +264,22 @@ class Written:
     bare: str | None = None
 
 
+def _unread(what: str, tool: str) -> Rejected:
+    return Rejected(
+        "request.invalid",
+        f"base_version is required to change {what}: give the version {tool} returned when you "
+        "read it.",
+    )
+
+
+def _stale(code: str) -> Rejected:
+    """Someone wrote since the agent read. The version it is at now is not told: writing with
+    it, without reading again, would take the place of what they wrote."""
+    return Rejected(
+        code, "Someone changed this since you read it: nothing was written. Read it again."
+    )
+
+
 async def _page_now(
     session: AsyncSession, principal: Principal, actor: Actor, page_id: uuid.UUID
 ) -> tuple[str, int]:
@@ -291,12 +307,10 @@ async def _sourced(
     if tool == "update_page":
         current, version = await _page_now(session, principal, actor, args["id"])
         base = args.get("base_version")
+        if base is None and args.get("mode") != "append":
+            raise _unread("the page", "get_page")
         if base is not None and base != version:
-            raise Rejected(
-                "page.version_conflict",
-                f"The page changed since version {base}: it is now at version {version}. "
-                "Read it again before writing.",
-            )
+            raise _stale("page.version_conflict")
         args["base_version"] = version
         given.texts.append(current)
     present = {line.strip() for line in (current or "").splitlines()}
@@ -391,8 +405,11 @@ async def write(
         asked = model.level_rank if model.level_rank is not None else resolved.level_rank
         level = max(asked or 0, resolved.minimum, floor or 0)
         args["level_rank"] = level
-    if tool == "update_row" and model.base_version is None:
-        args["base_version"] = resolved.row_version or 0
+    if tool == "update_row":
+        if model.base_version is None:
+            raise _unread("a row", "get_row")
+        if model.base_version != (resolved.row_version or 0):
+            raise _stale("database.conflict")
     model = _validated(tool, args)
     target = proposals._placed(resolved, level)
     try:
@@ -414,6 +431,8 @@ async def write(
         )
     if called.error is not None or called.outcome is None:
         assert called.error is not None
+        if called.error.code in ("page.version_conflict", "database.conflict"):
+            raise _stale(called.error.code)
         raise Rejected(called.error.code, called.error.message)
     await _after(session, change, called.outcome.data)
     await session.commit()

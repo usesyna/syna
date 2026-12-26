@@ -244,7 +244,7 @@ async def test_rows_are_added_changed_and_undone(
     created = await create_agent(world.owner, world)
     model.script = [
         call("get_row", id=row["id"]),
-        call("update_row", row_id=row["id"], values={"Place": "north tower"}),
+        call("update_row", row_id=row["id"], values={"Place": "north tower"}, base_version=0),
         call("create_rows", database_id=database["id"], rows=[{"title": "Owl"}]),
         "I set the place of the falcon [1].",
     ]
