@@ -290,7 +290,7 @@ async def test_options_people_and_titles_are_read_by_id_or_name(world: World) ->
 
     updated = await update_row(world.editor, row, {owner["id"]: [str(world.admin.id)]})
     assert updated["values"][owner["id"]] == [str(world.admin.id)]
-    assert {"id": str(world.admin.id), "name": "Admin"} in updated["users"]
+    assert {"id": str(world.admin.id), "name": "Admin", "invited": False} in updated["users"]
     unknown = await world.editor.client.patch(
         f"/database-rows/{row['id']}",
         json={"base_version": updated["version"], "values": {"Nope": 1}},
