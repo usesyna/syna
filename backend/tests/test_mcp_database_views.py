@@ -105,3 +105,48 @@ async def test_a_time_without_an_offset_is_in_the_zone_of_the_workspace(
         for row, expected in zip(rows.data["rows"], given.values(), strict=True):
             read = (await world.editor.client.get(f"/database-rows/{row['id']}")).json()
             assert read["values"][due]["start"] == expected
+
+
+async def test_an_agent_lays_out_a_dashboard_whose_numbers_follow_the_reader(
+    api: Api, world: World
+) -> None:
+    host = await page(world.owner, world.general, "Numbers", level_rank=0)
+    deals = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    await create_row(world.owner, deals, "Open deal", level_rank=0)
+    await create_row(world.owner, deals, "Kept quiet", level_rank=30)
+    _, token = await api.token(world.owner)
+    async with connect(token["token"]) as client:
+        made = await ok(
+            client,
+            "create_view",
+            database_id=deals["id"],
+            name="How many",
+            layout="chart",
+            page_id=host["id"],
+            config={"chart": {"type": "number", "aggregation": "count"}},
+        )
+        written = (
+            ":::database-filter dates=this_month person=me\n:::\n\n"
+            f"::::columns\n:::column\n[How many]({made.data['embed']})\n:::\n"
+            ":::column\nSecond\n:::\n::::\n"
+        )
+        await ok(client, "update_page", id=host["id"], markdown=written, base_version=0)
+        read = (await ok(client, "get_page", id=host["id"])).data["markdown"]
+    assert ":::database-filter dates=this_month person=me\n:::" in read
+    assert f":::column\n[How many]({made.data['embed']})\n:::" in read
+    # What the page adds to the question of the view narrows it, under the access of the reader.
+    created = next((p for p in deals["properties"] if p["type"] == "created_time"), None)
+    created = created or await add_property(world.owner, deals, "Added", "created_time")
+    asked = {
+        "view_id": made.data["view"]["id"],
+        "filter": {
+            "and": [{"property": created["id"], "operator": "is_within", "value": "this_month"}]
+        },
+        "chart_only": True,
+    }
+    counts = []
+    for who in (world.owner, world.viewer):
+        answer = await who.client.post(f"/databases/{deals['id']}/query", json=asked)
+        assert answer.status_code == 200, answer.text
+        counts.append(answer.json()["total"])
+    assert counts == [2, 1]

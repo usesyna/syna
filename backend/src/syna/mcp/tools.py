@@ -2017,7 +2017,8 @@ class GetPage(ReadTarget):
         "whiteboards [title](syna://whiteboard/<id>) and databases [title](syna://database/<id>). "
         "Saved views use [view name](syna://database/<id>/views/<view id>)."
         " Block directives (:::toggle, :::callout, ::::columns, :::paragraph, "
-        ":::child-pages, :::table-of-contents, :::breadcrumb, ::::tabs, :::button, "
+        ":::child-pages, :::table-of-contents, :::breadcrumb, :::database-filter, ::::tabs, "
+        ":::button, "
         ":::embed, :::bookmark, :::file, "
         ":::image) are part of the page: keep them when you "
         "write it back. 'version' is the base_version of update_page. A database row starts "
@@ -3074,10 +3075,11 @@ class CreatePage(Arguments):
             f":::callout ({CALLOUT_OPTIONS}) and ::::columns with :::column blocks, as get_page "
             "returns them; "
             "an empty :::child-pages block lists the sub-pages, :::table-of-contents the "
-            "headings and :::breadcrumb the pages above. :::embed (a video, a map, a file of "
-            "Figma or Drive) and :::bookmark (a card) hold one https link, and a ```math block "
-            "a LaTeX formula. Uploaded files and images are :::file and :::image blocks or "
-            "![name](url) lines, as get_page returns them."
+            "headings and :::breadcrumb the pages above. :::database-filter dates=this_month "
+            "person=me filters every database view in the page. :::embed (a video, a map, a "
+            "file of Figma or Drive) and :::bookmark (a card) hold one https link, and a "
+            "```math block a LaTeX formula. Uploaded files and images are :::file and :::image "
+            "blocks or ![name](url) lines, as get_page returns them."
         ),
     )
     parent_id: Id | None = Field(default=None, description="Create it as a sub-page of this page.")

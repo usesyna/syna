@@ -62,6 +62,9 @@ image resolver. A directive that does not parse (an unknown name, no closing lin
 two columns) leaves its blocks in the page as plain blocks.
 
 ``:::table-of-contents`` and ``:::breadcrumb`` hold nothing, like ``:::child-pages``.
+``:::database-filter dates=this_month person=me`` holds nothing either: it is the one filter of
+the databases shown in the page, ``dates`` a period of the filters of a view or two days joined
+by two dots, ``person`` a user id or ``me``.
 ``:::embed`` and ``:::bookmark`` hold one link of the web: the first shows it in the page
 (a video, a map, a file of Figma or Drive), the second as a card with its title and, in a
 second paragraph, its description. ``:::button`` holds one link: what it opens or does.
@@ -81,7 +84,7 @@ Marks: ``bold``, ``italic``, ``strike``, ``code`` and ``link``.
 
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -121,6 +124,13 @@ _EMPTY_DIRECTIVES = {
     "table-of-contents": "tableOfContents",
     "breadcrumb": "breadcrumb",
 }
+# The one filter of the databases in the page (``syna.pages.document``): its values are options.
+DATABASE_FILTER = "databaseFilter"
+_EMPTY_DIRECTIVES["database-filter"] = DATABASE_FILTER
+_FILTER_DATES = re.compile(
+    r"(?:this|last|next)_(?:week|month|year)|(?:past|next)_[1-9]\d{0,3}_days"
+    r"|\d{4}-\d{2}-\d{2}\.\.\d{4}-\d{2}-\d{2}"
+)
 _EMPTY_BLOCKS = {kind: name for name, kind in _EMPTY_DIRECTIVES.items()}
 # Blocks that show an address of the web: played in the page, or as a card.
 _WEB_BLOCKS = ("embed", "bookmark")
@@ -163,6 +173,7 @@ _DIRECTIVES = [
     "child-pages",
     "table-of-contents",
     "breadcrumb",
+    "database-filter",
     "image",
     "file",
     "embed",
@@ -274,10 +285,7 @@ def _directive_rule(state: StateBlock, start: int, end: int, silent: bool) -> bo
         return False
     if silent:
         return True
-    attributes: dict[str, str] = {}
-    for word in opening.group("options").strip(" \t{}").split():
-        name, _, value = word.partition("=")
-        attributes[name] = value.strip("\"'")
+    attributes = _options(opening)
     parent, last_line = state.parentType, state.lineMax
     state.parentType = "container"
     state.lineMax = closing
@@ -290,6 +298,26 @@ def _directive_rule(state: StateBlock, start: int, end: int, silent: bool) -> bo
     state.parentType, state.lineMax = parent, last_line
     state.line = closing + 1
     return True
+
+
+def _options(opening: re.Match[str]) -> dict[str, str]:
+    """What the opening line of a directive says after its name."""
+    attributes: dict[str, str] = {}
+    for word in opening.group("options").strip(" \t{}").split():
+        name, _, value = word.partition("=")
+        attributes[name] = value.strip("\"'")
+    return attributes
+
+
+def filter_attrs(values: Mapping[str, Any]) -> dict[str, str]:
+    """The dates and the person a ``databaseFilter`` block keeps, without what is neither."""
+    dates, person = (str(values.get(key) or "") for key in ("dates", "person"))
+    if person != "me":
+        try:
+            person = str(uuid.UUID(person))
+        except ValueError:
+            person = ""
+    return {"dates": dates if _FILTER_DATES.fullmatch(dates) else "", "person": person}
 
 
 def _empty_rule(
@@ -309,7 +337,7 @@ def _empty_rule(
     token = state.push("directive_open", "div", 1)
     token.block = True
     token.map = [start, last]
-    token.meta = {"name": opening.group(2), "attributes": {}}
+    token.meta = {"name": opening.group(2), "attributes": _options(opening)}
     state.push("directive_close", "div", -1).block = True
     state.line = last + 1
     return True
@@ -512,7 +540,10 @@ class _Converter:
         name, attributes = node.meta["name"], node.meta["attributes"]
         children = list(node.children)
         if name in _EMPTY_DIRECTIVES:
-            return [_container({"type": _EMPTY_DIRECTIVES[name]})]
+            empty: Json = {"type": _EMPTY_DIRECTIVES[name]}
+            if empty["type"] == DATABASE_FILTER:
+                empty["attrs"] = filter_attrs(attributes)
+            return [_container(empty)]
         if name == TABS and children and all(_is_directive(child, TAB) for child in children):
             return [_container({"type": TABS}, [self._tab(child) for child in children])]
         if name in (*_WEB_BLOCKS, BUTTON):
@@ -1227,12 +1258,16 @@ def _text_directive(block: Json, nested: Json | None) -> str:
     return _directive_markdown(" ".join(header), body)
 
 
-def _empty_markdown(kind: str, nested: Json | None, directives: bool) -> str:
+def _empty_markdown(block: Json, nested: Json | None, directives: bool) -> str:
     """A block that holds nothing, such as the list of sub-pages: a directive of its
     own, or nothing when directives are not written. Blocks nested under it come after it,
     at the same level."""
     inner = _group_markdown(nested, directives) if nested is not None else ""
-    text = _directive_markdown(_EMPTY_BLOCKS[kind], "") if directives else ""
+    header = [_EMPTY_BLOCKS[block["type"]]]
+    if block["type"] == DATABASE_FILTER:
+        kept = filter_attrs(block.get("attrs") or {})
+        header.extend(f"{key}={value}" for key, value in kept.items() if value)
+    text = _directive_markdown(" ".join(header), "") if directives else ""
     return "\n\n".join(part for part in (text, inner) if part)
 
 
@@ -1292,7 +1327,7 @@ def _group_markdown(
         kind = block.get("type")
         number = number + 1 if kind == "numberedListItem" and previous == kind else 1
         if kind in _EMPTY_BLOCKS:
-            text = _empty_markdown(kind, nested, directives)
+            text = _empty_markdown(block, nested, directives)
         elif kind in (TABS, TAB):
             text = _tabs_markdown(block, nested, directives)
         elif directives and (kind in (TOGGLE, CALLOUT) or (kind == "paragraph" and nested)):

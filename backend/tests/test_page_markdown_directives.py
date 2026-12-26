@@ -626,3 +626,24 @@ def test_buttons() -> None:
         assert not any(node["type"] == "button" for node in document.nodes(page))
     page = mcp_content.from_markdown(f"See [this]({row})")
     assert "syna://" not in mcp_content.to_markdown(page, {}, {})
+
+
+def test_the_filter_of_a_dashboard_round_trips_inside_and_outside_columns() -> None:
+    person = str(uuid.uuid4())
+    chosen = {"dates": "2026-01-01..2026-01-31", "person": person}
+    round_trip(
+        container({"type": "databaseFilter", "attrs": {"dates": "this_month", "person": "me"}}),
+        columns(
+            [container({"type": "databaseFilter", "attrs": chosen})],
+            [container({"type": "databaseFilter", "attrs": {"dates": "", "person": ""}})],
+        ),
+    )
+    assert ":::database-filter dates=this_month person=me\n:::" in round_trip(
+        container({"type": "databaseFilter", "attrs": {"dates": "this_month", "person": "me"}})
+    )
+
+
+def test_a_filter_of_the_page_keeps_only_periods_and_people() -> None:
+    read = markdown_to_page_content(":::database-filter dates=sometime person=anyone\n:::\n")
+    block = read["content"][0]["content"][0]["content"][0]
+    assert block == {"type": "databaseFilter", "attrs": {"dates": "", "person": ""}}

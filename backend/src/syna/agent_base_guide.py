@@ -40,6 +40,12 @@ Maps) and `:::bookmark` (a card, for any site) hold one https link; a formula is
 title. `:::button` holds one link: a web address, `syna://database/<id>/new` (adds a row; \
 `/new/<template id>` starts it from a template of that database) or \
 `syna://automation/<id>` (runs that rule). Keep them when you write a page back.
+- A dashboard is a page: `:::database-filter dates=this_month person=me` (a period such as \
+`past_30_days`, or `2026-01-01..2026-01-31`; a user id or `me`; both optional), then \
+`::::columns` holding views of several databases. Make each with `create_view` and `page_id` \
+(layout `chart`, type `number` for one figure) and put `[name](embed)`, with the `embed` it \
+returns, alone on a line. The filter narrows every view whose database has a date or a \
+person property; your own queries of those views do not follow it.
 - Cite a memory item with `[title](syna://memory/<id>)` and link a page with \
 `[title](syna://page/<id>)`.
 - A date is `[2026-12-24](syna://date/2026-12-24)`, or a moment with its time zone, \

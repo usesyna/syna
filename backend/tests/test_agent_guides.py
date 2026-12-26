@@ -567,6 +567,10 @@ def test_the_base_guide_names_only_what_syna_has() -> None:
         "version",
         "next_offset",
         "math",
+        "me",
+        "chart",
+        "number",
+        "embed",
     }
     named = set(re.findall(r"`([a-z][a-z_]*)`", BASE_GUIDE))
     assert named

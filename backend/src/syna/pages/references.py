@@ -321,8 +321,12 @@ async def visible_snapshot(
         ref = visible.get(node.get("type"))
         if ref:
             attr, allowed = ref
+            attrs = node.get("attrs") or {}
+            if node["type"] == document.DATABASE_VIEW_BLOCK and not any(attrs.values()):
+                # A place of a dashboard that waits for its view points to nothing.
+                return node
             try:
-                target = uuid.UUID(str((node.get("attrs") or {}).get(attr)))
+                target = uuid.UUID(str(attrs.get(attr)))
             except ValueError:
                 return None
             if target not in allowed:

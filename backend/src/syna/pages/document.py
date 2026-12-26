@@ -202,6 +202,15 @@ Blocks without content, whose attributes are plain values: ``tableOfContents`` a
 ``bookmark {url, title, description, site}`` (a card with what the page said of itself when
 it was added). A public link shows them all but the breadcrumb.
 
+Filter of the databases
+-----------------------
+``databaseFilter {dates, person}`` (content ``none``) is one filter for every database view in
+the page: ``dates`` is a period as the filters of a view name it (``this_month``,
+``past_30_days``) or two days (``2026-01-01..2026-01-31``), ``person`` a user id or ``me``;
+either may be empty. The page adds it to what each view asks, on the first date and person
+property of its database, so it only ever narrows what the reader may read. It is not shown
+on a public link. A page with one, laid out in columns, is a dashboard.
+
 Columns
 -------
 A page can be laid out in columns (the editor's ``@blocknote/xl-multi-column``).

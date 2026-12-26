@@ -134,6 +134,8 @@ def _prune(
     attrs = node.get("attrs", {})
     if kind == "userMention":
         return None
+    if kind == "databaseFilter" and attrs.get("person") != "me":
+        return {**node, "attrs": {**attrs, "person": ""}}
     if kind == document.DATE_MENTION:
         # A copy reminds nobody.
         return {**node, "attrs": {**attrs, "remind": ""}} if keep_text else None

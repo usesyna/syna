@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.memory.models import MemoryItem
 from syna.pages import document
+from syna.pages.references import visible_snapshot
 
 from .conftest import Actor, Api, World
 from .database_support import create_database, create_row
@@ -220,3 +221,23 @@ def test_markdown_export_writes_a_link_line_without_a_title() -> None:
         "content": [{"type": "blockGroup", "content": [view_block(str(database_id))]}],
     }
     assert page_content_to_markdown(content) == f"[Database](/pages/{database_id})\n"
+
+
+async def test_a_place_without_a_view_yet_stays_in_what_a_reader_is_sent(
+    world: World, db: AsyncSession
+) -> None:
+    """Otherwise the page would come filtered, and so read only, to whoever is writing it."""
+    shown = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    hidden = await create_database(world.owner, world.general, "Payroll", level_rank=20)
+    waiting = view_block("", "")
+
+    def snapshot(*blocks: dict) -> dict:
+        return {"type": "doc", "content": [{"type": "blockGroup", "content": list(blocks)}]}
+
+    original = snapshot(view_block(shown["id"], ""), waiting)
+    workspace = uuid.UUID(world.acme)
+    sent = await visible_snapshot(db, world.viewer.principal, workspace, original)
+    assert sent == original
+    secret = snapshot(waiting, view_block(hidden["id"], ""))
+    sent = await visible_snapshot(db, world.viewer.principal, workspace, secret)
+    assert sent == snapshot(waiting)
