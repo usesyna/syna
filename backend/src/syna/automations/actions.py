@@ -1481,13 +1481,24 @@ class BlockRemoved(Exception):
     """Someone removed the block from its page: the rule has nowhere to write."""
 
 
-def _preview_write(
+async def _preview_write(
     ctx: RunContext,
     binding: AutomationPageBlock | None,
     answer: shapes.Answer,
 ) -> None:
-    """A dry run of a block: it would be written, unless it already holds just this."""
-    if binding is not None and binding.content_hash == answer.digest():
+    """A dry run of a block: it would be written, unless it already holds just this, laid
+    out as its place in the page asks."""
+    digest = answer.digest()
+    if (
+        binding is not None
+        and binding.content_hash == digest
+        and living.holds(
+            await ctx.session.scalar(select(Page.state).where(Page.id == binding.page_id)),
+            ctx.rule.id,
+            answer.blocks(),
+            digest,
+        )
+    ):
         ctx.skip("unchanged")
     else:
         ctx.written += 1
@@ -1674,7 +1685,7 @@ async def living_block(ctx: RunContext) -> None:
         answer = parse_answer(ctx, data, {item_id: items[item_id] for item_id in texts}, action)
     ctx.preview["statements"] = answer.pairs
     if ctx.dry_run:
-        _preview_write(ctx, binding, answer)
+        await _preview_write(ctx, binding, answer)
         return
     assert binding is not None
     await _record_write(ctx, binding, page, answer, NOTHING_FOUND, inputs, provenance)
@@ -2098,7 +2109,7 @@ async def digest(ctx: RunContext) -> None:
         )
         ctx.preview.setdefault("statements", []).extend(statements)
         if ctx.dry_run:
-            _preview_write(ctx, existing, shapes.listed(statements))
+            await _preview_write(ctx, existing, shapes.listed(statements))
             continue
         inputs = [item.id for item in changed]
         if drafted is not None:

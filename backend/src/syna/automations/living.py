@@ -307,6 +307,26 @@ def _without_columns(nodes: list[Json]) -> list[Json]:
     return flat
 
 
+def _laid_out(block: XmlElement, blocks: list[Json], digest: str) -> tuple[list[Json], str]:
+    """``blocks`` as the place of the living block takes them, and their identity there.
+
+    Columns written one after the other are not the content that has them side by side: a
+    block moved in or out of a column is written again even when its answer is the same.
+    """
+    if not _in_column(block) or all(node["type"] != document.COLUMN_LIST for node in blocks):
+        return blocks, digest
+    return _without_columns(blocks), hashlib.sha256(f"{digest}:stacked".encode()).hexdigest()
+
+
+def holds(state: bytes | None, rule_id: uuid.UUID, blocks: list[Json], digest: str) -> bool:
+    """Whether the stored document of a page shows ``blocks`` in the rule's block, laid out
+    as its place asks. A block that is not there has nothing to lay out again."""
+    block = find_block(document.load(state), rule_id)
+    if block is None:
+        return True
+    return block.attributes.get("contentHash") == _laid_out(block, blocks, digest)[1]
+
+
 def _replace(
     doc: Doc,
     block: XmlElement,
@@ -326,7 +346,7 @@ def _replace(
         block.attributes["state"] = status
         block.attributes["contentHash"] = digest
         del group.children[:]
-        document.append_nodes(group, _without_columns(blocks) if _in_column(block) else blocks)
+        document.append_nodes(group, blocks)
 
 
 def _detach(doc: Doc, rule_id: uuid.UUID) -> bool:
@@ -489,14 +509,15 @@ async def write_block(
             block = find_block(doc, rule_id)
         if block is None:
             return "missing"
-        if block.attributes.get("contentHash") == digest:
+        laid_out, identity = _laid_out(block, blocks, digest)
+        if block.attributes.get("contentHash") == identity:
             if block.attributes.get("state") == status:
                 return "unchanged"
             # A refresh that fails leaves the content; this one finds it as it was.
             with doc.transaction():
                 block.attributes["state"] = status
             return "recovered"
-        _replace(doc, block, blocks, sources, status, digest)
+        _replace(doc, block, laid_out, sources, status, identity)
         return "written"
 
     await _record_state(page_id, rule_id, status)

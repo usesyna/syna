@@ -414,6 +414,51 @@ async def test_columns_in_a_column_of_the_page_are_written_one_after_the_other(
     assert body.count("heading") == body.count("bulletListItem") == 2
 
 
+def move_out_of_the_column(doc) -> bool:
+    """Leaves the page with its living block alone, outside any column."""
+    block = document.living_block_elements(doc)[0].parent
+    node, group = document.node_json(block), block.parent.parent.parent
+    with doc.transaction():
+        del group.children[:]
+        document.append_nodes(group, [node])
+    return True
+
+
+async def test_the_same_answer_is_laid_out_again_when_its_block_changes_place(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Vendors")
+    await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    model.replies.append(said("columns"))
+    rule = await add_block(world.editor, page, shape="columns")
+    await run_due()
+
+    async def tried() -> dict[str, int]:
+        model.replies.append(said("columns"))
+        response = await world.editor.client.post(
+            f"/automation-rules/{rule['id']}/dry-run", json={}
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["skipped"]
+
+    async def refreshed() -> list[str]:
+        model.replies.append(said("columns"))
+        await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+        await run_due()
+        [block] = living_blocks((await content(world.editor, page))["content"])
+        return kinds(json.loads(block["body"]))
+
+    assert "unchanged" in await tried()
+    for move, columns in ((move_into_a_column, 0), (move_out_of_the_column, 2)):
+        assert await living._write(uuid.UUID(page["id"]), move) is True
+        assert "unchanged" not in await tried()
+        body = await refreshed()
+        assert body.count("column") == columns
+        assert body.count("bulletListItem") == 2
+        assert "unchanged" in await tried()
+
+
 async def test_detaching_columns_moved_into_a_column_leaves_no_columns_in_it(
     world: World, model: FakeModel, db: AsyncSession
 ) -> None:
