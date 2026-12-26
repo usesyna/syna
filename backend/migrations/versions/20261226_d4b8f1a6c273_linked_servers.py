@@ -51,6 +51,7 @@ def upgrade() -> None:
         sa.Column("access_token", sa.Text()),
         sa.Column("refresh_token", sa.Text()),
         _time("access_expires_at"),
+        sa.Column("renewing_until", sa.DateTime(timezone=True)),
         sa.Column("read_only", sa.Boolean(), nullable=False),
         sa.Column("account_name", sa.String(200), nullable=False),
         sa.Column("account_email", sa.String(320), nullable=False),

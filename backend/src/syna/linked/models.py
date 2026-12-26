@@ -38,6 +38,9 @@ class LinkedServer(UpdatedAtMixin, Base):
     access_token: Mapped[str | None] = mapped_column(Text)
     refresh_token: Mapped[str | None] = mapped_column(Text)
     access_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # While one process renews the tokens the others wait: a refresh token is good once. Past
+    # this moment that process is gone.
+    renewing_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # What the person approved there, and what that server said of itself.
     read_only: Mapped[bool] = mapped_column(Boolean)
     account_name: Mapped[str] = mapped_column(String(200))

@@ -7,6 +7,8 @@ import asyncio
 import ipaddress
 import json
 import logging
+import os
+import sys
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -15,11 +17,13 @@ import pytest
 
 from syna import net
 from syna.config import get_settings
+from syna.db import SessionLocal
 from syna.linked import client
 from syna.linked import router as linked_router
 from syna.linked.document import MAX_DEPTH, safe_document
+from syna.linked.models import LinkedServer
 
-from .conftest import World
+from .conftest import BACKEND_DIR, World
 from .linked_support import (
     Hostile,
     allow_linking,
@@ -52,6 +56,68 @@ async def _refused(world: World, url: str) -> str:
     assert response.status_code == 502, response.text
     assert response.headers["content-type"] == "application/json"
     return response.json()["code"]
+
+
+# --- Renewing -----------------------------------------------------------------
+
+
+_WORKER = """
+import asyncio, sys, uuid
+from syna.linked.service import Link, access_token
+link = Link(uuid.UUID(sys.argv[1]), sys.argv[2], False, frozenset())
+print(asyncio.run(access_token(link)))
+"""
+
+
+async def _worker(server_id: str, origin: str) -> str:
+    """Another process of this server using the same link: the token it goes on with."""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", _WORKER, server_id, origin,
+        cwd=BACKEND_DIR, env=os.environ | {"SYNA_LINKED_ALLOWED_HOSTS": "localhost"},
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )  # fmt: skip
+    out, err = await process.communicate()
+    assert process.returncode == 0, err.decode()[-500:]
+    return out.decode().strip()
+
+
+async def test_two_workers_renew_a_link_once(world: World, hostile: Hostile, linked: str) -> None:
+    server_id = linked.rsplit("/", 1)[1]
+    async with SessionLocal() as session:
+        server = await session.get_one(LinkedServer, uuid.UUID(server_id))
+        server.access_expires_at = server.created_at
+        await session.commit()
+    asked = 0
+
+    async def renew_once(writer: asyncio.StreamWriter) -> None:
+        # As a real server: a refresh token is spent the moment it arrives.
+        nonlocal asked
+        asked += 1
+        if asked > 1:
+            writer.write(http_answer(b'{"error": "invalid_grant"}', status="400 Bad"))
+            return
+        await asyncio.sleep(3)
+        writer.write(http_answer(json.dumps(hostile.tokens("two")).encode()))
+
+    hostile.answers["/api/v1/oauth/token"] = renew_once
+    workers = await asyncio.gather(*(_worker(server_id, hostile.origin) for _ in range(3)))
+    assert workers == ["access-token-two"] * 3
+    assert asked == 1
+    [server] = (await world.editor.client.get("/linked-servers")).json()
+    assert server["state"] == "linked"
+
+
+async def test_a_worker_that_stops_while_renewing_does_not_block_the_link(
+    world: World, hostile: Hostile, linked: str
+) -> None:
+    async with SessionLocal() as session:
+        server = await session.get_one(LinkedServer, uuid.UUID(linked.rsplit("/", 1)[1]))
+        server.access_expires_at = server.renewing_until = server.created_at
+        await session.commit()
+    hostile.json("/api/v1/oauth/token", hostile.tokens("two"))
+    hostile.json("/api/v1/workspaces", [])
+    assert (await world.editor.client.get(f"{linked}/workspaces")).status_code == 200
+    assert hostile.seen[-1][2]["authorization"] == "Bearer access-token-two"
 
 
 # --- Answers ------------------------------------------------------------------

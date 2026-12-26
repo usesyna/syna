@@ -7,7 +7,6 @@ transaction open while the other server is asked something: it may take its time
 import asyncio
 import re
 import uuid
-import weakref
 from collections.abc import Collection, Coroutine
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -46,6 +45,11 @@ ME_PATH = "/api/v1/linked/me"
 ATTEMPTS_PER_PERSON = 5
 # An access token this close to its end is renewed before it is used.
 RENEW_BEFORE = timedelta(seconds=60)
+# Longer than a renewal can take: only a process that stopped leaves one unfinished.
+RENEWAL = timedelta(seconds=client.ANSWER_TIMEOUT * 2)
+# How often, and for how long, the others look whether it is done.
+LOOK_AGAIN = 0.2
+WAIT_AT_MOST = client.ANSWER_TIMEOUT
 RETRY_AFTER = timedelta(minutes=5)
 RETRY_AT_MOST = timedelta(hours=12)
 
@@ -396,6 +400,7 @@ async def complete(
     server.access_token = crypto.encrypt(tokens.access)
     server.refresh_token = crypto.encrypt(tokens.refresh)
     server.access_expires_at = tokens.expires_at
+    server.renewing_until = None
     server.read_only = me.read_only
     server.account_name = me.name[:200]
     server.account_email = me.email[:320]
@@ -467,9 +472,6 @@ async def open_link(session: AsyncSession, user_id: uuid.UUID, server_id: uuid.U
     return link
 
 
-# One renewal at a time for a link in this process. Another process renewing the same link
-# is told apart by its result (see ``_renew``).
-_renewals: weakref.WeakValueDictionary[uuid.UUID, asyncio.Lock] = weakref.WeakValueDictionary()
 _running: set[asyncio.Task] = set()
 
 
@@ -482,26 +484,6 @@ async def _unbroken[T](work: Coroutine[Any, Any, T]) -> T:
     return await asyncio.shield(task)
 
 
-async def _stored(link: Link) -> tuple[str, str, str, datetime]:
-    """Client id, access token and refresh token (as stored) and when the first ends."""
-    async with SessionLocal() as session:
-        row = (
-            await session.execute(
-                select(
-                    LinkedServer.client_id,
-                    LinkedServer.access_token,
-                    LinkedServer.refresh_token,
-                    LinkedServer.access_expires_at,
-                ).where(LinkedServer.id == link.id)
-            )
-        ).one_or_none()
-    if row is None:
-        raise not_found()
-    if row.access_token is None or row.refresh_token is None:
-        raise failure("ended")
-    return row.client_id, row.access_token, row.refresh_token, row.access_expires_at
-
-
 def _plain(stored: str) -> str:
     try:
         return crypto.decrypt(stored)
@@ -510,18 +492,46 @@ def _plain(stored: str) -> str:
 
 
 async def access_token(link: Link, *, refused: str | None = None) -> str:
-    """The access token to use now, renewed when it is about to end or was ``refused``."""
-    lock = _renewals.setdefault(link.id, asyncio.Lock())
-    async with lock:
-        _, access, _, expires_at = await _stored(link)
-        token = _plain(access)
-        if token != refused and expires_at - datetime.now(UTC) > RENEW_BEFORE:
+    """The access token to use now, renewed when it is about to end or was ``refused``. One
+    process renews it, whichever comes first; the requests of all of them wait for it."""
+    until = asyncio.get_running_loop().time() + WAIT_AT_MOST
+    while (token := await _unbroken(_current(link, refused))) is None:
+        if asyncio.get_running_loop().time() > until:
+            raise LinkFailure("slow")
+        await asyncio.sleep(LOOK_AGAIN)
+    return token
+
+
+async def _current(link: Link, refused: str | None) -> str | None:
+    """The token stored, or a new one; None while somebody else renews it."""
+    async with SessionLocal() as session:
+        server = await session.get(LinkedServer, link.id, with_for_update=True)
+        if server is None:
+            raise not_found()
+        if server.access_token is None or server.refresh_token is None:
+            raise failure("ended")
+        now = datetime.now(UTC)
+        token = _plain(server.access_token)
+        if token != refused and server.access_expires_at - now > RENEW_BEFORE:
             return token
-        return await _unbroken(_renew(link))
+        if server.renewing_until is not None and server.renewing_until > now:
+            return None
+        turn = server.renewing_until = now + RENEWAL
+        client_id, refresh = server.client_id, server.refresh_token
+        await session.commit()
+    try:
+        return await _renew(link, client_id, refresh)
+    finally:
+        async with SessionLocal() as session:
+            await session.execute(
+                update(LinkedServer)
+                .where(LinkedServer.id == link.id, LinkedServer.renewing_until == turn)
+                .values(renewing_until=None)
+            )
+            await session.commit()
 
 
-async def _renew(link: Link) -> str:
-    client_id, _, refresh, _ = await _stored(link)
+async def _renew(link: Link, client_id: str, refresh: str) -> str:
     answer = await client.call(
         link.origin,
         "POST",
@@ -534,10 +544,6 @@ async def _renew(link: Link) -> str:
         },
     )
     if answer.status in (400, 401):
-        # Spent by another process a moment ago, or no longer accepted.
-        _, access, current, expires_at = await _stored(link)
-        if current != refresh and expires_at > datetime.now(UTC):
-            return _plain(access)
         await _end(link, refresh)
         raise failure("ended")
     if answer.status != 200:
