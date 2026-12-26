@@ -510,6 +510,90 @@ async def test_messages_do_not_expire_while_their_import_is_not_whole(world, db,
     assert set(await db.scalars(select(Message.pinned_at.is_not(None)))) == {True}
 
 
+async def test_an_expired_reply_leaves_the_first_message_of_an_import_that_is_not_whole(
+    world, db, monkeypatch
+):
+    root = said(ANNA, 0, "", subtype="tombstone", reply_count=2)
+    first = {"general/2023-11-14.json": [root, said(BRUNO, 11, "early", thread_ts=ts(0))]}
+    found = await bring_in(world.owner, world.acme, export(**first))
+    general = uuid.UUID(made(world, GENERAL))
+    # The first message comes again with an upload that stops before its other replies.
+    later = await analyzed(
+        world.owner,
+        world.acme,
+        export(**{"general/2023-11-14.json": [root, said(BRUNO, 20, "late", thread_ts=ts(0))]}),
+    )
+    root_id = service.message_id(general, reading.micros(ts(0)))
+    await db.execute(
+        update(Message).where(Message.id == root_id).values(import_id=uuid.UUID(later["id"]))
+    )
+    await db.commit()
+    await act(world.owner, later, "confirm")
+    write = run._Run._write
+
+    async def broken(*args):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(run._Run, "_write", broken)
+    await run_jobs()
+    assert found["state"] == "done"
+    await turn_on(world, db)
+    await nightly()
+    left = {row.id for row in await db.execute(select(Message.id, Message.body))}
+    assert left == {root_id}
+    monkeypatch.setattr(run._Run, "_write", write)
+    await act(world.owner, later, "confirm")
+    await run_jobs()
+    assert (await read(world.owner, later))["state"] == "done"
+    assert await db.scalar(select(Message.thread_root_id).where(Message.body == "late")) == root_id
+
+
+async def test_what_another_removal_takes_while_a_batch_starts_comes_in_again(
+    world, db, monkeypatch
+):
+    data = export()
+    await bring_in(world.owner, world.acme, data)
+    total = await db.scalar(select(func.count()).select_from(Message))
+    found = await analyzed(world.owner, world.acme, data)
+    await act(world.owner, found, "confirm")
+    lock = run._Run.lock_conversation
+
+    async def after_a_removal(self, session, item):
+        # Between the first look at what is there and the lock.
+        async with SessionLocal() as other:
+            await other.execute(delete(Message).where(Message.import_id != self.import_id))
+            await other.commit()
+        return await lock(self, session, item)
+
+    monkeypatch.setattr(run._Run, "lock_conversation", after_a_removal)
+    await run_jobs()
+    assert (await read(world.owner, found))["state"] == "done"
+    assert await db.scalar(select(func.count()).select_from(Message)) == total
+
+
+async def test_pins_of_earlier_imports_leave_room_for_the_new_ones(world, db, monkeypatch):
+    monkeypatch.setattr(run, "MAX_PINS", 2)
+    old = {
+        "id": GENERAL,
+        "name": "general",
+        "members": [ANNA],
+        "pins": [{"id": ts(100), "created": 1700000900}],
+    }
+    first = {
+        "channels.json": [old],
+        "general/2023-11-14.json": [said(ANNA, 100, "old pin")],
+    }
+    await bring_in(world.owner, world.acme, export(**first))
+    pins = [*old["pins"], {"id": ts(200), "created": 1700000800}]
+    second = {
+        "channels.json": [{**old, "pins": pins}],
+        "general/2023-11-14.json": [said(ANNA, 100, "old pin"), said(ANNA, 200, "new pin")],
+    }
+    await bring_in(world.owner, world.acme, export(**second))
+    pinned = select(Message.body).where(Message.pinned_at.is_not(None))
+    assert set(await db.scalars(pinned)) == {"old pin", "new pin"}
+
+
 async def test_what_moves_while_it_is_written_stops(world, db):
     found = await analyzed(world.owner, world.acme, export())
     await act(world.owner, found, "confirm")
@@ -821,18 +905,18 @@ async def test_an_import_that_goes_on_after_each_stop_is_not_given_up(world, mon
     found = await analyzed(world.owner, world.acme, export())
     await act(world.owner, found, "confirm")
     monkeypatch.setattr(run, "BATCH", 1)
-    insert_batch = run._Run._insert
+    report = run._Run._report
     written = 0
 
-    async def killed(self, session, channel, missing, ids, files):
+    async def killed(self, session, **counts):
         nonlocal written
-        await insert_batch(self, session, channel, missing, ids, files)
-        written += bool(missing)
-        if missing and written % 2 == 0:
+        await report(self, session, **counts)
+        written += 1
+        if written % 2 == 0:
             await session.commit()
             raise Killed
 
-    monkeypatch.setattr(run._Run, "_insert", killed)
+    monkeypatch.setattr(run._Run, "_report", killed)
     deaths = 0
     while (await read(world.owner, found))["state"] == "running":
         try:

@@ -457,19 +457,20 @@ class _Run:
     async def _write(self, channel: Channel, batch: list[SlackMessage]) -> None:
         conversation_id = self.conversation_id(channel)
         ids = {message.at: message_id(conversation_id, message.at) for message in batch}
-        async with SessionLocal() as session:
-            there = set(
-                await session.scalars(select(Message.id).where(Message.id.in_(ids.values())))
-            )
-        missing = [message for message in batch if ids[message.at] not in there]
-        files = {
-            message.at: [(file, await self._fetch(file)) for file in message.files]
-            for message in missing
-        }
+        files: dict[int, list[tuple[SlackFile, _Fetched | None]]] = {}
         self.done += len(batch)
+        written = False
         try:
-            async with self.step(channel) as session:
-                await self._insert(session, channel, missing, ids, files)
+            while not written:
+                async with SessionLocal() as session:
+                    there = await _there(session, ids)
+                for message in batch:
+                    if ids[message.at] not in there and message.at not in files:
+                        files[message.at] = [
+                            (file, await self._fetch(file)) for file in message.files
+                        ]
+                async with self.step(channel) as session:
+                    written = await self._insert(session, channel, batch, ids, files)
         finally:
             for _, fetched in itertools.chain.from_iterable(files.values()):
                 if fetched is not None:
@@ -479,16 +480,20 @@ class _Run:
         self,
         session: AsyncSession,
         channel: Channel,
-        missing: list[SlackMessage],
+        batch: list[SlackMessage],
         ids: dict[int, uuid.UUID],
         files: dict[int, list[tuple[SlackFile, _Fetched | None]]],
-    ) -> None:
+    ) -> bool:
+        """Write what of the batch is not there. False when the files of a message are still
+        to be fetched: it was there, and another import that is removed took it away."""
         conversation = await self.lock_conversation(session, channel)
-        # Another run of the same import may have written some meanwhile.
+        # Looked for again: another import may have written or removed some meanwhile.
         there = await _there(session, ids)
-        missing = [message for message in missing if ids[message.at] not in there]
+        missing = [message for message in batch if ids[message.at] not in there]
+        if any(message.at not in files for message in missing):
+            return False
         if not missing:
-            return
+            return True
         index = self.indexes[channel.id]
         roots = await self._roots(session, conversation, index, missing)
         rows, reactions = [], []
@@ -509,8 +514,9 @@ class _Run:
             session,
             messages=len(rows),
             files=stored,
-            files_missing=sum(map(len, files.values())) - stored,
+            files_missing=sum(len(message.files) for message in missing) - stored,
         )
+        return True
 
     async def _roots(
         self,
