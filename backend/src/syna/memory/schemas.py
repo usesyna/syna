@@ -50,12 +50,11 @@ class AuthorOut(BaseModel):
     user_id: uuid.UUID | None = Field(description="Set when the author is a user of Syna.")
 
     @classmethod
-    def of(cls, item: MemoryItem) -> Self | None:
-        if not (item.author_name or item.author_external_id or item.author_user_id):
+    def of(cls, item: MemoryItem, name: str | None) -> Self | None:
+        """``name``: as the caller may read it (``syna.workspaces.people.authors``)."""
+        if not (name or item.author_external_id or item.author_user_id):
             return None
-        return cls(
-            name=item.author_name, external_id=item.author_external_id, user_id=item.author_user_id
-        )
+        return cls(name=name, external_id=item.author_external_id, user_id=item.author_user_id)
 
 
 class ProvenanceOut(BaseModel):
@@ -149,11 +148,14 @@ class MemoryItemOut(BaseModel):
         cls,
         item: MemoryItem,
         *,
+        author_name: str | None,
         parent_shown: bool = False,
         rule_names: Mapping[uuid.UUID, str] | None = None,
         **extra: Any,
     ) -> Self:
-        """``parent_shown``: the caller can read the parent, so its id may be given.
+        """``author_name``: as the caller may read it (``syna.workspaces.people.authors``).
+
+        ``parent_shown``: the caller can read the parent, so its id may be given.
 
         ``rule_names``: the rules the caller can read; any other rule is not named.
         """
@@ -173,7 +175,7 @@ class MemoryItemOut(BaseModel):
             title=item.title,
             summary=item.summary,
             excerpt=excerpt(item.body),
-            author=AuthorOut.of(item),
+            author=AuthorOut.of(item, author_name),
             labels=item.labels,
             label_origins={
                 label: _label_origin(item.label_origins.get(label), rule_names or {})

@@ -66,7 +66,6 @@ from sqlalchemy.orm import aliased
 from sqlalchemy.sql.selectable import Exists
 
 from syna import crypto, events, permissions
-from syna.auth.models import User
 from syna.config import get_settings
 from syna.errors import ApiError, raise_on_unique
 from syna.files.models import MemoryFile
@@ -88,6 +87,7 @@ from syna.sharing.schemas import (
     PublicLinkPreview,
     WorkspacePublicLink,
 )
+from syna.workspaces import people as people_of
 from syna.workspaces import settings as workspace_settings
 from syna.workspaces.models import Project, Workspace
 
@@ -257,12 +257,9 @@ async def live_link(
     return await session.scalar(stmt.execution_options(populate_existing=True))
 
 
-async def _people(session: AsyncSession, *user_ids: uuid.UUID | None) -> dict:
-    ids = {user_id for user_id in user_ids if user_id is not None}
-    if not ids:
-        return {}
-    rows = await session.execute(select(User.id, User.name).where(User.id.in_(ids)))
-    return {row.id: PublicLinkPerson(id=row.id, name=row.name) for row in rows}
+async def _people(session: AsyncSession, principal: Principal, *user_ids: uuid.UUID | None) -> dict:
+    names = await people_of.names(session, principal, user_ids)
+    return {user_id: PublicLinkPerson(id=user_id, name=name) for user_id, name in names.items()}
 
 
 async def _pending(session: AsyncSession, link: PublicLink) -> tuple[int, int, bool]:
@@ -289,8 +286,10 @@ async def _pending(session: AsyncSession, link: PublicLink) -> tuple[int, int, b
     )
 
 
-async def link_info(session: AsyncSession, link: PublicLink, *, manager: bool) -> PublicLinkInfo:
-    people = await _people(session, link.created_by_id, link.confirmed_by_id)
+async def link_info(
+    session: AsyncSession, principal: Principal, link: PublicLink, *, manager: bool
+) -> PublicLinkInfo:
+    people = await _people(session, principal, link.created_by_id, link.confirmed_by_id)
     token = None
     if manager and link.token_encrypted:
         try:
@@ -841,7 +840,9 @@ async def workspace_links(
     links = [row.PublicLink for row in rows]
     readable = {row.PublicLink.page_id: row.title for row in rows}
     people = await _people(
-        session, *(user for link in links for user in (link.created_by_id, link.confirmed_by_id))
+        session,
+        principal,
+        *(user for link in links for user in (link.created_by_id, link.confirmed_by_id)),
     )
     statuses = {link.id: await link_status(session, link) for link in links}
     return [

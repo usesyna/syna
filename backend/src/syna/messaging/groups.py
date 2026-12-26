@@ -21,6 +21,7 @@ from syna import events, permissions
 from syna.errors import ApiError, raise_on_unique
 from syna.permissions import Principal
 from syna.workspaces import access
+from syna.workspaces import people as known_people
 from syna.workspaces.groups import MAX_GROUPS, MAX_PEOPLE, RESERVED
 from syna.workspaces.models import Group, GroupMember
 
@@ -99,13 +100,21 @@ async def _in_groups(
     return found
 
 
-async def out(session: AsyncSession, groups: Iterable[Group]) -> list[MentionGroupOut]:
+async def out(
+    session: AsyncSession, principal: Principal, groups: Iterable[Group]
+) -> list[MentionGroupOut]:
+    """The groups the caller may know of: for an external person their own, with only the
+    people they know."""
     groups = list(groups)
     if not groups:
         return []
     people = await _in_groups(session, [group.id for group in groups])
     everyone = {user_id for user_ids in people.values() for user_id in user_ids}
     members = await permissions.members_with_access(session, groups[0].workspace_id, everyone)
+    known = await known_people.seen(session, principal, groups[0].workspace_id)
+    if known is not None:
+        members &= known
+        groups = [group for group in groups if principal.user_id in people[group.id]]
     return [
         MentionGroupOut(
             id=group.id,
@@ -116,9 +125,12 @@ async def out(session: AsyncSession, groups: Iterable[Group]) -> list[MentionGro
     ]
 
 
-async def list_groups(session: AsyncSession, workspace_id: uuid.UUID) -> list[MentionGroupOut]:
+async def list_groups(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> list[MentionGroupOut]:
     return await out(
         session,
+        principal,
         await session.scalars(
             select(Group).where(Group.workspace_id == workspace_id).order_by(Group.name)
         ),

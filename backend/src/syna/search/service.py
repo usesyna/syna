@@ -116,6 +116,7 @@ from syna.search.text import (
     title_matches,
 )
 from syna.whiteboards.models import Whiteboard
+from syna.workspaces import people
 from syna.workspaces.models import Project, ProjectVisibility, Workspace
 from syna.workspaces.settings import get_settings
 
@@ -1148,8 +1149,18 @@ async def search(
         terms = _highlighted(query, match)
         icons = await _content_icons(session, principal, page)
         hits = [
-            _hit(row, ranked[row.position].score, terms, project_names, workspace_names, icons)
-            for row in page
+            _hit(
+                row,
+                author,
+                ranked[row.position].score,
+                terms,
+                project_names,
+                workspace_names,
+                icons,
+            )
+            for row, author in zip(
+                page, await people.authors(session, principal, page), strict=True
+            )
         ]
         if not contradictions:
             break
@@ -1314,6 +1325,8 @@ _HIT_COLUMNS = (
     MemoryItem.level_rank,
     MemoryItem.audience_id,
     MemoryItem.author_name,
+    MemoryItem.author_user_id,
+    MemoryItem.author_external_id,
     MemoryItem.occurred_at,
     MemoryItem.origin,
     MemoryItem.verified,
@@ -1366,6 +1379,7 @@ async def _surviving(
 
 def _hit(
     row,
+    author_name: str | None,
     score: float,
     terms: list[str],
     project_names: dict[uuid.UUID, str],
@@ -1389,7 +1403,7 @@ def _hit(
         item_type=row.item_type,
         level_rank=row.level_rank,
         private=row.audience_id is not None,
-        author_name=row.author_name,
+        author_name=author_name,
         occurred_at=row.occurred_at,
         origin=row.origin,
         verified=row.verified,

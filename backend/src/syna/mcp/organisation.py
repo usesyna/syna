@@ -42,6 +42,7 @@ from syna.permissions import Role
 from syna.templates import project_catalog, saved
 from syna.templates.models import SavedProjectTemplate
 from syna.templates.projects import apply_project_template
+from syna.workspaces import people
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import FactReviewMode, Project, ProjectVisibility
 from syna.workspaces.schemas import InvitedPerson, ProjectOut, UseProjectTemplate
@@ -50,9 +51,15 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 
 
 async def pickable_members(
-    session: AsyncSession, workspace_id: uuid.UUID, *, project_id: uuid.UUID | None = None
+    session: AsyncSession,
+    principal: permissions.Principal,
+    workspace_id: uuid.UUID,
+    *,
+    project_id: uuid.UUID | None = None,
 ) -> list[tuple[uuid.UUID, str, Role]]:
-    """The active, non-guest roster of a workspace or project the caller has checked."""
+    """The active, non-guest roster of a workspace or project the caller has checked,
+    without who they may not know of."""
+    known = await people.seen(session, principal, workspace_id)
     scope = (
         permissions.workspace_members_with_access(workspace_id)
         if project_id is None
@@ -61,6 +68,7 @@ async def pickable_members(
     rows = await session.execute(
         select(User.id, User.name, scope.c.role)
         .join(scope, scope.c.user_id == User.id)
+        .where(people.among(User.id, known))
         .order_by(User.name, User.id)
     )
     return [(user_id, name, role) for user_id, name, role in rows]
@@ -98,14 +106,14 @@ async def list_members(call: Call, args: ListMembers) -> Outcome:
             call.session, call.principal, args.project_id
         )
         members = await pickable_members(
-            call.session, access.workspace_id, project_id=access.project_id
+            call.session, call.principal, access.workspace_id, project_id=access.project_id
         )
     else:
         assert args.workspace_id is not None
         access = await permissions.require_workspace_access(
             call.session, call.principal, args.workspace_id
         )
-        members = await pickable_members(call.session, access.workspace_id)
+        members = await pickable_members(call.session, call.principal, access.workspace_id)
         waiting = await invited.people(call.session, access)
     # What the assistant is given can end up in an answer read by others: no address there.
     told = isinstance(call.actor, McpActor)

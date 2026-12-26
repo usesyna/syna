@@ -93,6 +93,7 @@ from syna.pages.models import Page, PageKind
 from syna.pages.schemas import cover_of
 from syna.permissions import Principal
 from syna.storage.models import Attachment
+from syna.workspaces import people
 from syna.workspaces.models import Invite, Workspace
 from syna.workspaces.settings import get_settings
 
@@ -663,6 +664,8 @@ class _Context:
     zone: tzinfo = UTC
     computed: dict[str, set[uuid.UUID]] = field(default_factory=dict)
     readable_targets: set[str] = field(default_factory=set)
+    # The people whose names may be compared; None: everybody.
+    known: set[uuid.UUID] | None = None
 
 
 def _workspace_of(database_id: uuid.UUID) -> ScalarSelect[uuid.UUID]:
@@ -1121,15 +1124,17 @@ def _sort_keys(
                 else cast(Page.created_by_id if kind is T.CREATED_BY else Page.updated_by_id, Text)
             )
             # The names are read once for the statement, not looked up for every row.
-            people = select(cast(User.id, Text).label("id"), func.lower(User.name).label("name"))
+            accounts = select(
+                cast(User.id, Text).label("id"), func.lower(User.name).label("name")
+            ).where(people.among(User.id, ctx.known))
             if kind is T.PERSON:
-                people = people.union_all(
+                accounts = accounts.union_all(
                     select(cast(Invite.id, Text), literal(INVITED.lower())).where(
                         Invite.accepted_at.is_(None),
                         Invite.workspace_id == _workspace_of(ctx.database_id),
                     )
                 )
-            named = people.subquery()
+            named = accounts.subquery()
             names = select(func.jsonb_object_agg(named.c.id, named.c.name))
             expression = names.scalar_subquery().op("->>", return_type=Text())(person)
             type_ = String()
@@ -1723,6 +1728,11 @@ async def plan_for_reader(
         reader.principal.user_id if reader.principal else None,
         moment.astimezone(zone).date(),
         zone,
+        known=await people.seen(
+            session, reader.principal, (await session.get_one(Page, database.id)).workspace_id
+        )
+        if reader.principal
+        else None,
     )
     leaves = _leaves(tree)
     relation_targets = []

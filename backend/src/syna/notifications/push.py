@@ -49,6 +49,7 @@ from syna.errors import ApiError
 from syna.notifications import channels, preferences, registry, service, webpush
 from syna.notifications.email import headline
 from syna.notifications.models import Notification, PushSubscription
+from syna.workspaces import people
 
 logger = logging.getLogger("syna.notifications")
 
@@ -376,14 +377,8 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
     )
     if not rows:
         return 0
-    names = dict(
-        (
-            await session.execute(
-                select(User.id, User.name).where(
-                    User.id.in_({r.actor_id for r in rows if r.actor_id})
-                )
-            )
-        ).all()
+    names = await people.names(
+        session, Principal(user_id=user_id, two_step_verified=True), [row.actor_id for row in rows]
     )
     language = mail.language_of(user.language)
     sent = 0

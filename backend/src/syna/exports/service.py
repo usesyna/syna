@@ -46,6 +46,7 @@ from syna.storage.service import safe_file_name
 from syna.whiteboards import document as board_document
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.service import visible_whiteboards
+from syna.workspaces import people as people_of
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, Workspace, WorkspaceMember
 
@@ -624,12 +625,16 @@ async def _gather(session: AsyncSession, principal: Principal, export: Export) -
             select(Project).where(Project.id.in_(reachable)).order_by(Project.name, Project.id)
         )
     }
+    known = await people_of.seen(session, principal, workspace.id)
     people = {
         row.id: row.name
         for row in await session.execute(
             select(User.id, User.name)
             .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
-            .where(WorkspaceMember.workspace_id == workspace.id)
+            .where(
+                WorkspaceMember.workspace_id == workspace.id,
+                people_of.among(User.id, known),
+            )
         )
     }
     content = _Content(principal, workspace, export.project_id, levels, projects, people)
@@ -954,7 +959,8 @@ async def _write_items(
             evidence = await _evidence(
                 session, content, [item.id for item in batch if item.kind is MemoryKind.FACT]
             )
-            for item in batch:
+            authors = await people_of.authors(session, content.principal, batch)
+            for item, author in zip(batch, authors, strict=True):
                 content.item_levels.add(item.level_rank)
                 if item.audience_id is not None:
                     content.audience_ids.add(item.audience_id)
@@ -977,7 +983,7 @@ async def _write_items(
                         "connection_id": item.connection_id,
                         "external_id": item.external_id,
                         "url": item.url,
-                        "author_name": item.author_name,
+                        "author_name": author,
                         "client_name": item.client_name,
                     },
                     "parent_id": str(item.parent_id) if item.parent_id in content.items else None,
@@ -1151,7 +1157,7 @@ async def _manifest(
 ) -> dict[str, Any]:
     workspace_id, project_id = content.workspace.id, content.project_id
     if project_id is None:
-        members = await workspaces.list_members(session, workspace_id)
+        members = await workspaces.list_members(session, content.principal, workspace_id)
         people = [
             {
                 "name": member.name,

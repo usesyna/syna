@@ -34,6 +34,7 @@ from syna.automations.schemas import (
 from syna.db import SessionDep
 from syna.memory.schemas import MemoryItemOut, rule_ids_of
 from syna.permissions import Principal
+from syna.workspaces import people
 
 router = APIRouter(tags=["automations"])
 
@@ -51,7 +52,13 @@ async def _matches(
     names = await service.readable_rule_names(
         session, principal, {rule_id for item in items for rule_id in rule_ids_of(item)}
     )
-    return AutomationMatches(items=[MemoryItemOut.of(item, rule_names=names) for item in items])
+    authors = await people.authors(session, principal, items)
+    return AutomationMatches(
+        items=[
+            MemoryItemOut.of(item, author_name=author, rule_names=names)
+            for item, author in zip(items, authors, strict=True)
+        ]
+    )
 
 
 # --- Rules --------------------------------------------------------------------

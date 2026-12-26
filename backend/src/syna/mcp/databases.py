@@ -253,7 +253,9 @@ async def _row_values(
             for item in value:
                 if by_name is None:
                     by_name = {}
-                    for member_id, name, _ in await pickable_members(call.session, workspace_id):
+                    for member_id, name, _ in await pickable_members(
+                        call.session, call.principal, workspace_id
+                    ):
                         by_name.setdefault(name.strip().casefold(), []).append(str(member_id))
                 try:
                     user_id = uuid.UUID(item)

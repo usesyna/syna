@@ -61,6 +61,7 @@ from syna.databases.properties import (
 )
 from syna.pages.models import Page, PageKind
 from syna.storage.models import Attachment
+from syna.workspaces import people
 
 T = PropertyType
 MAX_CHAIN = 12
@@ -525,6 +526,9 @@ class Computer:
             )
             self.invited |= waiting
             self.users.update(dict.fromkeys(waiting, INVITED))
+            if self.reader.principal is not None:
+                for user_id in await people.unknown(self.session, self.reader.principal, missing):
+                    del self.users[user_id]
 
     async def load_files(self, ids: Iterable[uuid.UUID]) -> None:
         missing = list({file_id for file_id in ids if file_id not in self.files})

@@ -49,6 +49,7 @@ from syna.pages.models import Page, PageKind
 from syna.permissions import Principal
 from syna.security import hash_token, new_token
 from syna.sharing import service as sharing
+from syna.workspaces import people as known_people
 from syna.workspaces.models import Role, WorkspaceMember
 
 T = PropertyType
@@ -103,11 +104,16 @@ def _clean(prop: Property, value: Any) -> Any:
         raise invalid() from None
 
 
-async def _people(session: AsyncSession, workspace_id: uuid.UUID) -> list[FormChoice]:
+async def _people(
+    session: AsyncSession, workspace_id: uuid.UUID, *readers: Principal | None
+) -> list[FormChoice]:
+    """Who a form offers: only people that who made it and who fills it in may both know of."""
+    limits = [await known_people.seen(session, one, workspace_id) for one in readers if one]
     members = permissions.workspace_members_with_access(workspace_id).subquery()
     people = await session.execute(
         select(User.id, User.name)
         .join(members, members.c.user_id == User.id)
+        .where(*(known_people.among(User.id, known) for known in limits))
         .order_by(User.name, User.id)
     )
     return [FormChoice(id=str(person.id), name=person.name) for person in people]
@@ -327,7 +333,7 @@ async def change_settings(
         raise invalid()
     if settings.redirect_url:
         settings.redirect_url = checked_url(settings.redirect_url.strip())
-    people = await _people(session, found.page.workspace_id)
+    people = await _people(session, found.page.workspace_id, found.principal)
     schema = Schema(database.properties)
     inputs = _project(view.name, settings, schema, people=people)
     people_ids = {person.id for person in people}
@@ -375,7 +381,7 @@ async def set_accepting(
         raise gone()
     if enabled:
         database = await load_database(session, found.id)
-        people = await _people(session, found.page.workspace_id)
+        people = await _people(session, found.page.workspace_id, found.principal)
         projection = _project(
             view.name, _settings(form), Schema(database.properties), people=people
         )
@@ -542,7 +548,7 @@ async def open_form(
         if editor is not None and any(
             field.property_type is T.PERSON and not field.hidden for field in settings.fields
         ):
-            people = await _people(session, page.workspace_id)
+            people = await _people(session, page.workspace_id, editor.principal, principal)
         else:
             people = []
     if editor is None:

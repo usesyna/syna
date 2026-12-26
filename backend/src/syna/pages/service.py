@@ -100,7 +100,7 @@ from syna.storage import service as storage
 from syna.storage.download import INLINE_TYPES
 from syna.storage.models import LISTED_PURPOSES, Attachment, AttachmentPurpose
 from syna.whiteboards.models import Whiteboard
-from syna.workspaces import hold
+from syna.workspaces import hold, people
 from syna.workspaces.models import ConfidentialityLevel, Project, Role
 from syna.workspaces.schemas import AudienceGain, ContentMoveChange, StayingFile
 from syna.workspaces.service import (
@@ -2846,13 +2846,14 @@ async def keep_writing_version(
         await mark_agent_change(session, page_id, version, AgentRevision(agent, None), user_id)
 
 
-def _revisions(principal: Principal, page_id: uuid.UUID) -> Select:
+async def _revisions(session: AsyncSession, principal: Principal, page_id: uuid.UUID) -> Select:
     """The revisions the caller may read, with the names of the saver and content author.
 
     A revision is read at the level it was kept at, on top of the access to
     the page: one kept while the page was more confidential stays out of
     reach, without a trace, for who cannot read that level.
     """
+    known = await people.limits(session, principal)
     scope = permissions.access_scope_cte(principal)
     earlier = aliased(PageRevision)
     author = aliased(User)
@@ -2864,9 +2865,9 @@ def _revisions(principal: Principal, page_id: uuid.UUID) -> Select:
     return (
         select(
             PageRevision,
-            User.name,
+            people.named(known, Page.workspace_id).label("name"),
             restored_from_shown.label("restored_from_shown"),
-            author.name.label("author_name"),
+            people.named(known, Page.workspace_id, author).label("author_name"),
         )
         .join(Page, Page.id == PageRevision.page_id)
         .join(scope, _revision_visible(principal, scope, PageRevision.level_rank))
@@ -2900,7 +2901,9 @@ async def list_revisions(
 ) -> list[PageRevisionOut]:
     """Revisions of a page the caller may read, newest first."""
     rows = await session.execute(
-        _revisions(principal, page_id).order_by(PageRevision.created_at.desc(), PageRevision.id)
+        (await _revisions(session, principal, page_id)).order_by(
+            PageRevision.created_at.desc(), PageRevision.id
+        )
     )
     return [revision_out(revision, name, shown) for revision, name, shown, _ in rows]
 
@@ -2911,7 +2914,8 @@ async def get_revision(
     """A revision the caller may read, with its state loaded, the name of who kept it
     and whether the revision it restored may be named; 404 otherwise."""
     row = await _get_revision(
-        session, _revisions(principal, page_id).where(PageRevision.id == revision_id)
+        session,
+        (await _revisions(session, principal, page_id)).where(PageRevision.id == revision_id),
     )
     return row.PageRevision, row.name, row.restored_from_shown
 
@@ -2929,7 +2933,7 @@ async def latest_revision(
         .scalar_subquery()
     )
     row = await _get_revision(
-        session, _revisions(principal, page_id).where(PageRevision.id == latest_id)
+        session, (await _revisions(session, principal, page_id)).where(PageRevision.id == latest_id)
     )
     return row.PageRevision
 
@@ -2948,7 +2952,7 @@ async def get_restore_revision(
 ) -> tuple[PageRevision, str | None, bool]:
     row = await _get_revision(
         session,
-        _revisions(principal, page_id).where(
+        (await _revisions(session, principal, page_id)).where(
             PageRevision.kind == PageRevisionKind.RESTORE, PageRevision.page_version == version
         ),
     )
@@ -2963,11 +2967,17 @@ async def _get_revision(session: AsyncSession, stmt: Select) -> Row:
 
 
 async def current_revision_state(session: AsyncSession, found: PageAccess) -> Row:
+    known = await people.limits(session, found.principal)
     scope = permissions.access_scope_cte(found.principal, project_id=found.page.project_id)
     row = (
         await session.execute(
             select(
-                Page.state, Page.version, Page.updated_at, User.name, Page.level_rank, Page.title
+                Page.state,
+                Page.version,
+                Page.updated_at,
+                people.named(known, Page.workspace_id).label("name"),
+                Page.level_rank,
+                Page.title,
             )
             .join_from(
                 Page,
@@ -2999,7 +3009,7 @@ async def revision_checkpoints(
 ) -> list[tuple[int, bytes, RevisionChangeAuthor]]:
     """Read up to one checkpoint per version, with provenance when it is recorded."""
     rows = await session.execute(
-        _revisions(found.principal, found.page.id)
+        (await _revisions(session, found.principal, found.page.id))
         .where(
             PageRevision.page_version > after_version, PageRevision.page_version <= through_version
         )

@@ -38,7 +38,7 @@ async def published_skills(
         if published is None:
             continue
         version, snapshot = published
-        people = await service._people(session, [version.decided_by_id])
+        people = await service._people(session, principal, [version.decided_by_id])
         result.append(
             SyncedSkill(
                 id=found.skill.id,

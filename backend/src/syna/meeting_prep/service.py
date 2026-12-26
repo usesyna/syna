@@ -27,7 +27,8 @@ from syna.memory.models import MemoryItem, MemoryKind
 from syna.notifications import registry
 from syna.permissions import Principal
 from syna.search import service as search
-from syna.workspaces.models import MembershipStatus, WorkspaceMember
+from syna.workspaces import people
+from syna.workspaces.models import WorkspaceMember
 
 EVENT = "event"
 # The calendar connectors whose events get a prep and a notice before they start.
@@ -153,19 +154,20 @@ def _attendees(item: MemoryItem, reader_email: str | None) -> list[dict[str, Any
 
 
 async def _members_by_email(
-    session: AsyncSession, workspace_id: uuid.UUID, emails: set[str]
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, emails: set[str]
 ) -> dict[str, uuid.UUID]:
     if not emails:
         return {}
+    known = await people.seen(session, principal, workspace_id)
     found = await session.execute(
         select(func.lower(User.email), User.id)
         .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
         .where(
             WorkspaceMember.workspace_id == workspace_id,
-            WorkspaceMember.status == MembershipStatus.ACTIVE,
-            User.is_active,
+            permissions.HAS_ACCESS,
             User.kind == UserKind.PERSON,
             func.lower(User.email).in_(emails),
+            people.among(User.id, known),
         )
     )
     return dict(found.all())
@@ -222,7 +224,10 @@ async def prep(session: AsyncSession, principal: Principal, item_id: uuid.UUID) 
     # Who the members are is for members: a guest is told names and addresses only.
     if await permissions.get_workspace_access(session, principal, item.workspace_id):
         members = await _members_by_email(
-            session, item.workspace_id, {person["email"] for person in invited if person["email"]}
+            session,
+            principal,
+            item.workspace_id,
+            {person["email"] for person in invited if person["email"]},
         )
     attendees = []
     for person in invited:

@@ -31,7 +31,6 @@ from sqlalchemy.orm import aliased
 
 from syna import events, permissions, realtime
 from syna.agents.models import Agent
-from syna.auth.models import User
 from syna.comments import targets
 from syna.comments.models import (
     Comment,
@@ -65,7 +64,7 @@ from syna.pages.references import resolve_mentions
 from syna.pages.service import AgentRevision
 from syna.permissions import Principal, Role
 from syna.retention import copies
-from syna.workspaces import hold, invited_mentions
+from syna.workspaces import hold, invited_mentions, people
 from syna.workspaces.models import Project, WorkspaceMember
 
 Status = Literal["open", "resolved", "all"]
@@ -192,18 +191,21 @@ async def _agents(
 
 
 async def _check_mentions(
-    session: AsyncSession, target: Target, body: list[dict[str, Any]]
+    session: AsyncSession, principal: Principal, target: Target, body: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], set[uuid.UUID]]:
-    """Who a body mentions: members of the target's workspace, people invited to it, or agents
-    of it. Returns the body as well: it names the account of who accepted meanwhile."""
+    """Who a body mentions: members of the target's workspace the caller may know of, people
+    invited to it, or agents of it. Returns the body as well: it names the account of who
+    accepted meanwhile."""
     mentioned = _mentioned(body)
     if not mentioned:
         return body, mentioned
+    known = await people.seen(session, principal, target.workspace_id)
     members = set(
         await session.scalars(
             select(WorkspaceMember.user_id).where(
                 WorkspaceMember.workspace_id == target.workspace_id,
                 WorkspaceMember.user_id.in_(mentioned),
+                people.among(WorkspaceMember.user_id, known),
             )
         )
     )
@@ -217,7 +219,7 @@ async def _check_mentions(
         if joined:
             body = invited.renamed(body, {str(old): str(new) for old, new in joined.items()})
             mentioned = _mentioned(body)
-            members |= {*joined.values()}
+            members |= {i for i in joined.values() if known is None or i in known}
     if not mentioned <= members:
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -228,12 +230,11 @@ async def _check_mentions(
     return body, mentioned
 
 
-async def _users(session: AsyncSession, user_ids: Iterable[uuid.UUID | None]) -> dict:
-    ids = {user_id for user_id in user_ids if user_id is not None}
-    if not ids:
-        return {}
-    rows = await session.execute(select(User.id, User.name).where(User.id.in_(ids)))
-    return {row.id: CommentUser(id=row.id, name=row.name) for row in rows}
+async def _users(
+    session: AsyncSession, principal: Principal, user_ids: Iterable[uuid.UUID | None]
+) -> dict:
+    names = await people.names(session, principal, user_ids)
+    return {user_id: CommentUser(id=user_id, name=name) for user_id, name in names.items()}
 
 
 def _unique(ids: Iterable[uuid.UUID]) -> list[uuid.UUID]:
@@ -252,7 +253,7 @@ async def references(
     user_ids = _unique(i for body in bodies for i in _ids(body, "userMention", "userId"))
     page_ids = _unique(i for body in bodies for i in _ids(body, "pageMention", "pageId"))
     item_ids = _unique(i for body in bodies for i in _ids(body, "memoryCitation", "itemId"))
-    users = await _users(session, user_ids)
+    users = await _users(session, principal, user_ids)
     if (others := set(user_ids) - users.keys()) and (
         reader := await permissions.get_workspace_access(
             session, principal, target.workspace_id, guests=True
@@ -326,7 +327,7 @@ async def comments_out(
         reactions.setdefault(comment_id, []).append(
             CommentReactionCount(emoji=emoji, count=count, mine=mine)
         )
-    users = await _users(session, (comment.author_id for comment in comments))
+    users = await _users(session, principal, (comment.author_id for comment in comments))
     refs = await references(session, principal, target, comments)
     pages = {str(p.page_id) for p in refs.pages}
     items = {str(i.item_id) for i in refs.items}
@@ -407,6 +408,7 @@ async def threads_out(
     rendered = {c.id: c for c in await comments_out(session, principal, target, shown)}
     users = await _users(
         session,
+        principal,
         [thread.created_by_id for thread in threads]
         + [thread.resolved_by_id for thread in threads],
     )
@@ -901,7 +903,7 @@ async def _announce(
     hidden = mentioned - can_read - {me}
     # What an agent reads is checked when it runs.
     hidden -= await _agents(session, target.workspace_id, hidden)
-    users = await _users(session, hidden)
+    users = await _users(session, principal, hidden)
     return sorted((users[user_id] for user_id in hidden if user_id in users), key=lambda u: u.name)
 
 
@@ -976,7 +978,7 @@ async def create_thread(
     if block_id is not None and target.type != "page":
         raise _conflict("comment_thread.anchor_unsupported", "Only page blocks can be anchored")
     anchored = quote is not None or block_id is not None
-    body, mentioned = await _check_mentions(session, target, body)
+    body, mentioned = await _check_mentions(session, principal, target, body)
     now = datetime.now(UTC)
     thread = CommentThread(
         workspace_id=target.workspace_id,
@@ -1078,7 +1080,7 @@ async def reply(
     body: list[dict[str, Any]],
 ) -> tuple[Comment, list[CommentUser]]:
     """Add a comment to a thread; a resolved thread opens again."""
-    body, mentioned = await _check_mentions(session, target, body)
+    body, mentioned = await _check_mentions(session, principal, target, body)
     participants = await _participants(session, thread)
     comment = _new_comment(session, principal, thread.id, body, mentioned)
     session.add(comment)
@@ -1113,7 +1115,7 @@ async def edit(
     """Change the text of one's own comment; people newly mentioned are notified."""
     if comment.author_id != principal.user_id:
         raise _forbidden("comment.not_author", "Only the author can edit a comment")
-    body, mentioned = await _check_mentions(session, target, body)
+    body, mentioned = await _check_mentions(session, principal, target, body)
     new_mentions = mentioned - set(comment.mentioned_user_ids)
     comment.body = body
     comment.mentioned_user_ids = sorted(mentioned)

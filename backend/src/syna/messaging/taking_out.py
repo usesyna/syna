@@ -17,7 +17,6 @@ from fastapi import status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.auth.models import User
 from syna.databases import rows
 from syna.databases.access import get_database
 from syna.errors import ApiError
@@ -38,6 +37,7 @@ from syna.pages import service as pages
 from syna.pages.markdown import markdown_to_page_content
 from syna.pages.models import Page
 from syna.permissions import Principal
+from syna.workspaces import people
 from syna.workspaces.models import Role
 
 MAX_ROW_TITLE = 255
@@ -58,12 +58,12 @@ def _require_takeable(message: Message) -> None:
         raise _refused("message.not_takeable", "This message can't be taken out of here")
 
 
-async def _plain(session: AsyncSession, message: Message) -> tuple[str, str]:
+async def _plain(session: AsyncSession, principal: Principal, message: Message) -> tuple[str, str]:
     """The text of a message with its references written out, and the name of its author."""
     ids = mentioned_users(message.mentions)
     if message.author_id is not None:
         ids.add(message.author_id)
-    names = dict((await session.execute(select(User.id, User.name).where(User.id.in_(ids)))).all())
+    names = await people.names(session, principal, ids)
     author = names.get(message.author_id) if message.author_id else None
     if author is None:
         author = str((message.integration or {}).get("name") or "")
@@ -105,7 +105,7 @@ async def forward(
         quote = dict(message.forwarded)
         original = message.forwarded_from_id or message.id
     else:
-        text, author = await _plain(session, message)
+        text, author = await _plain(session, principal, message)
         files = await session.scalar(
             select(func.count()).where(MessageAttachment.message_id == message.id)
         )
@@ -147,7 +147,7 @@ async def make_row(
     found = await get_database(session, principal, database_id, Role.EDITOR)
     if found.page.workspace_id != source.conversation.workspace_id:
         raise _refused("message.row_elsewhere", "Choose a database of the same workspace")
-    text, author = await _plain(session, message)
+    text, author = await _plain(session, principal, message)
     if message.forwarded and not text:
         text, author = message.forwarded["body"] or "", message.forwarded["author_name"]
     level = source.conversation.level_rank

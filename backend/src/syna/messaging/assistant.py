@@ -98,6 +98,7 @@ from syna.messaging.references import (
 )
 from syna.permissions import Principal
 from syna.ratelimit import RateLimiter
+from syna.workspaces import people as known_people
 from syna.workspaces.models import Project, Workspace
 from syna.workspaces.settings import get_settings
 
@@ -241,12 +242,22 @@ async def reader_principals(session: AsyncSession, conversation: Conversation) -
     return [await principal_of_user(session, user_id) for user_id in sorted(reader_ids)]
 
 
-async def _question(session: AsyncSession, body: str, mentions: list[dict[str, Any]]) -> str:
-    """The text of the question: the mention removed, people named."""
+async def _question(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    reader_ids: set[uuid.UUID],
+    body: str,
+    mentions: list[dict[str, Any]],
+) -> str:
+    """The text of the question: the mention removed, and named the people whom everybody who
+    will read the answer may know of."""
     people = mentioned_users(parse_mentions(body))
     names = dict(
         (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
     )
+    for user_id in list(names):
+        if await known_people.who_know(session, workspace_id, user_id, reader_ids) != reader_ids:
+            del names[user_id]
     text = with_names(body.replace("[[syna]]", " "), names | invited_names(mentions))
     return " ".join(text.split())
 
@@ -440,7 +451,9 @@ async def _answer_active(request_id: uuid.UUID) -> None:
         conversation_id, thread_root_id = conversation.id, request.thread_root_id
         principals = await reader_principals(session, conversation)
         reader_ids = {principal.user_id for principal in principals}
-        question = await _question(session, message.body, message.mentions)
+        question = await _question(
+            session, conversation.workspace_id, reader_ids, message.body, message.mentions
+        )
         outcome, body, answer_rank, item_ids = await _ask(
             session, principals, question, conversation, request_id
         )

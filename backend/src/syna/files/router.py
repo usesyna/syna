@@ -51,7 +51,7 @@ class MemoryFileOut(BaseModel):
     def of(cls, stored: service.StoredFile) -> Self:
         file, attachment = stored.file, stored.attachment
         return cls(
-            item=MemoryItemOut.of(stored.item),
+            item=MemoryItemOut.of(stored.item, author_name=stored.item.author_name),
             attachment_id=attachment.id if attachment else None,
             file_name=attachment.file_name if attachment else stored.item.title,
             content_type=attachment.content_type if attachment else None,

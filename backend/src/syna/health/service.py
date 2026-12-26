@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import events, permissions
-from syna.auth.models import User
 from syna.health.models import PageReview
 from syna.memory import access
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind
@@ -19,6 +18,7 @@ from syna.pages.reading import ActivePageReference as PageReference
 from syna.pages.service import PageAccess
 from syna.pages.verification import expired
 from syna.permissions import Principal
+from syna.workspaces import people
 from syna.workspaces.models import Workspace
 from syna.workspaces.settings import get_settings as workspace_settings
 
@@ -112,7 +112,7 @@ def _stale(
         select(
             Page,
             PageReview.reviewed_at,
-            User.name,
+            PageReview.reviewed_by_id,
             backlinks.label("backlinks"),
             citations.label("citations"),
         )
@@ -127,7 +127,6 @@ def _stale(
             ),
         )
         .outerjoin(PageReview, PageReview.page_id == Page.id)
-        .outerjoin(User, User.id == PageReview.reviewed_by_id)
         .where(
             Page.workspace_id == workspace_id,
             Page.trashed_at.is_(None),
@@ -156,16 +155,18 @@ async def stale_pages(
     cutoff = datetime.now(UTC) - timedelta(days=days)
     stmt, usage, last_activity = _stale(principal, workspace_id, project_id, cutoff)
     total = await session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    rows = await session.execute(
+    found = await session.execute(
         stmt.order_by(expired().is_(True).desc(), usage.desc(), last_activity, Page.id)
         .limit(limit)
         .offset(offset)
     )
+    rows = found.all()
+    names = await people.names(session, principal, (row.reviewed_by_id for row in rows))
     pages = [
         StalePage(
             page=row.Page,
             reviewed_at=row.reviewed_at,
-            reviewed_by=row.name,
+            reviewed_by=names.get(row.reviewed_by_id),
             backlinks=row.backlinks,
             citations=row.citations,
         )
@@ -174,17 +175,20 @@ async def stale_pages(
     return days, total, pages
 
 
-async def get_review(session: AsyncSession, page_id: uuid.UUID) -> Review | None:
+async def get_review(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID
+) -> Review | None:
     row = (
         await session.execute(
-            select(PageReview.reviewed_at, PageReview.reviewed_by_id, User.name)
-            .outerjoin(User, User.id == PageReview.reviewed_by_id)
-            .where(PageReview.page_id == page_id)
+            select(PageReview.reviewed_at, PageReview.reviewed_by_id).where(
+                PageReview.page_id == page_id
+            )
         )
     ).one_or_none()
     if row is None:
         return None
-    return Review(row.reviewed_at, row.reviewed_by_id, row.name)
+    names = await people.names(session, principal, [row.reviewed_by_id])
+    return Review(row.reviewed_at, row.reviewed_by_id, names.get(row.reviewed_by_id))
 
 
 async def mark_reviewed(session: AsyncSession, found: PageAccess) -> Review:
@@ -207,6 +211,6 @@ async def mark_reviewed(session: AsyncSession, found: PageAccess) -> Review:
         target_id=page.id,
         metadata={"project_id": page.project_id},
     )
-    review = await get_review(session, page.id)
+    review = await get_review(session, found.principal, page.id)
     assert review is not None
     return review

@@ -57,11 +57,11 @@ from syna.permissions import Principal, Role, WorkspaceAccess
 from syna.realtime import Presence
 from syna.workspaces import access as access_changes
 from syna.workspaces import invites
+from syna.workspaces import people as known_people
 from syna.workspaces import service as workspaces
 from syna.workspaces import settings as workspace_settings
 from syna.workspaces.models import (
     Invite,
-    MembershipStatus,
     Project,
     ProjectVisibility,
     Workspace,
@@ -143,7 +143,7 @@ async def _role(session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UU
         select(WorkspaceMember.role).where(
             WorkspaceMember.workspace_id == workspace_id,
             WorkspaceMember.user_id == user_id,
-            WorkspaceMember.status == MembershipStatus.ACTIVE,
+            permissions.HAS_ACCESS,
         )
     )
 
@@ -461,6 +461,8 @@ async def contacts(
     """The people who share a conversation of the workspace with the caller, with their
     presence and status. All a guest learns about the people of the workspace."""
     people = await conversations.shared_with(session, workspace_id, user_id)
+    known = await known_people.seen(session, Principal(user_id=user_id), workspace_id)
+    people = people if known is None else people & known
     people = await permissions.members_with_access(session, workspace_id, people, guests=True)
     rows = (
         await session.execute(

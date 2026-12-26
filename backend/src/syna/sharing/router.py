@@ -80,7 +80,9 @@ async def _state(session: AsyncSession, principal: Principal, found: PageAccess)
         page_id=found.page.id,
         published=state.published,
         published_via_page_id=state.via_page_id,
-        link=await service.link_info(session, state.link, manager=manager) if state.link else None,
+        link=await service.link_info(session, found.principal, state.link, manager=manager)
+        if state.link
+        else None,
         can_manage=manager,
     )
 

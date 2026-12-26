@@ -66,6 +66,7 @@ from syna.messaging.integration_models import Bot
 from syna.messaging.models import Conversation, Message
 from syna.messaging.references import invited_names, mentioned_users, with_names
 from syna.permissions import Principal
+from syna.workspaces import people
 from syna.workspaces.models import Project, Workspace
 
 logger = logging.getLogger(__name__)
@@ -746,10 +747,11 @@ class Start:
     answering: tuple[str, dict[str, Any], uuid.UUID] | None = None
 
 
-async def _names(session: AsyncSession, body: str, mentions: list[dict[str, Any]]) -> str:
-    ids = mentioned_users(mentions)
-    found = await session.execute(select(User.id, User.name).where(User.id.in_(ids)))
-    return with_names(body, {row.id: row.name for row in found} | invited_names(mentions))
+async def _names(
+    session: AsyncSession, principal: Principal, body: str, mentions: list[dict[str, Any]]
+) -> str:
+    known = await people.names(session, principal, mentioned_users(mentions))
+    return with_names(body, known | invited_names(mentions))
 
 
 async def _start(session: AsyncSession, principal: Principal, run: AgentRun, nonce: str) -> Start:
@@ -786,7 +788,7 @@ async def _start(session: AsyncSession, principal: Principal, run: AgentRun, non
         )
         if message is None or message.deleted_at is not None or not rows:
             raise Halt("stopped", "no_access")
-        asked = await _names(session, message.body, message.mentions)
+        asked = await _names(session, principal, message.body, message.mentions)
         root = message.thread_root_id or message.id
         place = f"conversation_id={message.conversation_id}, thread root message_id={root}"
         answering = (

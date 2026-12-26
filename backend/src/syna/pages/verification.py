@@ -20,6 +20,7 @@ from syna.pages import reading
 from syna.pages.models import Page, PageKind, VerificationState
 from syna.pages.schemas import PageOwner, PageVerification
 from syna.permissions import Principal, Role
+from syna.workspaces import people as known_people
 from syna.workspaces.models import Project, WorkspaceMember
 
 if TYPE_CHECKING:
@@ -58,11 +59,7 @@ async def details(session: AsyncSession, found: PageAccess) -> PageVerification 
         return None
     project = await session.get_one(Project, page.project_id)
     people = {person for person in (page.owner_id, page.verified_by_id) if person is not None}
-    names = (
-        dict((await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all())
-        if people
-        else {}
-    )
+    names = await known_people.names(session, found.principal, people)
     return PageVerification(
         state=state_of(page),
         owner_id=page.owner_id,

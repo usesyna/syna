@@ -36,7 +36,6 @@ from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import func, or_, select
 
 from syna import permissions
-from syna.auth.models import User
 from syna.mcp import content
 from syna.mcp.tools import (
     AgentActor,
@@ -99,6 +98,7 @@ from syna.messaging.schemas import (
 from syna.messaging.search import search_messages as search_conversations
 from syna.notifications import service as notification_service
 from syna.permissions import Role
+from syna.workspaces import people as known_people
 
 type Json = dict
 
@@ -111,10 +111,7 @@ MessageText = Annotated[str, StringConstraints(min_length=1, max_length=MESSAGE_
 async def _people(call: Call, user_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
     """Names of the people and bots a result refers to: they write in conversations the
     caller reads."""
-    if not user_ids:
-        return {}
-    rows = await call.session.execute(select(User.id, User.name).where(User.id.in_(user_ids)))
-    return dict(rows.all())
+    return await known_people.names(call.session, call.principal, user_ids)
 
 
 def _author(message: MessageOut, people: dict[uuid.UUID, str]) -> Json:
@@ -1818,7 +1815,7 @@ async def list_mention_groups(call: Call, args: ListMentionGroups) -> Outcome:
     access = await permissions.require_workspace_access(
         call.session, call.principal, args.workspace_id
     )
-    found = await groups.list_groups(call.session, access.workspace_id)
+    found = await groups.list_groups(call.session, call.principal, access.workspace_id)
     await still_authorized(call)
     return Outcome(
         {"groups": [group.model_dump() for group in found]},
@@ -1861,7 +1858,7 @@ async def save_mention_group(call: Call, args: SaveMentionGroup) -> Outcome:
     else:
         group = await groups.get(call.session, call.principal, workspace_id, args.group_id)
         await groups.update(call.session, group, payload)
-    [saved] = await groups.out(call.session, [group])
+    [saved] = await groups.out(call.session, call.principal, [group])
     await _audit_write(
         call, workspace_id=workspace_id, target_type="mention_group", target_id=saved.id
     )

@@ -42,8 +42,9 @@ from .test_notification_events import cursor_of
 
 __all__ = ["api"]
 
-# People who reach part of the company, and the owner, who reads no private page.
-READERS = ("editor", "limited", "owner")
+# People who reach part of the company, one of them from outside and by a group, and the
+# owner, who reads no private page.
+READERS = ("editor", "limited", "external", "owner")
 # Those most routes refuse outright: after one refusal a route is not asked again.
 STRANGERS = ("guest", "nobody", "bot", "leaver", "hooks of editor", "hooks of limited")
 
@@ -179,7 +180,7 @@ async def test_no_tool_shows_what_its_reader_may_not_read(
 ) -> None:
     leaks: dict[tuple, set[str]] = defaultdict(set)
     opened = set()
-    for person in ("editor", "owner"):
+    for person in ("editor", "external", "owner"):
         _, made = await company.api.token(
             company.people[person], name="tools", include_conversations=True
         )
@@ -208,7 +209,7 @@ async def test_work_in_what_is_reserved_is_not_noticed_by_others(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Not in live events, missed events, mails, counts or the order of anything."""
-    people = ("editor", "limited")
+    people = ("editor", "limited", "external")
     cursors = {}
 
     async def before_closing(company: LeakWorld) -> None:
@@ -222,9 +223,13 @@ async def test_work_in_what_is_reserved_is_not_noticed_by_others(
         for found in company.hidden.seen(name, text):
             leaks[where, found].add(name)
 
-    missed = {n: await streams.connect(company.people[n], cursor=cursors[n]) for n in people}
-    live = {name: await streams.connect(company.people[name]) for name in (*people, "guest")}
-    author = await streams.connect(company.author)
+    # Nothing is read until the end: with a full queue a client would not see the pings either.
+    unread = {"max_queue": None}
+    missed = {
+        n: await streams.connect(company.people[n], cursor=cursors[n], **unread) for n in people
+    }
+    live = {n: await streams.connect(company.people[n], **unread) for n in (*people, "guest")}
+    author = await streams.connect(company.author, **unread)
     # Every waiting job, so that nothing depends on how long the test takes.
     await run_due()
     before = await _counted(company, people)

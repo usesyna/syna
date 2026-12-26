@@ -18,7 +18,6 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import limits, llm, permissions
-from syna.auth.models import User
 from syna.errors import ApiError
 from syna.llm.settings import resolve
 from syna.messaging import groups
@@ -29,6 +28,7 @@ from syna.messaging.references import invited_names, mentioned_users, one_line, 
 from syna.messaging.throttle import admit
 from syna.permissions import Principal
 from syna.ratelimit import RateLimiter
+from syna.workspaces import people as known_people
 from syna.workspaces.models import Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
@@ -218,9 +218,7 @@ async def _write(
     people = {message.author_id for message in messages if message.author_id}
     people.update(*(mentioned_users(message.mentions) for message in messages))
     people.add(principal.user_id)
-    names = dict(
-        (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
-    )
+    names = await known_people.names(session, principal, people)
     # A body can refer to anyone by id: only people of this workspace are named.
     known = set(
         await session.scalars(

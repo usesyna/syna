@@ -6,10 +6,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.auth.models import User
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import responses
@@ -17,6 +15,7 @@ from syna.mcp.content import BLOCK_ID_PATTERN
 from syna.permissions import Principal
 from syna.synced_blocks import service
 from syna.synced_blocks.models import MAX_LINE, MAX_LINES, MAX_TITLE
+from syna.workspaces import people
 
 
 class SyncedBlockRoute(APIRoute):
@@ -269,10 +268,7 @@ async def list_synced_block_revisions(
     version of the block they were read at."""
     version, rows = await service.revisions(session, principal, block_id)
     authors = {row.author_id for row in rows if row.author_id}
-    names: dict[uuid.UUID, str] = {}
-    if authors:
-        found = await session.execute(select(User.id, User.name).where(User.id.in_(authors)))
-        names = {row.id: row.name for row in found}
+    names = await people.names(session, principal, authors)
     return SyncedBlockHistory(
         version=version,
         revisions=[

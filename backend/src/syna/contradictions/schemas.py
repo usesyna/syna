@@ -75,7 +75,9 @@ class ContradictionOut(BaseModel):
         pair: Pair,
         evidence: dict[uuid.UUID, list[EvidenceReference]],
         dates: Mapping[uuid.UUID, Dates],
+        authors: Mapping[uuid.UUID, str | None],
     ) -> Self:
+        """``authors``: of the facts, as the caller may read them."""
         row = pair.contradiction
         facts = sorted((pair.first, pair.second), key=lambda item: (item.created_at, item.id))
         contexts = {pair.first.id: row.first_context, pair.second.id: row.second_context}
@@ -89,7 +91,7 @@ class ContradictionOut(BaseModel):
             level_rank=max(pair.first.level_rank, pair.second.level_rank),
             facts=[
                 ContradictionFact(
-                    item=MemoryItemOut.of(fact),
+                    item=MemoryItemOut.of(fact, author_name=authors[fact.id]),
                     body=fact.body if fact.kind is MemoryKind.FACT else excerpt(fact.body),
                     evidence=[RelatedItem.of_evidence(ref) for ref in evidence.get(fact.id, [])],
                     dated_at=dates[fact.id].latest if fact.id in dates else None,

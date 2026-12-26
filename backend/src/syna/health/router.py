@@ -140,7 +140,7 @@ async def get_page_review(
 ) -> PageReviewOut:
     """When the page was last confirmed as still accurate, and by whom."""
     found = await pages.get_page(session, principal, page_id)
-    return _review_out(page_id, await service.get_review(session, found.page.id))
+    return _review_out(page_id, await service.get_review(session, principal, found.page.id))
 
 
 @router.post("/pages/{page_id}/review", responses=responses(404, 409))

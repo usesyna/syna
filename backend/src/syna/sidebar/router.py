@@ -24,7 +24,7 @@ from syna.messaging.models import Conversation, ConversationMember
 from syna.messaging.schemas import ConversationOut
 from syna.permissions import WorkspaceAccess, ensure_browser_session, require_workspace_role
 from syna.sidebar.models import SidebarLayout, UnifiedSidebarLayout
-from syna.workspaces.models import MembershipStatus, Role, WorkspaceMember
+from syna.workspaces.models import Role, WorkspaceMember
 from syna.workspaces.schemas import ProjectOut
 from syna.workspaces.service import list_projects
 
@@ -343,8 +343,7 @@ async def sidebar_contents(
             .join(spaces, spaces.c.workspace_id == WorkspaceMember.workspace_id)
             .where(
                 WorkspaceMember.user_id.in_(peers),
-                User.is_active,
-                WorkspaceMember.status == MembershipStatus.ACTIVE,
+                permissions.HAS_ACCESS,
                 or_(spaces.c.role != Role.GUEST, shared),
             )
         )

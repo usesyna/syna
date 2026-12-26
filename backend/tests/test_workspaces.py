@@ -510,6 +510,9 @@ async def test_project_members_are_managed_by_project_admins(world: World) -> No
         "name": "Editor",
         "role": None,
         "all_projects": True,
+        "by_hand": True,
+        "ends_on": None,
+        "groups": [],
     }
     assert (await admin.post(url, json={"user_id": str(world.editor.id)})).status_code == 409
 
@@ -877,6 +880,8 @@ async def test_pending_invites_are_listed_and_revoked(
         "role": "viewer",
         "clearance_rank": 0,
         "projects": [],
+        "group_ids": [],
+        "is_external": False,
         "conversation_ids": [],
         "invited_by_name": "Admin",
         "created_at": pending["created_at"],

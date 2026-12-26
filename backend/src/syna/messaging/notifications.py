@@ -28,7 +28,6 @@ from sqlalchemy import ColumnElement, Select, and_, case, delete, false, func, o
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, realtime, weblinks
-from syna.auth.models import User
 from syna.auth.principal import active_session_principals, principal_of_user
 from syna.messaging.access import readable_conversations, readers
 from syna.messaging.integration_models import AssistantRequest
@@ -54,6 +53,7 @@ from syna.notifications import keywords, registry
 from syna.notifications.models import NotificationSettings
 from syna.notifications.registry import Notice, Ref, Rendered
 from syna.permissions import Principal
+from syna.workspaces import people as known_people
 from syna.workspaces.models import Workspace
 
 # Characters of a message kept in the excerpt of a notification.
@@ -451,9 +451,7 @@ class ConversationSource:
             for mention in message.mentions
             if mention["type"] == "user"
         }
-        names = dict(
-            (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
-        )
+        names = await known_people.names(session, principal, people)
         from syna.messaging import groups
         from syna.messaging.messages import withheld
 

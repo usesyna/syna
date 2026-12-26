@@ -78,6 +78,7 @@ from syna.pages import branch_history
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, ProjectAccess
+from syna.workspaces import people
 from syna.workspaces.models import Role, WorkspaceMember
 
 T = PropertyType
@@ -968,9 +969,13 @@ class Conversion:
 
 
 async def member_lookup(
-    session: AsyncSession, workspace_id: uuid.UUID, *, active_only: bool = False
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    *,
+    active_only: bool = False,
 ) -> MemberLookup:
-    """Workspace members indexed by ID, account email and display name."""
+    """Workspace members the caller may know of, indexed by ID, account email and display name."""
     statement = (
         select(User.id, User.name, User.email)
         .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
@@ -984,7 +989,8 @@ async def member_lookup(
             .where(User.is_active)
             .with_for_update(read=True, of=(User, WorkspaceMember))
         )
-    rows = await session.execute(statement)
+    known = await people.seen(session, principal, workspace_id)
+    rows = await session.execute(statement.where(people.among(User.id, known)))
     lookup = MemberLookup()
     for row in rows:
         lookup.add(str(row.id), row.name, row.email)
@@ -1265,6 +1271,7 @@ async def convert_property(
     ).all()
     members = await member_lookup(
         session,
+        found.principal,
         found.page.workspace_id,
         active_only=type is T.PERSON,
     )

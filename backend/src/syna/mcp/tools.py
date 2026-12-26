@@ -128,6 +128,7 @@ from syna.whiteboards import cards as board_cards
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.realtime import rooms as board_rooms
+from syna.workspaces import people
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import ConfidentialityLevel, Project, Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings as workspace_settings
@@ -1591,13 +1592,13 @@ class GetMemoryItem(ReadTarget):
     )
 
 
-def _provenance(item: MemoryItem) -> Json:
+def _provenance(item: MemoryItem, author: str | None) -> Json:
     return {
         "source_type": item.source_type,
         "written_by_user_id": item.created_by_user_id,
         "token_id": item.created_by_token_id,
         "client_name": item.client_name,
-        "author": item.author_name,
+        "author": author,
         "connection_id": item.connection_id,
     }
 
@@ -1687,6 +1688,7 @@ async def read_memory_item(
         fact.id: disagreed.told(fact.id, derived_ids, asked) for fact in related if key == "facts"
     }
     used_in = await _pages_using_file(call, item)
+    [author] = await people.authors(call.session, call.principal, [item])
     signals = (await _shown_summaries(call, [item.id])).get(item.id)
     dates = await dating.dates(call.session, [item.id])
     data = {
@@ -1699,7 +1701,7 @@ async def read_memory_item(
             "body_format": item.body_format,
             "labels": item.labels,
             "review_status": item.review_status,
-            "provenance": _provenance(item),
+            "provenance": _provenance(item, author),
             "parent": _item_summary(parent, names) if parent else None,
         },
         key: [
@@ -2488,13 +2490,17 @@ async def _change_authors(call: Call, entries: list[ChangeEntry]) -> dict[Change
     if members:
         scope = permissions.workspace_scope(call.principal).subquery()
         roster = permissions.workspace_members_with_access(scope.c.workspace_id)
+        found = await people.limits(call.session, call.principal)
         query = (
             roster.with_only_columns(
                 WorkspaceMember.workspace_id, WorkspaceMember.user_id, User.name
             )
             .join_from(WorkspaceMember, scope, WorkspaceMember.workspace_id == scope.c.workspace_id)
             .join_from(WorkspaceMember, User, WorkspaceMember.user_id == User.id)
-            .where(tuple_(WorkspaceMember.workspace_id, WorkspaceMember.user_id).in_(members))
+            .where(
+                tuple_(WorkspaceMember.workspace_id, WorkspaceMember.user_id).in_(members),
+                people.among_in(found, WorkspaceMember.workspace_id, WorkspaceMember.user_id),
+            )
         )
         rows = (await call.session.execute(query)).all()
         call.authorization.recheck(query, rows)

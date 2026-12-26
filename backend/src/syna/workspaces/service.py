@@ -27,7 +27,7 @@ from syna.auth.token_locks import lock_token_owner_for_change, lock_tokens_for_c
 from syna.errors import ApiError, raise_on_unique, unique_constraint
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
 from syna.skills.models import Skill
-from syna.workspaces import access, ends
+from syna.workspaces import access, ends, people
 from syna.workspaces.access import SAME, Same
 from syna.workspaces.models import (
     ConfidentialityLevel,
@@ -501,11 +501,18 @@ def _member_out(member: WorkspaceMember, user: User) -> MemberOut:
     )
 
 
-async def list_members(session: AsyncSession, workspace_id: uuid.UUID) -> list[MemberOut]:
+async def list_members(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> list[MemberOut]:
+    """The members the caller may know of."""
+    known = await people.seen(session, principal, workspace_id)
     rows = await session.execute(
         select(WorkspaceMember, User)
         .join(User, User.id == WorkspaceMember.user_id)
-        .where(WorkspaceMember.workspace_id == workspace_id)
+        .where(
+            WorkspaceMember.workspace_id == workspace_id,
+            people.among(WorkspaceMember.user_id, known),
+        )
         .order_by(User.name, User.id)
     )
     return [_member_out(member, user) for member, user in rows]

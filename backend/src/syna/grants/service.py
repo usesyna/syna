@@ -52,9 +52,9 @@ from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.pages.service import PageAccess
 from syna.permissions import Principal, Role
+from syna.workspaces import people as people_of
 from syna.workspaces import settings as workspace_settings
 from syna.workspaces.models import (
-    MembershipStatus,
     Project,
     ProjectVisibility,
     Workspace,
@@ -262,8 +262,7 @@ async def share(
         .where(
             WorkspaceMember.workspace_id == page.workspace_id,
             WorkspaceMember.user_id == user_id,
-            WorkspaceMember.status == MembershipStatus.ACTIVE,
-            User.is_active,
+            permissions.HAS_ACCESS,
         )
         .with_for_update(read=True, of=WorkspaceMember)
     )
@@ -779,6 +778,7 @@ async def candidates(session: AsyncSession, found: PageAccess) -> list[GrantCand
     given = select(PageGrant.user_id).where(
         PageGrant.page_id == page.id, PageGrant.workspace_id == page.workspace_id
     )
+    known = await people_of.seen(session, found.principal, page.workspace_id)
     kinds = []
     if allowed.guests:
         kinds.append(WorkspaceMember.role == Role.GUEST)
@@ -803,9 +803,9 @@ async def candidates(session: AsyncSession, found: PageAccess) -> list[GrantCand
         .join(User, User.id == WorkspaceMember.user_id)
         .where(
             WorkspaceMember.workspace_id == page.workspace_id,
-            WorkspaceMember.status == MembershipStatus.ACTIVE,
-            User.is_active,
+            permissions.HAS_ACCESS,
             WorkspaceMember.user_id.not_in(given),
+            people_of.among(WorkspaceMember.user_id, known),
             or_(*kinds),
         )
         .order_by(User.name, User.id)

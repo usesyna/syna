@@ -101,7 +101,7 @@ from syna.storage.models import (
     Attachment,
     AttachmentPurpose,
 )
-from syna.workspaces import hold
+from syna.workspaces import hold, people
 from syna.workspaces.models import Project, Workspace, WorkspaceKind
 from syna.workspaces.service import ensure_level_exists
 
@@ -249,7 +249,9 @@ def _file_pages(principal: Principal) -> Select:
     )
 
 
-def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE:
+async def _files(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID, state: FileState
+) -> CTE:
     """The files of the project the caller can read, live or in the trash (editors)."""
     scope = permissions.access_scope_cte(principal, project_id=project_id)
     if state is FileState.LIVE:
@@ -289,6 +291,7 @@ def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE
         .group_by(showing.c.attachment_id)
         .subquery()
     )
+    known = await people.limits(session, principal)
     base = (
         select(
             Attachment.id.label("attachment_id"),
@@ -307,7 +310,7 @@ def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE
             Attachment.created_by_id,
             Attachment.created_by_token_id,
             Attachment.client_name,
-            User.name.label("user_name"),
+            people.named(known, Attachment.workspace_id).label("user_name"),
             func.coalesce(Attachment.upload_batch_id, Attachment.id).label("stored_batch"),
             Attachment.upload_batch_chosen.label("batch_chosen"),
             Attachment.sha256,
@@ -584,7 +587,7 @@ async def list_files(
     limit: int = 50,
 ) -> ProjectFilePage:
     """A page of the files of a project, keyset by the sort value and the attachment id."""
-    files = _files(principal, project_id, state)
+    files = await _files(session, principal, project_id, state)
     f = files.c
     column = _sort_column(f, sort)
     descending = order is SortOrder.DESC
@@ -654,7 +657,7 @@ async def list_batches(
     A batch whose readable files are all unused copies of the files of one earlier batch
     is a duplicate of that batch, whatever the filters show of either.
     """
-    files = _files(principal, project_id, state)
+    files = await _files(session, principal, project_id, state)
     f = files.c
     where = filters.where(f)
     # When a batch started and what its files are copies of: over all its readable files,
@@ -792,7 +795,7 @@ async def summarize(
 
     The origins facet counts every origin, whatever ``origins`` chooses.
     """
-    files = _files(principal, project_id, state)
+    files = await _files(session, principal, project_id, state)
     f = files.c
     where = FileFilters(origins=origins).where(f)
     recent = f.created_at > func.now() - _RECENT
@@ -863,7 +866,7 @@ async def _one(
     file_id: uuid.UUID,
     state: FileState,
 ) -> Any:
-    files = _files(principal, project_id, state)
+    files = await _files(session, principal, project_id, state)
     row = (await session.execute(_rows(files).where(files.c.id == file_id))).one_or_none()
     if row is None:
         raise _not_found()
@@ -927,7 +930,7 @@ async def _targets(
     wanted = sorted(set(file_ids))
 
     async def lookup() -> dict[uuid.UUID, Any]:
-        f = _files(principal, project_id, state).c
+        f = (await _files(session, principal, project_id, state)).c
         found = {
             row.id: row
             for row in await session.execute(
@@ -966,7 +969,7 @@ async def raise_file_level(
     level_rank: int,
 ) -> tuple[Attachment | MemoryItem, uuid.UUID]:
     """Raise a live file in place, through its memory item when it has one."""
-    files = _files(principal, project_id, FileState.LIVE).c
+    files = (await _files(session, principal, project_id, FileState.LIVE)).c
     key = await session.scalar(
         select(files.id).where(or_(files.id == file_id, files.attachment_id == file_id))
     )

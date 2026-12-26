@@ -109,6 +109,7 @@ from syna.permissions import Principal, Role
 from syna.storage.models import Attachment
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
+from syna.workspaces import people as known_people
 from syna.workspaces.models import ConfidentialityLevel, Project, Workspace, WorkspaceMember
 
 if TYPE_CHECKING:
@@ -938,9 +939,11 @@ async def _named_values(
                         where[given] = uuid.UUID(item)
     if not (people or linked):
         return {"names": names}
+    known = await known_people.seen(session, principal, database.workspace_id)
     members = await session.execute(
         select(User.id, User.name).where(
             User.id.in_(people.values()),
+            known_people.among(User.id, known),
             User.id.in_(
                 select(WorkspaceMember.user_id).where(
                     WorkspaceMember.workspace_id == database.workspace_id

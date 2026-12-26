@@ -4,7 +4,20 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Literal, NamedTuple
 
-from sqlalchemy import String, and_, any_, case, cast, func, literal, or_, select, true, tuple_
+from sqlalchemy import (
+    String,
+    Uuid,
+    and_,
+    any_,
+    case,
+    cast,
+    func,
+    literal,
+    or_,
+    select,
+    true,
+    tuple_,
+)
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -54,6 +67,7 @@ from syna.messaging.schemas import (
     MessagePage,
 )
 from syna.permissions import Principal
+from syna.workspaces import people as known_people
 from syna.workspaces.models import Project, Workspace, WorkspaceMember
 
 Filter = Literal["all", "direct", "channel"]
@@ -139,7 +153,10 @@ async def common_workspaces(
         or_(
             Workspace.id.not_in(select(guest_spaces.c.workspace_id)),
             _contact_in_workspace(_guest_contacts(principal), Workspace.id, person_id),
-        )
+        ),
+        known_people.among_in(
+            await known_people.limits(session, principal), Workspace.id, literal(person_id, Uuid)
+        ),
     )
     return [
         CommonWorkspace(id=workspace.id, name=workspace.name, slug=workspace.slug, role=role)
@@ -193,10 +210,11 @@ async def open_direct(
 
 
 async def _shared_destinations(session: AsyncSession, principal: Principal, ids: list[uuid.UUID]):
-    return list(await session.scalars(_shared_with_contacts(principal, ids)))
+    limits = await known_people.limits(session, principal)
+    return list(await session.scalars(_shared_with_contacts(principal, ids, limits)))
 
 
-def _shared_with_contacts(principal: Principal, ids: list[uuid.UUID]):
+def _shared_with_contacts(principal: Principal, ids: list[uuid.UUID], limits: known_people.Limits):
     others = [user_id for user_id in ids if user_id != principal.user_id]
     eligible = _shared(principal, others, for_writing=True)
     guest = permissions.guest_scope(principal).subquery()
@@ -213,6 +231,7 @@ def _shared_with_contacts(principal: Principal, ids: list[uuid.UUID]):
             Workspace.id.not_in(select(guest.c.workspace_id)),
             and_(true(), *(_contact_in_workspace(contacts, Workspace.id, uid) for uid in others)),
         ),
+        *(known_people.among_in(limits, Workspace.id, literal(uid, Uuid)) for uid in others),
     )
 
 
@@ -224,7 +243,7 @@ async def _open_in_shared(
     *,
     require_current_workspace: bool = False,
 ) -> ConversationAccess | None:
-    eligible = _shared_with_contacts(principal, ids)
+    eligible = _shared_with_contacts(principal, ids, await known_people.limits(session, principal))
     if require_current_workspace:
         eligible = eligible.where(Workspace.id == current_workspace_id)
     workspaces = list(await session.scalars(eligible))
@@ -505,6 +524,7 @@ async def thread_info(
             session, principal, allowed
         )
     if target.conversation.kind is ConversationKind.GROUP:
+        limits = await known_people.limits(session, principal)
         guest = permissions.guest_scope(principal).subquery()
         shared = _shared(
             principal,
@@ -517,7 +537,11 @@ async def thread_info(
             or_(
                 Workspace.id.not_in(select(guest.c.workspace_id)),
                 Workspace.id.in_([source.conversation.workspace_id for source in allowed]),
-            )
+            ),
+            *(
+                known_people.among_in(limits, Workspace.id, literal(uid, Uuid))
+                for uid in target.conversation.participant_ids or []
+            ),
         )
         group_workspaces = list(await session.scalars(shared.with_only_columns(Workspace.name)))
     return GlobalThread(
@@ -599,6 +623,11 @@ async def _common_spaces(
                     WorkspaceMember.workspace_id,
                     WorkspaceMember.user_id,
                 ),
+            ),
+            known_people.among_in(
+                await known_people.limits(session, principal),
+                WorkspaceMember.workspace_id,
+                WorkspaceMember.user_id,
             ),
         )
     )
@@ -714,11 +743,22 @@ async def list_conversations(
             .correlate(Conversation)
             .exists()
         )
+        unknown_peer = (
+            select(User.id)
+            .where(
+                User.id == any_(Conversation.participant_ids),
+                ~known_people.among(
+                    User.id, await known_people.seen(session, principal, workspace_id)
+                ),
+            )
+            .correlate(Conversation)
+            .exists()
+        )
         stmt = stmt.where(
             select(scope.c.workspace_id).where(scope.c.workspace_id == workspace_id).exists(),
             or_(
                 func.array_position(grouped.c.workspace_ids, workspace_id).is_not(None),
-                and_(shared, or_(~guest, ~hidden_peer)),
+                and_(shared, or_(~guest, ~hidden_peer), ~unknown_peer),
             ),
         )
     if q:
@@ -901,9 +941,7 @@ async def _previews(
     hidden_pages = await unreadable_pages(session, principal, [item.body for item in shown])
     people = {item.author_id for item in shown if item.author_id}
     people.update(*(mentioned_users(item.mentions) for item in shown))
-    names = dict(
-        (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
-    )
+    names = await known_people.names(session, principal, people)
     titles = await _titles(session, principal, shown, hidden_pages)
     with_files = set(
         await session.scalars(

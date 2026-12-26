@@ -135,7 +135,7 @@ async def _rows_csv(
     writer = csv.writer(output, lineterminator="\n")
     writer.writerow([_inert(prop.name) for prop in props])
     members = (
-        await service.member_lookup(session, found.page.workspace_id)
+        await service.member_lookup(session, found.principal, found.page.workspace_id)
         if any(prop.type in (T.PERSON, T.MENTION) for prop in props)
         else None
     )
@@ -451,7 +451,7 @@ async def import_csv(
 
     workspace_id = found.page.workspace_id
     members = (
-        await service.member_lookup(session, workspace_id)
+        await service.member_lookup(session, found.principal, workspace_id)
         if any(
             column.action == "map" and column.type in (T.PERSON, T.MENTION) for column in columns
         )

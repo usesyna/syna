@@ -67,6 +67,7 @@ from syna.memory.schemas import (
     rule_ids_of,
 )
 from syna.memory.service import UpsertOutcome
+from syna.workspaces import people
 from syna.workspaces.models import Workspace
 
 router = APIRouter(tags=["memory"])
@@ -120,15 +121,25 @@ async def _items_out(
         session, principal, {item.parent_id for item in items if item.parent_id is not None}
     )
     rule_names = await _rule_names(session, principal, items)
+    authors = await people.authors(session, principal, items)
     return [
         MemoryItemOut.of(
             item,
+            author_name=author,
             parent_shown=item.parent_id in parents
             and parents[item.parent_id].state is ReferenceState.AVAILABLE,
             rule_names=rule_names,
         )
-        for item in items
+        for item, author in zip(items, authors, strict=True)
     ]
+
+
+async def _item_out(
+    session: AsyncSession, principal: permissions.Principal, item: MemoryItem
+) -> MemoryItemOut:
+    [author] = await people.authors(session, principal, [item])
+    rule_names = await _rule_names(session, principal, [item])
+    return MemoryItemOut.of(item, author_name=author, rule_names=rule_names)
 
 
 async def _rule_names(
@@ -223,7 +234,7 @@ async def create_memory_item(
             labels=payload.labels,
         )
     await session.commit()
-    return MemoryItemOut.of(item, rule_names=await _rule_names(session, principal, [item]))
+    return await _item_out(session, principal, item)
 
 
 @router.get("/memory/items/{item_id}")
@@ -245,8 +256,10 @@ async def get_memory_item(
         evidence = (await access.evidence_of(session, principal, [item.id]))[item.id]
     else:
         facts = await access.facts_of(session, principal, item.id)
+    [author] = await people.authors(session, principal, [item])
     return MemoryItemDetail.of(
         item,
+        author_name=author,
         parent_shown=parent is not None and parent.state is ReferenceState.AVAILABLE,
         body=item.body,
         body_format=item.body_format,
@@ -272,7 +285,7 @@ async def update_memory_item(
         session, principal, item_id, payload.model_dump(exclude_unset=True)
     )
     await session.commit()
-    return MemoryItemOut.of(item, rule_names=await _rule_names(session, principal, [item]))
+    return await _item_out(session, principal, item)
 
 
 @router.get("/memory/items/{item_id}/level-change")
@@ -310,7 +323,7 @@ async def set_memory_item_verified(
         session, principal, item_id, payload.verified, summary_revision=payload.summary_revision
     )
     await session.commit()
-    return MemoryItemOut.of(fact)
+    return await _item_out(session, principal, fact)
 
 
 async def _fact_summary(
@@ -534,7 +547,7 @@ async def review_memory_fact(
         **payload.model_dump(include={"title", "body"}, exclude_unset=True),
     )
     await session.commit()
-    return MemoryItemOut.of(fact)
+    return await _item_out(session, principal, fact)
 
 
 @router.post("/memory/review/decisions")
@@ -561,7 +574,11 @@ async def review_memory_facts(
             )
         else:
             results.append(
-                ReviewBatchOutcome(item_id=decision.item_id, ok=True, item=MemoryItemOut.of(fact))
+                ReviewBatchOutcome(
+                    item_id=decision.item_id,
+                    ok=True,
+                    item=await _item_out(session, principal, fact),
+                )
             )
     await session.commit()
     return ReviewBatchResult(results=results)
@@ -627,7 +644,9 @@ async def ingest_item(
     await session.commit()
     if result.outcome is not UpsertOutcome.CREATED:
         response.status_code = status.HTTP_200_OK
-    return IngestResult(outcome=result.outcome, item=MemoryItemOut.of(result.item))
+    return IngestResult(
+        outcome=result.outcome, item=await _item_out(session, principal, result.item)
+    )
 
 
 @router.post("/ingest/batch", tags=["ingest"])
@@ -648,7 +667,11 @@ async def ingest_items(
             )
         except HTTPException as exc:
             raise HTTPException(exc.status_code, f"Item {index}: {exc.detail}") from None
-        results.append(IngestResult(outcome=result.outcome, item=MemoryItemOut.of(result.item)))
+        results.append(
+            IngestResult(
+                outcome=result.outcome, item=await _item_out(session, principal, result.item)
+            )
+        )
     await session.commit()
     return IngestBatchResult(results=results)
 

@@ -30,7 +30,7 @@ from . import test_skills as skills
 from . import test_synced_blocks as synced_blocks
 from .agents_support import create_agent
 from .bot_support import add_bot, bot_token, install_bot
-from .conftest import Actor, Api, World
+from .conftest import PASSWORD, Actor, Api, World
 from .documents import make_zip
 from .mcp_support import connect, ok
 from .messaging import (
@@ -107,6 +107,8 @@ class Hidden:
         """What ``text`` tells ``reader`` beyond their access; ids in ``given`` (what was
         asked for) are no news to them."""
         text, given = text.lower(), given.lower()
+        for written in SAID:
+            text = text.replace(written, "")
         found = {word for word in self.words if word in text and reader not in self.words[word]}
         for value, (name, readers) in self.ids.items():
             if value in text and reader not in readers and value not in given:
@@ -115,6 +117,9 @@ class Hidden:
 
 
 MANAGERS = {"owner", "admin"}
+#: The memory keeps what is said in a conversation as one text, with who said it. Who reads the
+#: conversation reads that text, also when an external person no longer meets who wrote there.
+SAID = ("**zqmovedzq** (", "thanks @zqmovedzq")
 
 
 @dataclass
@@ -171,7 +176,83 @@ async def build_people(api: Api, base: World) -> dict[str, Actor]:
         projects=[{"project_id": base.general, "role": None}],
     )
     people["leaver"] = await api.join(owner, acme, "leaver@example.com", clearance_rank=10)
+    # Two whom the external person does not know: one always worked elsewhere, one did
+    # everything somebody can do in General and went away.
+    for name in ("distant", "moved"):
+        people[name] = await api.join(owner, acme, f"zq{name}zq@example.com", clearance_rank=10)
+    group = {"name": "Partners", "user_ids": [str(people["leaver"].id)]}
+    group = await send(owner, "POST", f"/workspaces/{acme}/groups", group)
+    opens = [{"project_id": base.general, "role": "editor"}]
+    await change_group(base, group, projects=opens)
+    link = await send(
+        owner,
+        "POST",
+        f"/workspaces/{acme}/invites",
+        {
+            "email": "external@example.com",
+            "role": "editor",
+            "clearance_rank": 10,
+            "all_projects": False,
+            "is_external": True,
+            "group_ids": [group["id"]],
+        },
+    )
+    client = api.client()
+    made = await send(
+        client,
+        "POST",
+        f"/auth/invites/{link['token']}/accept",
+        {"name": "External", "password": PASSWORD},
+    )
+    people["external"] = Actor(client, uuid.UUID(made["user"]["id"]), "external@example.com")
     return people
+
+
+async def change_group(base: World, group: dict, **fields) -> dict:
+    """What a group is after a change, confirmed."""
+    url = f"/workspaces/{base.acme}/groups/{group['id']}"
+    keys = ("name", "role", "clearance_rank", "people", "projects")
+    body = {key: group[key] for key in keys if key in group} | fields
+    body["revision"] = group["revision"]
+    said = await send(base.owner, "POST", f"{url}/preview", body)
+    return await send(base.owner, "PUT", url, {**body, "confirm": said["confirm"]})
+
+
+async def go_elsewhere(world: LeakWorld) -> None:
+    """Somebody works in General, everywhere a name is left, and is then moved to Beta with
+    a colleague who was always there."""
+    at, general, moved = world.at, world.general, world.moved
+    everybody = {*world.readers, "guest", "bot"} - {"external", "nobody"}
+    for name in ("distant", "moved"):
+        world.hidden.word(name, everybody)
+    page = at["moved_page"] = await page_of(moved, general, "Handover", parent_id=at["hub"])
+    await store(page, paragraph(t("The dossier of the handover")))
+    await send(moved, "PATCH", f"/pages/{page}", {"title": "Handover notes"})
+    await send(moved, "POST", f"/pages/{page}/revisions", {"name": "Kept"})
+    await send(moved, "POST", f"/pages/{page}/review")
+    said = await comment_on(moved, page, {"type": "text", "text": "Ready"})
+    at["moved_thread"] = said["thread"]["id"]
+    mention = {"type": "userMention", "attrs": {"userId": str(moved.id)}}
+    await comment_on(world.author, page, {"type": "text", "text": "Thank you "}, mention)
+    await comment_on(moved, at["hub"], {"type": "text", "text": "See the handover"})
+    await upload(moved, general, "handover.txt", b"dossier", page_id=page)
+    task = await row_of(
+        moved, at["tasks"], "Hand over", values={at["tasks_person"]: [str(moved.id)]}
+    )
+    await send(moved, "POST", f"/pages/{task}/visits")
+    channel = {"id": at["channel"]}
+    await send(moved, "POST", f"/conversations/{at['channel']}/join")
+    said = await post(moved, channel, "The dossier is ready")
+    await post(world.author, channel, f"Thanks [[user:{moved.id}]]", thread_root_id=said["id"])
+    await fact_of(moved, general, "The dossier was handed over", [])
+    beta = [{"project_id": at["beta"], "role": None}]
+    for name in ("distant", "moved"):
+        await set_member(world.base, world.people[name], all_projects=False, projects=beta)
+    group = {"name": "zqsalesgroupzq", "user_ids": [str(world.distant.id)]}
+    group = await send(world.owner, "POST", f"/workspaces/{world.acme}/groups", group)
+    world.hidden.word("salesgroup", everybody)
+    beta = [{"project_id": at["beta"], "role": "editor"}]
+    await change_group(world.base, group, projects=beta)
 
 
 async def upload(actor: Actor, project_id: str, name: str, content: bytes, **data) -> dict:
@@ -188,7 +269,7 @@ async def give(world: LeakWorld) -> None:
     """A page of General is shared with the guest, without what is below it, and a database
     whose rows are related to what is reserved."""
     at, hidden, owner = world.at, world.hidden, world.owner
-    general = {"owner", "admin", "author", "editor", "viewer", "limited"}
+    general = {"owner", "admin", "author", "editor", "viewer", "limited", "external", "moved"}
     at["given"] = await page_of(
         owner, world.general, hidden.word("giventitle", {*general, "guest"})
     )
@@ -511,13 +592,13 @@ async def build_uses(world: LeakWorld) -> None:
 
     links = " ".join(f"[[page:{target}]]" for target in targets + elsewhere)
     channel = {"id": at["channel"]}
-    for name in ("editor", "viewer", "limited", "author", "admin", "leaver"):
+    for name in ("editor", "viewer", "limited", "external", "author", "admin", "leaver"):
         await send(world.people[name], "POST", f"/conversations/{at['channel']}/join")
     at["message"] = (await post(author, channel, f"Look at {links}"))["id"]
     mentions = [{"type": "pageMention", "attrs": {"pageId": target}} for target in targets]
     everyone = [
         {"type": "userMention", "attrs": {"userId": str(world.people[n].id)}}
-        for n in ("owner", "admin", "editor", "viewer", "limited")
+        for n in ("owner", "admin", "editor", "viewer", "limited", "external")
     ]
     at["thread"] = (
         await comment_on(author, at["hub"], {"type": "text", "text": "See "}, *mentions)
@@ -532,7 +613,7 @@ async def build_uses(world: LeakWorld) -> None:
         said = {"type": "text", "text": world.hidden.word(word, readers)}
         thread = await comment_on(author, at[name], said, *everyone)
         at[f"{name}_thread"] = world.hidden.id(f"{name}_thread", thread["thread"]["id"], readers)
-    for name in ("owner", "admin", "editor", "viewer", "limited"):
+    for name in ("owner", "admin", "editor", "viewer", "limited", "external"):
         actor = world.people[name]
         for target in targets[: len(kept)]:
             await send(
@@ -776,7 +857,7 @@ async def build_tools(world: LeakWorld, db: AsyncSession) -> None:
     await post(
         author, closed, hidden.word("closedreply", named), thread_root_id=at["closed_message"]
     )
-    for person in (editor, world.viewer, world.limited, author):
+    for person in (editor, world.viewer, world.limited, world.external, author):
         await send(person, "PUT", f"/messages/{at['message']}/saved")
     await send(author, "PUT", f"/messages/{at['closed_message']}/saved")
     await send(author, "PUT", f"/messages/{at['closed_message']}/pin")
@@ -890,7 +971,7 @@ async def build_tools(world: LeakWorld, db: AsyncSession) -> None:
         await send(author, "DELETE", f"/database-rows/{at[name]}")
 
     # Agents wrote in the page and in the row for people who no longer read them.
-    for name in ("editor", "viewer", "author", "owner", "limited"):
+    for name in ("editor", "viewer", "author", "owner", "limited", "external"):
         _, made = await world.api.token(world.people[name], name=f"agent of {name}")
         world.tokens[name] = made["token"]
     async with connect(world.tokens["editor"]) as client:
@@ -1216,6 +1297,8 @@ async def build(
         f"/workspaces/{base.acme}/who-knows/me",
         {"suggested": True, "ask_about": f"{about} dossier"},
     )
+    await run_jobs()
+    await go_elsewhere(world)
     await run_jobs()
     await set_member(base, world.people["leaver"], status="suspended")
     bot = await install_bot(base.admin, base.acme)

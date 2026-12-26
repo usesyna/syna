@@ -90,6 +90,7 @@ from syna.skills.schemas import (
     SkillVersionSummary,
 )
 from syna.workspaces import hold
+from syna.workspaces import people as known_people
 from syna.workspaces.models import ConfidentialityLevel, Project, Role
 from syna.workspaces.schemas import AudienceGain, ContentMoveChange
 from syna.workspaces.service import ensure_level_exists, ensure_widening_confirmed, move_change
@@ -647,13 +648,9 @@ def publication(
 
 
 async def _people(
-    session: AsyncSession, user_ids: Collection[uuid.UUID | None]
+    session: AsyncSession, principal: Principal, user_ids: Collection[uuid.UUID | None]
 ) -> dict[uuid.UUID, str | None]:
-    ids = {user_id for user_id in user_ids if user_id is not None}
-    if not ids:
-        return {}
-    rows = await session.execute(select(User.id, User.name).where(User.id.in_(ids)))
-    return dict(rows.all())
+    return dict(await known_people.names(session, principal, user_ids))
 
 
 def _person(people: dict[uuid.UUID, str | None], user_id: uuid.UUID | None) -> SkillPerson | None:
@@ -788,7 +785,7 @@ async def skill_out(session: AsyncSession, found: SkillAccess) -> SkillOut:
     skill = found.skill
     versions = await _versions(session, skill.id)
     proposal = _open(versions)
-    people = await _people(session, _version_people(proposal) if proposal else [])
+    people = await _people(session, found.principal, _version_people(proposal) if proposal else [])
     snapshot = await draft_snapshot(session, skill)
     latest = _latest_approved(versions)
     old = content.all_files(await version_snapshot(session, latest)) if latest else {}
@@ -891,6 +888,7 @@ async def list_skills(
     )
     people = await _people(
         session,
+        principal,
         [
             user
             for item in versions.values()
@@ -925,7 +923,9 @@ async def list_versions(session: AsyncSession, found: SkillAccess) -> list[Skill
     found = await _hold(session, found)
     versions = await _versions(session, found.skill.id)
     numbers = {version.id: version.number for version in versions}
-    people = await _people(session, [u for v in versions for u in _version_people(v)])
+    people = await _people(
+        session, found.principal, [u for v in versions for u in _version_people(v)]
+    )
     published = await _published(session, found.skill, versions)
     published_id = published.id if published else None
     return [_summary(version, numbers, people, published_id) for version in versions]
@@ -933,13 +933,16 @@ async def list_versions(session: AsyncSession, found: SkillAccess) -> list[Skill
 
 async def _revision_summary(
     session: AsyncSession,
+    principal: Principal,
     version: SkillVersion,
     kept: SkillRevision,
     numbers: dict[uuid.UUID, int],
 ) -> SkillVersionSummary:
     """An earlier revision of a proposal as it stood when the next one replaced it: never
     approved, so never published."""
-    people = await _people(session, [kept.proposed_by_id, kept.reviewer_id, kept.decided_by_id])
+    people = await _people(
+        session, principal, [kept.proposed_by_id, kept.reviewer_id, kept.decided_by_id]
+    )
     return SkillVersionSummary(
         id=version.id,
         number=version.number,
@@ -973,7 +976,7 @@ async def version_out(
     published = await _published(session, found.skill, versions)
     if revision is None or revision == version.revision:
         snapshot = await version_snapshot(session, version)
-        people = await _people(session, _version_people(version))
+        people = await _people(session, found.principal, _version_people(version))
         summary = _summary(version, numbers, people, published.id if published else None)
         authors = list(version.author_ids)
     else:
@@ -981,7 +984,7 @@ async def version_out(
         if kept is None:
             raise _version_not_found()
         snapshot = await _revision_snapshot(session, version, kept)
-        summary = await _revision_summary(session, version, kept, numbers)
+        summary = await _revision_summary(session, found.principal, version, kept, numbers)
         # What was shown is what a decision on it names: an earlier revision has its own hash.
         summary.content_hash = content.content_hash(snapshot)
         authors = list(kept.author_ids)
@@ -1064,7 +1067,7 @@ async def list_draft_revisions(
             .order_by(SkillDraftRevision.revision.desc())
         )
     ).all()
-    people = await _people(session, [row.editor_id for row in rows])
+    people = await _people(session, found.principal, [row.editor_id for row in rows])
     return [
         SkillDraftRevisionSummary(
             revision=row.revision,
@@ -1104,7 +1107,7 @@ async def draft_revision_out(
                 files.pop(path, None)
             else:
                 files[path] = text
-    people = await _people(session, [kept.editor_id])
+    people = await _people(session, found.principal, [kept.editor_id])
     return SkillDraftRevisionOut(
         revision=kept.revision,
         editor=_person(people, kept.editor_id),
@@ -2353,7 +2356,9 @@ async def delete_comment(
     await session.flush()
 
 
-async def _comments(session: AsyncSession, version_id: uuid.UUID) -> list[SkillCommentOut]:
+async def _comments(
+    session: AsyncSession, principal: Principal, version_id: uuid.UUID
+) -> list[SkillCommentOut]:
     rows = list(
         await session.scalars(
             select(SkillReviewComment)
@@ -2361,7 +2366,7 @@ async def _comments(session: AsyncSession, version_id: uuid.UUID) -> list[SkillC
             .order_by(SkillReviewComment.created_at, SkillReviewComment.id)
         )
     )
-    people = await _people(session, [row.author_id for row in rows])
+    people = await _people(session, principal, [row.author_id for row in rows])
     return [
         SkillCommentOut(
             id=row.id,
@@ -2395,7 +2400,7 @@ async def review(session: AsyncSession, found: SkillAccess, version: SkillVersio
     marks = await _marks(session, version.id, found.principal.user_id)
     unseen = _unseen(changed, marks)
     eligible = await eligible_reviewers(session, found.skill)
-    people = await _people(session, [*_version_people(version), *eligible])
+    people = await _people(session, found.principal, [*_version_people(version), *eligible])
     blockers = _blockers(found, version)
     return SkillReview(
         version=_summary(version, numbers, people, published),
@@ -2424,7 +2429,7 @@ async def review(session: AsyncSession, found: SkillAccess, version: SkillVersio
             for change in changed
         ],
         unchanged=[change.path for change in changes if change.status == "unchanged"],
-        comments=await _comments(session, version.id),
+        comments=await _comments(session, found.principal, version.id),
         can_approve=not blockers,
         blockers=blockers,
         unseen=unseen,
@@ -2752,7 +2757,7 @@ async def usage(session: AsyncSession, found: SkillAccess) -> SkillUsageOut:
     if not found.access.role.at_least(Role.ADMIN):
         stmt = stmt.where(SkillUsage.user_id == found.principal.user_id)
     rows = list(await session.scalars(stmt.order_by(SkillUsage.reported_at.desc())))
-    people = await _people(session, [row.user_id for row in rows])
+    people = await _people(session, found.principal, [row.user_id for row in rows])
     entries = []
     for row in rows:
         number = numbers.get(row.version_id) if row.version_id else None
@@ -2793,13 +2798,19 @@ async def activity(session: AsyncSession, found: SkillAccess) -> list[SkillActiv
             .limit(200)
         )
     ).all()
+    unknown = await known_people.unknown(
+        session, found.principal, [event.actor_user_id for event, _ in rows]
+    )
     return [
         SkillActivity(
             id=event.id,
             occurred_at=event.created_at,
             action=event.action,
             actor=(
-                SkillPerson(user_id=event.actor_user_id, name=name)
+                SkillPerson(
+                    user_id=event.actor_user_id,
+                    name=None if event.actor_user_id in unknown else name,
+                )
                 if event.actor_user_id is not None
                 else None
             ),

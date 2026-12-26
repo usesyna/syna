@@ -29,6 +29,7 @@ from syna.messaging.models import Conversation, ConversationKind, Message
 from syna.messaging.schemas import ReferenceKind, ReferenceOut
 from syna.pages import references as page_references
 from syna.permissions import Principal
+from syna.workspaces import people as known_people
 
 
 def _ids(message: Message, kind: str) -> list[uuid.UUID]:
@@ -159,6 +160,9 @@ async def _people(
         # they share a conversation with there.
         hidden = present - await conversations.shared_with(session, workspace_id, principal.user_id)
         present -= hidden
+    elif (known := await known_people.seen(session, principal, workspace_id)) is not None:
+        # An external person is not told that they exist.
+        present &= known
     names = dict(
         (await session.execute(select(User.id, User.name).where(User.id.in_(present)))).all()
     )

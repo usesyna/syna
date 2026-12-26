@@ -169,8 +169,10 @@ async def update_workspace_settings(
 
 
 @workspaces_router.get("/{workspace_id}/members")
-async def list_members(access: AsMember, session: SessionDep) -> list[MemberOut]:
-    return await service.list_members(session, access.workspace_id)
+async def list_members(
+    access: AsMember, principal: PrincipalDep, session: SessionDep
+) -> list[MemberOut]:
+    return await service.list_members(session, principal, access.workspace_id)
 
 
 @workspaces_router.patch("/{workspace_id}/members/{user_id}", responses=responses(409))

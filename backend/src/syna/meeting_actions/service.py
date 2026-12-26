@@ -34,8 +34,8 @@ from syna.pages import dependencies, document
 from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.permissions import Principal, get_project_access
+from syna.workspaces import people
 from syna.workspaces.models import (
-    MembershipStatus,
     Project,
     ProjectVisibility,
     Role,
@@ -60,16 +60,20 @@ def _is_meeting(item: MemoryItem) -> bool:
     return item.kind is MemoryKind.SOURCE and item.item_type == TRANSCRIPT
 
 
-async def _members(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, list[uuid.UUID]]:
-    """The people of a workspace by folded name: a name shared by two people names both."""
+async def _members(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> dict[str, list[uuid.UUID]]:
+    """The people of a workspace the caller may know of, by folded name: a name shared by two
+    people names both."""
+    known = await people.seen(session, principal, workspace_id)
     found = await session.execute(
         select(User.id, User.name)
         .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
         .where(
             WorkspaceMember.workspace_id == workspace_id,
-            WorkspaceMember.status == MembershipStatus.ACTIVE,
-            User.is_active,
+            permissions.HAS_ACCESS,
             User.kind == UserKind.PERSON,
+            people.among(User.id, known),
         )
     )
     names: dict[str, list[uuid.UUID]] = {}
@@ -286,7 +290,7 @@ async def _reporter(
 async def _read(
     session: AsyncSession, principal: Principal, item: MemoryItem
 ) -> list[ActionProposal]:
-    members = await _members(session, item.workspace_id)
+    members = await _members(session, principal, item.workspace_id)
     participants = item.meta.get("participants")
     folded_names = set(members)
     if isinstance(participants, list):

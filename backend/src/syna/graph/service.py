@@ -29,7 +29,6 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
-from syna.auth.models import User
 from syna.connections import service as connections
 from syna.connections.models import Connection
 from syna.errors import ApiError
@@ -40,6 +39,7 @@ from syna.pages.models import Page, PageKind, ReferenceTarget
 from syna.pages.reading import ActivePageReference as PageReference
 from syna.permissions import Principal
 from syna.whiteboards.models import Whiteboard, WhiteboardReference
+from syna.workspaces import people as known_people
 from syna.workspaces.models import Project, WorkspaceMember
 
 # Rows read by one edge query of a neighbourhood: a node with more is cut.
@@ -718,11 +718,10 @@ async def _nodes(session: AsyncSession, r: _Reader, keys: Iterable[Key]) -> dict
             key = (NodeType.CONNECTION, row.id)
             nodes[key] = Node(key, row.name, row.connector_key, None, row.project_id)
     if by_type[NodeType.PERSON]:
-        for row in await session.execute(
-            select(User.id, User.name).where(User.id.in_(by_type[NodeType.PERSON]))
-        ):
-            key = (NodeType.PERSON, row.id)
-            nodes[key] = Node(key, row.name)
+        named = await known_people.names(session, r.principal, by_type[NodeType.PERSON])
+        for user_id, name in named.items():
+            key = (NodeType.PERSON, user_id)
+            nodes[key] = Node(key, name)
     for project_id in by_type[NodeType.PROJECT]:
         key = (NodeType.PROJECT, project_id)
         nodes[key] = Node(key, r.projects[project_id], project_id=project_id)

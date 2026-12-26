@@ -46,6 +46,7 @@ from syna.messaging.models import Conversation, Message
 from syna.notifications import service as notifications
 from syna.notifications.models import Notification
 from syna.pages.models import Page
+from syna.workspaces import people
 from syna.workspaces.models import ConfidentialityLevel, Project, Workspace, WorkspaceKind
 
 router = APIRouter(tags=["inbox"])
@@ -441,8 +442,12 @@ async def get_inbox(
             )
         ).all()
         rendered = await notifications.render(session, principal, [n for n, _ in selected])
+        unknown = await people.unknown(session, principal, [n.actor_id for n, _ in selected])
         notices = [
-            InboxNotice(**notifications.item(n, shown).model_dump(), actor=name)
+            InboxNotice(
+                **notifications.item(n, shown).model_dump(),
+                actor=None if n.actor_id in unknown else name,
+            )
             for n, name in selected
             if (shown := rendered.get(n.id)) and not shown.withheld
         ]

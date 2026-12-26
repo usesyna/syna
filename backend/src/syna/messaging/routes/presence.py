@@ -23,10 +23,11 @@ router = APIRouter()
 )
 async def list_presence(
     access: Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))],
+    principal: PrincipalDep,
     session: SessionDep,
 ) -> list[PresenceOut]:
     """Who is online or away in the workspace, with their status."""
-    return await presence.list_presence(session, access.workspace_id)
+    return await presence.list_presence(session, principal, access.workspace_id)
 
 
 # The person's own status lives with their account; only a browser session changes it.

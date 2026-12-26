@@ -34,6 +34,7 @@ from syna.messaging.schemas import MyStatus, PresenceOut, StatusOut, StatusUpdat
 from syna.notifications.models import NotificationSettings
 from syna.permissions import Principal
 from syna.realtime.recipients import PERSON, Recipients
+from syna.workspaces import people
 from syna.workspaces.models import WorkspaceMember
 
 _CURRENT = or_(UserStatus.expires_at.is_(None), UserStatus.expires_at > func.now())
@@ -97,8 +98,9 @@ async def my_status(session: AsyncSession, user_id: uuid.UUID) -> MyStatus:
 async def _people_who_see(
     session: AsyncSession, recipients: Recipients, user_ids: Collection[uuid.UUID]
 ) -> Collection[uuid.UUID]:
-    """Among ``user_ids``: the members of the workspace with access, and its guests who
-    share a conversation they can read now with the person (or are the person)."""
+    """Among ``user_ids``: the members of the workspace with access who may know of
+    the person, and its guests who share a conversation they can read now with them (or are
+    the person)."""
     workspace_id, person = recipients.workspace_id, recipients.id
     if workspace_id is None or person is None:
         return ()
@@ -113,7 +115,7 @@ async def _people_who_see(
         if guest == person
         or person in await conversations.shared_with(session, workspace_id, guest)
     }
-    return members | seeing
+    return await people.who_know(session, workspace_id, person, members) | seeing
 
 
 realtime.register_recipients(PERSON, _people_who_see)
@@ -170,12 +172,18 @@ async def set_away(session: AsyncSession, user_id: uuid.UUID, away: bool) -> Non
     await realtime.set_away(session, user_id, away)
 
 
-async def list_presence(session: AsyncSession, workspace_id: uuid.UUID) -> list[PresenceOut]:
+async def list_presence(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> list[PresenceOut]:
     """Presence and status of every member of the workspace with access, guests included,
-    as the member list shows them."""
+    as the member list shows them to the caller."""
+    known = await people.seen(session, principal, workspace_id)
     everyone = list(
         await session.scalars(
-            select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id)
+            select(WorkspaceMember.user_id).where(
+                WorkspaceMember.workspace_id == workspace_id,
+                people.among(WorkspaceMember.user_id, known),
+            )
         )
     )
     members = sorted(

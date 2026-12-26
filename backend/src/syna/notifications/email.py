@@ -29,10 +29,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs, mail, permissions, realtime, weblinks
 from syna.auth.models import User
+from syna.auth.principal import Principal
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.notifications import preferences, registry, service
 from syna.notifications.models import Notification, NotificationSettings
+from syna.workspaces import people
 from syna.workspaces.models import Workspace
 
 logger = logging.getLogger("syna.notifications")
@@ -567,14 +569,10 @@ async def _send(
         await close(pending)
         return 0
     detail = await preferences.detail(session, chosen, visible[0].workspace_id)
-    names = dict(
-        (
-            await session.execute(
-                select(User.id, User.name).where(
-                    User.id.in_({row.actor_id for row in visible if row.actor_id})
-                )
-            )
-        ).all()
+    names = await people.names(
+        session,
+        Principal(user_id=user.id, two_step_verified=True),
+        [row.actor_id for row in visible],
     )
     place = shown[visible[-1].id].place
     language = mail.language_of(user.language)

@@ -19,9 +19,11 @@ AsAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))
 
 
 @router.get("/workspaces/{workspace_id}/mention-groups")
-async def list_mention_groups(access: AsMember, session: SessionDep) -> list[MentionGroupOut]:
+async def list_mention_groups(
+    access: AsMember, principal: PrincipalDep, session: SessionDep
+) -> list[MentionGroupOut]:
     """The groups to mention in the conversations of the workspace, by name."""
-    return await groups.list_groups(session, access.workspace_id)
+    return await groups.list_groups(session, principal, access.workspace_id)
 
 
 @router.post(
@@ -30,11 +32,11 @@ async def list_mention_groups(access: AsMember, session: SessionDep) -> list[Men
     responses=responses(403, 409, 422),
 )
 async def create_mention_group(
-    payload: MentionGroupIn, access: AsAdmin, session: SessionDep
+    payload: MentionGroupIn, access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> MentionGroupOut:
     group = await groups.create(session, access.workspace_id, payload)
     await session.commit()
-    return (await groups.out(session, [group]))[0]
+    return (await groups.out(session, principal, [group]))[0]
 
 
 @router.put(
@@ -51,7 +53,7 @@ async def update_mention_group(
     group = await groups.get(session, principal, access.workspace_id, group_id)
     await groups.update(session, group, payload, before=payload.before)
     await session.commit()
-    return (await groups.out(session, [group]))[0]
+    return (await groups.out(session, principal, [group]))[0]
 
 
 @router.delete(

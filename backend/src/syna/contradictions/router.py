@@ -21,6 +21,7 @@ from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.memory import access, dating
 from syna.permissions import Principal
+from syna.workspaces import people
 
 router = APIRouter(tags=["contradictions"])
 
@@ -51,10 +52,13 @@ def _decode(cursor: str) -> tuple[datetime, uuid.UUID]:
 
 
 async def _out(session, principal: Principal, pairs: list[service.Pair]) -> list[ContradictionOut]:
-    facts = [fact.id for pair in pairs for fact in (pair.first, pair.second)]
-    evidence = await access.evidence_of(session, principal, facts) if facts else {}
-    dates = await dating.dates(session, facts)
-    return [ContradictionOut.of(pair, evidence, dates) for pair in pairs]
+    facts = [fact for pair in pairs for fact in (pair.first, pair.second)]
+    ids = [fact.id for fact in facts]
+    evidence = await access.evidence_of(session, principal, ids) if ids else {}
+    dates = await dating.dates(session, ids)
+    names = await people.authors(session, principal, facts)
+    authors = {fact.id: name for fact, name in zip(facts, names, strict=True)}
+    return [ContradictionOut.of(pair, evidence, dates, authors) for pair in pairs]
 
 
 @router.get("/memory/contradictions")

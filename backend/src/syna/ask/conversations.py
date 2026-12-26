@@ -99,7 +99,7 @@ from syna.retention import copies
 from syna.search.service import page_verifications
 from syna.search.text import fold
 from syna.whiteboards.models import Whiteboard
-from syna.workspaces import hold
+from syna.workspaces import hold, people
 
 TITLE_LENGTH = 120
 TITLE_TIMEOUT = 5
@@ -937,6 +937,14 @@ async def _disagreements(
             if (a := items[turn_id].get(first)) and (b := items[turn_id].get(second))
         },
     )
+    cited = {
+        item.id: item
+        for turn_items in items.values()
+        for item_id in turn_items.values()
+        if (reference := references.items.get(item_id)) and (item := reference.item)
+    } | {item.id: item for pair in known.values() for item in (pair.first, pair.second)}
+    names = await people.authors(session, principal, cited.values())
+    authors = dict(zip(cited, names, strict=True))
     found: dict[uuid.UUID, list[AskDisagreement]] = {}
     for turn in turns:
         sources = {source["number"]: source for source in turn.sources}
@@ -944,7 +952,9 @@ async def _disagreements(
             ids = {number: items[turn.id].get(number) for number in pair}
             kept = known.get(tuple(sorted(filter(None, ids.values()))))
             found.setdefault(turn.id, []).append(
-                _disagreement(turn, [sources[n] for n in pair], ids, kept, references, quoted)
+                _disagreement(
+                    turn, [sources[n] for n in pair], ids, kept, references, quoted, authors
+                )
             )
     if principal.session_id is None:
         # Decided only in the app.
@@ -960,6 +970,7 @@ def _disagreement(
     kept: contradictions.Pair | None,
     references: _References,
     quoted: Mapping[tuple[uuid.UUID, int], tuple[Version | None, bool]],
+    authors: Mapping[uuid.UUID, str | None],
 ) -> AskDisagreement:
     decided = kept is not None and not kept.is_open
     row = kept.contradiction if kept is not None else None
@@ -978,7 +989,7 @@ def _disagreement(
         return AskDisagreementSide(
             number=number,
             quote=disagreements.shortened(quote),
-            author=AuthorOut.of(item) if item is not None else None,
+            author=AuthorOut.of(item, authors[item.id]) if item is not None else None,
             holds_when=context,
         )
 
