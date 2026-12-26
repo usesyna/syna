@@ -67,9 +67,16 @@ const KNOWN_DETAILS: [RegExp, (match: RegExpExecArray, t: Translate) => string][
   ],
 ]
 
+// Added to the reason when a new try went worse than the one before.
+const KEPT = '. The text read before was kept'
+
 /** The server's reason in the person's language; an unknown one is shown as it came. */
 export function reasonText(detail: string | null | undefined, t: Translate): string | null {
   if (!detail) return null
+  if (detail.endsWith(KEPT)) {
+    const why = reasonText(detail.slice(0, -KEPT.length), t)
+    return `${why} ${t('reason.kept')}`
+  }
   for (const [pattern, say] of KNOWN_DETAILS) {
     const match = pattern.exec(detail)
     if (match) return say(match, t)

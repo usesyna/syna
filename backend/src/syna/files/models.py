@@ -12,6 +12,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, string_enum
@@ -51,5 +52,12 @@ class MemoryFile(Base):
     page_count: Mapped[int | None] = mapped_column(Integer)
     # Pages whose text was read from a scan or a photo; None: scans were not looked for yet.
     scanned_pages: Mapped[int | None] = mapped_column(Integer)
+    # While some scanned pages are missing: the text of the others, by page from 0, so that
+    # another try only adds to it. Never shown by itself.
+    scan_texts: Mapped[dict[str, str] | None] = mapped_column(JSONB)
+    # The nights a file stored before scans were read could not be looked at.
+    scan_attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # When its scans were last taken to be read: workspaces and people take turns.
+    scan_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The text was cut at the character limit.
     truncated: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))

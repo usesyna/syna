@@ -43,6 +43,14 @@ describe('reasonText', () => {
     )
   })
 
+  it('says that the text read before was kept', () => {
+    const detail = 'The PDF has 800 pages; the limit is 500. The text read before was kept'
+    expect(reasonText(detail, en)).toBe(
+      'The PDF has 800 pages, over the limit of 500. The text read before is still here.',
+    )
+    expect(reasonText(detail, it_)).toContain('Il testo letto prima è rimasto.')
+  })
+
   it('shows an unknown reason as it came, and nothing for no reason', () => {
     expect(reasonText('Something new', en)).toBe('Something new')
     expect(reasonText(null, en)).toBeNull()

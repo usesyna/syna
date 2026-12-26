@@ -5,7 +5,7 @@ Functions add and flush; the caller commits.
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
@@ -13,8 +13,8 @@ from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs, permissions
-from syna.automations.gradual import Import, importing
+from syna import events, jobs, limits, permissions
+from syna.automations.gradual import Import, importing, was_read
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.files import scan
@@ -49,6 +49,8 @@ SCAN_TASK = "files.read_scan"
 REREAD_PER_NIGHT = 500
 _MISSING = "The stored file is missing"
 
+# The nights a file that cannot be looked at is tried.
+REREAD_ATTEMPTS = 3
 
 @dataclass(frozen=True, slots=True)
 class StoredFile:
@@ -254,7 +256,23 @@ async def _store(
     scanned_pages: int | None = None,
     complete: bool = True,
 ) -> ExtractionState:
-    waited = file.extraction_state is ExtractionState.SCANNING
+    """``poorer``: pages read before were not read this time. The text there is stays then,
+    as when the file could not be read at all."""
+    before = file.extraction_state
+    item = await session.get(MemoryItem, file.item_id)
+    if (poorer or result.state not in (ExtractionState.DONE, ExtractionState.NO_TEXT)) and (
+        complete and item is not None and item.body
+    ):
+        result = replace(
+            result,
+            state=ExtractionState.DONE if result.state is ExtractionState.NO_TEXT else result.state,
+            detail=f"{result.detail}. {_KEPT}" if result.detail else None,
+            text=item.body,
+            body_format=item.body_format,
+            page_count=result.page_count or file.page_count,
+            truncated=file.truncated,
+        )
+        scanned_pages, scan_texts = file.scanned_pages, file.scan_texts
     file.file_type = result.file_type
     file.extraction_state = result.state
     file.extraction_detail = result.detail
@@ -269,12 +287,15 @@ async def _store(
         result.text,
         body_format=result.body_format,
         complete=complete,
-        announce=waited,
+        waited=before in (ExtractionState.QUEUED, ExtractionState.SCANNING),
+        announce=before is ExtractionState.SCANNING,
     )
     return result.state
 
 
+    scan_texts: dict[str, str] | None = None,
 def _scans_enabled() -> bool:
+    poorer: bool = False,
     return get_settings().scan_max_pages > 0
 
 
@@ -283,6 +304,8 @@ async def run_extraction(session: AsyncSession, file_id: uuid.UUID) -> Extractio
 
     Does nothing (returns None) when the file is gone or no longer queued, so a
     job that runs twice is harmless. A file with scanned pages keeps its written text and
+    if complete:
+        file.scan_texts = scan_texts
     waits for :func:`run_scan`.
     """
     if not await _active(session, file_id):
@@ -293,9 +316,15 @@ async def run_extraction(session: AsyncSession, file_id: uuid.UUID) -> Extractio
     result, _ = await _extract(session, file)
     if not result.scans:
         looked = result.state in (ExtractionState.DONE, ExtractionState.NO_TEXT)
+    if complete:
+        await was_read(session, file.item_id)
         return await _store(session, file, result, scanned_pages=0 if looked else None)
     if not _scans_enabled() or not await scan.languages():
-        return await _store(session, file, replace(result, detail=_not_read(result)))
+        missing = replace(result, detail=_not_read(result))
+        return await _store(session, file, missing, poorer=bool(file.scanned_pages))
+_KEPT = "The text read before was kept"
+
+
     if file.scanned_pages:
         # Asked again: the text read before stays until there is a new one.
         file.extraction_state = ExtractionState.SCANNING
@@ -341,50 +370,68 @@ async def run_scan(file_id: uuid.UUID, *, until: datetime | None = None) -> Extr
         asked = file.extraction_requested_at
         result, data = await _extract(session, file)
     try:
-        read = await _with_scans(result, data)
+        read, scanned, texts = await _with_scans(result, data, known)
     except Exception:
         # Said on the file, which can be retried: the sweeper would try it forever.
         logger.exception("The scans of file %s could not be read", file_id)
         broken = "The file could not be read: it may be damaged"
-        read = replace(result, state=ExtractionState.FAILED, detail=broken), None
+        failed, scanned, texts = True, None, None
+        read = replace(result, state=ExtractionState.FAILED, detail=broken)
     async with SessionLocal() as session:
         if not await _active(session, file_id):
             return None
         file = await session.get(MemoryFile, file_id, with_for_update=True)
         if not wanted(file) or file.extraction_requested_at != asked:
             return None
-        if until is not None and not result.scans:
+        if until is not None and failed:
+            # The error may pass: tried again the next nights, but not forever.
+            file.scan_attempts += 1
+            if file.scan_attempts >= REREAD_ATTEMPTS:
+                file.scanned_pages = 0
+            state = file.extraction_state
+        elif until is not None and not result.scans:
             # Nothing new: a text read before is not touched.
             file.scanned_pages = 0
             state = file.extraction_state
         else:
             with importing(Import() if until is not None else None):
-                state = await _store(session, file, read[0], scanned_pages=read[1])
+                state = await _store(
+                    session,
+                    file,
+                    read,
+                    scanned_pages=scanned,
+                    scan_texts=texts,
+                    poorer=whole and texts is not None,
+                )
         await session.commit()
         return state
 
 
-async def _with_scans(result: Extraction, data: bytes) -> tuple[Extraction, int | None]:
-    """The outcome with the text of its scanned pages, and how many gave some."""
+async def _with_scans(
+    result: Extraction, data: bytes, known: Mapping[int, str]
+) -> tuple[Extraction, int | None, dict[str, str] | None]:
+    """The outcome with the text of its scanned pages, how many gave some and, when some are
+    missing, what the others say. Those ``known`` from before are not read again."""
     if not result.scans:
         looked = result.state in (ExtractionState.DONE, ExtractionState.NO_TEXT)
-        return result, 0 if looked else None
+        return result, 0 if looked else None, None
     settings = get_settings()
     wanted = result.scans[: settings.scan_max_pages]
     found = await scan.read_scan(
         data,
-        wanted,
+        missing,
         file_type=result.file_type,
         page_seconds=settings.scan_page_seconds,
         total_seconds=settings.scan_max_minutes * 60,
         memory_bytes=settings.extract_memory_mb * 2**20,
     )
     pages = list(result.pages)
-    for number, text in found.texts.items():
+    texts = {**known, **found.texts}
+    for number, text in texts.items():
         # A page with a stamp or a number keeps it when the scan gave less.
         pages[number] = max(text, pages[number], key=len)
     text = join_pages(pages).replace("\x00", "")
-    scanned = sum(1 for text in found.texts.values() if text)
+    scanned = sum(1 for text in texts.values() if text)
     total, detail = len(result.scans), None
     if total > len(wanted):
         detail = f"The file has {total} scanned pages: only the first {len(wanted)} were read"
@@ -416,7 +463,11 @@ async def queue_rereads(session: AsyncSession, *, until: datetime) -> int:
     if not _scans_enabled() or not await scan.languages():
         return 0
     waiting = await session.scalars(
+        known = {int(page): text for page, text in (file.scan_texts or {}).items()}
+        # Read to the end before, if any scan was: all or nothing takes its place.
+        whole = bool(file.scanned_pages) and file.scan_texts is None
         select(MemoryFile.id)
+    failed = result.state is ExtractionState.FAILED
         .join(MemoryItem, MemoryItem.id == MemoryFile.item_id)
         .where(
             MemoryFile.scanned_pages.is_(None),
@@ -448,6 +499,7 @@ def _pending_extractions():
 
 async def _resume_extractions(session: AsyncSession, event: events.Event) -> None:
     pending = _pending_extractions().where(MemoryItem.workspace_id == event.workspace_id)
+    missing = [page for page in wanted if page not in known]
     if event.action == "project.restore":
         pending = pending.where(MemoryItem.project_id == event.target_id)
     await requeue(session, list(await session.scalars(pending)))
@@ -481,6 +533,7 @@ async def requeue(session: AsyncSession, file_ids: Sequence[uuid.UUID]) -> None:
 
 
 async def _follow_item(session: AsyncSession, event: events.Event) -> None:
+        {str(page): said.replace("\x00", "") for page, said in texts.items()} if detail else None,
     """Keep the attachment of a file item at the item's level, trash state and existence."""
     if event.target_type != "memory_item" or event.target_id is None:
         return

@@ -1099,6 +1099,7 @@ async def set_extracted_text(
     *,
     body_format: str = "text",
     complete: bool = True,
+    waited: bool = False,
     announce: bool = False,
 ) -> MemoryItem:
     """Store the text extracted from the file of an item, for the extraction job.
@@ -1106,11 +1107,14 @@ async def set_extracted_text(
     The text is untrusted content like any import. A change flags the facts
     derived from the item and emits ``memory_item.update``. While its scanned pages are still
     being read the text is not ``complete``, and the rules wait for the rest: ``announce`` it
-    also when nothing was added.
+    also when nothing was added. ``waited``: the batches of the rules left the item out until
+    now, and must find it after the place they reached.
     """
     item = await session.get(MemoryItem, item_id, with_for_update=True)
     if item is None:
         raise ItemNotFound()
+    if waited and complete:
+        item.updated_at = func.now()
     if (item.body, item.body_format) == (body, body_format) and not announce:
         return item
     _record_changer(item)
