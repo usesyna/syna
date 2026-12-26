@@ -471,6 +471,17 @@
 }
 
 /* Fallback · people who ask for less motion */
+/* On a phone a finger does the pressing: the same controls, tall enough to hit. */
+@media (max-width: 760px) and (pointer: coarse) {
+  :root {
+    --control-xs: 32px;
+    --control-sm: 36px;
+    --control-md: 40px;
+    --control-lg: 44px;
+    --row-height: 40px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-fast: 0.01ms;
