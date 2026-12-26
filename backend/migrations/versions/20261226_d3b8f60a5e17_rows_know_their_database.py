@@ -114,6 +114,7 @@ def _fill() -> None:
 
 
 def upgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '2s'")
     op.execute("ALTER TABLE database_rows ADD COLUMN IF NOT EXISTS database_id UUID")
     op.execute("ALTER TABLE pages ADD COLUMN IF NOT EXISTS memory_sync_writer JSONB")
     op.execute(_TRIGGERS)
