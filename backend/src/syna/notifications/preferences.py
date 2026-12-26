@@ -115,9 +115,9 @@ async def get_preferences(session: AsyncSession, user_id: uuid.UUID) -> Notifica
 
 # A person at a browser only: what decides whether text leaves the server towards a
 # device, the pause, which decides who is interrupted and is shown to others, and the
-# whole list of projects the briefing leaves out, which spans every workspace.
+# projects the briefing leaves out and the words followed, which span every workspace.
 SESSION_ONLY = frozenset(
-    {"push_enabled", "message_text", "paused_until", "briefing_hidden_projects"}
+    {"push_enabled", "message_text", "paused_until", "briefing_hidden_projects", "keywords"}
 )
 
 
@@ -125,7 +125,10 @@ async def shown_to(
     session: AsyncSession, principal: Principal, found: NotificationPreferences
 ) -> NotificationPreferences:
     """The person's choices as the caller sees them: among the projects left out of the
-    briefing, only those the caller reaches now, a browser session as a token."""
+    briefing, only those the caller reaches now, a browser session as a token. The words
+    followed are of every workspace: a token limited to one or to projects sees none."""
+    if principal.workspace_id is not None or principal.project_ids is not None:
+        found = found.model_copy(update={"keywords": []})
     if not found.briefing_hidden_projects:
         return found
     scope = permissions.access_scope(principal).subquery()

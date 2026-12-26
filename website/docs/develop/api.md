@@ -22,7 +22,7 @@ Two ways, never both needed:
 
 When a request carries a token, the token wins over the cookie.
 
-Some operations need a signed-in browser session and refuse tokens on purpose, because a stolen token should not be able to widen access: creating tokens, inviting admins or granting clearance above Public, raising a clearance, opening a private project to the workspace, widening public links, raising the external processing ceiling, pressing a bot's button, inviting anyone (people or guests) and new invitation links, creating and rotating bot tokens, workspace exports, arranging favourites, status and pausing notifications, and everything the instance admin does. A token gets `403` with `auth.session_required`.
+Some operations need a signed-in browser session and refuse tokens on purpose, because a stolen token should not be able to widen access: creating tokens, inviting admins or granting clearance above Public, raising a clearance, opening a private project to the workspace, widening public links, raising the external processing ceiling, pressing a bot's button, inviting anyone (people or guests) and new invitation links, creating and rotating bot tokens, workspace exports, arranging favourites, status, pausing notifications and the words that notify you, and everything the instance admin does. A token gets `403` with `auth.session_required`.
 
 ## Errors
 

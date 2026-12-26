@@ -129,3 +129,22 @@ async def test_the_label_of_a_link_to_a_page_is_no_word_of_the_message(world: Wo
     assert await kinds(world.admin) == []
     await post(world.editor, channel, f"[Plan]({link}) of Bluebird")
     assert len(await kinds(world.admin)) == 1
+
+
+async def test_a_token_changes_no_followed_word_and_a_limited_one_reads_none(
+    world: World, api: Api
+) -> None:
+    await follow(world.editor, "rossi")
+    for limits, seen in (
+        ({}, ["rossi"]),
+        ({"workspace_id": world.acme}, []),
+        ({"project_ids": [world.general]}, []),
+    ):
+        client, _ = await api.token(world.editor, **limits)
+        assert (await client.get(URL)).json()["keywords"] == seen
+        refused = await client.patch(URL, json={"keywords": []})
+        assert (refused.status_code, refused.json()["code"]) == (403, "auth.session_required")
+        # What a change of something else answers says no more.
+        changed = await client.patch(URL, json={"email_delay_minutes": 20})
+        assert (changed.status_code, changed.json()["keywords"]) == (200, seen)
+    assert (await world.editor.client.get(URL)).json()["keywords"] == ["rossi"]

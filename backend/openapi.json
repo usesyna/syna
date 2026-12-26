@@ -87337,7 +87337,7 @@
     },
     "/api/v1/notifications/settings": {
       "get": {
-        "description": "The caller's settings. Among the projects the briefing leaves out, only those the\ncaller reaches now are listed.",
+        "description": "The caller's settings. Among the projects the briefing leaves out, only those the\ncaller reaches now are listed. A token limited to a workspace or to projects sees no\n`keywords`.",
         "operationId": "get_notification_settings",
         "responses": {
           "200": {
@@ -87375,7 +87375,7 @@
         ]
       },
       "patch": {
-        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices,\n`paused_until` who is interrupted, and `briefing_hidden_projects` spans every workspace:\na browser session only (403 `auth.session_required` for an access token). Among the\nprojects the briefing leaves out, only those the caller reaches now are listed. A change of\n`paused_until` is shown to the people who see the caller (`status.changed`) and counts\ntowards the changes of status (429 `status.rate_limited`).",
+        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices,\n`paused_until` who is interrupted, and `briefing_hidden_projects` and `keywords` span\nevery workspace: a browser session only (403 `auth.session_required` for an access\ntoken). Among the projects the briefing leaves out, only those the caller reaches now are\nlisted. A change of `paused_until` is shown to the people who see the caller\n(`status.changed`) and counts towards the changes of status (429\n`status.rate_limited`).",
         "operationId": "update_notification_settings",
         "requestBody": {
           "content": {

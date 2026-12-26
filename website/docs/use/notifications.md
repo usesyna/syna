@@ -51,7 +51,7 @@ Add the name of a client, a product or a place in **Words you follow**, and a me
 - A word is found whole: "rossi" finds "Rossi," and "ROSSÌ", not "arrossire". A phrase is found as you wrote it. The text of a link to a page does not count.
 - Your own messages never notify you, and a message that also mentions you notifies you once, as a mention.
 - A muted conversation, or one set to **Nothing**, stays silent. Quiet hours and pauses hold e-mail and push as for any other notification.
-- Up to 50 words of 2 to 60 characters. Only you see them.
+- Up to 50 words of 2 to 60 characters. Only you see them: they are changed in the app, never with an access token, and a token limited to a workspace or to some projects does not read them.
 
 ## Pause notifications
 

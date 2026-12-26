@@ -7449,7 +7449,8 @@ export interface paths {
     /**
      * Get Notification Settings
      * @description The caller's settings. Among the projects the briefing leaves out, only those the
-     *     caller reaches now are listed.
+     *     caller reaches now are listed. A token limited to a workspace or to projects sees no
+     *     `keywords`.
      */
     get: operations['get_notification_settings']
     put?: never
@@ -7462,11 +7463,12 @@ export interface paths {
      * @description Change the settings present in the body; the others keep their value.
      *
      *     `push_enabled` and `message_text` decide what leaves the server towards devices,
-     *     `paused_until` who is interrupted, and `briefing_hidden_projects` spans every workspace:
-     *     a browser session only (403 `auth.session_required` for an access token). Among the
-     *     projects the briefing leaves out, only those the caller reaches now are listed. A change of
-     *     `paused_until` is shown to the people who see the caller (`status.changed`) and counts
-     *     towards the changes of status (429 `status.rate_limited`).
+     *     `paused_until` who is interrupted, and `briefing_hidden_projects` and `keywords` span
+     *     every workspace: a browser session only (403 `auth.session_required` for an access
+     *     token). Among the projects the briefing leaves out, only those the caller reaches now are
+     *     listed. A change of `paused_until` is shown to the people who see the caller
+     *     (`status.changed`) and counts towards the changes of status (429
+     *     `status.rate_limited`).
      */
     patch: operations['update_notification_settings']
     trace?: never
