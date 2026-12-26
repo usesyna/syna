@@ -101,6 +101,10 @@ def memory_item(
     return f"/w/{workspace_slug}/memories/{item_id}" + _query(thread=comment_thread_id)
 
 
+def tasks(workspace_slug: str) -> str:
+    return f"/w/{workspace_slug}/tasks"
+
+
 def notifications(workspace_slug: str) -> str:
     return f"/w/{workspace_slug}/notifications"
 

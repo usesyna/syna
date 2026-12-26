@@ -92,6 +92,8 @@ class Rendered:
     extra: dict = field(default_factory=dict)
     withheld: bool = False
     level_rank: int | None = None
+    # How many things it sums up, when it is one for several.
+    count: int | None = None
 
 
 class Source(Protocol):

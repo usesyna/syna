@@ -302,7 +302,7 @@ def _payload(
     detail: str,
     language: str,
 ) -> dict[str, Any]:
-    title = headline(language, actor, notification.kind, shown.place)
+    title = headline(language, actor, notification.kind, shown.place, shown.count)
     body = (shown.excerpt or "")[:BODY_LENGTH] if detail == "full" else ""
     return {
         "title": title[:120],

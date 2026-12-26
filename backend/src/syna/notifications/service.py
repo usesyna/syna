@@ -61,6 +61,9 @@ class NotificationItem(BaseModel):
     )
     excerpt: str | None = Field(description="The start of the message or comment.")
     path: str = Field(description="Where the web app opens it, from its root.")
+    count: int | None = Field(
+        default=None, description="How many things it sums up, when it is one for several."
+    )
     created_at: datetime
     read_at: datetime | None
 
@@ -236,6 +239,7 @@ def item(notification: Notification, shown: registry.Rendered) -> NotificationIt
         place=shown.place,
         excerpt=shown.excerpt,
         path=shown.path,
+        count=shown.count,
         created_at=notification.created_at,
         read_at=notification.read_at,
     )

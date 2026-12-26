@@ -65,6 +65,7 @@ PHRASES = {
         "page_date": "has a date you asked to be reminded of",
         "meeting_prep": "starts soon: its prep is ready",
         "automation_paused": "stopped and needs you",
+        "invited_assignments": "waiting for you",
     },
     "it": {
         "mention": "ti ha menzionato",
@@ -85,6 +86,7 @@ PHRASES = {
         "page_date": "contiene una data di cui volevi un promemoria",
         "meeting_prep": "inizia a breve: la preparazione è pronta",
         "automation_paused": "si è fermata e ha bisogno di te",
+        "invited_assignments": "in attesa di te",
     },
 }
 
@@ -100,6 +102,11 @@ _TEXT = {
         "automation_paused": "An automation stopped",
         "the_meeting": "Your meeting",
         "assigned_row_due": "Task due",
+        "assigned_one": "You have 1 thing assigned",
+        "assigned_many": "You have {count} things assigned",
+        "things_one": "1 thing",
+        "things_many": "{count} things",
+        "open_tasks": "Open My tasks →",
         "task_due_named": "“{place}” is due",
         "meeting_prep": "Your meeting prep is ready",
         "meeting_prep_named": "Prep for “{place}” is ready",
@@ -133,6 +140,11 @@ _TEXT = {
         "automation_paused": "Automazione ferma",
         "the_meeting": "La tua riunione",
         "assigned_row_due": "Attività in scadenza",
+        "assigned_one": "Hai 1 cosa assegnata",
+        "assigned_many": "Hai {count} cose assegnate",
+        "things_one": "1 cosa",
+        "things_many": "{count} cose",
+        "open_tasks": "Apri le mie attività →",
         "task_due_named": "“{place}” è in scadenza",
         "meeting_prep": "La preparazione della riunione è pronta",
         "meeting_prep_named": "La preparazione di “{place}” è pronta",
@@ -355,10 +367,12 @@ async def sweep(session: AsyncSession) -> int:
 # --- Sending ------------------------------------------------------------------------
 
 
-def _subject(language: str, who: str, kind: str, place: str | None, count: int) -> str:
+def _subject(
+    language: str, who: str, kind: str, place: str | None, count: int, things: int | None = None
+) -> str:
     """``Giulia ti ha menzionato in #lancio``, with ``, e altre 2 novità`` when there are more."""
     text = _TEXT[language]
-    lead = headline(language, who.split()[0] if who.split() else who, kind, place)
+    lead = headline(language, who.split()[0] if who.split() else who, kind, place, things)
     if count == 1:
         return lead
     more = "subject_more_one" if count == 2 else "subject_more"
@@ -369,8 +383,17 @@ def _phrase(language: str, kind: str) -> str:
     return PHRASES[language].get(kind, _TEXT[language]["default_phrase"])
 
 
-def headline(language: str, who: str | None, kind: str, place: str | None) -> str:
-    """``Giulia Rossi ti ha menzionato in #lancio``: the title of a push notification."""
+def _counted(language: str, text: str, count: int | None) -> str:
+    return _TEXT[language][f"{text}_one" if count == 1 else f"{text}_many"].format(count=count or 0)
+
+
+def headline(
+    language: str, who: str | None, kind: str, place: str | None, things: int | None = None
+) -> str:
+    """``Giulia Rossi ti ha menzionato in #lancio``: the title of a push notification.
+    ``things`` is how many it sums up, for the kinds that do."""
+    if kind == "invited_assignments":
+        return _counted(language, "assigned", things)
     text = _TEXT[language]
     where = text["in"].format(place=place) if place else ""
     if kind == "page_verification_expired":
@@ -529,6 +552,8 @@ async def _send(
         )
         if thing := _THINGS.get(row.kind):
             who = mail.Person(text[thing[0]], thing[1])
+        elif row.kind == "invited_assignments":
+            who = mail.Person(_counted(language, "things", shown[row.id].count), "✓")
         else:
             who = mail.Person(names.get(row.actor_id, text["someone"]))
         items.append(
@@ -553,7 +578,9 @@ async def _send(
     token = unsubscribe_token(user_id)
     email = mail.compose(
         user.email,
-        _subject(language, first.person.name, visible[0].kind, place, count),
+        _subject(
+            language, first.person.name, visible[0].kind, place, count, shown[visible[0].id].count
+        ),
         language=language,
         title=title,
         preheader=first.quote or subtitle or title,
@@ -562,7 +589,11 @@ async def _send(
         subtitle_strong=place or "",
         items=items,
         action=(
-            text["open"].format(place=place) if place else text["open_conversation"],
+            text["open_tasks"]
+            if visible[-1].kind == "invited_assignments"
+            else text["open"].format(place=place)
+            if place
+            else text["open_conversation"],
             weblinks.absolute(shown[visible[-1].id].path),
         ),
         note="" if full else text["summary_note"],
