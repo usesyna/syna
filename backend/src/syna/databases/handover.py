@@ -21,7 +21,6 @@ from sqlalchemy import (
     Uuid,
     any_,
     cast,
-    exists,
     func,
     literal,
     null,
@@ -54,7 +53,8 @@ from syna.notifications.models import Notification
 from syna.pages import mirror
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal
-from syna.workspaces.models import Invite, Project, Role, Workspace, WorkspaceMember
+from syna.workspaces import access as access_changes
+from syna.workspaces.models import Invite, Project, Role, Workspace
 
 # How long an acceptance steps aside for writes under way before it waits in line.
 _PATIENCE = 5.0
@@ -584,17 +584,7 @@ async def withdraw(
     if email is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "invite.not_found", "Invite not found")
     if reassign_to is not None:
-        if clear or not await session.scalar(
-            select(
-                exists().where(
-                    WorkspaceMember.workspace_id == workspace_id,
-                    WorkspaceMember.user_id == reassign_to,
-                    WorkspaceMember.role != Role.GUEST,
-                    User.id == WorkspaceMember.user_id,
-                    User.is_active,
-                )
-            )
-        ):
+        if clear or not await permissions.members_with_access(session, workspace_id, [reassign_to]):
             raise ApiError(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "invite.reassign_to_member",
@@ -612,4 +602,5 @@ async def withdraw(
     if reassign_to is not None:
         for database_id in sorted(changed):
             await row_access.sync(session, database_id, changed[database_id])
+        await access_changes.announce(session, workspace_id, [reassign_to])
     return email
