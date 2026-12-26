@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { InfiniteData } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -149,8 +150,11 @@ function setup(
     scrollHeight: { value: initial.length * 36 + viewportHeight },
     scrollTo: { value: () => {} },
   })
+  let show: (shown: Property[]) => void = () => {}
   function Subject() {
     const actions = useDatabaseActions(database)
+    const [shown, setShown] = useState(visible)
+    show = setShown
     return (
       <DatabaseContext.Provider
         value={{
@@ -163,7 +167,7 @@ function setup(
           },
         }}
       >
-        <ViewControlsContext.Provider value={controls}>
+        <ViewControlsContext.Provider value={{ ...controls, visible: shown }}>
           <TableView scroller={scroller} />
         </ViewControlsContext.Provider>
       </DatabaseContext.Provider>
@@ -176,7 +180,14 @@ function setup(
       </Toaster>
     </QueryClientProvider>,
   )
-  return { client, refresh, writeCells, readRows, scroller }
+  return {
+    client,
+    refresh,
+    writeCells,
+    readRows,
+    scroller,
+    show: (shown: Property[]) => show(shown),
+  }
 }
 
 function cell(index: number, col: number) {
@@ -382,6 +393,50 @@ describe('table edits during a refresh or another write', () => {
     act(() => refresh([row('Zero', 0), first, second]))
     await waitFor(() => expect(cell(2, 1)).toHaveAttribute('aria-selected', 'true'))
     expect(cell(1, 1)).not.toHaveAttribute('aria-selected')
+  })
+
+  it('keeps a range only while it is of the same rows', async () => {
+    const [a, b, c, d] = ['A', 'B', 'C', 'D'].map(row) as [Row, Row, Row, Row]
+    const { refresh } = setup([a, b, c, d])
+    const selected = () =>
+      [0, 1, 2, 3, 4, 5].filter((index) => cell(index, 1)?.getAttribute('aria-selected') === 'true')
+    // From the last row up to the first, where the cursor is.
+    fireEvent.mouseDown(cell(3, 1))
+    fireEvent.mouseDown(cell(0, 1), { shiftKey: true })
+    expect(selected()).toEqual([0, 1, 2, 3])
+
+    // All of them further down, and those between the two ends in another order.
+    act(() => refresh([row('Zero', 0), a, c, b, d]))
+    await waitFor(() => expect(cell(2, 1)).toHaveTextContent('2'))
+    expect(selected()).toEqual([1, 2, 3, 4])
+
+    // A row of someone else in between: only the cell with the cursor is left.
+    act(() => refresh([row('Zero', 0), a, row('New', 0), c, b, d]))
+    await waitFor(() => expect(selected()).toEqual([1]))
+  })
+
+  it('lets go of a range when another row takes a place inside it', async () => {
+    const [a, b, c, d] = ['A', 'B', 'C', 'D'].map(row) as [Row, Row, Row, Row]
+    const { refresh } = setup([a, b, c, d])
+    fireEvent.mouseDown(cell(2, 1))
+    fireEvent.mouseDown(cell(0, 1), { shiftKey: true })
+
+    // Both ends stay where they are.
+    act(() => refresh([a, d, c, b]))
+    await waitFor(() => expect(cell(1, 1)).not.toHaveAttribute('aria-selected'))
+    expect(cell(0, 1)).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('keeps the cursor inside the table when its row and the columns change together', async () => {
+    const first = row('First', 1)
+    const extra = { ...properties[1]!, id: 'more', name: 'More' }
+    const { refresh, show } = setup([first], [extra])
+    fireEvent.mouseDown(cell(0, 3))
+    act(() => {
+      show(properties)
+      refresh([row('Zero', 0), first])
+    })
+    await waitFor(() => expect(cell(1, 2)).toHaveAttribute('aria-selected', 'true'))
   })
 
   it('shows what others write while a cell is being written, and moves nothing', async () => {

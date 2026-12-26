@@ -174,6 +174,17 @@ function nearestRow(rows: Row[], id: string | undefined, near: number): number |
   return found
 }
 
+function rowsBetween(rows: Row[], from: number, to: number): string[] {
+  return rows.slice(Math.min(from, to), Math.max(from, to) + 1).map((row) => row.id)
+}
+
+/** Whether two lists hold the same rows, in whatever order. */
+function sameRows(before: string[], after: string[]): boolean {
+  if (before.length !== after.length) return false
+  const sorted = after.toSorted()
+  return before.toSorted().every((id, index) => id === sorted[index])
+}
+
 const gridTemplate = 'var(--live-cols, var(--cols))'
 
 function columnTemplate(widths: number[], canEdit: boolean) {
@@ -584,35 +595,30 @@ export function TableView({
     }
     if (!cursor) return
     // Rows others added, moved or took away above: the cursor stays on its row, or the next
-    // key would write in another one.
+    // key would write in another one. A range follows only while it is of the same rows.
+    const { anchor } = store.get()
     const moved = (at: CellPos) => nearestRow(rows, before[at.row]?.id, at.row)
     const row = moved(cursor)
-    if (row !== null && row !== cursor.row) {
-      const { anchor } = store.get()
-      const anchorRow = anchor && moved(anchor)
-      store.set({
-        cursor: { ...cursor, row },
-        // A range follows only whole.
-        anchor:
-          anchor && anchorRow !== null && anchorRow - row === anchor.row - cursor.row
-            ? { ...anchor, row: anchorRow }
-            : null,
-      })
-      return
-    }
-    if (cursor.row >= rows.length || cursor.col >= columns.length) {
-      store.set({
-        cursor:
-          rows.length && columns.length
-            ? {
-                row: Math.min(cursor.row, rows.length - 1),
-                col: Math.min(cursor.col, columns.length - 1),
-              }
-            : null,
-        anchor: null,
-        editing: null,
-      })
-    }
+    const anchorRow = anchor && moved(anchor)
+    const kept =
+      anchor &&
+      row !== null &&
+      anchorRow !== null &&
+      Math.max(cursor.col, anchor.col) < columns.length &&
+      sameRows(rowsBetween(before, cursor.row, anchor.row), rowsBetween(rows, row, anchorRow))
+    const to =
+      rows.length && columns.length
+        ? {
+            row: Math.min(row ?? cursor.row, rows.length - 1),
+            col: Math.min(cursor.col, columns.length - 1),
+          }
+        : null
+    if (
+      to?.row !== cursor.row ||
+      to.col !== cursor.col ||
+      (anchor && (!kept || anchorRow !== anchor.row))
+    )
+      store.set({ cursor: to, anchor: kept ? { ...anchor, row: anchorRow } : null })
   }, [rows, sections, columns, canEdit, focusGrid, scrollToCell, show, store, t])
 
   const moveTo = useCallback(
