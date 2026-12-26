@@ -368,7 +368,7 @@ async def test_nothing_is_committed_after_the_time_is_over(
     original = writing.Record._left
 
     async def slow(self, session, data):
-        await asyncio.sleep(max(4.2 - (time.monotonic() - started), 0))
+        await asyncio.sleep(max(5.2 - (time.monotonic() - started), 0))
         return await original(self, session, data)
 
     monkeypatch.setattr(writing.Record, "_left", slow)
