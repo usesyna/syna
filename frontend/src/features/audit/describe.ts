@@ -410,6 +410,8 @@ export function describeEvent(
       return t('events.tokenRevoke', { actor, name: text(meta.name) })
     case 'mcp.write':
       return describeAgentWrite(event, t)
+    case 'agent.write':
+      return describeAgentWrite(event, t, null, true)
     case 'mcp.feedback':
       return t('mcp.feedback', { client: text(meta.client_name) || t('mcp.unknownClient') })
     case 'attachment.create':
@@ -508,6 +510,8 @@ export const WORKSPACE_ACTIONS = [
   'token.create',
   'token.revoke',
   'mcp.write',
+  'agent.write',
+  'agent.run',
   'conversation.create',
   'conversation.change_level',
   'conversation.change_visibility',
@@ -549,11 +553,12 @@ export const INSTANCE_ACTIONS = [
 
 export type FilterAction = (typeof WORKSPACE_ACTIONS)[number] | (typeof INSTANCE_ACTIONS)[number]
 
-type WorkspaceArea = 'people' | 'projects' | 'settings' | 'assistant'
+type WorkspaceArea = 'people' | 'projects' | 'settings' | 'assistant' | 'agents'
 type InstanceArea = 'signIns' | 'accounts' | 'server' | 'jobs'
 
 function areaOf(action: (typeof WORKSPACE_ACTIONS)[number]): WorkspaceArea {
   if (action === 'mcp.write') return 'assistant'
+  if (action.startsWith('agent.')) return 'agents'
   if (/^(member|invite|project_member|token)\./.test(action)) return 'people'
   return /^(workspace|level)\./.test(action) ? 'settings' : 'projects'
 }
@@ -571,7 +576,7 @@ export interface ActionFamily {
 
 /** The few families the filter offers in place of the long list: each action is in one. */
 export const WORKSPACE_FAMILIES: ActionFamily[] = (
-  ['people', 'projects', 'settings', 'assistant'] as const
+  ['people', 'projects', 'settings', 'assistant', 'agents'] as const
 ).map((id) => ({ id, actions: WORKSPACE_ACTIONS.filter((action) => areaOf(action) === id) }))
 
 export const INSTANCE_FAMILIES: ActionFamily[] = (

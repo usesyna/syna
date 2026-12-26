@@ -44,6 +44,7 @@ const PLAIN: Record<string, string> = {
   conversation_bot: 'add remove',
   webhook: 'create update pause resume rotate_secret revoke',
   bot: 'create update deactivate reactivate events_configure events_rotate_secret events_disable events_resume commands_update events_pause',
+  agent: 'create update enable disable delete pause run undo',
   bot_token: 'create rotate revoke',
   automation_webhook: 'create update delete rotate_secret resume pause',
   database:
