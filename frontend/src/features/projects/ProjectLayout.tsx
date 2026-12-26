@@ -34,6 +34,7 @@ export function ProjectLayout() {
   const projects = useProjects(workspace.id)
   const levels = useLevels(isPersonal ? undefined : workspace.id)
   const onGraph = Boolean(useMatch('/w/:workspace/p/:project/graph'))
+  const onMap = Boolean(useMatch('/w/:workspace/p/:project/databases'))
   const project = projects.data?.find((item) => item.slug === slug)
   const sources = useSourcesTab(workspace, project)
   const site = useProjectSite(canEdit(project?.role) ? project?.id : undefined)
@@ -125,7 +126,7 @@ export function ProjectLayout() {
         sourcesAttention={sources.failing}
         sourcesSorting={sources.sorting}
         project={project}
-        fill={onGraph}
+        fill={onGraph || onMap}
       >
         <ProjectRefusal.Provider value={refuse}>
           <Outlet />

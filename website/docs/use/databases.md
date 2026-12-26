@@ -142,6 +142,12 @@ A rollup combines values from readable related rows. Choose **Aggregate…** on 
 - Use `count_checked`, `count_unchecked`, `percent_checked`, or `percent_unchecked` for checkboxes.
 - Use `show_original` or `show_unique` to list values in relation order.
 
+### Map of the databases
+
+**Map of the databases**, in the overview of a project with two or more databases and in the menu of a database, draws them on one canvas: the columns of each, how many rows you can read, and a line for each relation. A relation that goes both ways has an arrow at both ends, and a database of another project shows only its name and its project. Point at a name to follow its lines, and click it to open the database. Databases you can't open are not on the map, and neither are the lines towards them. On a phone the same cards are in a column.
+
+Agents read the same with `map_databases`.
+
 ## Formulas
 
 A formula computes a value from the other properties of the row. Refer to a property with `prop("Name")`.

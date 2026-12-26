@@ -1173,6 +1173,20 @@
       "body": "Text"
     }
   },
+  "databaseMap": {
+    "title": "Map of the databases",
+    "canvas": "Map of the databases of {{name}}",
+    "count_one": "{{count}} database",
+    "count_other": "{{count}} databases",
+    "more": "The project has more: only the first by title are here.",
+    "rows_one": "{{formatted}} row",
+    "rows_other": "{{formatted}} rows",
+    "moreColumns_one": "{{count}} more column",
+    "moreColumns_other": "{{count}} more columns",
+    "emptyTitle": "No databases here",
+    "emptyBody": "The databases of this project you can open show here, with what relates them.",
+    "back": "Back to the project"
+  },
   "projectList": {
     "title": "Databases"
   },

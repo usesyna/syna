@@ -2,5 +2,7 @@
 export const pagePaths = {
   page: (workspace: string, project: string, pageId: string) =>
     `/w/${workspace}/p/${project}/pages/${pageId}`,
+  /** The map of the project's databases. */
+  databases: (workspace: string, project: string) => `/w/${workspace}/p/${project}/databases`,
   trash: (workspace: string, project: string) => `/w/${workspace}/p/${project}/trash`,
 }

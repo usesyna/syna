@@ -9,6 +9,7 @@ import {
   SmilePlus,
   Trash2,
   Upload,
+  Workflow,
   Zap,
 } from 'lucide-react'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -609,6 +610,16 @@ function DatabaseView({
                       onSelect={() => setAutomationMode('panel')}
                     >
                       {t('automation.title')}
+                    </DropdownMenuItem>
+                  )}
+                  {trashed ? null : (
+                    <DropdownMenuItem
+                      icon={<Workflow aria-hidden />}
+                      onSelect={() =>
+                        void navigate(pagePaths.databases(workspace.slug, project.slug))
+                      }
+                    >
+                      {t('databaseMap.title')}
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem

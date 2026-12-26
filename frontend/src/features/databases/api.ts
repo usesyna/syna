@@ -45,6 +45,7 @@ export const databaseKeys = {
     ['databases', databaseId, 'rows', spec, group === undefined ? '*' : group, size] as const,
   row: (rowId: string) => ['databases', 'row', rowId] as const,
   list: (workspaceId: string) => ['databases', 'list', workspaceId] as const,
+  map: (projectId: string) => ['databases', 'map', projectId] as const,
   calculations: (databaseId: string) => ['databases', databaseId, 'calculations'] as const,
   charts: (databaseId: string) => ['databases', databaseId, 'charts'] as const,
   filterSave: (databaseId: string) => ['databases', databaseId, 'filterSave'] as const,

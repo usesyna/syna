@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { LockKeyhole, Trash2 } from 'lucide-react'
+import { LockKeyhole, Trash2, Workflow } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,6 +12,7 @@ import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { useWorkspaceDatabases } from '@/features/databases/api'
 import { isPageNode, usePageChildren } from '@/features/pages/api'
 import type { PageKind } from '@/features/pages/api'
 import { PageIcon } from '@/features/pages/PageIcon'
@@ -54,11 +55,13 @@ export function ProjectContents({
   empty: ReactNode
 }) {
   const { t, i18n } = useTranslation('pages')
+  const { t: tDatabases } = useTranslation('databases')
   const { t: tProjects } = useTranslation('projects')
   const { t: tBoards } = useTranslation('whiteboards')
   const pages = usePageChildren(project.id, null)
   const boards = useWhiteboards(project.id, true, true)
   const levels = useLevels(workspace.id)
+  const databases = useWorkspaceDatabases(workspace.id)
   const [mine, setMine] = useState(false)
   const privatePages = useQuery({
     queryKey: ['pages', 'mine', project.id],
@@ -146,6 +149,15 @@ export function ProjectContents({
               onClick={() => setMine(!filtered)}
             >
               {t('privacy.mine')}
+            </Button>
+          ) : null}
+          {/* One database alone relates to nothing. */}
+          {(databases.data ?? []).filter((item) => item.project_id === project.id).length > 1 ? (
+            <Button asChild variant="ghost" size="sm">
+              <Link to={pagePaths.databases(workspace.slug, project.slug)}>
+                <Workflow aria-hidden className={iconSm} />
+                {tDatabases('databaseMap.title')}
+              </Link>
             </Button>
           ) : null}
           {trash}

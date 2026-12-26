@@ -1173,6 +1173,20 @@
       "body": "Testo"
     }
   },
+  "databaseMap": {
+    "title": "Mappa dei database",
+    "canvas": "Mappa dei database di {{name}}",
+    "count_one": "{{count}} database",
+    "count_other": "{{count}} database",
+    "more": "Il progetto ne ha altri: qui ci sono solo i primi per titolo.",
+    "rows_one": "{{formatted}} riga",
+    "rows_other": "{{formatted}} righe",
+    "moreColumns_one": "Altra {{count}} colonna",
+    "moreColumns_other": "Altre {{count}} colonne",
+    "emptyTitle": "Qui non ci sono database",
+    "emptyBody": "Qui compaiono i database di questo progetto che puoi aprire, con ciò che li collega.",
+    "back": "Torna al progetto"
+  },
   "projectList": {
     "title": "Database"
   },

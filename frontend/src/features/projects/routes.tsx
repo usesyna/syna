@@ -47,6 +47,13 @@ export default {
           }),
         },
         ...tools.flatMap((tool) => tool.project),
+        {
+          path: 'databases',
+          lazy: async () => ({
+            Component: (await import('@/features/databases/overview/DatabaseMapPage'))
+              .DatabaseMapPage,
+          }),
+        },
         ...skillsTool.project,
         {
           path: 'site',
