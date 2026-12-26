@@ -417,7 +417,7 @@ async def withdraw_records(session, records, derived):
 async def _withdraw_values(session: AsyncSession, dep: ContentDependency) -> None:
     """Empty the title or the values a write gave to a page or a row, those still as it left
     them: what someone wrote over them is theirs."""
-    from syna.databases import rows
+    from syna.databases import row_access, rows
     from syna.databases.models import DatabaseRow
     from syna.pages import mirror
     from syna.pages.models import PageRevision
@@ -460,6 +460,8 @@ async def _withdraw_values(session: AsyncSession, dep: ContentDependency) -> Non
     await memory.remove_page_mirror(session, page.id, purge=True, reason="source_withdrawn")
     await mirror.request_sync(session, page.id)
     if row is not None:
+        # A person the write named may have read the row for that alone.
+        await row_access.sync(session, page.parent_id, [page.id])
         await rows.announce_automation_change(session, page.id)
 
 

@@ -3,6 +3,7 @@
 import uuid
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.principal import principal_of_user
 from syna.db import SessionLocal
@@ -17,6 +18,7 @@ from .conftest import Api, World
 from .database_support import add_property, create_row, get_row, update_row
 from .mcp_support import call, connect, ok
 from .messaging import create_channel, history, post
+from .test_ask_proposals import _apply, _conversation, _propose
 from .test_automations_database_rows import rule_for
 from .test_database_groups_by_value import database_with
 from .test_messaging_rows import chat, reads
@@ -376,3 +378,28 @@ async def test_a_row_made_as_a_page_is_limited_too(world: World) -> None:
         assert await _titles(world.viewer, url) == set()
         page_id = made.json()["id"]
         assert (await world.viewer.client.get(f"/pages/{page_id}")).status_code == 404
+
+
+async def test_who_read_a_row_for_a_value_withdrawn_no_longer_does(
+    world: World, db: AsyncSession
+) -> None:
+    url, owner = await _setup(world)
+    source = await page(world.owner, world.general, "Source", level_rank=0)
+    row = await _row(world, url, "Contract")
+    conversation = await _conversation(db, world.owner, world.acme)
+    proposed = await _propose(
+        world.owner,
+        conversation,
+        "update_row",
+        {"row_id": row, "values": {owner: [str(world.viewer.id)]}},
+        [(Page, uuid.UUID(source["id"]))],
+    )
+    applied = await _apply(world.owner, conversation, proposed.proposal.id)
+    assert applied.status_code == 200, applied.text
+    assert await _titles(world.viewer, url) == {"Contract"}
+    trashed = await world.owner.client.delete(f"/pages/{source['id']}")
+    assert trashed.is_success, trashed.text
+    now = (await world.owner.client.get(f"/database-rows/{row}")).json()
+    assert not now["values"].get(owner)
+    assert await _titles(world.viewer, url) == set()
+    assert (await world.viewer.client.get(f"/pages/{row}")).status_code == 404
