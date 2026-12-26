@@ -1067,9 +1067,13 @@ async def test_two_people_swapping_google_accounts_at_once_both_connect(
     release.set()
     # Each locks both Google accounts in the same order: neither deadlocks the other. The
     # first to finish revokes the grant it replaces, which ends the token the other was
-    # being issued for that Google account.
-    outcomes = sorted([str((await task)[1]) for task in finishing])
-    assert outcomes == [str({"google": "connected"}), str({"google_error": "google.refused"})]
+    # being issued for that Google account, unless Google issues it after that.
+    outcomes = [(await task)[1] for task in finishing]
+    assert {"google": "connected"} in outcomes
+    assert all(
+        outcome in ({"google": "connected"}, {"google_error": "google.refused"})
+        for outcome in outcomes
+    )
 
 
 async def test_a_disconnect_waits_for_a_call_using_the_grant(
