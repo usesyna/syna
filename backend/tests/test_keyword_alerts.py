@@ -7,6 +7,7 @@ from syna.notifications import keywords
 from .conftest import Actor, Api, World
 from .messaging import create_channel, join, mention, open_direct, post
 from .test_messaging_reads import kinds, prefer
+from .test_pages import create as create_page
 
 URL = "/notifications/settings"
 
@@ -115,3 +116,16 @@ async def test_someone_who_left_the_channel_hears_nothing(world: World, api: Api
     assert left.is_success, left.text
     await post(world.editor, channel, "Rossi left")
     assert await kinds(world.admin) == []
+
+
+async def test_the_label_of_a_link_to_a_page_is_no_word_of_the_message(world: World) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch")
+    await join(world.admin, channel)
+    await follow(world.admin, "bluebird")
+    page = await create_page(world.editor, world.general, "Bluebird")
+    link = f"/pages/{page['id']}"
+    await post(world.editor, channel, f"See [Project Bluebird]({link}) and ![bluebird]({link})")
+    await post(world.editor, channel, f'See [the plan][1]\n\n[1]: {link} "Bluebird"')
+    assert await kinds(world.admin) == []
+    await post(world.editor, channel, f"[Plan]({link}) of Bluebird")
+    assert len(await kinds(world.admin)) == 1

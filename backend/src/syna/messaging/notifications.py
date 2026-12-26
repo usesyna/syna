@@ -199,7 +199,8 @@ async def _alerted(
             func.cardinality(NotificationSettings.keywords) > 0,
         )
     )
-    text = keywords.prepared(message.body)
+    # The words of a link to a page are often its title, which a member may not read.
+    text = keywords.prepared(without_pages(message.body))
     found = {user_id for user_id, words in rows if keywords.holds(text, words)}
     if message.author_kind is AuthorKind.ASSISTANT or "input_ids" in (message.integration or {}):
         for user_id in list(found):

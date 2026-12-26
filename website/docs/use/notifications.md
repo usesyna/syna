@@ -48,7 +48,7 @@ Open **Settings, Notifications** (also from **Pause notifications** in the accou
 
 Add the name of a client, a product or a place in **Words you follow**, and a message that has it notifies you, even in a conversation set to **When you are mentioned**. It counts in the conversations you are in, threads included, in every workspace.
 
-- A word is found whole: "rossi" finds "Rossi," and "ROSSÌ", not "arrossire". A phrase is found as you wrote it.
+- A word is found whole: "rossi" finds "Rossi," and "ROSSÌ", not "arrossire". A phrase is found as you wrote it. The text of a link to a page does not count.
 - Your own messages never notify you, and a message that also mentions you notifies you once, as a mention.
 - A muted conversation, or one set to **Nothing**, stays silent. Quiet hours and pauses hold e-mail and push as for any other notification.
 - Up to 50 words of 2 to 60 characters. Only you see them.
