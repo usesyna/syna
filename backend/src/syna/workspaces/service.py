@@ -526,8 +526,19 @@ async def _lock_member(
     Returns the member and whether they are the last owner able to act: an owner
     with an active membership and an active account while no other owner has
     both. Locking the owners makes the last-owner rule hold under concurrent changes.
+    A stay that has ended is closed first, with what goes with it, when the job did not yet:
+    no change makes one stay of it and the next.
     """
     await lock_token_owner_for_change(session, user_id)
+    ended = await session.scalar(
+        select(WorkspaceMember.id).where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.user_id == user_id,
+            ~access.not_ended(WorkspaceMember.ends_at),
+        )
+    )
+    if ended is not None:
+        await access.end(session, workspace_id, [user_id])
     rows = (
         await session.execute(
             select(WorkspaceMember, User.is_active)
@@ -538,6 +549,7 @@ async def _lock_member(
             )
             .order_by(WorkspaceMember.id)
             .with_for_update(of=WorkspaceMember)
+            .execution_options(populate_existing=True)
         )
     ).all()
     found = next(((row, active) for row, active in rows if row.user_id == user_id), None)
