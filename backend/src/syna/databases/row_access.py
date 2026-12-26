@@ -50,7 +50,6 @@ from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages import service as pages
 from syna.pages.models import PRIVATE_PAGE_KINDS, Page, PageKind, PageReference, ReferenceTarget
-from syna.sharing.content import attachment_ids
 from syna.storage.models import Attachment, AttachmentPurpose
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import ProjectMember, Role, WorkspaceMember
@@ -576,6 +575,8 @@ async def _align_files(
     """The files uploaded to a row, or to a page in it, are read by who reads the row. One that
     a page outside the database shows too, or of the project's own files, stays as it is; so
     does one that several rows show, unless the database is kept for some people."""
+    from syna.sharing.content import attachment_ids
+
     limited = await session.scalar(select(Page.audience_id).where(Page.id == database_id))
     unplaced = or_(Attachment.audience_id.is_(None), Attachment.audience_id == limit_id)
     item = func.jsonb_each(DatabaseRow.values).table_valued("key", "value").lateral()
