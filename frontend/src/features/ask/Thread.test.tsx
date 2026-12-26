@@ -54,6 +54,7 @@ function view(index: number): TurnView {
     model: null,
     ceiling_limited: false,
     workspaces_left_out: false,
+    disagreements: [],
     mode: 'answer',
   } as unknown as AskTurn
   return {

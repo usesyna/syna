@@ -7,6 +7,7 @@ import { useToast } from '@/lib/toast'
 
 export type AskTurn = Schemas['AskTurnOut']
 export type AskSource = Schemas['AskSourceOut']
+export type AskDisagreement = Schemas['AskDisagreement']
 export type AskRequest = Schemas['AskRequest']
 export type Conversation = Schemas['AskConversationOut']
 export type ConversationDetail = Schemas['AskConversationDetail']

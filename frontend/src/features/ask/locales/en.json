@@ -292,6 +292,19 @@
     "refused": "It cannot go there without letting more people read what the answer was written from.",
     "provenanceUnknown": "This answer was saved before Syna kept who could read its sources. Ask again to save the new answer."
   },
+  "disagreement": {
+    "title": "Two sources say different things",
+    "noDate": "date not known",
+    "holdsWhen": "Applies when {{when}}",
+    "open": "Nobody has decided which one is right.",
+    "openForOthers": "Nobody has decided which one is right. Whoever can edit both sources can.",
+    "decide": "Decide which one is right",
+    "seeDecision": "See the decision",
+    "applies": "Decided since: source {{number}} applies from {{date}}.",
+    "both": "Decided since: both apply, in different cases.",
+    "noConflict": "Decided since: they don’t contradict each other.",
+    "decided": "Decided since."
+  },
   "sources": {
     "title": "Sources",
     "reading": "Sources being read",

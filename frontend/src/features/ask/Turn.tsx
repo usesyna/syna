@@ -35,6 +35,7 @@ import { AnswerText } from './AnswerText'
 import { citedNumbers, plainAnswer } from './answer'
 import type { AskProposal, AskSource, AskTurn, ShownRows, Vote } from './api'
 import { useFeedback } from './api'
+import { Disagreements } from './Disagreements'
 import { askPaths } from './paths'
 import { useSourceTargets } from './sourceLinks'
 import { AskLevel, Sources } from './Sources'
@@ -299,6 +300,11 @@ function TurnBody({
   if (turn.outcome === 'answered') {
     return (
       <>
+        <Disagreements
+          disagreements={turn.disagreements ?? []}
+          sources={sourceMap}
+          onOpen={context.onOpenSource}
+        />
         <AnswerText text={turn.answer ?? ''} {...answerProps} />
         {proposal}
         <AnswerFooter turn={turn} context={context} {...sourcesProps} />
