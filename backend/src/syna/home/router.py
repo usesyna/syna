@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, Select, func, select, true
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -166,32 +166,43 @@ async def home_feed(
 ) -> HomeFeed:
     """What Home shows the principal now, in one workspace or in all of them."""
     scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
-    readable = (
-        select(
-            Page.id,
-            Page.workspace_id,
-            Page.project_id,
-            Page.title,
-            Page.updated_at,
-            Project.slug.label("project_slug"),
-            Project.name.label("project_name"),
+
+    def newest(limit: int, *conditions: ColumnElement[bool]) -> Select:
+        """The last changed of the readable pages. Taken from each project first, which an
+        index gives in this order: a project can hold a million rows."""
+        newest_here = (
+            select(Page.id, Page.workspace_id, Page.project_id, Page.title, Page.updated_at)
+            .where(
+                permissions.content_visible(
+                    principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+                ),
+                Page.trashed_at.is_(None),
+                *conditions,
+            )
+            .order_by(Page.updated_at.desc(), Page.id)
+            .limit(limit)
+            .correlate(scope)
+            .lateral("newest_here")
         )
-        .join_from(
-            Page,
-            scope,
-            permissions.content_visible(
-                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
-            ),
+        return (
+            select(
+                newest_here,
+                Project.slug.label("project_slug"),
+                Project.name.label("project_name"),
+            )
+            .select_from(scope)
+            .join(newest_here, true())
+            .join(Project, Project.id == newest_here.c.project_id)
+            .order_by(newest_here.c.updated_at.desc(), newest_here.c.id)
+            .limit(limit)
         )
-        .join(Project, Project.id == Page.project_id)
-        .where(Page.trashed_at.is_(None))
-        .order_by(Page.updated_at.desc(), Page.id)
-    )
-    pages = readable.limit(6)
-    changes = readable.where(
+
+    pages = newest(6)
+    changes = newest(
+        10,
         Page.updated_by_id.is_distinct_from(principal.user_id),
         Page.updated_at > func.now() - CHANGES_SINCE,
-    ).limit(10)
+    )
     sources = (
         select(
             Connection.id,

@@ -5,7 +5,22 @@ import uuid
 from datetime import UTC, date, datetime
 
 from pydantic import BaseModel
-from sqlalchemy import CTE, Date, DateTime, and_, case, cast, func, or_, select, true, tuple_
+from sqlalchemy import (
+    ARRAY,
+    CTE,
+    Date,
+    DateTime,
+    Uuid,
+    and_,
+    any_,
+    case,
+    cast,
+    func,
+    or_,
+    select,
+    true,
+    tuple_,
+)
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, load_only
@@ -298,23 +313,29 @@ def assigned_query(
     """Open assignments under current access, before pagination or badge aggregation."""
     parent = parent if parent is not None else aliased(Page)
     # Match the caller only in live person properties, never in a relation, text or deleted field.
-    prop = func.jsonb_array_elements(Database.properties).table_valued("value")
+    # From the properties to the rows, which the index on the values finds: listed first, and
+    # as an array, or PostgreSQL may ask it about every row of the workspace instead.
+    holder, held = aliased(Database), aliased(DatabaseRow)
+    prop = func.jsonb_array_elements(holder.properties).table_valued("value")
     definition = prop.c.value.cast(JSONB)
-    assigned = (
-        select(1)
-        .select_from(prop)
+    mine = func.jsonb_build_object(
+        definition["id"].astext, func.jsonb_build_array(str(principal.user_id)), type_=JSONB
+    )
+    listed = (
+        select(held.id)
+        .select_from(holder)
+        .join(prop, true())
+        .join(held, and_(held.database_id == holder.id, held.values.contains(mine)))
         .where(
             definition["type"].astext == "person",
             definition["deleted_at"].astext.is_(None),
             or_(
-                Database.task_settings["assigned_property"].astext.is_(None),
-                definition["id"].astext == Database.task_settings["assigned_property"].astext,
+                holder.task_settings["assigned_property"].astext.is_(None),
+                definition["id"].astext == holder.task_settings["assigned_property"].astext,
             ),
-            DatabaseRow.values[definition["id"].astext].contains([str(principal.user_id)]),
         )
-        .correlate(Database, DatabaseRow)
-        .exists()
     )
+    assigned = Page.id == any_(func.array(listed.scalar_subquery(), type_=ARRAY(Uuid)))
     completed = _completion_values().contains(func.jsonb_build_array(DatabaseRow.values[_done_id]))
     stmt = (
         select(Page, Project, parent, Database, DatabaseRow, scope.c.role)
