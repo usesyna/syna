@@ -106,8 +106,7 @@ from syna.ask.service import (
     source_verification,
     told_of,
 )
-from syna.ask.versions import Version
-from syna.ask.versions import read as read_versions
+from syna.ask.versions import Version, revisions
 from syna.auth.principal import still_valid
 from syna.contradictions import service as contradictions
 from syna.llm import settings as llm_settings
@@ -833,11 +832,27 @@ class AgentTurn:
             {row.id for row in rows if isinstance(row, MemoryItem)} | set(mirrors.values()),
         )
         dates = await dating.of_rows(self.session, rows, mirrors)
-        self.versions |= await read_versions(
-            self.session,
-            {row.id: () for row in rows if isinstance(row, MemoryItem)}
-            | dict.fromkeys(mirrors.values(), ()),
-        )
+        # The versions the tool read, never those there are by now. Read again, a source keeps
+        # its first words, and their version.
+        items = {
+            row.id: mirrors.get(row.id, row.id)
+            for row in rows
+            if isinstance(row, MemoryItem) or row.id in mirrors
+        }
+        given = {id_: invocation.versions.get(id_) for id_ in items.values()}
+        unknown = Version(None, None)
+        self.versions = {id_: read or unknown for id_, read in given.items()} | self.versions
+        now = await revisions(self.session, set(items.values()))
+        # No date for words that are no longer those of the source, or may not be.
+        dates = {
+            row_id: known
+            for row_id, known in dates.items()
+            if row_id not in items
+            or (
+                (read := given[items[row_id]]) is not None
+                and read.revision in (None, now.get(items[row_id]))
+            )
+        }
         ranked = []
         for row in rows:
             passage = conversations.tool_source(row, page_verification=verification.get(row.id))
@@ -867,11 +882,7 @@ class AgentTurn:
             title = passage.title or "(untitled)"
             dated = f" {dates[row.id].text()}" if row.id in dates else ""
             legend.append(f"[{number}] {source.kind.value} “{title}” id={row.id} ({label}){dated}")
-        fresh = {
-            mirrors.get(row.id, row.id): self.numbers[source_of(row).key]
-            for row in rows
-            if isinstance(row, MemoryItem) or row.id in mirrors
-        }
+        fresh = {items[row.id]: self.numbers[source_of(row).key] for row in rows if row.id in items}
         self.items.update(fresh)
         self.reviewed = await self._reviews(fresh)
         self.returned = invocation.outcome.data

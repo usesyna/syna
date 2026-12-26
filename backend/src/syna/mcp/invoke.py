@@ -19,6 +19,8 @@ from fastapi import HTTPException, status
 from pydantic import ValidationError
 
 from syna.ask.provenance import Provenance, private_projects_of, readable_by_id
+from syna.ask.versions import Version
+from syna.ask.versions import read as read_versions
 from syna.auth.principal import Principal
 from syna.auth.token_usage import record_mcp_call
 from syna.db import SessionLocal
@@ -48,6 +50,7 @@ from syna.mcp import summaries as _summaries  # noqa: F401
 from syna.mcp import synced_blocks as _synced_blocks  # noqa: F401
 from syna.mcp import whiteboards as _whiteboards  # noqa: F401
 from syna.mcp.authorization import Held, Transcripts, note_transcript
+from syna.memory import derivations
 from syna.memory.content import HELD_MESSAGES
 from syna.memory.models import MemoryItem
 from syna.messaging.models import Message
@@ -92,6 +95,9 @@ class Invocation:
     transcripts: Transcripts = field(default_factory=dict)
     excerpts: dict[uuid.UUID, str] = field(default_factory=dict)
     excerpt_inputs: dict[uuid.UUID, set[uuid.UUID]] = field(default_factory=dict)
+    # For the assistant: the version of the memory items, and of the mirrors of the pages,
+    # whose text the outcome gives, read with it. The others are not known.
+    versions: dict[uuid.UUID, Version] = field(default_factory=dict)
     # The agent guides ``after`` read, only with the outcome of the tool itself: a refusal,
     # or the receipt of a room's write that failed after, leaves without them.
     guides: tuple[content.Guide, ...] = ()
@@ -298,6 +304,7 @@ async def invoke(
     snapshot = isinstance(actor, tools.AssistantActor) and not spec.writes
     excerpts = {}
     excerpt_inputs = {}
+    versions: dict[uuid.UUID, Version] = {}
     transcripts: Transcripts = {}
     inherited = Provenance()
     tool_reads: Loaded | None = None
@@ -366,6 +373,21 @@ async def invoke(
                         .where(Page.id.in_(page_ids))
                     ):
                         excerpts[page_id] = " ".join(text.split())[:EXCERPT_LENGTH]
+                # The feed was read before this snapshot.
+                if spec.name != "recent_changes":
+                    mirrors = await derivations.mirror_ids(session, page_ids)
+                    # Of a search hit only the words shown were read: maybe a summary's.
+                    versions = await read_versions(
+                        session,
+                        {
+                            row.id: ()
+                            if (MemoryItem, (row.id,)) in tool_reads
+                            else [row.summary or ""]
+                            for row in current.values()
+                            if row.id in cited and isinstance(row, MemoryItem)
+                        }
+                        | dict.fromkeys(mirrors.values(), ()),
+                    )
                 inherited.add(*current.values())
                 # Recheck authorization in a fresh transaction before releasing the text.
                 await session.commit()
@@ -427,5 +449,6 @@ async def invoke(
         transcripts=transcripts,
         excerpts=excerpts,
         excerpt_inputs=excerpt_inputs,
+        versions=versions,
         guides=guides,
     )

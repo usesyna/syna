@@ -17,10 +17,11 @@ from syna.contradictions import service as contradictions
 from syna.contradictions.models import FactContradiction, Relation, Status
 from syna.contradictions.service import Between, text_revision
 from syna.db import SessionLocal
-from syna.mcp import tools
+from syna.mcp import invoke, tools
 from syna.memory import service as memory
 from syna.memory.content import SourceItem
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
+from syna.pages import mirror
 from syna.search import indexing
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask, ask_stream, install_models
@@ -606,6 +607,56 @@ async def test_nor_when_a_tool_gave_it(
     assert await db.scalar(select(func.count()).select_from(FactContradiction)) == 0
 
 
+async def test_nor_from_the_feed_that_does_not_say_which_text_it_read(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    await sources(db, world)
+    since = {"since": "2020-01-01T00:00:00Z", "project_id": world.general, "kinds": ["source"]}
+    agent.script[:] = [
+        ("", [("recent_changes", since)]),
+        "The two do not agree [1] [2].\n\n[DISAGREE 1 2]",
+    ]
+    turn = (await ask_stream(world.owner.client, QUESTION, workspace_id=world.acme))[-1][1]
+    assert len(turn["sources"]) == 2
+    assert [source["changed_since"] for source in turn["sources"]] == [False, False]
+    assert await db.scalar(select(func.count()).select_from(FactContradiction)) == 0
+
+
+@pytest.mark.parametrize("read", ["once", "twice"])
+async def test_nor_when_it_was_corrected_right_after_a_tool_read_it(
+    db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch, read: str
+) -> None:
+    contract, mail = await sources(db, world)
+    real = invoke.invoke
+    left = {str(contract.id)}
+
+    async def corrected(principal, actor, name, arguments, **kwargs):
+        done = await real(principal, actor, name, arguments, **kwargs)
+        if arguments.get("id") in left:
+            left.clear()
+            async with SessionLocal() as other:
+                await other.execute(
+                    update(MemoryItem).where(MemoryItem.id == contract.id).values(body="4 percent.")
+                )
+                await other.commit()
+        return done
+
+    monkeypatch.setattr(invoke, "invoke", corrected)
+    wanted = [contract, mail, contract] if read == "twice" else [contract, mail]
+    agent.script[:] = [
+        *(("", [("get_memory_item", {"id": str(item.id)})]) for item in wanted),
+        "The contract says 5 percent [1], the mail 3 percent [2].\n\n[DISAGREE 1 2]",
+    ]
+    events = await ask_stream(world.owner.client, QUESTION, workspace_id=world.acme)
+    turn = events[-1][1]
+    assert turn["outcome"] == "answered"
+    assert await db.scalar(select(func.count()).select_from(FactContradiction)) == 0
+    # The words shown are those of the first reading, with their date.
+    [shown] = [source for source in turn["sources"] if source["title"] == "Contract"]
+    assert "5 percent" in shown["excerpt"]
+    assert (shown["changed_since"], shown["dated_at"][:10]) == (True, "2026-01-10")
+
+
 async def test_a_summary_has_the_version_of_the_text_it_was_written_from(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
@@ -815,6 +866,13 @@ async def test_agent_mode_tells_of_a_page_and_is_told_the_decision(
             "The page says 5 percent [1], the mail 3 percent [2].\n\n[DISAGREE 1 2]",
         ]
 
+    # What the page says now is not in the memory yet: nothing to keep a decision on.
+    script()
+    await ask_stream(world.owner.client, QUESTION, workspace_id=world.acme)
+    assert await listed(world.owner) == []
+
+    assert await mirror.sync_page(db, uuid.UUID(page["id"]))
+    await db.commit()
     script()
     events = await ask_stream(world.owner.client, QUESTION, workspace_id=world.acme)
     turn = events[-1][1]

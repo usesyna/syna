@@ -678,7 +678,8 @@ def _as_quoted(
         return None, False
     if "read" in saved:
         version = Version.load(saved["read"])
-        return version, version.revision != now.get(item_id, version.revision)
+        known = version.revision is not None
+        return version, known and version.revision != now.get(item_id, version.revision)
     known = dates.get(item_id)
     if known is None:
         return None, False
