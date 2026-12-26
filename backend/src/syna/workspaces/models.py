@@ -260,6 +260,11 @@ class Invite(Base):
         JSONB, server_default=text("'[]'::jsonb")
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # Who joined with it, and how many of the rows assigned to it were waiting for them.
+    accepted_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    assigned_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     invited_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
