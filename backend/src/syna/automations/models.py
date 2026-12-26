@@ -116,6 +116,23 @@ class AutomationDeferredItem(Base):
     item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memory_items.id", ondelete="CASCADE"))
 
 
+class AutomationHeldItem(Base):
+    """An item a rule has not worked on: it came with a large import, or the budget was spent."""
+
+    __tablename__ = "automation_held_items"
+    __table_args__ = (
+        UniqueConstraint("rule_id", "item_id"),
+        Index("ix_automation_held_items_item_id", "item_id"),
+    )
+
+    rule_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("automation_rules.id", ondelete="CASCADE")
+    )
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memory_items.id", ondelete="CASCADE"))
+    # Someone asked the rule to work on it; None: it waits for that.
+    asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class RunStatus(enum.StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"

@@ -24,6 +24,7 @@ from syna.automations.schemas import (
     AutomationRunOut,
     AutomationRunPage,
     AutomationRunQueued,
+    AutomationWaitingAsk,
     AutomationWebhookCreate,
     AutomationWebhookDeliveryOut,
     AutomationWebhookOut,
@@ -39,7 +40,8 @@ router = APIRouter(tags=["automations"])
 
 async def _out(session: SessionDep, principal: Principal, rule_id: uuid.UUID) -> AutomationRuleOut:
     found = await service.get_rule(session, principal, rule_id)
-    return service.rule_out(found, await service.model_configured(session, found.rule.workspace_id))
+    [out] = await service.rules_out(session, principal, found.rule.workspace_id, [found])
+    return out
 
 
 async def _matches(
@@ -72,13 +74,8 @@ async def list_automation_rules(
     await permissions.require_workspace_access(session, principal, workspace_id)
     if await defaults.ensure_defaults(session, workspace_id):
         await session.commit()
-    ready = await service.model_configured(session, workspace_id)
-    return [
-        service.rule_out(found, ready)
-        for found in await service.list_rules(
-            session, principal, workspace_id, project_id=project_id
-        )
-    ]
+    rules = await service.list_rules(session, principal, workspace_id, project_id=project_id)
+    return await service.rules_out(session, principal, workspace_id, rules)
 
 
 @router.post(
@@ -243,6 +240,34 @@ async def run_automation_rule(
     queued = await service.run_now(session, principal, rule_id)
     await session.commit()
     return AutomationRunQueued(rule_id=rule_id, queued=queued)
+
+
+@router.put("/automation-rules/{rule_id}/waiting-items", responses=errors.responses(403, 404))
+async def ask_for_waiting_items(
+    rule_id: uuid.UUID,
+    payload: AutomationWaitingAsk,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> AutomationRuleOut:
+    """Have the rule work on items it has not worked on (`waiting`), a few at a time.
+
+    They came with a large import, or when the model calls of the day were spent. Each takes
+    about one model call. For people who can change the rule, from a browser session; only the
+    items the caller can read are asked for.
+    """
+    await service.ask_waiting(session, principal, rule_id, payload.latest)
+    await session.commit()
+    return await _out(session, principal, rule_id)
+
+
+@router.delete("/automation-rules/{rule_id}/waiting-items", responses=errors.responses(403, 404))
+async def leave_waiting_items(
+    rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> AutomationRuleOut:
+    """Leave the waiting items alone: the rule works on one of them only if it changes."""
+    await service.drop_waiting(session, principal, rule_id)
+    await session.commit()
+    return await _out(session, principal, rule_id)
 
 
 @router.post("/automation-rules/{rule_id}/dry-run", responses=errors.responses(404, 409, 422, 429))

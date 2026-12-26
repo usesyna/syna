@@ -45,7 +45,8 @@ Trust
 Events
 ------
 ``automation_rule.create``, ``.update``, ``.delete``, ``.restore_default``,
-``.take_ownership``, ``.pause``, ``.resume``, ``.detach_block`` and one
+``.take_ownership``, ``.pause``, ``.resume``, ``.detach_block``, ``.ask_waiting``,
+``.drop_waiting`` and one
 ``automation_rule.run`` per run (with its counts) are audited.
 ``automation.notify`` (not audited) carries the ids of the item, the rule and the
 recipients for the notifications domain.

@@ -37,12 +37,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, jobs, limits, llm, permissions
 from syna.auth.principal import principal_of_user
-from syna.automations import actions, envelope, living
+from syna.automations import actions, envelope, gradual, living
 from syna.automations.actions import ActionFailed, BlockRemoved, BudgetExhausted, RunContext
 from syna.automations.living import human_hash
 from syna.automations.models import (
     AutomationBatchCursor,
     AutomationDeferredItem,
+    AutomationHeldItem,
     AutomationPageBlock,
     AutomationPreviewCount,
     AutomationRule,
@@ -408,8 +409,12 @@ async def _batch(ctx: RunContext) -> list[MemoryItem]:
         .on_conflict_do_nothing()
     )
     pending = select(deferred.item_id).where(deferred.rule_id == rule.id)
+    held = select(AutomationHeldItem.item_id).where(AutomationHeldItem.rule_id == rule.id)
     stmt = (
-        stmt.where(or_(ahead, MemoryItem.id.in_(pending)), ~emptied())
+        # The items of a large import wait for someone to ask for them (``gradual``).
+        stmt.where(
+            or_(ahead, MemoryItem.id.in_(pending)), ~emptied(), MemoryItem.id.not_in(held)
+        )
         .order_by(MemoryItem.updated_at, MemoryItem.id)
         .limit(BATCH_SCAN)
     )
@@ -513,7 +518,9 @@ async def _claim(
             return None
         held_until = existing.lease_until or existing.created_at + RUN_LEASE
         stale = existing.status is RunStatus.RUNNING and held_until < datetime.now(UTC)
-        if existing.status is not RunStatus.FAILED and not stale:
+        # Skipped for the budget of its day, and asked for again.
+        unpaid = existing.status is RunStatus.SKIPPED and "budget" in existing.skipped
+        if existing.status is not RunStatus.FAILED and not stale and not unpaid:
             return None
         existing.status = RunStatus.RUNNING
         existing.definition_revision = rule.definition_revision
@@ -776,7 +783,13 @@ async def _run_chunk(
 
     async with SessionLocal() as guard, SessionLocal() as session:
         rule = await session.get(AutomationRule, rule_id)
-        if rule is None or not rule.enabled or rule.paused_at is not None:
+        if rule is None:
+            return
+        asked = key == gradual.ASKED and item_id is not None
+        if not rule.enabled or rule.paused_at is not None:
+            if asked:
+                await gradual.hold(session, rule, item_id, asked=True)
+                await session.commit()
             return
         current_revision = rule.definition_revision
         if revision is not None and current_revision != revision:
@@ -855,6 +868,9 @@ async def _run_chunk(
         row_event_parts: list[str] = []
         ready = await model_ready(session, workspace)
         if action in MODEL_ACTIONS and not ready:
+            if asked:
+                await gradual.hold(session, rule, item_id, asked=True)
+                await session.commit()
             return  # Waiting for a model: shown on the rule, nothing recorded.
 
         # What the run is about, and the key that makes it happen once.
@@ -1096,6 +1112,11 @@ async def _run_chunk(
             )
         if deadline:
             _save_deadline_scan(ctx, advance=not exhausted)
+        if item is not None and gradual.holds(rule):
+            await gradual.let_go(session, item.id, [rule.id])
+            if exhausted:
+                # Not lost: it waits, and the rule says so.
+                await gradual.hold(session, rule, item.id, asked=asked)
         await _finish(session, run, ctx, status, None)
         await session.commit()
         return deadline and not exhausted and ctx.next_row_cursor is not None

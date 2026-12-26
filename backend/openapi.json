@@ -6908,6 +6908,17 @@
             "title": "Updated At",
             "type": "string"
           },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationWaiting"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no item waits for this rule."
+          },
           "workspace_id": {
             "format": "uuid",
             "title": "Workspace Id",
@@ -6935,6 +6946,7 @@
           "created_at",
           "updated_at",
           "can_edit",
+          "waiting",
           "agent_limits"
         ],
         "title": "AutomationRuleOut",
@@ -7291,6 +7303,55 @@
           "queued"
         ],
         "title": "AutomationRunQueued",
+        "type": "object"
+      },
+      "AutomationWaiting": {
+        "description": "Items the rule has not worked on: they came with a large import, or when the model calls\nof the day were spent. Only those the caller can read are counted.",
+        "properties": {
+          "asked": {
+            "description": "Asked for: the rule works on them a few at a time.",
+            "title": "Asked",
+            "type": "integer"
+          },
+          "held": {
+            "description": "Waiting for someone to ask: the rule does not start on them.",
+            "title": "Held",
+            "type": "integer"
+          },
+          "per_day": {
+            "description": "Model calls a day all the rules of the workspace may spend on what was asked: an item takes about one.",
+            "title": "Per Day",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "held",
+          "asked",
+          "per_day"
+        ],
+        "title": "AutomationWaiting",
+        "type": "object"
+      },
+      "AutomationWaitingAsk": {
+        "properties": {
+          "latest": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rule works on this many of the waiting items, the latest first. Null: on all. 0: on none, they go back to waiting.",
+            "title": "Latest"
+          }
+        },
+        "required": [
+          "latest"
+        ],
+        "title": "AutomationWaitingAsk",
         "type": "object"
       },
       "AutomationWebhookCreate": {
@@ -62686,6 +62747,178 @@
           }
         ],
         "summary": "Take Automation Rule Ownership",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automation-rules/{rule_id}/waiting-items": {
+      "delete": {
+        "description": "Leave the waiting items alone: the rule works on one of them only if it changes.",
+        "operationId": "leave_waiting_items",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Leave Waiting Items",
+        "tags": [
+          "automations"
+        ]
+      },
+      "put": {
+        "description": "Have the rule work on items it has not worked on (`waiting`), a few at a time.\n\nThey came with a large import, or when the model calls of the day were spent. Each takes\nabout one model call. For people who can change the rule, from a browser session; only the\nitems the caller can read are asked for.",
+        "operationId": "ask_for_waiting_items",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationWaitingAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Ask For Waiting Items",
         "tags": [
           "automations"
         ]

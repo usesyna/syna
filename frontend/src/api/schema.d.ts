@@ -1389,6 +1389,34 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/automation-rules/{rule_id}/waiting-items': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Ask For Waiting Items
+     * @description Have the rule work on items it has not worked on (`waiting`), a few at a time.
+     *
+     *     They came with a large import, or when the model calls of the day were spent. Each takes
+     *     about one model call. For people who can change the rule, from a browser session; only the
+     *     items the caller can read are asked for.
+     */
+    put: operations['ask_for_waiting_items']
+    post?: never
+    /**
+     * Leave Waiting Items
+     * @description Leave the waiting items alone: the rule works on one of them only if it changes.
+     */
+    delete: operations['leave_waiting_items']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/automation-webhooks/{webhook_id}': {
     parameters: {
       query?: never
@@ -16392,6 +16420,8 @@ export interface components {
        * Format: date-time
        */
       updated_at: string
+      /** @description Null when no item waits for this rule. */
+      waiting: components['schemas']['AutomationWaiting'] | null
       /**
        * Workspace Id
        * Format: uuid
@@ -16519,6 +16549,36 @@ export interface components {
        * Format: uuid
        */
       rule_id: string
+    }
+    /**
+     * AutomationWaiting
+     * @description Items the rule has not worked on: they came with a large import, or when the model calls
+     *     of the day were spent. Only those the caller can read are counted.
+     */
+    AutomationWaiting: {
+      /**
+       * Asked
+       * @description Asked for: the rule works on them a few at a time.
+       */
+      asked: number
+      /**
+       * Held
+       * @description Waiting for someone to ask: the rule does not start on them.
+       */
+      held: number
+      /**
+       * Per Day
+       * @description Model calls a day all the rules of the workspace may spend on what was asked: an item takes about one.
+       */
+      per_day: number
+    }
+    /** AutomationWaitingAsk */
+    AutomationWaitingAsk: {
+      /**
+       * Latest
+       * @description The rule works on this many of the waiting items, the latest first. Null: on all. 0: on none, they go back to waiting.
+       */
+      latest: number | null
     }
     /** AutomationWebhookCreate */
     AutomationWebhookCreate: {
@@ -41755,6 +41815,126 @@ export interface operations {
     }
   }
   take_automation_rule_ownership: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRuleOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  ask_for_waiting_items: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AutomationWaitingAsk']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRuleOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  leave_waiting_items: {
     parameters: {
       query?: never
       header?: never

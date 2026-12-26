@@ -15,7 +15,7 @@ Functions add and flush; the caller commits. Configuration changes are audited.
 
 import base64
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -37,6 +37,7 @@ from syna.automations import (
     defaults,
     engine,
     envelope,
+    gradual,
     living,
     publications,
     shapes,
@@ -63,6 +64,7 @@ from syna.automations.schemas import (
     AutomationRuleDraft,
     AutomationRuleOut,
     AutomationRuleUpdate,
+    AutomationWaiting,
     RuleConditions,
     RuleDefinition,
     RuleLivingBlockAction,
@@ -73,7 +75,7 @@ from syna.connections.models import Connection
 from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.memory import access as memory_access
-from syna.memory.access import ReferenceState, resolve_references
+from syna.memory.access import ReferenceState, readable_items, resolve_references
 from syna.memory.models import MemoryItem
 from syna.messaging import access as conversation_access
 from syna.messaging.models import Conversation, ConversationKind
@@ -451,7 +453,27 @@ def state_of(rule: AutomationRule, model_ready: bool) -> str:
     return "active"
 
 
-def rule_out(found: RuleAccess, model_ready: bool) -> AutomationRuleOut:
+async def rules_out(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    found: Sequence[RuleAccess],
+) -> list[AutomationRuleOut]:
+    """The rules as the caller sees them, with how many items wait for each."""
+    ready = await model_configured(session, workspace_id)
+    counts = await gradual.waiting(
+        session, [entry.rule.id for entry in found], _readable_ids(principal, workspace_id)
+    )
+    return [rule_out(entry, ready, counts.get(entry.rule.id)) for entry in found]
+
+
+def _readable_ids(principal: Principal, workspace_id: uuid.UUID):
+    return readable_items(principal, workspace_id=workspace_id).with_only_columns(MemoryItem.id)
+
+
+def rule_out(
+    found: RuleAccess, model_ready: bool, waiting: tuple[int, int] | None = None
+) -> AutomationRuleOut:
     rule = found.rule
     definition = engine.definition_of(rule)
     return AutomationRuleOut(
@@ -475,6 +497,9 @@ def rule_out(found: RuleAccess, model_ready: bool) -> AutomationRuleOut:
         created_at=rule.created_at,
         updated_at=rule.updated_at,
         can_edit=found.can_edit,
+        waiting=AutomationWaiting(held=waiting[0], asked=waiting[1], per_day=gradual.ASKED_PER_DAY)
+        if waiting is not None
+        else None,
         agent_limits=agent_limits(rule),
     )
 
@@ -1380,6 +1405,25 @@ async def run_now(session: AsyncSession, principal: Principal, rule_id: uuid.UUI
         key=str(uuid.uuid4()),
     )
     return job is not None
+
+
+async def ask_waiting(
+    session: AsyncSession, principal: Principal, rule_id: uuid.UUID, latest: int | None
+) -> None:
+    """Have the rule work on the items that wait for it: the latest ones, all or none."""
+    # It spends: a person decides it, not an agent.
+    permissions.ensure_browser_session(principal)
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    asked = await gradual.ask(session, rule, _readable_ids(principal, rule.workspace_id), latest)
+    await _emit(session, "ask_waiting", rule, items=asked)
+
+
+async def drop_waiting(session: AsyncSession, principal: Principal, rule_id: uuid.UUID) -> None:
+    """Leave alone the items that wait for the rule."""
+    permissions.ensure_browser_session(principal)
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    dropped = await gradual.drop(session, rule, _readable_ids(principal, rule.workspace_id))
+    await _emit(session, "drop_waiting", rule, items=dropped)
 
 
 async def _runs_visible(

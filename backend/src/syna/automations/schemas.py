@@ -769,6 +769,26 @@ class AutomationAgentLimits(BaseModel):
     )
 
 
+class AutomationWaiting(BaseModel):
+    """Items the rule has not worked on: they came with a large import, or when the model calls
+    of the day were spent. Only those the caller can read are counted."""
+
+    held: int = Field(description="Waiting for someone to ask: the rule does not start on them.")
+    asked: int = Field(description="Asked for: the rule works on them a few at a time.")
+    per_day: int = Field(
+        description="Model calls a day all the rules of the workspace may spend on what was "
+        "asked: an item takes about one."
+    )
+
+
+class AutomationWaitingAsk(BaseModel):
+    latest: int | None = Field(
+        ge=0,
+        description="The rule works on this many of the waiting items, the latest first. Null: "
+        "on all. 0: on none, they go back to waiting.",
+    )
+
+
 class AutomationRuleOut(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
@@ -800,6 +820,9 @@ class AutomationRuleOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     can_edit: bool = Field(description="Whether the caller may change this rule.")
+    waiting: AutomationWaiting | None = Field(
+        default=None, description="Null when no item waits for this rule."
+    )
     agent_limits: AutomationAgentLimits | None = Field(
         default=None,
         description=(

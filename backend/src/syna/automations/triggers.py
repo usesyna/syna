@@ -24,12 +24,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, jobs, permissions
 from syna.automations import gradual
+from syna.automations.actions import precondition
 from syna.automations.defaults import ensure_defaults
-from syna.automations.engine import RUN_TASK, deferred_key_prefix, definition_of, enqueue_run
+from syna.automations.engine import (
+    RUN_TASK,
+    deferred_key_prefix,
+    definition_of,
+    enqueue_run,
+    matches,
+)
 from syna.automations.models import AutomationDeferredItem, AutomationRule
 from syna.automations.origin import imported_echo, row_actor, row_chain, written_by_rule
 from syna.automations.schedule import next_run_at
-from syna.automations.schemas import RuleMemoryTrigger, RulePageTrigger
+from syna.automations.schemas import MODEL_ACTIONS, RuleMemoryTrigger, RulePageTrigger
 from syna.databases.properties import is_empty
 from syna.memory.models import MemoryItem
 from syna.memory.service import AUTOMATION_SOURCE_TYPE
@@ -98,19 +105,41 @@ async def on_memory_event(session: AsyncSession, event: events.Event) -> None:
         return
     happened = "created" if event.action == "memory_item.create" else "updated"
     item_id = uuid.UUID(event.target_id)
-    rules = await _rules(session, event.workspace_id, "memory_item")
+    large_import = gradual.large_import()
+    # A scheduled rule finds the items by itself: those of a large import wait for it too, and
+    # one that changes later does not.
+    rules = await _rules(session, event.workspace_id, "memory_item", "schedule")
     if not rules:
         return
     item = await session.get(MemoryItem, item_id)
     if item is not None and await imported_echo(session, item):
         return
-    large_import = gradual.large_import()
+    if large_import is None:
+        await gradual.let_go(
+            session, item_id, [rule.id for rule in rules if rule.trigger["type"] == "schedule"]
+        )
     for rule in rules:
-        trigger = RuleMemoryTrigger.model_validate(rule.trigger)
-        if happened not in trigger.events or not _may_match(rule, metadata):
+        scheduled = rule.trigger["type"] == "schedule"
+        if scheduled and large_import is None:
             continue
-        if large_import is not None and gradual.spreads(rule):
-            await gradual.enqueue(session, rule, item_id, large_import)
+        trigger = None if scheduled else RuleMemoryTrigger.model_validate(rule.trigger)
+        if trigger is not None and happened not in trigger.events:
+            continue
+        if not _may_match(rule, metadata):
+            continue
+        if large_import is not None and gradual.holds(rule):
+            definition = definition_of(rule)
+            if (
+                item is not None
+                and matches(rule, definition.conditions, item)
+                and precondition(definition, item) is None
+            ):
+                await gradual.hold(session, rule, item_id)
+            continue
+        if trigger is None:
+            continue
+        if large_import is not None and rule.action["type"] in MODEL_ACTIONS:
+            await gradual.refresh_later(session, rule, item_id)
             continue
         await enqueue_run(
             session,

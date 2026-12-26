@@ -154,7 +154,7 @@ async def _answer(
     call: Call, found: service.RuleAccess, verb: str, *, runs: list[AutomationRun] | None = None
 ) -> Outcome:
     rule = found.rule
-    out = service.rule_out(found, await service.model_configured(call.session, rule.workspace_id))
+    [out] = await service.rules_out(call.session, call.principal, rule.workspace_id, [found])
     names = await Names.load(
         call.session, [rule.workspace_id], [rule.project_id] if rule.project_id else []
     )
@@ -172,6 +172,11 @@ async def _answer(
         f"Action: {out.action.model_dump_json(exclude_defaults=True)}",
         _limits_line(out),
     ]
+    if out.waiting:
+        lines.append(
+            f"Waiting: {out.waiting.held} items of large imports it has not worked on (only a "
+            f"person can ask for them, in the app), {out.waiting.asked} asked for and coming."
+        )
     if out.pause_reason:
         lines.append(f"Paused ({out.pause_code}): {out.pause_reason}")
     if out.next_run_at:
