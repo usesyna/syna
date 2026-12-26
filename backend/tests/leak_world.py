@@ -13,15 +13,17 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.agents.models import AgentRun
 from syna.contradictions.models import FactContradiction, Relation
 from syna.contradictions.service import text_revision
+from syna.db import SessionLocal
 from syna.memory.content import Author, SourceItem
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.memory.service import upsert_source_item
+from syna.workspaces.models import GroupMember, ProjectMember
 
 from . import slack_support as slack
 from . import test_claude_code as claude_code
@@ -253,6 +255,35 @@ async def go_elsewhere(world: LeakWorld) -> None:
     world.hidden.word("salesgroup", everybody)
     beta = [{"project_id": at["beta"], "role": "editor"}]
     await change_group(world.base, group, projects=beta)
+
+
+async def lose_a_group(world: LeakWorld) -> None:
+    """Two readers had the reserved project by a group: one left it, the last day of the other
+    went by and no job noticed."""
+    editor, limited, secret = world.editor, world.limited, world.at["secret"]
+    group = {"name": "Keys", "user_ids": [str(limited.id)]}
+    group = await send(world.owner, "POST", f"/workspaces/{world.acme}/groups", group)
+    group = await change_group(
+        world.base, group, projects=[{"project_id": secret, "role": "editor"}]
+    )
+    await send(limited, "GET", f"/projects/{secret}")
+    day = (datetime.now(UTC) + timedelta(days=2)).date().isoformat()
+    people = [{"user_id": str(editor.id), "ends_on": day}]
+    await change_group(world.base, group, people=people)
+    await send(editor, "GET", f"/projects/{secret}")
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    async with SessionLocal() as session:
+        await session.execute(
+            update(GroupMember).where(GroupMember.user_id == editor.id).values(ends_at=past)
+        )
+        await session.execute(
+            update(ProjectMember)
+            .where(
+                ProjectMember.user_id == editor.id, ProjectMember.project_id == uuid.UUID(secret)
+            )
+            .values(valid_until=past)
+        )
+        await session.commit()
 
 
 async def upload(actor: Actor, project_id: str, name: str, content: bytes, **data) -> dict:
@@ -1299,6 +1330,8 @@ async def build(
     )
     await run_jobs()
     await go_elsewhere(world)
+    await run_jobs()
+    await lose_a_group(world)
     await run_jobs()
     await set_member(base, world.people["leaver"], status="suspended")
     bot = await install_bot(base.admin, base.acme)
