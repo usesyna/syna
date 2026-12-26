@@ -13,6 +13,7 @@ from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row
 from .mcp_support import call, connect, ok
 from .test_mcp_databases import _fresh_rate_limit, token  # noqa: F401
+from .test_sharing import page
 
 
 async def read_map(actor: Actor, project_id: str) -> dict:
@@ -160,3 +161,17 @@ async def test_a_database_that_leaves_meanwhile_takes_only_its_own_count(
         found = await database_map(session, world.viewer.principal, uuid.UUID(world.general))
     counts = {database.title: database.rows for database in found.databases}
     assert counts == {"Accounts": 1, "Deals": 1} | {moved: 0}
+
+
+async def test_a_database_made_as_a_page_is_on_the_map(world: World) -> None:
+    # Its schema is stored by the first change: until then it has the default one.
+    loose = await page(world.owner, world.general, "Loose", kind="database")
+    await page(world.owner, world.general, "Row", kind="row", parent_id=loose["id"])
+    deals = await create_database(world.owner, world.general, "Deals")
+    await add_property(world.owner, deals, "Loose", "relation", database_id=loose["id"])
+
+    found = await read_map(world.owner, world.general)
+
+    drawn = by_title(found)["Loose"]
+    assert ([column["type"] for column in drawn["columns"]], drawn["rows"]) == (["title"], 1)
+    assert [line["to_database_id"] for line in found["relations"]] == [loose["id"]]

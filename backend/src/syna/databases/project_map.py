@@ -6,6 +6,7 @@ what is at the other end.
 """
 
 import uuid
+from typing import Any
 
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -13,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases.access import Reader
 from syna.databases.models import Database
-from syna.databases.properties import PropertyType, Schema
+from syna.databases.properties import PropertyType, Schema, default_schema
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal
 
@@ -56,6 +57,11 @@ class DatabaseMap(BaseModel):
     has_more: bool = Field(description="Whether the project has more databases than shown.")
 
 
+def _schema(properties: list[dict[str, Any]] | None) -> Schema:
+    """Of a database made as a page, the default one until its first change stores it."""
+    return Schema(default_schema() if properties is None else properties)
+
+
 def _related_id(value: object) -> uuid.UUID | None:
     try:
         return uuid.UUID(str(value))
@@ -76,14 +82,14 @@ async def database_map(
     found = (
         await session.execute(
             select(Page, Database.properties)
-            .join(Database, Database.id == Page.id)
+            .outerjoin(Database, Database.id == Page.id)
             .where(Page.project_id == project_id, *readable)
             .order_by(Page.title, Page.id)
             .limit(MAP_DATABASES + 1)
         )
     ).all()
     has_more = len(found) > MAP_DATABASES
-    own = {page.id: (page, Schema(properties)) for page, properties in found[:MAP_DATABASES]}
+    own = {page.id: (page, _schema(properties)) for page, properties in found[:MAP_DATABASES]}
 
     targets = {
         (database_id, prop.id): target
