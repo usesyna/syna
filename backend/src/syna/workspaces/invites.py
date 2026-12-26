@@ -34,7 +34,6 @@ from syna.workspaces.models import (
     Invite,
     MembershipStatus,
     Project,
-    ProjectMember,
     Role,
     Workspace,
     WorkspaceKind,
@@ -652,30 +651,28 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
         .execution_options(populate_existing=True)
     )
     if member is None:
-        session.add(
-            WorkspaceMember(
-                workspace_id=invite.workspace_id,
-                user_id=user.id,
+        # Two invites of the same person can be accepted at the same time.
+        with raise_on_unique({"uq_workspace_members_workspace_id_user_id": _already_member}):
+            await access_changes.join(
+                session,
+                invite.workspace_id,
+                user.id,
                 role=invite.role,
                 clearance_rank=invite.clearance_rank,
                 all_projects=invite.all_projects,
             )
-        )
     elif member.role is Role.GUEST and member.status is MembershipStatus.ACTIVE:
-        member.role = invite.role
-        member.clearance_rank = max(member.clearance_rank, invite.clearance_rank)
-        member.all_projects = invite.all_projects
         # As in a conversion: nothing left from before comes with it.
-        await session.execute(
-            delete(ProjectMember).where(
-                ProjectMember.workspace_id == invite.workspace_id, ProjectMember.user_id == user.id
-            )
+        await access_changes.take_from_projects(session, invite.workspace_id, user.id)
+        await access_changes.give(
+            session,
+            member,
+            role=invite.role,
+            clearance_rank=max(member.given_clearance_rank, invite.clearance_rank),
+            all_projects=invite.all_projects,
         )
     else:
         raise _already_member()
-    # Two invites of the same person can be accepted at the same time.
-    with raise_on_unique({"uq_workspace_members_workspace_id_user_id": _already_member}):
-        await session.flush()
     # A trashed project keeps its grant for restore. Purged projects are skipped.
     granted = {
         uuid.UUID(entry["project_id"]): Role(entry["role"]) if entry["role"] else None
@@ -686,14 +683,11 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
         .where(Project.workspace_id == invite.workspace_id, Project.id.in_(granted))
         .with_for_update(read=True, key_share=True)
     )
-    session.add_all(
-        ProjectMember(
-            workspace_id=invite.workspace_id,
-            project_id=project_id,
-            user_id=user.id,
-            role=granted[project_id],
-        )
-        for project_id in existing
+    await access_changes.add_to_projects(
+        session,
+        invite.workspace_id,
+        user.id,
+        {project_id: granted[project_id] for project_id in existing},
     )
     from syna.databases import handover
 

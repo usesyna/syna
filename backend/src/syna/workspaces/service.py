@@ -218,13 +218,12 @@ async def create_workspace(
         for level, rank, color in DEFAULT_LEVELS
     )
     await session.flush()
-    session.add(
-        WorkspaceMember(
-            workspace_id=workspace.id,
-            user_id=owner_id,
-            role=Role.OWNER,
-            clearance_rank=max(rank for _, rank, _ in DEFAULT_LEVELS),
-        )
+    await access.join(
+        session,
+        workspace.id,
+        owner_id,
+        role=Role.OWNER,
+        clearance_rank=max(rank for _, rank, _ in DEFAULT_LEVELS),
     )
     session.add(
         Project(
@@ -632,11 +631,12 @@ async def update_member(
             metadata={"email": user.email, "from": old, "to": new, **extra},
         )
 
-    if clearance_rank is not None and clearance_rank != member.clearance_rank:
+    if clearance_rank is not None and clearance_rank != member.given_clearance_rank:
         await ensure_level_exists(session, actor.workspace_id, clearance_rank)
-        previous, member.clearance_rank = member.clearance_rank, clearance_rank
+        previous = member.given_clearance_rank
+        await access.give(session, member, clearance_rank=clearance_rank)
         await record("member.change_clearance", previous, clearance_rank)
-    if role is not None and role is not member.role:
+    if role is not None and role is not member.given_role:
         if is_last_owner:
             raise _conflict(
                 "member.last_owner",
@@ -644,7 +644,8 @@ async def update_member(
                 action="demote",
             )
         # Changed before it is announced: who reads restricted rows follows the new role.
-        previous, member.role = member.role, role
+        previous = member.given_role
+        await access.give(session, member, role=role)
         await record("member.change_role", previous, role)
     if status is not None and status is not member.status:
         if is_last_owner:
@@ -658,14 +659,15 @@ async def update_member(
             extra["revoked_tokens"] = await _revoke_workspace_tokens(
                 session, actor.workspace_id, user_id
             )
-        previous, member.status = member.status, status
+        previous = member.status
+        await access.give(session, member, status=status)
         await record("member.change_status", previous, status, **extra)
     if projects is not None:
         await _replace_projects(session, actor, user, projects, before)
     if all_projects is not None and all_projects is not member.all_projects:
         # Changed before it is announced: who hears of it reads the access as it is now.
-        previous, member.all_projects = member.all_projects, all_projects
-        await session.flush()
+        previous = member.all_projects
+        await access.give(session, member, all_projects=all_projects)
         await record(
             "member.change_projects",
             "all" if previous else "some",
@@ -718,13 +720,14 @@ async def _replace_projects(
             .where(
                 ProjectMember.workspace_id == actor.workspace_id,
                 ProjectMember.user_id == user.id,
+                ProjectMember.by_hand,
                 Project.trashed_at.is_(None),
             )
             .with_for_update(of=ProjectMember)
         )
     }
     if before is not None and {entry.project_id: entry.role for entry in before.projects} != {
-        project_id: row.role for project_id, row in current.items()
+        project_id: row.given_role for project_id, row in current.items()
     }:
         raise _projects_changed()
     # Chosen because everybody opened it: private now, it is a different thing to give.
@@ -740,30 +743,21 @@ async def _replace_projects(
         row = current.get(project_id)
         if row is None:
             role = wanted[project_id]
-            session.add(
-                ProjectMember(
-                    workspace_id=actor.workspace_id,
-                    project_id=project_id,
-                    user_id=user.id,
-                    role=role,
-                )
-            )
-            await session.flush()
+            await access.add_to_projects(session, actor.workspace_id, user.id, {project_id: role})
             await _record_project_member(session, "project_member.add", there, user, role=role)
         elif project_id not in wanted:
-            role = row.role
-            await session.delete(row)
-            await session.flush()
+            role = row.given_role
+            await access.take_from_projects(session, actor.workspace_id, user.id, [project_id])
             await _record_project_member(session, "project_member.remove", there, user, role=role)
-        elif row.role is not wanted[project_id]:
-            previous, row.role = row.role, wanted[project_id]
-            await session.flush()
+        elif row.given_role is not wanted[project_id]:
+            previous, role = row.given_role, wanted[project_id]
+            await access.add_to_projects(session, actor.workspace_id, user.id, {project_id: role})
             await _record_project_member(
                 session,
                 "project_member.change_role",
                 there,
                 user,
-                **{"from": previous, "to": row.role},
+                **{"from": previous, "to": role},
             )
 
 
@@ -780,7 +774,7 @@ async def remove_member(session: AsyncSession, actor: WorkspaceAccess, user_id: 
     user = await session.get_one(User, user_id)
     role = member.role
     # Project memberships go with it (composite foreign key, ON DELETE CASCADE).
-    await session.delete(member)
+    await access.leave(session, member)
     revoked = await _revoke_workspace_tokens(session, actor.workspace_id, user_id)
     await session.flush()
     await events.emit(
@@ -1273,7 +1267,9 @@ async def _get_project_member(
     project_id = actor.project_id
     member = await session.scalar(
         select(ProjectMember).where(
-            ProjectMember.project_id == project_id, ProjectMember.user_id == user_id
+            ProjectMember.project_id == project_id,
+            ProjectMember.user_id == user_id,
+            ProjectMember.by_hand,
         )
     )
     if member is None:
@@ -1320,17 +1316,21 @@ async def add_project_member(
         )
     already_member = await session.scalar(
         select(ProjectMember.id).where(
-            ProjectMember.project_id == actor.project_id, ProjectMember.user_id == user_id
+            ProjectMember.project_id == actor.project_id,
+            ProjectMember.user_id == user_id,
+            ProjectMember.by_hand,
         )
     )
     if already_member is not None:
         raise _project_member_exists()
-    member = ProjectMember(
-        workspace_id=actor.workspace_id, project_id=actor.project_id, user_id=user_id, role=role
-    )
-    session.add(member)
     with raise_on_unique({"uq_project_members_project_id_user_id": _project_member_exists}):
-        await session.flush()
+        await access.add_to_projects(session, actor.workspace_id, user_id, {actor.project_id: role})
+    member = await session.scalar(
+        select(ProjectMember)
+        .where(ProjectMember.project_id == actor.project_id, ProjectMember.user_id == user_id)
+        .execution_options(populate_existing=True)
+    )
+    assert member is not None
     await _record_project_member(session, "project_member.add", actor, user, role=role)
     await access.announce(session, actor.workspace_id, [user_id])
     everywhere = await _all_projects(session, actor.workspace_id, user_id)
@@ -1348,19 +1348,20 @@ async def update_project_member(
     the project than the member has there now (None replaces it with the workspace role)."""
     member = await _get_project_member(session, actor, user_id)
     user = await session.get_one(User, user_id)
-    if principal is not None and role is not member.role:
+    if principal is not None and role is not member.given_role:
         workspace_role = await session.scalar(
             select(WorkspaceMember.role).where(
                 WorkspaceMember.workspace_id == actor.workspace_id,
                 WorkspaceMember.user_id == user_id,
             )
         )
-        before, after = member.role or workspace_role, role or workspace_role
+        before, after = member.given_role or workspace_role, role or workspace_role
         if after is not None and before is not None and not before.at_least(after):
             permissions.ensure_browser_session(principal)
-    if role is not member.role:
-        previous, member.role = member.role, role
-        await session.flush()
+    if role is not member.given_role:
+        previous = member.given_role
+        await access.add_to_projects(session, actor.workspace_id, user_id, {actor.project_id: role})
+        await session.refresh(member)
         await _record_project_member(
             session, "project_member.change_role", actor, user, **{"from": previous, "to": role}
         )
@@ -1374,8 +1375,7 @@ async def remove_project_member(
 ) -> None:
     member = await _get_project_member(session, actor, user_id)
     user = await session.get_one(User, user_id)
-    role = member.role
-    await session.delete(member)
-    await session.flush()
+    role = member.given_role
+    await access.take_from_projects(session, actor.workspace_id, user_id, [actor.project_id])
     await _record_project_member(session, "project_member.remove", actor, user, role=role)
     await access.announce(session, actor.workspace_id, [user_id])

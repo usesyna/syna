@@ -812,7 +812,7 @@ async def test_the_caller_access_stays_as_read_until_the_project_is_made(
             other.execute("SET lock_timeout = '300ms'")
             try:
                 other.execute(
-                    "UPDATE workspace_members SET clearance_rank = 0"
+                    "UPDATE workspace_members SET clearance_rank = 0, given_clearance_rank = 0"
                     " WHERE workspace_id = %s AND user_id = %s",
                     (world.acme, world.admin.id),
                 )
@@ -849,7 +849,7 @@ async def test_the_default_level_is_checked_again_once_the_caller_access_is_held
         seen.append("lowered")
         with psycopg.connect(address) as other:
             other.execute(
-                "UPDATE workspace_members SET clearance_rank = 0"
+                "UPDATE workspace_members SET clearance_rank = 0, given_clearance_rank = 0"
                 " WHERE workspace_id = %s AND user_id = %s",
                 (world.acme, world.admin.id),
             )
@@ -857,7 +857,7 @@ async def test_the_default_level_is_checked_again_once_the_caller_access_is_held
     def restore() -> None:
         with psycopg.connect(address) as other:
             other.execute(
-                "UPDATE workspace_members SET clearance_rank = 20"
+                "UPDATE workspace_members SET clearance_rank = 20, given_clearance_rank = 20"
                 " WHERE workspace_id = %s AND user_id = %s",
                 (world.acme, world.admin.id),
             )

@@ -538,7 +538,7 @@ async def test_a_child_waits_when_its_parent_went_where_nothing_files_any_more(
             WorkspaceMember.workspace_id == uuid.UUID(world.acme),
             WorkspaceMember.user_id == world.admin.id,
         )
-        .values(role=Role.EDITOR)
+        .values(role=Role.EDITOR, given_role=Role.EDITOR)
     )
     await db.commit()
 
@@ -1452,7 +1452,7 @@ async def test_a_rule_whose_author_lost_access_pauses_and_holds_what_it_takes(
             WorkspaceMember.workspace_id == uuid.UUID(world.acme),
             WorkspaceMember.user_id == world.admin.id,
         )
-        .values(role=Role.EDITOR)
+        .values(role=Role.EDITOR, given_role=Role.EDITOR)
     )
     await db.commit()
 
@@ -1747,7 +1747,7 @@ async def test_a_rule_pauses_when_its_author_no_longer_manages_the_connection(
             WorkspaceMember.workspace_id == uuid.UUID(world.acme),
             WorkspaceMember.user_id == both.id,
         )
-        .values(role=Role.EDITOR)
+        .values(role=Role.EDITOR, given_role=Role.EDITOR)
     )
     await db.commit()
 
@@ -1806,7 +1806,7 @@ async def test_a_pending_rule_whose_author_lost_the_connection_pauses_and_holds_
             WorkspaceMember.workspace_id == uuid.UUID(world.acme),
             WorkspaceMember.user_id == world.admin.id,
         )
-        .values(role=Role.EDITOR)
+        .values(role=Role.EDITOR, given_role=Role.EDITOR)
     )
     await db.commit()
     scenario.pages.append([item(2, labels=("ops",))])
@@ -2576,7 +2576,7 @@ async def test_an_admin_of_where_a_rule_holds_loses_sight_once_its_author_loses_
             WorkspaceMember.workspace_id == uuid.UUID(world.acme),
             WorkspaceMember.user_id == both.id,
         )
-        .values(role=Role.EDITOR)
+        .values(role=Role.EDITOR, given_role=Role.EDITOR)
     )
     await db.commit()
 
@@ -2602,7 +2602,7 @@ async def test_filing_what_waits_waits_for_a_change_of_the_grants_of_who_files_i
                 WorkspaceMember.workspace_id == uuid.UUID(world.acme),
                 WorkspaceMember.user_id == top.id,
             )
-            .values(role=Role.EDITOR)
+            .values(role=Role.EDITOR, given_role=Role.EDITOR)
         )
         task = asyncio.create_task(
             top.client.post(

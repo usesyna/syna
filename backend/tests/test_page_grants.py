@@ -197,7 +197,7 @@ async def test_a_grant_never_opens_what_who_gave_it_could_not_read(api: Api, wor
         await session.execute(
             update(WorkspaceMember)
             .where(WorkspaceMember.user_id == cleared.id)
-            .values(clearance_rank=20)
+            .values(clearance_rank=20, given_clearance_rank=20)
         )
         await session.commit()
     await _guest_setting(world, "managers")
@@ -501,7 +501,7 @@ async def test_a_grant_goes_no_further_than_who_shared_it_reads_today(
         await session.execute(
             update(WorkspaceMember)
             .where(WorkspaceMember.user_id == cleared.id)
-            .values(clearance_rank=20)
+            .values(clearance_rank=20, given_clearance_rank=20)
         )
         await session.commit()
     brief = await page(world.owner, world.general, "Brief", level_rank=0)

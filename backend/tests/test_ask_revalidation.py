@@ -176,7 +176,7 @@ async def test_a_shared_answer_drops_what_a_reader_lost_meanwhile(
         await session.execute(
             update(WorkspaceMember)
             .where(WorkspaceMember.user_id == world.editor.id)
-            .values(clearance_rank=0)
+            .values(clearance_rank=0, given_clearance_rank=0)
         )
 
     after_shared_retrieval(monkeypatch, lower)
@@ -216,7 +216,7 @@ async def test_a_follow_up_leaves_out_an_answer_its_asker_lost_meanwhile(
                         WorkspaceMember.workspace_id == uuid.UUID(world.acme),
                         WorkspaceMember.user_id == world.editor.id,
                     )
-                    .values(clearance_rank=0)
+                    .values(clearance_rank=0, given_clearance_rank=0)
                 )
             else:
                 await memory.raise_level(other, world.owner.principal, falcons["internal"], 20)
@@ -321,7 +321,7 @@ async def test_a_rewrite_losing_access_to_recorded_sources_is_not_streamed(
                 WorkspaceMember.workspace_id == uuid.UUID(world.acme),
                 WorkspaceMember.user_id == world.editor.id,
             )
-            .values(clearance_rank=0)
+            .values(clearance_rank=0, given_clearance_rank=0)
         )
 
     if during == "rewrite":
@@ -384,7 +384,7 @@ async def test_a_rewrite_losing_access_does_not_keep_the_passages_it_selected(
                 WorkspaceMember.workspace_id == uuid.UUID(world.acme),
                 WorkspaceMember.user_id == world.editor.id,
             )
-            .values(clearance_rank=0)
+            .values(clearance_rank=0, given_clearance_rank=0)
         )
 
     after_retrieval(monkeypatch, lower)
@@ -571,7 +571,7 @@ async def test_a_rewrite_finding_nothing_after_losing_access_searches_the_questi
                 WorkspaceMember.workspace_id == uuid.UUID(world.acme),
                 WorkspaceMember.user_id == world.editor.id,
             )
-            .values(clearance_rank=0)
+            .values(clearance_rank=0, given_clearance_rank=0)
         )
 
     after_retrieval(monkeypatch, lower)

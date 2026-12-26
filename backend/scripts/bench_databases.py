@@ -174,12 +174,12 @@ async def seed(sizes: list[int]) -> None:
     from syna.db import SessionLocal
     from syna.pages.models import Page
     from syna.permissions import Principal, get_project_access
+    from syna.workspaces import access as access_changes
     from syna.workspaces.models import (
         Project,
         Role,
         Workspace,
         WorkspaceKind,
-        WorkspaceMember,
     )
     from syna.workspaces.service import create_workspace
 
@@ -197,17 +197,15 @@ async def seed(sizes: list[int]) -> None:
             workspace = await create_workspace(
                 session, name=WORKSPACE, kind=WorkspaceKind.COMPANY, owner_id=people[0].id
             )
-            session.add_all(
-                WorkspaceMember(
-                    workspace_id=workspace.id,
-                    user_id=person.id,
+            for index, person in enumerate(people[1:]):
+                await access_changes.join(
+                    session,
+                    workspace.id,
+                    person.id,
                     role=Role.EDITOR,
-                    # The second person is the one with a low level.
-                    clearance_rank=10 if index == 1 else 20,
+                    # The first of them is the one with a low level.
+                    clearance_rank=20 if index else 10,
                 )
-                for index, person in enumerate(people)
-                if index
-            )
             await session.commit()
         owner_id, *member_ids = await people_of(session)
         principal = Principal(user_id=owner_id)

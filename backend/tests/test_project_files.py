@@ -842,7 +842,7 @@ async def test_an_insert_waiting_for_the_room_is_checked_again_once_it_has_it(
     async def demote(other) -> None:
         await other.execute(
             text(
-                "UPDATE workspace_members SET role = 'viewer' "
+                "UPDATE workspace_members SET role = 'viewer', given_role = 'viewer' "
                 "WHERE workspace_id = :workspace AND user_id = :user"
             ),
             {"workspace": world.acme, "user": world.editor.id},

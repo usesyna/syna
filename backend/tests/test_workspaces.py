@@ -1175,7 +1175,7 @@ async def _demote_admin(world: World) -> None:
                 WorkspaceMember.workspace_id == uuid.UUID(world.acme),
                 WorkspaceMember.user_id == world.admin.id,
             )
-            .values(role=Role.EDITOR)
+            .values(role=Role.EDITOR, given_role=Role.EDITOR)
         )
         await other.commit()
 

@@ -27,7 +27,7 @@ from typing import Literal
 
 from fastapi import status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
@@ -63,7 +63,6 @@ from syna.workspaces.models import (
     Invite,
     MembershipStatus,
     Project,
-    ProjectMember,
     ProjectVisibility,
     Workspace,
     WorkspaceMember,
@@ -576,15 +575,14 @@ async def convert(
         )
     member = await _guest(session, actor.workspace_id, user_id)
     # What they gain is what the preview counted: nothing left from before comes with it.
-    member.all_projects = True
-    await session.execute(
-        delete(ProjectMember).where(
-            ProjectMember.workspace_id == actor.workspace_id, ProjectMember.user_id == user_id
-        )
+    await access_changes.take_from_projects(session, actor.workspace_id, user_id)
+    await access_changes.give(
+        session,
+        member,
+        role=payload.role,
+        clearance_rank=payload.clearance_rank,
+        all_projects=True,
     )
-    member.role = payload.role
-    member.clearance_rank = payload.clearance_rank
-    await session.flush()
     await _remember_conversations(session, actor.workspace_id, user_id)
     user = await session.get_one(User, user_id)
     invite = await invites.close_as_member(session, actor.workspace_id, user)

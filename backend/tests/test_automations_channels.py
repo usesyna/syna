@@ -546,7 +546,7 @@ async def test_a_digest_is_not_posted_when_its_owner_lost_the_channel_while_it_w
                     WorkspaceMember.workspace_id == uuid.UUID(world.acme),
                     WorkspaceMember.user_id == world.admin.id,
                 )
-                .values(clearance_rank=0)
+                .values(clearance_rank=0, given_clearance_rank=0)
             )
             await session.commit()
         return result

@@ -265,7 +265,7 @@ async def test_a_reader_who_loses_access_during_a_read_is_not_sent_the_skill(
                     WorkspaceMember.workspace_id == uuid.UUID(world.acme),
                     WorkspaceMember.user_id == world.editor.id,
                 )
-                .values(clearance_rank=0)
+                .values(clearance_rank=0, given_clearance_rank=0)
             )
             await other.commit()
         return read

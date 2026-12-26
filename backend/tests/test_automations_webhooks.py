@@ -781,8 +781,8 @@ async def test_a_revocation_waits_for_the_request_it_would_have_stopped(
         "level": f"UPDATE memory_items SET level_rank = 20 WHERE id = '{item.id}'",
         "trash": f"UPDATE memory_items SET trashed_at = now(), trash_reason = 'x' "
         f"WHERE id = '{item.id}'",
-        "demotion": f"UPDATE workspace_members SET role = 'editor' WHERE user_id = '{admin}' "
-        f"AND workspace_id = '{world.acme}'",
+        "demotion": f"UPDATE workspace_members SET role = 'editor', given_role = 'editor' "
+        f"WHERE user_id = '{admin}' AND workspace_id = '{world.acme}'",
         "rule": f"UPDATE automation_rules SET enabled = false WHERE id = '{rule['id']}'",
     }
     seen: dict[str, str] = {}

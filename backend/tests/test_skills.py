@@ -822,7 +822,7 @@ async def _demote(db: AsyncSession, workspace_id: str, actor: Actor, role: Role)
             WorkspaceMember.workspace_id == uuid.UUID(workspace_id),
             WorkspaceMember.user_id == actor.id,
         )
-        .values(role=role)
+        .values(role=role, given_role=role)
     )
 
 
