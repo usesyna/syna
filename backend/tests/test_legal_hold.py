@@ -7,7 +7,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, literal, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.db import SessionLocal
@@ -17,6 +18,7 @@ from syna.pages import document
 from syna.pages import service as pages
 from syna.pages.markdown import markdown_to_page_content
 from syna.pages.models import ContentDependency
+from syna.retention import copies
 from syna.retention import tasks as retention
 from syna.retention.models import HeldCopy
 from syna.storage import service as storage
@@ -25,7 +27,7 @@ from syna.storage.models import Attachment
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces import trash
-from syna.workspaces.models import Project
+from syna.workspaces.models import Project, Workspace
 
 from .conftest import Api, World
 from .database_support import create_database
@@ -264,6 +266,26 @@ async def test_what_a_source_takes_with_it_is_hidden_and_kept_until_the_hold_end
     await hold(world, False)
     await retention.nightly.func()
     assert await db.scalar(select(func.count()).select_from(HeldCopy)) == 0
+
+
+async def test_the_copies_stay_when_a_hold_comes_back_while_they_are_deleted(
+    world: World, db: AsyncSession
+) -> None:
+    acme = uuid.UUID(world.acme)
+    db.add(HeldCopy(workspace_id=acme, table_name="pages", row_id=acme, content={}))
+    await db.commit()
+    on = update(Workspace).where(Workspace.id == acme)
+    async with SessionLocal() as holding, SessionLocal() as nightly:
+        await holding.execute(
+            on.values(settings=Workspace.settings.op("||")(literal({"legal_hold": True}, JSONB)))
+        )
+        forgetting = asyncio.create_task(copies.forget(nightly))
+        await asyncio.sleep(0.5)
+        assert not forgetting.done()
+        await holding.commit()
+        await asyncio.wait_for(forgetting, 10)
+        await nightly.commit()
+    assert await db.scalar(select(func.count()).select_from(HeldCopy)) == 1
 
 
 async def test_nothing_is_copied_without_a_hold(world: World, db: AsyncSession) -> None:

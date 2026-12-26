@@ -43,4 +43,17 @@ async def keep(
 
 async def forget(session: AsyncSession) -> None:
     """Delete the copies of the workspaces whose hold ended."""
-    await session.execute(delete(HeldCopy).where(hold.not_held(HeldCopy.workspace_id)))
+    over = list(
+        await session.scalars(
+            select(HeldCopy.workspace_id).where(hold.not_held(HeldCopy.workspace_id)).distinct()
+        )
+    )
+    if not over:
+        return
+    # A hold may come back meanwhile: it is asked for again once it cannot change any more.
+    await hold.wait_for_changes(session, over)
+    await session.execute(
+        delete(HeldCopy).where(
+            HeldCopy.workspace_id.in_(over), hold.not_held(HeldCopy.workspace_id)
+        )
+    )

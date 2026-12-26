@@ -9,6 +9,7 @@ from syna.retention import copies, run
 async def nightly() -> None:
     async with SessionLocal() as session:
         await copies.forget(session)
+        await session.commit()
         for workspace_id in await run.workspaces(session):
             await jobs.enqueue(
                 session,
