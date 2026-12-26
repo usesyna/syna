@@ -177,3 +177,14 @@ async def test_no_longer_external_they_see_everybody(world: World, external: Act
     answer = await update_member(world, external, is_external=False)
     assert answer.status_code == 200, answer.text
     assert ids(world.viewer) <= await members(external, world.acme)
+
+
+async def test_they_bring_to_a_conversation_only_who_they_know(
+    world: World, external: Actor
+) -> None:
+    group = await open_direct(external, world.acme, world.editor, world.owner)
+    url = f"/conversations/{group['id']}/members"
+    refused = await external.client.put(f"{url}/{world.viewer.id}", json={"confirm_widening": True})
+    assert code(refused) == (404, "conversation.participant_not_found")
+    added = await external.client.put(f"{url}/{world.admin.id}", json={"confirm_widening": True})
+    assert added.is_success, added.text

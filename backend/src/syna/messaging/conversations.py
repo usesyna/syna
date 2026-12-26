@@ -55,7 +55,7 @@ from syna.messaging.schemas import (
     ReadersOut,
 )
 from syna.permissions import Principal, ProjectAccess, Role, WorkspaceAccess
-from syna.workspaces import people
+from syna.workspaces import people as known_people
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, WorkspaceMember
 
@@ -714,7 +714,7 @@ async def open_direct(
         # A guest writes only to the people they already share a conversation with.
         present &= await shared_with(session, workspace.workspace_id, principal.user_id)
         present.add(principal.user_id)
-    elif (known := await people.seen(session, principal, workspace.workspace_id)) is not None:
+    elif (known := await known_people.seen(session, principal, workspace.workspace_id)) is not None:
         present &= known
     if len(present) < len(participants):
         raise ApiError(
@@ -1271,7 +1271,9 @@ async def _add_participant(
 
     if await guests.is_guest(session, conversation.workspace_id, access.user_id):
         present &= await shared_with(session, conversation.workspace_id, access.user_id)
-    elif (known := await people.seen(session, principal, conversation.workspace_id)) is not None:
+    elif (
+        known := await known_people.seen(session, principal, conversation.workspace_id)
+    ) is not None:
         present &= known
     if not present:
         raise ApiError(
