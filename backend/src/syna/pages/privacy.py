@@ -32,7 +32,6 @@ from syna.pages.schemas import (
     PrivatePagePerson,
 )
 from syna.retention import copies
-from syna.sharing.content import attachment_ids
 from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Role, Workspace, WorkspaceMember
@@ -71,6 +70,9 @@ async def details(session: AsyncSession, found: service.PageAccess) -> PagePriva
 async def change(
     session: AsyncSession, found: service.PageAccess, change: PagePrivacyChange
 ) -> PagePrivacyPreview:
+    # Imported here: sharing reads databases, whose import comes back to this module.
+    from syna.sharing.content import attachment_ids
+
     permissions.ensure_browser_session(found.principal)
     if change.confirm and change.mode == "project":
         # Invites lock the workspace; role, clearance and project grants lock the
