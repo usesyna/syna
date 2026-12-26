@@ -36,7 +36,7 @@ out: it comes from the memory already, and so it never triggers a rule.
 Answers of the assistant are left out too: they come from the memory already,
 and their text belongs where its sources are, which the conversation is not.
 The question a person asked stays, as their message. A write that only
-answers caused (a question that got its first reply) says so
+answers caused (a question that got its first reply), or messages of an agent, says so
 (:func:`writing_answers_alone`): it is not news for automation rules.
 
 The mirror follows the conversation in two ways:
@@ -60,10 +60,11 @@ The mirror follows the conversation in two ways:
 
 import contextlib
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
 
 from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -596,8 +597,29 @@ def _answers_alone(alone: bool) -> Iterator[None]:
         _only_answers.reset(token)
 
 
+async def _nobody_wrote(session: AsyncSession, marked: Sequence[Any]) -> bool:
+    """Whether the messages are all of the assistant or of agents of the workspace."""
+    from syna.messaging.integration_models import Bot
+
+    authors = {row.author_id for row in marked if row.author_kind is AuthorKind.BOT}
+    agents = (
+        set(
+            await session.scalars(
+                select(Bot.user_id).where(Bot.user_id.in_(authors), Bot.is_agent | Bot.was_agent)
+            )
+        )
+        if authors
+        else set()
+    )
+    return all(
+        row.author_kind is AuthorKind.ASSISTANT
+        or (row.author_kind is AuthorKind.BOT and row.author_id in agents)
+        for row in marked
+    )
+
+
 def writing_answers_alone() -> bool:
-    """Whether the mirror is writing what only answers of the assistant changed.
+    """Whether the mirror is writing what only answers of the assistant or of agents changed.
 
     For the subscribers of the memory's events: nothing a person wrote is new in
     the items written meanwhile.
@@ -651,7 +673,7 @@ async def sync_step(session: AsyncSession, conversation_id: uuid.UUID) -> bool:
         return True
     marked = (
         await session.execute(
-            select(Message.id, Message.thread_root_id, Message.author_kind)
+            select(Message.id, Message.thread_root_id, Message.author_kind, Message.author_id)
             .where(Message.conversation_id == conversation_id, _MARKED)
             .order_by(Message.seq)
             .limit(BATCH)
@@ -673,7 +695,7 @@ async def sync_step(session: AsyncSession, conversation_id: uuid.UUID) -> bool:
     if placement is not None:
         roots = {row.thread_root_id or row.id for row in marked}
         started = await session.scalars(select(Message.created_at).where(Message.id.in_(roots)))
-        with _answers_alone(all(row.author_kind is AuthorKind.ASSISTANT for row in marked)):
+        with _answers_alone(await _nobody_wrote(session, marked)):
             for root_id in sorted(roots):
                 await _mirror_thread(session, conversation, placement, root_id)
             # A message leaves the item of its day when it gets its first reply, and comes
