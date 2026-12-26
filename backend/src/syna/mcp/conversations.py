@@ -124,7 +124,9 @@ def _author(message: MessageOut, people: dict[uuid.UUID, str]) -> Json:
         name = ASSISTANT_NAME
     else:
         name = people.get(message.author_id) if message.author_id else None
-    return {"kind": message.author_kind, "id": message.author_id, "name": name}
+    author = {"kind": message.author_kind, "id": message.author_id, "name": name}
+    # Brought in from another product: who wrote it is what its archive says.
+    return author | ({"from": message.imported_from} if message.imported_from else {})
 
 
 def _message(

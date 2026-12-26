@@ -23,6 +23,7 @@ from syna.memory.content import Author, SourceItem
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.memory.service import upsert_source_item
 
+from . import slack_support as slack
 from . import test_claude_code as claude_code
 from . import test_exports as exports
 from . import test_skills as skills
@@ -32,7 +33,14 @@ from .bot_support import add_bot, bot_token, install_bot
 from .conftest import Actor, Api, World
 from .documents import make_zip
 from .mcp_support import connect, ok
-from .messaging import add_member, create_channel, open_direct, post
+from .messaging import (
+    add_member,
+    create_channel,
+    history,
+    my_conversations,
+    open_direct,
+    post,
+)
 from .search_support import run_jobs
 from .test_ask_proposals import _conversation as ask_conversation
 from .test_avatar import jpeg
@@ -391,6 +399,29 @@ async def build_places(world: LeakWorld) -> None:
     at["direct"] = hidden.id("direct", direct["id"], named)
     said = await post(author, direct, f"{hidden.word('directmessage', named)} hello")
     at["direct_message"] = hidden.id("direct_message", said["id"], named)
+
+
+async def build_slack(world: LeakWorld) -> None:
+    """A private channel of Slack the author was in, brought in by the owner, who was not."""
+    hidden, own = world.hidden, {"author"}
+    name = hidden.word("slackchannel", own | {"owner"})
+    said = [slack.said("U1", 1, f"{hidden.word('slackmessage', own)} hello")]
+    data = slack.export(
+        {"general/2023-11-14.json": [], f"{name}/2023-11-14.json": said},
+        **{
+            "users.json": [slack.person("U1", "Author", "author@example.com")],
+            "groups.json": [{"id": "G9", "name": name, "members": ["U1"]}],
+        },
+    )
+    place = {"project_id": world.general, "level_rank": 0}
+    found = await slack.bring_in(world.owner, world.acme, data, G9=place)
+    assert found["state"] == "done", found
+    world.at["slack_import"] = found["id"]
+    channels = await my_conversations(world.author, world.acme)
+    [channel] = [c for c in channels.values() if c["name"] == name]
+    world.at["slack_channel"] = hidden.id("slack_channel", channel["id"], own)
+    [message] = (await history(world.author, channel))["items"]
+    world.at["slack_message"] = hidden.id("slack_message", message["id"], own)
 
 
 async def build_uses(world: LeakWorld) -> None:
@@ -978,6 +1009,7 @@ async def build_outside(world: LeakWorld, db: AsyncSession) -> None:
     )
     at["import"], at["imported"] = imported["id"], imported["root_page_id"]
     hidden.id("imported", at["imported"], {"author"})
+    await build_slack(world)
 
     # A shared connection writes in the open project and in the private one.
     connection = await connect_source(db, world.base, level_rank=10)

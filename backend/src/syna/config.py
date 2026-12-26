@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     import_max_mb: int = Field(default=500, gt=0)
     import_max_files: int = Field(default=10_000, gt=0)
     import_max_unpacked_mb: int = Field(default=2000, gt=0)
+    # An export of Slack has a file for each day of each channel.
+    slack_import_max_files: int = Field(default=200_000, gt=0)
     # Workspace exports: how long a finished export can be downloaded, and the
     # largest export (content before compression).
     export_retention_hours: int = Field(default=24, gt=0)

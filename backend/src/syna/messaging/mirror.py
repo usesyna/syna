@@ -36,8 +36,10 @@ out: it comes from the memory already, and so it never triggers a rule.
 Answers of the assistant are left out too: they come from the memory already,
 and their text belongs where its sources are, which the conversation is not.
 The question a person asked stays, as their message. A write that only
-answers caused (a question that got its first reply), or messages of an agent, says so
-(:func:`writing_answers_alone`): it is not news for automation rules.
+answers caused (a question that got its first reply), or messages of an agent, says
+so (:func:`writing_no_news`): it is not news for automation rules. Nor is the
+history brought in from Slack (``Message.import_id``), which is written apart
+from what people write meanwhile, and after it.
 
 The mirror follows the conversation in two ways:
 
@@ -79,6 +81,7 @@ from syna.memory.models import MemoryItem
 from syna.messaging import groups
 from syna.messaging.models import (
     RULE_SOURCE_PREFIX,
+    SLACK_SOURCE,
     AuthorKind,
     Conversation,
     ConversationKind,
@@ -317,7 +320,9 @@ def _author(line: _Line, names: dict[uuid.UUID, str]) -> str:
     if line.author_kind is AuthorKind.BOT:
         return f"{name} (bot)"
     if line.author_kind is AuthorKind.INTEGRATION:
-        return f"{(line.integration or {}).get('name') or 'Integration'} (integration)"
+        integration = line.integration or {}
+        origin = "from Slack" if integration.get("source") == SLACK_SOURCE else "integration"
+        return f"{integration.get('name') or 'Integration'} ({origin})"
     return name
 
 
@@ -585,16 +590,16 @@ async def _rebuild(session: AsyncSession, conversation_id: uuid.UUID) -> None:
     await session.flush()
 
 
-_only_answers: ContextVar[bool] = ContextVar("syna_mirror_only_answers", default=False)
+_no_news: ContextVar[bool] = ContextVar("syna_mirror_no_news", default=False)
 
 
 @contextlib.contextmanager
-def _answers_alone(alone: bool) -> Iterator[None]:
-    token = _only_answers.set(alone)
+def _without_news(quiet: bool) -> Iterator[None]:
+    token = _no_news.set(quiet)
     try:
         yield
     finally:
-        _only_answers.reset(token)
+        _no_news.reset(token)
 
 
 async def _nobody_wrote(session: AsyncSession, marked: Sequence[Any]) -> bool:
@@ -618,13 +623,14 @@ async def _nobody_wrote(session: AsyncSession, marked: Sequence[Any]) -> bool:
     )
 
 
-def writing_answers_alone() -> bool:
-    """Whether the mirror is writing what only answers of the assistant or of agents changed.
+def writing_no_news() -> bool:
+    """Whether the mirror is writing what only answers of the assistant or of agents changed,
+    or the history an import brought in.
 
     For the subscribers of the memory's events: nothing a person wrote is new in
     the items written meanwhile.
     """
-    return _only_answers.get()
+    return _no_news.get()
 
 
 async def sync_step(session: AsyncSession, conversation_id: uuid.UUID) -> bool:
@@ -671,16 +677,24 @@ async def sync_step(session: AsyncSession, conversation_id: uuid.UUID) -> bool:
         return False
     if conversation.memory_rebuild_requested_at is not None:
         return True
-    marked = (
-        await session.execute(
-            select(Message.id, Message.thread_root_id, Message.author_kind, Message.author_id)
-            .where(Message.conversation_id == conversation_id, _MARKED)
-            .order_by(Message.seq)
-            .limit(BATCH)
-            # A message someone is changing now is left to the job that change enqueues.
-            .with_for_update(key_share=True, skip_locked=True)
-        )
-    ).all()
+    imported = False
+    for imported in (False, True):
+        marked = (
+            await session.execute(
+                select(Message.id, Message.thread_root_id, Message.author_kind, Message.author_id)
+                .where(
+                    Message.conversation_id == conversation_id,
+                    _MARKED,
+                    Message.import_id.is_not(None) if imported else Message.import_id.is_(None),
+                )
+                .order_by(Message.seq)
+                .limit(BATCH)
+                # A message someone is changing now is left to the job that change enqueues.
+                .with_for_update(key_share=True, skip_locked=True)
+            )
+        ).all()
+        if marked:
+            break
     if not marked:
         return False
     # Rebuilding an item can withdraw a reply and mark it again in this transaction.
@@ -695,7 +709,7 @@ async def sync_step(session: AsyncSession, conversation_id: uuid.UUID) -> bool:
     if placement is not None:
         roots = {row.thread_root_id or row.id for row in marked}
         started = await session.scalars(select(Message.created_at).where(Message.id.in_(roots)))
-        with _answers_alone(await _nobody_wrote(session, marked)):
+        with _without_news(imported or await _nobody_wrote(session, marked)):
             for root_id in sorted(roots):
                 await _mirror_thread(session, conversation, placement, root_id)
             # A message leaves the item of its day when it gets its first reply, and comes

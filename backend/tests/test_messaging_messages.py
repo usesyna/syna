@@ -197,9 +197,16 @@ async def test_reactions_are_counted_per_emoji(world: World, peer: Actor) -> Non
             "emoji": "🎉",
             "count": 2,
             "user_ids": [str(peer.id), str(world.editor.id)],
+            "names": [],
             "custom_emoji_id": None,
         },
-        {"emoji": ":shipit:", "count": 1, "user_ids": [str(peer.id)], "custom_emoji_id": None},
+        {
+            "emoji": ":shipit:",
+            "count": 1,
+            "user_ids": [str(peer.id)],
+            "names": [],
+            "custom_emoji_id": None,
+        },
     ]
 
     assert (await peer.client.delete(f"{url}/🎉")).status_code == 204

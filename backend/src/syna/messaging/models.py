@@ -58,6 +58,8 @@ class NotificationKind(enum.StrEnum):
 RULE_SOURCE_PREFIX = "automation:"
 # What agents post (``syna.agents``) follows what rules post: ``automation:agent:<agent id>``.
 AGENT_SOURCE_PREFIX = f"{RULE_SOURCE_PREFIX}agent:"
+# The ``source`` of what was brought in from Slack.
+SLACK_SOURCE = "slack"
 
 
 class AuthorKind(enum.StrEnum):
@@ -263,6 +265,7 @@ class Message(Base):
             postgresql_where=text("pinned_at IS NOT NULL"),
         ),
         Index("ix_messages_search", "search", postgresql_using="gin"),
+        Index(None, "import_id", postgresql_where=text("import_id IS NOT NULL")),
         Index(
             "ix_messages_memory_sync",
             "conversation_id",
@@ -322,6 +325,12 @@ class Message(Base):
         ForeignKey("messages.id", ondelete="SET NULL"), index=True
     )
     forwarded: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Brought in from Slack (``syna.slack_import``): it never counts as unread. Its
+    # ``integration`` is {"source": "slack"}, with the "name" of an author who is not a member
+    # and the "reactions" of such people, {emoji: [name]}.
+    import_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("slack_imports.id", ondelete="SET NULL")
+    )
     # A poll: the body is its question, {"options": [text], "multiple", "closed_at"}. An
     # option is known by its position (``MessageVote``).
     poll: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

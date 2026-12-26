@@ -396,7 +396,7 @@ async def on_item(session: AsyncSession, event: events.Event) -> None:
         # Pages and rows have their own event; messages, answers and rules are not news.
         or metadata.get("kind") in ("page", "message", "conversation")
         or metadata.get("source_type") in ("automation", "mcp", "ask", conversations.SOURCE_TYPE)
-        or conversations.writing_answers_alone()
+        or conversations.writing_no_news()
     ):
         return
     assert event.workspace_id is not None

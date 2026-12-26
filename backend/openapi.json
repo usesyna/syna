@@ -7515,6 +7515,21 @@
         "title": "Body_create_import",
         "type": "object"
       },
+      "Body_create_slack_import": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_create_slack_import",
+        "type": "object"
+      },
       "Body_import_skill": {
         "properties": {
           "file": {
@@ -29678,6 +29693,19 @@
             "title": "Id",
             "type": "string"
           },
+          "imported_from": {
+            "anyOf": [
+              {
+                "const": "slack",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on a message an admin brought in from another product: say so next to its author. Of an `integration`, `integration.name` is a person who is not a member.",
+            "title": "Imported From"
+          },
           "integration": {
             "anyOf": [
               {
@@ -29837,6 +29865,7 @@
           "author_id",
           "author_kind",
           "integration",
+          "imported_from",
           "system",
           "call",
           "forwarded",
@@ -38335,6 +38364,7 @@
       "ReactionOut": {
         "properties": {
           "count": {
+            "description": "Of the people in `user_ids` and in `names`.",
             "title": "Count",
             "type": "integer"
           },
@@ -38355,6 +38385,15 @@
             "title": "Emoji",
             "type": "string"
           },
+          "names": {
+            "default": [],
+            "description": "On a message brought in from Slack: who reacted there and is not a member.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
+          },
           "user_ids": {
             "items": {
               "format": "uuid",
@@ -38368,6 +38407,7 @@
           "emoji",
           "count",
           "user_ids",
+          "names",
           "custom_emoji_id"
         ],
         "title": "ReactionOut",
@@ -48299,6 +48339,628 @@
           "published"
         ],
         "title": "SkillVersionSummary",
+        "type": "object"
+      },
+      "SlackAnalysisOut": {
+        "properties": {
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/SlackChannelOut"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "left_out": {
+            "$ref": "#/components/schemas/SlackLeftOut"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/SlackPersonOut"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "skipped": {
+            "description": "Files of the archive left out.",
+            "items": {
+              "$ref": "#/components/schemas/SlackSkippedFile"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "skipped_count": {
+            "title": "Skipped Count",
+            "type": "integer"
+          },
+          "unknown_files": {
+            "title": "Unknown Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "people",
+          "channels",
+          "left_out",
+          "skipped",
+          "skipped_count",
+          "unknown_files"
+        ],
+        "title": "SlackAnalysisOut",
+        "type": "object"
+      },
+      "SlackChannelOut": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The conversation it became, once it is all there, if the caller reads it.",
+            "title": "Conversation Id"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "first_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First At"
+          },
+          "id": {
+            "description": "The id of the channel in Slack.",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "public",
+              "private",
+              "group",
+              "direct"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "matched_members": {
+            "description": "How many of the people in it are matched.",
+            "title": "Matched Members",
+            "type": "integer"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlackPlace"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it goes. Null: it is not imported."
+          },
+          "readers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many people will read it, once chosen.",
+            "title": "Readers"
+          },
+          "replies": {
+            "title": "Replies",
+            "type": "integer"
+          },
+          "skipped": {
+            "anyOf": [
+              {
+                "enum": [
+                  "changed",
+                  "nobody"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a chosen channel is left out: the conversation an earlier import made has other readers now, or nobody who was in it is matched.",
+            "title": "Skipped"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "archived",
+          "messages",
+          "replies",
+          "files",
+          "first_at",
+          "last_at",
+          "matched_members",
+          "place",
+          "readers",
+          "conversation_id",
+          "skipped"
+        ],
+        "title": "SlackChannelOut",
+        "type": "object"
+      },
+      "SlackChoices": {
+        "additionalProperties": false,
+        "properties": {
+          "channels": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SlackPlace"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "By id in Slack; null leaves it out.",
+            "maxProperties": 20000,
+            "title": "Channels",
+            "type": "object"
+          },
+          "people": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "By id in Slack; null leaves a name.",
+            "maxProperties": 50000,
+            "title": "People",
+            "type": "object"
+          }
+        },
+        "title": "SlackChoices",
+        "type": "object"
+      },
+      "SlackImportOut": {
+        "properties": {
+          "analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlackAnalysisOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the archive is read."
+          },
+          "can_remove": {
+            "title": "Can Remove",
+            "type": "boolean"
+          },
+          "can_resume": {
+            "title": "Can Resume",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it stopped, as a code.",
+            "title": "Error"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mine": {
+            "description": "Whether the caller uploaded it, and can open it.",
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlackProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "report": {
+            "$ref": "#/components/schemas/SlackReport"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SlackImportState"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "created_at",
+          "created_by_id",
+          "created_by_name",
+          "finished_at",
+          "mine",
+          "can_remove",
+          "workspace_id",
+          "file_name",
+          "size_bytes",
+          "analysis",
+          "progress",
+          "report",
+          "error",
+          "can_resume"
+        ],
+        "title": "SlackImportOut",
+        "type": "object"
+      },
+      "SlackImportState": {
+        "enum": [
+          "analyzing",
+          "analyzed",
+          "running",
+          "done",
+          "failed",
+          "removing",
+          "removed",
+          "cancelled"
+        ],
+        "title": "SlackImportState",
+        "type": "string"
+      },
+      "SlackImportSummary": {
+        "description": "What every admin of the workspace sees of an import.",
+        "properties": {
+          "can_remove": {
+            "title": "Can Remove",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mine": {
+            "description": "Whether the caller uploaded it, and can open it.",
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SlackImportState"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "created_at",
+          "created_by_id",
+          "created_by_name",
+          "finished_at",
+          "mine",
+          "can_remove"
+        ],
+        "title": "SlackImportSummary",
+        "type": "object"
+      },
+      "SlackLeftOut": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "integer"
+          },
+          "empty": {
+            "description": "Messages with nothing Syna can show.",
+            "title": "Empty",
+            "type": "integer"
+          },
+          "repeated": {
+            "title": "Repeated",
+            "type": "integer"
+          },
+          "service": {
+            "description": "Joins, renames and the other notices of Slack.",
+            "title": "Service",
+            "type": "integer"
+          },
+          "unreadable": {
+            "title": "Unreadable",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "service",
+          "unreadable",
+          "empty",
+          "deleted",
+          "repeated"
+        ],
+        "title": "SlackLeftOut",
+        "type": "object"
+      },
+      "SlackPersonOut": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "description": "The id of the person in Slack.",
+            "title": "Id",
+            "type": "string"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The member their messages are attributed to. Null: they stay as a name.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email",
+          "messages",
+          "user_id"
+        ],
+        "title": "SlackPersonOut",
+        "type": "object"
+      },
+      "SlackPlace": {
+        "additionalProperties": false,
+        "properties": {
+          "level_rank": {
+            "minimum": 0.0,
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "level_rank"
+        ],
+        "title": "SlackPlace",
+        "type": "object"
+      },
+      "SlackProgress": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "total"
+        ],
+        "title": "SlackProgress",
+        "type": "object"
+      },
+      "SlackReport": {
+        "properties": {
+          "files": {
+            "default": 0,
+            "title": "Files",
+            "type": "integer"
+          },
+          "files_missing": {
+            "default": 0,
+            "description": "Files of which only the name is kept.",
+            "title": "Files Missing",
+            "type": "integer"
+          },
+          "messages": {
+            "default": 0,
+            "title": "Messages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "messages",
+          "files",
+          "files_missing"
+        ],
+        "title": "SlackReport",
+        "type": "object"
+      },
+      "SlackSkippedFile": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "unsafe",
+              "too_large",
+              "unreadable",
+              "same_folder"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "reason"
+        ],
+        "title": "SlackSkippedFile",
         "type": "object"
       },
       "SnippetCreate": {
@@ -111313,6 +111975,464 @@
         ]
       }
     },
+    "/api/v1/slack-imports/{import_id}": {
+      "get": {
+        "description": "What is in the archive, the choices, the progress and what came in.",
+        "operationId": "get_slack_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlackImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Slack Import",
+        "tags": [
+          "slack import"
+        ]
+      },
+      "patch": {
+        "description": "Match people to members and choose the channels; what is not named stays as it is.",
+        "operationId": "update_slack_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlackChoices"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlackImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Slack Import",
+        "tags": [
+          "slack import"
+        ]
+      }
+    },
+    "/api/v1/slack-imports/{import_id}/cancel": {
+      "post": {
+        "description": "Drop an import that brought nothing in, with its archive.",
+        "operationId": "cancel_slack_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlackImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Cancel Slack Import",
+        "tags": [
+          "slack import"
+        ]
+      }
+    },
+    "/api/v1/slack-imports/{import_id}/confirm": {
+      "post": {
+        "description": "Bring in what was chosen, in the background. One that failed goes on from there.",
+        "operationId": "confirm_slack_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlackImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Confirm Slack Import",
+        "tags": [
+          "slack import"
+        ]
+      }
+    },
+    "/api/v1/slack-imports/{import_id}/remove": {
+      "post": {
+        "description": "Delete for good everything the import brought in, in the background. Any admin may.",
+        "operationId": "remove_slack_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlackImportSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Remove Slack Import",
+        "tags": [
+          "slack import"
+        ]
+      }
+    },
     "/api/v1/synced-blocks/{block_id}": {
       "get": {
         "description": "The content, for a caller who can read the original page; 404 for anyone else.",
@@ -123318,6 +124438,192 @@
         "summary": "Replace Sidebar Layout",
         "tags": [
           "sidebar"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/slack-imports": {
+      "get": {
+        "description": "The imports of the workspace, newest first. What is in one is only for who uploaded\nit: it may name private channels.",
+        "operationId": "list_slack_imports",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SlackImportSummary"
+                  },
+                  "title": "Response List Slack Imports",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Slack Imports",
+        "tags": [
+          "slack import"
+        ]
+      },
+      "post": {
+        "description": "Upload an export of Slack. A job reads it (`analyzing`, then `analyzed`): nothing is\nwritten until it is confirmed.",
+        "operationId": "create_slack_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_slack_import"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlackImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Slack Import",
+        "tags": [
+          "slack import"
         ]
       }
     },

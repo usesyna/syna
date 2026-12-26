@@ -850,6 +850,26 @@ async def delete_source_item(
     return await _trash(session, item_ids, TrashReason.SOURCE)
 
 
+async def purge_source_items(
+    session: AsyncSession,
+    *,
+    connection_id: uuid.UUID,
+    external_ids: Collection[str],
+    reason: str,
+    writer: Provenance = UNKNOWN_WRITER,
+) -> int:
+    """:func:`delete_source_item` with ``purge``, for several items without children."""
+    items = await session.scalars(
+        select(MemoryItem.id)
+        .where(
+            MemoryItem.connection_id == connection_id,
+            MemoryItem.external_id.in_(external_ids),
+        )
+        .with_for_update()
+    )
+    return await _purge(session, list(items), reason, writer)
+
+
 async def sweep_connection(
     session: AsyncSession, *, connection_id: uuid.UUID, seen_before: datetime, purge: bool = False
 ) -> int:

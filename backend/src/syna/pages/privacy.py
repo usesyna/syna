@@ -622,6 +622,7 @@ events.subscribe(
         "conversation.change_visibility",
         "conversation.change_level",
         "message.delete",
+        "message.expunge",
         "attachment.purge",
         "memory_item.purge",
         "memory_item.trash",

@@ -335,6 +335,7 @@ def unread_messages(*visibility):
             IN_TIMELINE,
             Message.deleted_at.is_(None),
             Message.author_kind != AuthorKind.SYSTEM,
+            Message.import_id.is_(None),
             Message.author_id.is_distinct_from(ConversationMember.user_id),
             *visibility,
         )
@@ -527,6 +528,18 @@ async def _add_member(
     return member
 
 
+async def add_imported_member(
+    session: AsyncSession, conversation: Conversation, user_id: uuid.UUID, *, manager: bool
+) -> None:
+    """Someone who was in the conversation where it was imported from: they are told nothing,
+    and have read it."""
+    if conversation.is_private:
+        await _ensure_audience(session, conversation)
+    present = await _get_member(session, conversation, user_id)
+    if present is None:
+        await _add_member(session, conversation, user_id, manager=manager)
+
+
 async def _ensure_audience(session: AsyncSession, conversation: Conversation) -> None:
     """Give a private conversation its audience (``syna.audiences``).
 
@@ -589,6 +602,10 @@ async def announce_created(session: AsyncSession, conversation: Conversation) ->
         {"conversation": conversation_out(conversation)},
         recipients(conversation),
     )
+
+
+async def emit_deleted(session: AsyncSession, conversation: Conversation) -> None:
+    await _emit(session, conversation, "conversation.delete")
 
 
 async def create_channel(

@@ -795,3 +795,10 @@ async def _on_memory_item_purge(session: AsyncSession, event: events.Event) -> N
 
 
 events.subscribe(_on_memory_item_purge, actions=["memory_item.purge", "message.delete"])
+
+
+async def _on_messages_expunged(session: AsyncSession, event: events.Event) -> None:
+    await forget_items(session, event.payload["source_ids"])
+
+
+events.subscribe(_on_messages_expunged, actions=["message.expunge"])

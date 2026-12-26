@@ -139,7 +139,7 @@ async def _out(session: SessionDep, principal: PrincipalDep, row: Import) -> Imp
     )
 
 
-def _reject_oversized_body(request: Request) -> None:
+def reject_oversized_body(request: Request) -> None:
     length = request.headers.get("content-length")
     limit = service.archive_limit_bytes()
     if (
@@ -161,7 +161,7 @@ ImportDep = Annotated[Import, Depends(_import)]
 @router.post(
     "/projects/{project_id}/imports",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(_reject_oversized_body)],
+    dependencies=[Depends(reject_oversized_body)],
     responses=responses(404, 409, 413, 422),
 )
 async def create_import(

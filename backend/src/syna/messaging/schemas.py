@@ -300,8 +300,12 @@ class LinkPreviewOut(BaseModel):
 
 class ReactionOut(BaseModel):
     emoji: str
-    count: int
+    count: int = Field(description="Of the people in `user_ids` and in `names`.")
     user_ids: list[uuid.UUID]
+    names: list[str] = Field(
+        default=[],
+        description="On a message brought in from Slack: who reacted there and is not a member.",
+    )
     custom_emoji_id: uuid.UUID | None = Field(
         default=None,
         description="The custom emoji `:name:` stands for; null for a Unicode emoji, or once "
@@ -425,6 +429,11 @@ class MessageOut(BaseModel):
     )
     integration: IntegrationOut | None = Field(
         description="Set when `author_kind` is `integration`: the name and icon to show."
+    )
+    imported_from: Literal["slack"] | None = Field(
+        default=None,
+        description="Set on a message an admin brought in from another product: say so next to "
+        "its author. Of an `integration`, `integration.name` is a person who is not a member.",
     )
     system: SystemEventOut | None = Field(
         default=None,

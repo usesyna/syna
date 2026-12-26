@@ -67,8 +67,8 @@ IDS = {
     "deal deal_page deals trashed_deal given not_given",
     "database_id": "tasks cases deals",
     "row_id": "task row open_row trashed_row deal trashed_deal",
-    "conversation_id": "channel closed_channel direct row_channel deal_channel",
-    "message_id": "message closed_message direct_message linked",
+    "conversation_id": "channel closed_channel direct row_channel deal_channel slack_channel",
+    "message_id": "message closed_message direct_message linked slack_message",
     "thread_id": "thread private_thread row_thread deal_thread",
     "whiteboard_id": "board new_board",
     "attachment_id": "row_file deal_file given_file channel_file closed_file",
@@ -98,6 +98,7 @@ IDS = {
 PATHS: dict[str, dict[str, str]] = {
     "/public/sites/check/s/{path}": {"path": "site"},
     "/skills/{skill_id}/draft-revisions/{revision}": {"revision": "skill_revision"},
+    "/slack-imports/{import_id}": {"import_id": "slack_import"},
     "/ask/conversations/{conversation_id}": {"conversation_id": "ask_editor ask_author"},
     "/ask/conversations/{conversation_id}/proposals": {"conversation_id": "ask_editor ask_author"},
     "/auth/invites/{token}": {"token": "invite"},
@@ -704,6 +705,9 @@ WRITES = """
 /skills/{skill_id}/suspend
 /skills/{skill_id}/trash
 /skills/{skill_id}/usage
+/slack-imports/{import_id}/cancel
+/slack-imports/{import_id}/confirm
+/slack-imports/{import_id}/remove
 /synced-blocks/{block_id}/detach
 /synced-blocks/{block_id}/revisions/{revision_id}/restore
 /trash/{kind}/{target_id}
@@ -737,5 +741,6 @@ WRITES = """
 /workspaces/{workspace_id}/models/{slot}/test
 /workspaces/{workspace_id}/projects
 /workspaces/{workspace_id}/search/reindex
+/workspaces/{workspace_id}/slack-imports
 /workspaces/{workspace_id}/snippets
 """

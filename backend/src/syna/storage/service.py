@@ -348,6 +348,7 @@ async def create_owned_attachment(
     user_id: uuid.UUID,
     file_name: str | None,
     content_type: str | None,
+    limit_bytes: int | None = None,
 ) -> Attachment:
     """Store a file that belongs to an object of another domain instead of a project.
 
@@ -355,6 +356,7 @@ async def create_owned_attachment(
     scope (``get_visible``, ``list_visible``, the attachment endpoints) returns
     it. The calling domain keeps the link to its object, authorizes every read
     and serves the content with :func:`syna.storage.download.content_response`.
+    ``limit_bytes`` replaces the upload limit for larger files (imports).
     """
     return await _store(
         session,
@@ -366,6 +368,7 @@ async def create_owned_attachment(
         file_name=file_name,
         content_type=content_type,
         purpose=AttachmentPurpose.OWNED,
+        limit_bytes=limit_bytes,
     )
 
 

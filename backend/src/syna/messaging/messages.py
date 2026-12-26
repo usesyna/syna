@@ -79,6 +79,7 @@ from syna.messaging.conversations import IN_TIMELINE, ROW_LOCK
 from syna.messaging.integration_models import AssistantRequest, ConversationBot
 from syna.messaging.models import (
     AGENT_SOURCE_PREFIX,
+    SLACK_SOURCE,
     AuthorKind,
     Conversation,
     Message,
@@ -513,6 +514,10 @@ def message_out(
 ) -> MessageOut:
     """``hidden``: an answer of the assistant withheld from the reader (:func:`withheld`)."""
     deleted = message.deleted_at is not None
+    from_slack = (message.integration or {}).get("source") == SLACK_SOURCE
+    # Who reacted in Slack and is not a member, by emoji.
+    others = message.integration.get("reactions", {}) if from_slack and not deleted else {}
+    reacted = {**{emoji: [] for emoji in others}, **(reactions or {})}
     return MessageOut(
         id=message.id,
         from_global=from_global,
@@ -525,6 +530,7 @@ def message_out(
             if message.integration and message.author_kind is AuthorKind.INTEGRATION
             else None
         ),
+        imported_from=SLACK_SOURCE if from_slack else None,
         system=SystemEventOut.model_validate(message.system_event)
         if message.system_event and message.author_kind is AuthorKind.SYSTEM
         else None,
@@ -562,11 +568,12 @@ def message_out(
         reactions=[
             ReactionOut(
                 emoji=emoji,
-                count=len(user_ids),
+                count=len(user_ids) + len(others.get(emoji, ())),
                 user_ids=user_ids,
+                names=others.get(emoji, []),
                 custom_emoji_id=(custom or {}).get(emoji),
             )
-            for emoji, user_ids in (reactions or {}).items()
+            for emoji, user_ids in reacted.items()
         ],
         attachments=list(attachments),
         link_previews=[
@@ -1540,6 +1547,8 @@ async def remove_content(
     if message.author_kind is not AuthorKind.SYSTEM:
         # The link of a call goes with the text.
         message.system_event = None
+    if message.integration and "reactions" in message.integration:
+        message.integration = {k: v for k, v in message.integration.items() if k != "reactions"}
     message.pinned_at = None
     message.pinned_by_id = None
     await session.flush()

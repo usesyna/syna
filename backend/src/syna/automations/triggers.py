@@ -80,8 +80,9 @@ def _may_match(rule: AutomationRule, metadata: dict) -> bool:
 async def on_memory_event(session: AsyncSession, event: events.Event) -> None:
     if written_by_rule() or event.workspace_id is None or event.target_id is None:
         return
-    # An answer of the assistant comes from the memory: it is not news for the rules.
-    if conversations.writing_answers_alone():
+    # An answer of the assistant, which comes from the memory, and the history brought in from
+    # Slack are not news for the rules.
+    if conversations.writing_no_news():
         return
     metadata = event.metadata
     # Pages have their own trigger; automation facts and summaries are rules' own output.
