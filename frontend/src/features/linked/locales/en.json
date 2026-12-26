@@ -1,0 +1,182 @@
+{
+  "switcher": "Other servers",
+  "openThere": "Open on {{host}}",
+  "asAccount": "{{host}}, as {{email}}",
+  "unread_one": "{{count}} unread notification",
+  "unread_other": "{{count}} unread notifications",
+  "untitled": "Untitled",
+  "personal": "Personal",
+  "above": "Pages above this one",
+  "under": "Pages under {{title}}",
+  "nothingUnder": "No pages you can read under this one.",
+  "noProjects": "No projects you can open here.",
+  "more": "Show more",
+  "retry": "Try again",
+  "linkAgain": "Link again",
+  "subpages": "Pages under this one",
+  "readOnly": "On {{name}}, to read. Changed {{when}}. To write, open it there.",
+  "databaseEdit": "On {{name}}. Open a row to change it there.",
+  "databaseRead": "On {{name}}, to read.",
+  "view": "View",
+  "findRow": "Find a row by its title",
+  "rowTitle": "Title",
+  "rows_one": "{{total}} row",
+  "rows_other": "{{total}} rows",
+  "yes": "Yes",
+  "no": "No",
+  "tabs": {
+    "browse": "Workspaces",
+    "search": "Search",
+    "notifications": "Notifications"
+  },
+  "state": {
+    "linked": "{{host}}",
+    "ended": "The link has ended",
+    "not_allowed": "No longer allowed here"
+  },
+  "missing": {
+    "title": "Another server",
+    "lead": "This server is not among yours",
+    "body": "Only the person who linked it can open it from here. It may have been removed.",
+    "action": "See your servers"
+  },
+  "empty": {
+    "title": "No pages here",
+    "body": "This project of {{name}} has no pages you can read."
+  },
+  "noRows": {
+    "title": "No rows",
+    "body": "Nothing matches this view and these words."
+  },
+  "elsewhere": {
+    "title": "This opens only on its own server",
+    "body": "Whiteboards and HTML pages of {{name}} are not shown here."
+  },
+  "blocks": {
+    "database": "Open the database of this page",
+    "elsewhere": "This block is shown only on {{host}}"
+  },
+  "row": {
+    "where": "What you save here is written on {{name}}.",
+    "whereRead": "On {{name}}, to read.",
+    "saved": "Saved on {{name}}",
+    "changed": "Somebody changed this row in the meantime. Nothing of yours was saved.",
+    "reload": "See the row as it is now",
+    "notNumber": "Write a number.",
+    "none": "None",
+    "page": "Open as a page",
+    "cancel": "Cancel",
+    "close": "Close",
+    "save": "Save"
+  },
+  "search": {
+    "label": "Search on {{name}}",
+    "action": "Search",
+    "lead": "Only {{name}} is searched, and only it receives what you type.",
+    "none": "Nothing for “{{words}}”",
+    "noneBody": "{{name}} found nothing you can read there."
+  },
+  "notifications": {
+    "none": "Nothing yet",
+    "noneBody": "Mentions and comments on the pages of {{name}} appear here. Its conversations do not.",
+    "readAll": "Mark all as read"
+  },
+  "trouble": {
+    "unreachable": {
+      "title": "{{name}} does not answer",
+      "body": "It may be off, or updating. Everything else in Syna keeps working."
+    },
+    "slow": {
+      "title": "{{name}} takes too long to answer",
+      "body": "Everything else in Syna keeps working. Try again in a while."
+    },
+    "invalid": {
+      "title": "{{name}} gave an answer Syna does not understand",
+      "body": "Its version may be very different from this one. Open it directly in the meantime."
+    },
+    "blocked": {
+      "title": "This server may not connect to that address",
+      "body": "It is inside a private network or does not use https. The admin of this server can allow it."
+    },
+    "older": {
+      "title": "{{name}} is too old for this",
+      "body": "Whoever runs it has to update it. You can still open it directly."
+    },
+    "newer": {
+      "title": "{{name}} is newer than this server",
+      "body": "The admin of this server has to update it. You can still open {{name}} directly."
+    },
+    "not_accepting": {
+      "title": "{{name}} does not accept links",
+      "body": "Only its admin can turn on links from other servers."
+    },
+    "ended": {
+      "title": "The link with {{name}} has ended",
+      "body": "It was removed there, or your account changed. Link it again to keep using it from here."
+    },
+    "disabled": {
+      "title": "Other servers are off here",
+      "body": "The admin of this server turned them off."
+    },
+    "host_not_allowed": {
+      "title": "{{name}} is no longer allowed here",
+      "body": "The admin of this server decides which servers can be linked."
+    },
+    "not_offered": {
+      "title": "{{name}} does not offer this",
+      "body": "Open it on its own server."
+    },
+    "not_found": {
+      "title": "This server is not among yours",
+      "body": "It may have been removed from another window."
+    },
+    "too_many": {
+      "title": "Too many requests at once",
+      "body": "Wait a minute, then try again."
+    },
+    "read_only": {
+      "title": "You linked {{name}} to read only",
+      "body": "To write from here, remove it and link it again with access to write."
+    },
+    "address_invalid": {
+      "title": "That is not the address of a server",
+      "body": "Write it as you see it in the browser, such as syna.example.org."
+    },
+    "itself": {
+      "title": "That is this server",
+      "body": "You are already here."
+    },
+    "too_many_servers": {
+      "title": "You have linked as many servers as you can",
+      "body": "Remove one to add another."
+    },
+    "not_available": {
+      "title": "This server cannot link others yet",
+      "body": "It needs a public address on https. Tell its admin."
+    },
+    "expired": {
+      "title": "The link was not completed",
+      "body": "It took too long, or it was started in another browser. Start again."
+    },
+    "denied": {
+      "title": "The link was not allowed",
+      "body": "You said no on the other server, so nothing was linked."
+    },
+    "gone": {
+      "title": "This is not there",
+      "body": "It was removed from {{name}}, or you cannot see it there."
+    },
+    "changed": {
+      "title": "Something changed in the meantime",
+      "body": "Open it again and retry."
+    },
+    "refused": {
+      "title": "{{name}} did not allow this",
+      "body": "You may not have access to it there."
+    },
+    "here": {
+      "title": "This could not be loaded",
+      "body": "Try again in a moment."
+    }
+  }
+}

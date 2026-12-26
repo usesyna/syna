@@ -1,0 +1,182 @@
+{
+  "switcher": "Altri server",
+  "openThere": "Apri su {{host}}",
+  "asAccount": "{{host}}, come {{email}}",
+  "unread_one": "{{count}} notifica non letta",
+  "unread_other": "{{count}} notifiche non lette",
+  "untitled": "Senza titolo",
+  "personal": "Personale",
+  "above": "Pagine sopra questa",
+  "under": "Pagine sotto {{title}}",
+  "nothingUnder": "Qui sotto non ci sono pagine che puoi leggere.",
+  "noProjects": "Qui non ci sono progetti che puoi aprire.",
+  "more": "Mostra altro",
+  "retry": "Riprova",
+  "linkAgain": "Collega di nuovo",
+  "subpages": "Pagine sotto questa",
+  "readOnly": "Su {{name}}, in sola lettura. Modificata {{when}}. Per scrivere, aprila lì.",
+  "databaseEdit": "Su {{name}}. Apri una riga per modificarla lì.",
+  "databaseRead": "Su {{name}}, in sola lettura.",
+  "view": "Vista",
+  "findRow": "Cerca una riga dal titolo",
+  "rowTitle": "Titolo",
+  "rows_one": "{{total}} riga",
+  "rows_other": "{{total}} righe",
+  "yes": "Sì",
+  "no": "No",
+  "tabs": {
+    "browse": "Spazi di lavoro",
+    "search": "Cerca",
+    "notifications": "Notifiche"
+  },
+  "state": {
+    "linked": "{{host}}",
+    "ended": "Il collegamento è terminato",
+    "not_allowed": "Non più consentito qui"
+  },
+  "missing": {
+    "title": "Un altro server",
+    "lead": "Questo server non è tra i tuoi",
+    "body": "Da qui può aprirlo solo chi lo ha collegato. Forse è stato rimosso.",
+    "action": "Vedi i tuoi server"
+  },
+  "empty": {
+    "title": "Nessuna pagina qui",
+    "body": "Questo progetto di {{name}} non ha pagine che puoi leggere."
+  },
+  "noRows": {
+    "title": "Nessuna riga",
+    "body": "Niente corrisponde a questa vista e a queste parole."
+  },
+  "elsewhere": {
+    "title": "Si apre solo sul suo server",
+    "body": "Le lavagne e le pagine HTML di {{name}} non si vedono da qui."
+  },
+  "blocks": {
+    "database": "Apri il database di questa pagina",
+    "elsewhere": "Questo blocco si vede solo su {{host}}"
+  },
+  "row": {
+    "where": "Ciò che salvi qui viene scritto su {{name}}.",
+    "whereRead": "Su {{name}}, in sola lettura.",
+    "saved": "Salvato su {{name}}",
+    "changed": "Nel frattempo qualcuno ha modificato questa riga. Nulla di tuo è stato salvato.",
+    "reload": "Vedi la riga com'è ora",
+    "notNumber": "Scrivi un numero.",
+    "none": "Nessuno",
+    "page": "Apri come pagina",
+    "cancel": "Annulla",
+    "close": "Chiudi",
+    "save": "Salva"
+  },
+  "search": {
+    "label": "Cerca su {{name}}",
+    "action": "Cerca",
+    "lead": "La ricerca riguarda solo {{name}}, e solo lui riceve ciò che scrivi.",
+    "none": "Nulla per “{{words}}”",
+    "noneBody": "{{name}} non ha trovato nulla che tu possa leggere lì."
+  },
+  "notifications": {
+    "none": "Ancora nulla",
+    "noneBody": "Qui compaiono le menzioni e i commenti nelle pagine di {{name}}. Le sue conversazioni no.",
+    "readAll": "Segna tutte come lette"
+  },
+  "trouble": {
+    "unreachable": {
+      "title": "{{name}} non risponde",
+      "body": "Forse è spento, o si sta aggiornando. Tutto il resto di Syna continua a funzionare."
+    },
+    "slow": {
+      "title": "{{name}} ci mette troppo a rispondere",
+      "body": "Tutto il resto di Syna continua a funzionare. Riprova tra un po'."
+    },
+    "invalid": {
+      "title": "{{name}} ha dato una risposta che Syna non capisce",
+      "body": "La sua versione potrebbe essere molto diversa da questa. Intanto puoi aprirlo direttamente."
+    },
+    "blocked": {
+      "title": "Questo server non può collegarsi a quell'indirizzo",
+      "body": "È dentro una rete privata o non usa https. Chi amministra questo server può consentirlo."
+    },
+    "older": {
+      "title": "{{name}} è troppo vecchio per questo",
+      "body": "Chi lo gestisce deve aggiornarlo. Puoi comunque aprirlo direttamente."
+    },
+    "newer": {
+      "title": "{{name}} è più recente di questo server",
+      "body": "Chi amministra questo server deve aggiornarlo. Puoi comunque aprire {{name}} direttamente."
+    },
+    "not_accepting": {
+      "title": "{{name}} non accetta collegamenti",
+      "body": "Solo chi lo amministra può attivare i collegamenti da altri server."
+    },
+    "ended": {
+      "title": "Il collegamento con {{name}} è terminato",
+      "body": "È stato rimosso lì, o il tuo account è cambiato. Collegalo di nuovo per continuare a usarlo da qui."
+    },
+    "disabled": {
+      "title": "Qui gli altri server sono disattivati",
+      "body": "Li ha disattivati chi amministra questo server."
+    },
+    "host_not_allowed": {
+      "title": "{{name}} non è più consentito qui",
+      "body": "Chi amministra questo server decide quali server si possono collegare."
+    },
+    "not_offered": {
+      "title": "{{name}} non offre questa funzione",
+      "body": "Aprila sul suo server."
+    },
+    "not_found": {
+      "title": "Questo server non è tra i tuoi",
+      "body": "Forse lo hai rimosso da un'altra finestra."
+    },
+    "too_many": {
+      "title": "Troppe richieste insieme",
+      "body": "Aspetta un minuto, poi riprova."
+    },
+    "read_only": {
+      "title": "Hai collegato {{name}} in sola lettura",
+      "body": "Per scrivere da qui, rimuovilo e collegalo di nuovo con l'accesso in scrittura."
+    },
+    "address_invalid": {
+      "title": "Questo non è l'indirizzo di un server",
+      "body": "Scrivilo come lo vedi nel browser, per esempio syna.example.org."
+    },
+    "itself": {
+      "title": "Questo è il server in cui sei",
+      "body": "Sei già qui."
+    },
+    "too_many_servers": {
+      "title": "Hai collegato il massimo dei server",
+      "body": "Rimuovine uno per aggiungerne un altro."
+    },
+    "not_available": {
+      "title": "Questo server non può ancora collegarne altri",
+      "body": "Gli serve un indirizzo pubblico in https. Avvisa chi lo amministra."
+    },
+    "expired": {
+      "title": "Il collegamento non è stato completato",
+      "body": "È passato troppo tempo, o era stato avviato in un altro browser. Ricomincia."
+    },
+    "denied": {
+      "title": "Il collegamento non è stato consentito",
+      "body": "Hai detto di no sull'altro server, quindi nulla è stato collegato."
+    },
+    "gone": {
+      "title": "Non c'è",
+      "body": "È stato rimosso da {{name}}, o lì non puoi vederlo."
+    },
+    "changed": {
+      "title": "Nel frattempo qualcosa è cambiato",
+      "body": "Aprilo di nuovo e riprova."
+    },
+    "refused": {
+      "title": "{{name}} non lo ha consentito",
+      "body": "Forse lì non hai accesso."
+    },
+    "here": {
+      "title": "Non è stato possibile caricarlo",
+      "body": "Riprova tra un momento."
+    }
+  }
+}
