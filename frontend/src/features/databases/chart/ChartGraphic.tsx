@@ -375,8 +375,11 @@ export function ChartGraphic({
   title,
   chart,
   onSelect,
+  untitled = false,
 }: {
   title: string
+  /** The title stands above the chart already, as in a page. */
+  untitled?: boolean
   chart: ChartResult
   onSelect?: (bucket: ChartBucket) => void
 }) {
@@ -485,28 +488,30 @@ export function ChartGraphic({
     <figure className="relative grid min-w-0 gap-3" aria-label={title}>
       <figcaption className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
-          <h2 className="font-display text-lg font-semibold tracking-heading text-fg">{title}</h2>
-          <p className="text-xs text-fg-muted">{description}</p>
+          {untitled ? null : (
+            <h2 className="font-display text-lg font-semibold tracking-heading text-fg">{title}</h2>
+          )}
+          <div className="text-xs text-fg-muted">{description}</div>
         </div>
         {isDonut ? null : legend}
       </figcaption>
       {error ? (
-        <p role="status" className="py-8 text-sm text-fg-muted">
+        <div role="status" className="py-8 text-sm text-fg-muted">
           {t(`chart.errors.${error}`)}
-        </p>
+        </div>
       ) : !data.some((datum) => datum.bucket.value !== null) ? (
-        <p role="status" className="py-8 text-sm text-fg-muted">
+        <div role="status" className="py-8 text-sm text-fg-muted">
           {t('chart.empty')}
-        </p>
+        </div>
       ) : isNumber ? (
         <div className="grid gap-2">
-          <p className="font-display text-5xl font-semibold tracking-display text-fg tabular-nums">
+          <div className="font-display text-4xl leading-none font-semibold tracking-display text-fg tabular-nums">
             {data[0]?.amount}
-          </p>
+          </div>
           {delta != null ? (
-            <p className="text-sm text-fg-muted tabular-nums">
+            <div className="text-sm text-fg-muted tabular-nums">
               {t('chart.monthDelta', { value: `${delta > 0 ? '+' : ''}${format(delta)}` })}
-            </p>
+            </div>
           ) : null}
         </div>
       ) : isDonut ? (
@@ -514,7 +519,7 @@ export function ChartGraphic({
           <Donut data={data} select={onSelect} hover={setHot} showValues={showValues} />
           {legend}
           {data.every((datum) => !datum.bucket.value) ? (
-            <p className="text-sm text-fg-muted">{t('chart.zeroSlices')}</p>
+            <div className="text-sm text-fg-muted">{t('chart.zeroSlices')}</div>
           ) : null}
         </div>
       ) : (
@@ -535,7 +540,7 @@ export function ChartGraphic({
         />
       )}
       {!error && (chart.axis_overlaps || chart.split_overlaps) ? (
-        <p className="text-xs text-fg-subtle">{t('chart.overlapNote')}</p>
+        <div className="text-xs text-fg-subtle">{t('chart.overlapNote')}</div>
       ) : null}
       {!error &&
       hot &&

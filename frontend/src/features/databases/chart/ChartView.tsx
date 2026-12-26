@@ -105,6 +105,7 @@ function ChartContent({
   const query = useChart(database.id, chartSpec, chartConfig)
   const chart = query.data?.chart
   return (
+    // No paragraphs: in a page the editor gives them the size of its text.
     <div className={cn('@container min-w-0', !embedded && 'px-4 sm:px-0')}>
       <div
         className={cn(
@@ -119,12 +120,17 @@ function ChartContent({
           )}
         >
           {query.isPending ? (
-            <p role="status" className="text-sm text-fg-muted">
+            <div role="status" className="text-sm text-fg-muted">
               {t('chart.loading')}
-            </p>
+            </div>
           ) : null}
           {chart && !query.isError ? (
-            <ChartGraphic title={view.name} chart={chart} onSelect={setBucket} />
+            <ChartGraphic
+              title={view.name}
+              untitled={embedded}
+              chart={chart}
+              onSelect={setBucket}
+            />
           ) : null}
           {query.isError ? (
             <div role="status" className="flex items-center gap-2 text-sm text-fg-muted">
@@ -134,10 +140,10 @@ function ChartContent({
               </Button>
             </div>
           ) : null}
-          <p className="flex items-center gap-2 text-xs text-fg-subtle">
+          <div className="flex items-center gap-2 text-xs text-fg-subtle">
             <Lock aria-hidden className="size-3.5 shrink-0" />
             {t('chart.access')}
-          </p>
+          </div>
         </section>
         {open && onClose ? (
           <ChartSettings key={view.id} config={chartConfig} onClose={onClose} embedded={embedded} />
