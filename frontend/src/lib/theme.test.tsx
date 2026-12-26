@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { ThemeProvider, useTheme } from './theme'
@@ -42,4 +42,17 @@ describe('transparency preference', () => {
     expect(document.documentElement.dataset.transparency).toBeUndefined()
     expect(localStorage.getItem('syna.transparency')).toBeNull()
   })
+})
+
+it('follows a theme changed in another tab or in the other half', () => {
+  render(
+    <ThemeProvider>
+      <span />
+    </ThemeProvider>,
+  )
+  expect(document.documentElement.dataset.theme).toBe('light')
+  localStorage.setItem('syna.theme', 'dark')
+  act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'syna.theme' })))
+  expect(document.documentElement.dataset.theme).toBe('dark')
+  localStorage.removeItem('syna.theme')
 })
