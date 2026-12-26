@@ -1859,7 +1859,7 @@ export function TableView({
               ? groups.length === 0 && !groupsQuery.isError
               : rows.length === 0 && !flat.isFetching && !flat.isError) ? (
               <p className="sticky left-0 px-3 py-6 text-sm text-fg-subtle">
-                {spec.filter || spec.search
+                {spec.filter || spec.narrow?.length || spec.search
                   ? t('empty.filtered')
                   : canAddRows
                     ? t('empty.table')

@@ -629,6 +629,12 @@ class DatabaseQuery(BaseModel):
             "(none at all when it is absent), to try a filter before saving it."
         ),
     )
+    narrow: list[dict[str, Any]] = Field(
+        default_factory=list,
+        max_length=10,
+        description="More conditions the rows must meet, such as those of the page around the "
+        "view: AND-ed with the filters above and counted apart from their limits.",
+    )
     sorts: list[DatabaseSort] | None = Field(
         default=None, description="Replaces the sorts of the view when given."
     )
@@ -714,6 +720,12 @@ class DatabaseCalculationQuery(BaseModel):
         default=None, description="AND-ed with the filter of the view (see filter_mode)."
     )
     filter_mode: Literal["and", "replace"] = "and"
+    narrow: list[dict[str, Any]] = Field(
+        default_factory=list,
+        max_length=10,
+        description="More conditions the rows must meet, such as those of the page around the "
+        "view: AND-ed with the filters above and counted apart from their limits.",
+    )
     search: str | None = Field(default=None, max_length=200, description="Matches titles.")
     group_by: str | None = Field(
         default=None, description="Omit to inherit the view grouping. Null disables grouping."

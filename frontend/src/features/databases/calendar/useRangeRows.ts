@@ -28,7 +28,7 @@ export function useRangeRows(dateProp: Property | undefined, from: Date, to: Dat
     return {
       ...spec,
       group_by: null,
-      filter: spec.filter ? { and: [spec.filter, overlap] } : { and: [overlap] },
+      narrow: [...(spec.narrow ?? []), overlap],
       sorts: [{ property: dateProp.id, direction: 'ascending' as const }],
     }
   }, [spec, dateProp, first, last])

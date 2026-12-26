@@ -18,7 +18,7 @@ export function useMapRows(place: Property | undefined) {
     return {
       ...spec,
       group_by: null,
-      filter: spec.filter ? { and: [spec.filter, filled] } : { and: [filled] },
+      narrow: [...(spec.narrow ?? []), filled],
     }
   }, [spec, place])
   const query = useRows(database.id, mapSpec, { pageSize: 200, enabled: Boolean(place) })

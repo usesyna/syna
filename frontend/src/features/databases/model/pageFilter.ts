@@ -4,7 +4,7 @@
  * becomes part of the view.
  */
 import { daySpan, PERIODS, toApiFilter } from './filters'
-import type { FilterLeaf, FilterNode, Property, PropertyType, View, ViewConfig } from './types'
+import type { FilterLeaf, Property, PropertyType, View, ViewConfig } from './types'
 import type { QuerySpec } from './viewState'
 
 export interface PageFilter {
@@ -86,6 +86,8 @@ export function pageConditions(
 
 export function withPageFilter(spec: QuerySpec, leaves: FilterLeaf[]): QuerySpec {
   if (!leaves.length || spec.filter_suspended) return spec
-  const own = (spec.filter ?? null) as FilterNode | null
-  return { ...spec, filter: toApiFilter({ and: [...(own ? [own] : []), ...leaves] }) }
+  return {
+    ...spec,
+    narrow: leaves.map((leaf) => toApiFilter(leaf)).filter((leaf) => leaf !== null),
+  }
 }

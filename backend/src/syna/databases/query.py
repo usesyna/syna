@@ -1400,6 +1400,9 @@ class QuerySpec:
     view_id: uuid.UUID | None = None
     filter: Mapping[str, Any] | None = None
     filter_mode: str = "and"
+    # Further conditions, whatever the filters: checked apart, so that a filter at its limits
+    # can still be narrowed by the page the view is shown in.
+    narrow: Sequence[Mapping[str, Any]] = ()
     sorts: list[Mapping[str, Any]] | None = None
     group_by: str | None = None
     # How dates make groups, in place of what the view says.
@@ -1586,6 +1589,8 @@ async def plan_for_reader(
                 )
             else:
                 filters.append(clean_filter(spec.filter, schema))
+        if spec.narrow:
+            filters.append(clean_filter({"and": [*spec.narrow]}, schema))
     tree = {"and": filters} if filters else None
     nowhere = False
     if tree is not None and any(_stands_for_page(leaf, schema) for leaf in _leaves(tree)):

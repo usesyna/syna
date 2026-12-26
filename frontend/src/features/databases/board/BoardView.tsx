@@ -653,7 +653,9 @@ function Board({
           ))}
       {!groupsQuery.isPending && !shown.length ? (
         <p className="py-6 text-sm text-fg-subtle">
-          {spec.filter || spec.search ? t('empty.filtered') : t('empty.cards')}
+          {spec.filter || spec.narrow?.length || spec.search
+            ? t('empty.filtered')
+            : t('empty.cards')}
         </p>
       ) : null}
       {hidden.length ? (

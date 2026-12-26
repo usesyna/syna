@@ -116,7 +116,7 @@ function EmptySections() {
   const { spec } = useViewControls()
   return (
     <p className="px-4 py-8 text-sm text-fg-subtle sm:px-0">
-      {spec.filter || spec.search ? t('empty.filtered') : t('empty.cards')}
+      {spec.filter || spec.narrow?.length || spec.search ? t('empty.filtered') : t('empty.cards')}
     </p>
   )
 }

@@ -17483,6 +17483,13 @@ export interface components {
        */
       group_dates_by?: ('day' | 'week' | 'month' | 'year') | null
       /**
+       * Narrow
+       * @description More conditions the rows must meet, such as those of the page around the view: AND-ed with the filters above and counted apart from their limits.
+       */
+      narrow?: {
+        [key: string]: unknown
+      }[]
+      /**
        * Page Id
        * @description The page the view is shown in: what `this_page` stands for in the value of a relation condition. Without it, a filter with such a condition matches nothing.
        */
@@ -18089,6 +18096,13 @@ export interface components {
       group_dates_by?: ('day' | 'week' | 'month' | 'year') | null
       /** Limit */
       limit?: number
+      /**
+       * Narrow
+       * @description More conditions the rows must meet, such as those of the page around the view: AND-ed with the filters above and counted apart from their limits.
+       */
+      narrow?: {
+        [key: string]: unknown
+      }[]
       /**
        * Page Id
        * @description The page the view is shown in: what `this_page` stands for in the value of a relation condition. Without it, a filter with such a condition matches nothing.

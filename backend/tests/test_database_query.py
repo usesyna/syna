@@ -228,6 +228,32 @@ async def test_nested_filter_groups(world: World, catalog: dict) -> None:
     assert await titles(world.editor, catalog["database"], filter=mixed) == ["Contact", "Emma"]
 
 
+async def test_conditions_of_the_page_come_on_top_of_a_filter_at_its_limits(
+    world: World, catalog: dict
+) -> None:
+    client, url = world.editor.client, f"/databases/{catalog['database']['id']}"
+    name = leaf(catalog, "Name", "is_not_empty", None)
+    deep = {"and": [{"or": [{"and": [leaf(catalog, "Name", "contains", "u")]}]}]}
+    full = {"or": [name] * 50}
+    done = leaf(catalog, "Done", "equals", True)
+    every = await titles(world.editor, catalog["database"], filter=done)
+    assert every
+    for tree in (deep, full):
+        both = await titles(world.editor, catalog["database"], filter={"and": [done]})
+        both = [title for title in both if tree is full or "u" in title]
+        found = await titles(world.editor, catalog["database"], filter=tree, narrow=[done])
+        assert found == both
+        body = {"filter": tree, "narrow": [done], "calculations": {"title": "count"}}
+        counted = await client.post(f"{url}/calculations", json=body)
+        assert counted.status_code == 200, counted.text
+        assert counted.json()["total"] == len(both)
+    # On top of the filter saved in the view as well, and checked like any other.
+    assert await titles(world.editor, catalog["database"], narrow=[done]) == every
+    for bad in ([{"property": "nope", "operator": "equals", "value": 1}], [deep], [name] * 11):
+        refused = await client.post(f"{url}/query", json={"narrow": bad})
+        assert refused.status_code == 422, refused.text
+
+
 @pytest.mark.parametrize(
     "bad",
     [

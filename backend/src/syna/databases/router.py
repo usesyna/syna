@@ -956,6 +956,7 @@ async def _run_query(
             page_id=payload.page_id,
             filter=payload.filter,
             filter_mode=payload.filter_mode,
+            narrow=payload.narrow,
             sorts=[sort.model_dump() for sort in payload.sorts]
             if payload.sorts is not None
             else None,
@@ -1051,6 +1052,7 @@ async def _run_calculations(
             page_id=payload.page_id,
             filter=payload.filter,
             filter_mode=payload.filter_mode,
+            narrow=payload.narrow,
             search=payload.search,
             group_by=payload.group_by,
             group_dates_by=payload.group_dates_by,

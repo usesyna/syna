@@ -278,6 +278,7 @@ function scopeOf(spec: QuerySpec) {
   return {
     ...(spec.page_id ? { page_id: spec.page_id } : {}),
     filter: (spec.filter as Record<string, unknown> | null) ?? null,
+    ...(spec.narrow?.length ? { narrow: spec.narrow as Record<string, unknown>[] } : {}),
     ...(spec.view_id ? { view_id: spec.view_id, filter_mode: 'replace' as const } : {}),
   }
 }

@@ -12124,6 +12124,16 @@
             "description": "How dates are grouped. Omit to follow the view.",
             "title": "Group Dates By"
           },
+          "narrow": {
+            "description": "More conditions the rows must meet, such as those of the page around the view: AND-ed with the filters above and counted apart from their limits.",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 10,
+            "title": "Narrow",
+            "type": "array"
+          },
           "page_id": {
             "anyOf": [
               {
@@ -13577,6 +13587,16 @@
             "minimum": 1.0,
             "title": "Limit",
             "type": "integer"
+          },
+          "narrow": {
+            "description": "More conditions the rows must meet, such as those of the page around the view: AND-ed with the filters above and counted apart from their limits.",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 10,
+            "title": "Narrow",
+            "type": "array"
           },
           "page_id": {
             "anyOf": [

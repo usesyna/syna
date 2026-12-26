@@ -69,7 +69,8 @@ it('narrows the filter of the view and never one that waits for repair', () => {
   const leaf = { property: 'owner', operator: 'contains', value: 'me' }
   const own = { or: [{ property: 'due', operator: 'is_empty' }] }
   const spec = { filter: own, sorts: [] } as unknown as QuerySpec
-  expect(withPageFilter(spec, [leaf]).filter).toEqual({ and: [own, leaf] })
+  // Apart from the filter, which can be as deep and as long as one gets.
+  expect(withPageFilter(spec, [leaf])).toEqual({ ...spec, narrow: [leaf] })
   expect(withPageFilter(spec, [])).toBe(spec)
   const suspended = { filter_suspended: true, sorts: [] } as unknown as QuerySpec
   expect(withPageFilter(suspended, [leaf])).toBe(suspended)

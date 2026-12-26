@@ -210,6 +210,8 @@ function sameJson(a: unknown, b: unknown): boolean {
 
 export interface QuerySpec {
   filter?: FilterNode | null
+  /** Conditions on top of the filter, which can be at its limits: of the page, of a range. */
+  narrow?: FilterNode[]
   sorts: Sort[]
   group_by: string | null
   /** Only when the groups are dates. */
