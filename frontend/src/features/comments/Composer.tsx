@@ -344,6 +344,8 @@ export function Composer({
           }}
           className={cn(
             'syna-comment-input min-w-0 flex-1 py-1 text-md leading-normal break-words whitespace-pre-wrap text-fg outline-none',
+            // Under 16px, Safari on a phone zooms the page in.
+            'max-[760px]:pointer-coarse:text-lg',
             expanded ? 'max-h-60 min-h-12 overflow-y-auto' : 'max-h-7 overflow-hidden',
           )}
         />

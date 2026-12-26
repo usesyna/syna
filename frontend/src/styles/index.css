@@ -217,6 +217,20 @@
     text-rendering: optimizeLegibility;
   }
 
+  /* Under 16px, Safari on a phone zooms the page into a field as it takes the focus. */
+  @media (max-width: 760px) and (pointer: coarse) {
+    :is(input, textarea, select):not(
+      [class*='text-lg'],
+      [class*='text-xl'],
+      [class*='text-2xl'],
+      [class*='text-3xl'],
+      [class*='text-4xl'],
+      [class*='text-base']
+    ) {
+      font-size: 16px !important;
+    }
+  }
+
   * {
     scrollbar-width: thin;
     scrollbar-color: var(--color-border-strong) transparent;

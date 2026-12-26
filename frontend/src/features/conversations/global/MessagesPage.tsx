@@ -406,7 +406,7 @@ function MessagesList({
           {workspaces.length > 1 ? (
             <Select
               aria-label={t('global.spaceFilter')}
-              className="ml-auto max-w-40 min-w-0"
+              className="ml-auto max-w-44 min-w-0"
               value={workspaceId}
               onChange={(event) => {
                 setWorkspaceId(event.target.value)
