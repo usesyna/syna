@@ -11,11 +11,16 @@ before any ranking was tried on them; four hundred more in each language are thr
 of a sentence. Half of all of them are held out: a change is tuned on ``tune`` and judged on
 ``held out``. A plain BM25 over the same words is the comparison, and
 ``--fill`` adds notes made of shuffled sentences, in a project of their own, for the speed.
+
+``run --judge FILE`` asks the questions of ``bench_search_questions.yaml`` instead, which are for
+the choice between two rankings and never for tuning, and saves where the right text was found;
+``compare OLD NEW`` sets two such files side by side, question by question.
 No model is called. It only works on a database whose name starts with ``syna_test``.
 """
 
 import argparse
 import asyncio
+import json
 import math
 import random
 import re
@@ -23,6 +28,7 @@ import statistics
 import sys
 import time
 from collections import Counter
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -38,6 +44,7 @@ from sqlalchemy import event, insert, select
 
 DOCS = BACKEND_DIR.parent / "website" / "docs"
 SAMPLE = BACKEND_DIR / "src" / "syna" / "sample" / "data" / "it"
+LATER = BACKEND_DIR / "scripts" / "bench_search_questions.yaml"
 FIRST = 8
 
 # What is asked, and the end of the names of the texts that answer it.
@@ -307,7 +314,36 @@ def position(found: list[str], wanted: list[str]) -> int | None:
     return None
 
 
-async def run(args: argparse.Namespace) -> None:
+def sign_test(better: int, worse: int) -> float:
+    """How likely it is to differ at least this much when neither ranking is better."""
+    asked, least = better + worse, min(better, worse)
+    return min(1.0, sum(math.comb(asked, k) for k in range(least + 1)) * 2 / 2**asked)
+
+
+def compare(old: str, new: str) -> None:
+    before, after = (json.loads(Path(name).read_text()) for name in (old, new))
+    heads = f"{'questions':>10}{'first':>12}{'in 5':>12}{'mrr':>14}{'better/worse':>14}{'p':>7}"
+    print(f"{'':26}{heads}")
+    for name in before:
+        pairs = [(before[name][question], after[name][question]) for question in before[name]]
+        places = [[FIRST if place is None else place for place in pair] for pair in pairs]
+        better = sum(b < a for a, b in places)
+        worse = sum(b > a for a, b in places)
+        cells = []
+        for limit in (1, 5):
+            shares = [sum(pair[side] < limit for pair in places) / len(places) for side in (0, 1)]
+            cells.append(f"{shares[0]:>5.0%} {shares[1]:>5.0%}")
+        ranks = [
+            sum(1 / (pair[side] + 1) for pair in places if pair[side] < FIRST) / len(places)
+            for side in (0, 1)
+        ]
+        print(
+            f"{name:26}{len(places):>10} {cells[0]} {cells[1]}   {ranks[0]:.3f} {ranks[1]:.3f}"
+            f"{f'{better}/{worse}':>14}{sign_test(better, worse):>7.3f}"
+        )
+
+
+async def run(args: argparse.Namespace) -> dict[str, dict[str, int | None]] | None:
     from syna.db import SessionLocal, engine
     from syna.permissions import Principal
     from syna.search.service import search
@@ -340,6 +376,24 @@ async def run(args: argparse.Namespace) -> None:
                 limit=FIRST,
             )
         return [hit.title for hit in answer.hits]
+
+    if args.judge:
+        asked_later = yaml.safe_load(LATER.read_text())
+        sets = {
+            f"{name}, written later": [(entry["ask"], entry["in"]) for entry in entries]
+            for name, entries in asked_later.items()
+        }
+        sets |= {
+            f"{name}, held out": questions[1::2]
+            for name, questions in (("English", ENGLISH), ("Italian", ITALIAN))
+        }
+        return {
+            name: {
+                question: position(await ours(question, [project]), wanted)
+                for question, wanted in questions
+            }
+            for name, questions in sets.items()
+        }
 
     print(f"{'':46}{'questions':>10}{'first':>8}{'in 8':>8}{'mrr':>8}")
     asked = {
@@ -401,9 +455,17 @@ def main() -> None:
     options.add_argument("--tune", action="store_true", help="leave the held out questions alone")
     options.add_argument("--missed", action="store_true", help="print the questions of tune missed")
     options.add_argument("--show", action="store_true", help="print the slow plans of the first")
+    options.add_argument("--judge", metavar="FILE", help="save the places of the later questions")
+    options = commands.add_parser("compare")
+    options.add_argument("old")
+    options.add_argument("new")
     args = parser.parse_args()
+    if args.command == "compare":
+        return compare(args.old, args.new)
     require_bench_database()
-    asyncio.run(seed(args.fill) if args.command == "seed" else run(args))
+    found = asyncio.run(seed(args.fill) if args.command == "seed" else run(args))
+    if found:
+        Path(args.judge).write_text(json.dumps(found, ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":
