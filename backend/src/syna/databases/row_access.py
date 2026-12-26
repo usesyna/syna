@@ -43,6 +43,7 @@ from syna.audiences.models import Audience, AudienceMember
 from syna.databases.access import DatabaseAccess, load_database
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate
 from syna.databases.properties import PropertyType, Schema, invalid
+from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind
@@ -245,7 +246,11 @@ def ensure_not_deciding(database: Database, property_id: str) -> None:
 def _tree(row_ids: Collection[uuid.UUID], *, private: bool = True):
     """``(id, row_id)`` of the rows and of everything below them; without ``private``, not
     the pages somebody keeps for themselves or for some people."""
-    tree = select(Page.id, Page.id.label("row_id")).where(Page.id.in_(row_ids)).cte(recursive=True)
+    tree = (
+        select(Page.id, Page.id.label("row_id"))
+        .where(matches_ids(Page.id, row_ids))
+        .cte(recursive=True)
+    )
     child = aliased(Page)
     below = select(child.id, tree.c.row_id).where(child.parent_id == tree.c.id)
     if not private:
@@ -332,7 +337,7 @@ async def sync(
         chosen = chosen.where(Page.audience_id.is_distinct_from(limit_id))
     if row_ids is not None:
         row_ids = list(row_ids)
-        chosen = chosen.where(Page.id.in_(row_ids))
+        chosen = chosen.where(matches_ids(Page.id, row_ids))
         if restricted_by is None and limit_id is not None:
             # Written: they may show files that were not in them yet.
             await _align_written(session, database_id, row_ids, limit_id)
@@ -365,7 +370,7 @@ async def _align_written(
 ) -> None:
     for batch in itertools.batched(row_ids, _BATCH):
         placed = await session.scalars(
-            select(Page.id).where(Page.id.in_(batch), Page.audience_id == limit_id)
+            select(Page.id).where(matches_ids(Page.id, batch), Page.audience_id == limit_id)
         )
         if written := dict.fromkeys(placed, limit_id):
             await _align_files(session, written, database_id)
@@ -395,7 +400,7 @@ async def _restrict(
             )
             .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
             .outerjoin(Audience, and_(Audience.id == Page.audience_id, Audience.row_id == Page.id))
-            .where(Page.id.in_(row_ids))
+            .where(matches_ids(Page.id, row_ids))
             .order_by(Page.id)
             .with_for_update(of=Page)
         )
@@ -482,7 +487,9 @@ async def _open(
 ) -> list[uuid.UUID]:
     """Have the rows read like their database: by the project, or by who it is kept for.
     Returns them with the pages in them."""
-    old = list(await session.scalars(select(Audience.id).where(Audience.row_id.in_(row_ids))))
+    old = list(
+        await session.scalars(select(Audience.id).where(matches_ids(Audience.row_id, row_ids)))
+    )
     audience_of = dict.fromkeys(row_ids, limit_id)
     inside = await _inside(session, audience_of)
     await _carry(session, inside)
@@ -500,17 +507,19 @@ async def _release(
 
     # A page moved out of its row kept the readers of the row.
     await session.execute(
-        update(Page).where(Page.audience_id.in_(old)).values(audience_id=audience_id)
+        update(Page).where(matches_ids(Page.audience_id, old)).values(audience_id=audience_id)
     )
     for model in (Attachment, Conversation):
         await session.execute(
             update(model)
-            .where(model.audience_id.in_(old))
+            .where(matches_ids(model.audience_id, old))
             .values(audience_id=audience_id)
             .execution_options(synchronize_session=False)
         )
-    await memory.set_audience_at_once(session, MemoryItem.audience_id.in_(old), audience_id)
-    await session.execute(delete(Audience).where(Audience.id.in_(old)))
+    await memory.set_audience_at_once(
+        session, matches_ids(MemoryItem.audience_id, old), audience_id
+    )
+    await session.execute(delete(Audience).where(matches_ids(Audience.id, old)))
 
 
 async def _inside(
@@ -539,15 +548,19 @@ async def _place(
 ) -> None:
     from syna.messaging.models import Conversation
 
-    await session.execute(update(Page).where(Page.id.in_(ids)).values(audience_id=audience_id))
     await session.execute(
-        update(Conversation).where(Conversation.page_id.in_(ids)).values(audience_id=audience_id)
+        update(Page).where(matches_ids(Page.id, ids)).values(audience_id=audience_id)
+    )
+    await session.execute(
+        update(Conversation)
+        .where(matches_ids(Conversation.page_id, ids))
+        .values(audience_id=audience_id)
     )
     await memory.set_audience_at_once(
         session,
         and_(
             MemoryItem.kind == MemoryKind.PAGE,
-            MemoryItem.external_id.in_([str(page_id) for page_id in ids]),
+            matches_ids(MemoryItem.external_id, [str(page_id) for page_id in ids]),
         ),
         audience_id,
     )
@@ -576,7 +589,7 @@ async def _align_files(
     files: dict[uuid.UUID, dict[uuid.UUID | None, None]] = defaultdict(dict)
     candidates = [
         in_values.where(
-            DatabaseRow.id.in_(row_ids),
+            matches_ids(DatabaseRow.id, row_ids),
             func.jsonb_typeof(item.c.value) == "array",
             Attachment.workspace_id
             == select(Page.workspace_id).where(Page.id == DatabaseRow.id).scalar_subquery(),
@@ -586,21 +599,21 @@ async def _align_files(
         select(PageReference.page_id, Attachment.id)
         .join(Attachment, Attachment.id == PageReference.target_id)
         .where(
-            PageReference.page_id.in_(row_ids),
+            matches_ids(PageReference.page_id, row_ids),
             PageReference.target_type == ReferenceTarget.ATTACHMENT,
             unplaced,
             Attachment.purpose.in_(_ROW_FILES),
         ),
         select(Page.id, Attachment.id)
         .join(Attachment, Attachment.id == Page.cover_attachment_id)
-        .where(Page.id.in_(row_ids), unplaced),
+        .where(matches_ids(Page.id, row_ids), unplaced),
         # What the templates of the database give to new rows.
         select(DatabaseTemplate.database_id, Attachment.id)
         .select_from(DatabaseTemplate)
         .join(held, true())
         .join(Attachment, held.c.value.op("@>")(func.to_jsonb(cast(Attachment.id, Text))))
         .where(
-            DatabaseTemplate.database_id.in_(row_ids),
+            matches_ids(DatabaseTemplate.database_id, row_ids),
             func.jsonb_typeof(held.c.value) == "array",
             Attachment.workspace_id
             == select(Page.workspace_id)
@@ -618,14 +631,15 @@ async def _align_files(
         page_id: attachment_ids(content)
         for page_id, content in await session.execute(
             select(Page.id, Page.content_json).where(
-                Page.id.in_(row_ids), cast(Page.content_json, Text).contains("/attachments/")
+                matches_ids(Page.id, row_ids),
+                cast(Page.content_json, Text).contains("/attachments/"),
             )
         )
     }
     placeable = set(
         await session.scalars(
             select(Attachment.id).where(
-                Attachment.id.in_(set().union(*shown.values())),
+                matches_ids(Attachment.id, set().union(*shown.values())),
                 unplaced,
                 Attachment.purpose.in_(_ROW_FILES),
             )

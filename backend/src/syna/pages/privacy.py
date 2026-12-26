@@ -15,6 +15,7 @@ from syna.audiences import service as audiences
 from syna.audiences.models import Audience, AudienceMember
 from syna.auth.models import User
 from syna.config import get_settings
+from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.memory import service as memory
 from syna.memory.content import Provenance
@@ -247,11 +248,14 @@ async def change(
             )
             audience_id = audience.id
     ids = [row.id for row in rows]
-    await session.execute(update(Page).where(Page.id.in_(ids)).values(audience_id=audience_id))
+    await session.execute(
+        update(Page).where(matches_ids(Page.id, ids)).values(audience_id=audience_id)
+    )
     # Change every mirror before propagating to facts with evidence on multiple subpages.
     mirrors = await session.scalars(
         select(MemoryItem.id).where(
-            MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id.in_([str(i) for i in ids])
+            MemoryItem.kind == MemoryKind.PAGE,
+            matches_ids(MemoryItem.external_id, [str(i) for i in ids]),
         )
     )
     await memory.set_audience(
@@ -334,7 +338,7 @@ async def withdraw_derived(session: AsyncSession, event: events.Event) -> None:
             await session.scalars(
                 select(MemoryItem.id).where(
                     MemoryItem.kind == MemoryKind.PAGE,
-                    MemoryItem.external_id.in_([str(i) for i in sources]),
+                    matches_ids(MemoryItem.external_id, [str(i) for i in sources]),
                 )
             )
         )

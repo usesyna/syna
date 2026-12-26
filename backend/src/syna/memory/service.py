@@ -16,13 +16,9 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import (
-    ARRAY,
     ColumnElement,
     String,
-    Uuid,
     and_,
-    any_,
-    bindparam,
     case,
     delete,
     func,
@@ -39,7 +35,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from syna import derived, events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
-from syna.db import has_change_writers
+from syna.db import has_change_writers, matches_ids
 from syna.errors import ApiError
 from syna.memory import derivations
 from syna.memory.access import (
@@ -269,11 +265,6 @@ def _ensure_not_mirror(item: MemoryItem) -> None:
 def _ensure_fact(item: MemoryItem) -> None:
     if item.kind is not MemoryKind.FACT:
         raise RuleViolation("Only facts can be reviewed and verified")
-
-
-def matches_ids(column, ids: Collection[uuid.UUID]) -> ColumnElement[bool]:
-    """Bind a bulk selection as one UUID array, independent of the number of items."""
-    return column == any_(bindparam(None, list(ids), type_=ARRAY(Uuid)))
 
 
 async def _derived_facts(

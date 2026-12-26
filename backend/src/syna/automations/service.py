@@ -70,6 +70,7 @@ from syna.automations.schemas import (
 )
 from syna.connections import service as connections
 from syna.connections.models import Connection
+from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.memory import access as memory_access
 from syna.memory.access import ReferenceState, resolve_references
@@ -775,8 +776,8 @@ async def rebind_moved_databases(
         .where(
             AutomationRule.workspace_id == workspace_id,
             AutomationRule.project_id == source_project,
-            (AutomationRule.action["database_id"].astext.in_(moved_ids))
-            | (AutomationRule.action["rows"]["database_id"].astext.in_(moved_ids)),
+            matches_ids(AutomationRule.action["database_id"].astext, moved_ids)
+            | matches_ids(AutomationRule.action["rows"]["database_id"].astext, moved_ids),
         )
         .execution_options(populate_existing=True)
     )

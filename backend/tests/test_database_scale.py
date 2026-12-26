@@ -10,7 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import permissions
 from syna.databases.models import DatabaseRow
 from syna.extensions import registry
+from syna.memory.content import UNKNOWN_WRITER
+from syna.memory.models import MemoryItem
 from syna.pages import mirror
+from syna.pages import service as pages
 from syna.pages.models import Page
 
 from .conftest import World
@@ -133,3 +136,37 @@ async def test_the_access_read_once_is_the_access_of_every_row(
 
 async def test_more_rows_than_a_statement_takes_parameters(db: AsyncSession) -> None:
     await mirror.mark_for_sync(db, [uuid.uuid4() for _ in range(70_000)])
+
+
+async def test_the_pages_of_a_large_branch_are_one_parameter(
+    world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.general, "Deals")
+    page = await db.get_one(Page, uuid.UUID(database["id"]))
+    many = [uuid.uuid4() for _ in range(70_000)]
+    assert await pages._has_outside_children(db, many, []) is False
+    await pages._detach_outside(db, page, many, [])
+    assert list(await db.scalars(pages._cover_images(many))) == []
+    await mirror._mirror_pages(db, many, UNKNOWN_WRITER)
+
+
+async def test_many_rows_restored_together_return_to_the_memory_shortly(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mirror, "MIRRORED_AT_ONCE", 1)
+    database = await create_database(world.owner, world.general, "Deals")
+    ids = [database["id"], (await create_row(world.owner, database, "Acme"))["id"]]
+    mirrored = select(MemoryItem.external_id).where(
+        MemoryItem.external_id.in_(ids), MemoryItem.trashed_at.is_(None)
+    )
+    assert set(await db.scalars(mirrored)) == set(ids)
+
+    assert (await world.owner.client.delete(f"/pages/{database['id']}")).status_code == 204
+    assert set(await db.scalars(mirrored)) == set()
+    restored = await world.owner.client.post(f"/pages/{database['id']}/restore")
+    assert restored.is_success, restored.text
+    assert set(await db.scalars(mirrored)) == set()
+
+    while await mirror.backfill(db):
+        await db.commit()
+    assert set(await db.scalars(mirrored)) == set(ids)

@@ -58,7 +58,7 @@ from syna.audit.models import AuditEvent
 from syna.auth.models import User
 from syna.change_history import changed as history_changed
 from syna.config import get_settings
-from syna.db import has_change_writers
+from syna.db import has_change_writers, matches_ids
 from syna.errors import ApiError
 from syna.files.models import MemoryFile
 from syna.memory import access as memory_access
@@ -670,7 +670,7 @@ async def _editable_branch(
                     found.principal, scope, Whiteboard.project_id, Whiteboard.level_rank
                 ),
             )
-            .where(Whiteboard.parent_page_id.in_(ids))
+            .where(matches_ids(Whiteboard.parent_page_id, ids))
         )
     )
     return ids, boards
@@ -686,7 +686,7 @@ async def _trash_branch(
     """Check the boards in the affected batch and keep databases with all their rows."""
     ids, boards = await _editable_branch(session, found, whole_databases=True)
     hidden_boards = select(Whiteboard.id).where(
-        Whiteboard.parent_page_id.in_(ids), Whiteboard.id.not_in(boards)
+        matches_ids(Whiteboard.parent_page_id, ids), Whiteboard.id.not_in(boards)
     )
     if not purging:
         hidden_boards = hidden_boards.where(Whiteboard.trashed_at == found.page.trashed_at)
@@ -704,13 +704,13 @@ async def _detach_outside(
     below: int | None = None,
 ) -> None:
     """Keep independent branches in their original project when their parent changes."""
-    pages = update(Page).where(Page.parent_id.in_(ids), Page.id.not_in(ids))
+    pages = update(Page).where(matches_ids(Page.parent_id, ids), ~matches_ids(Page.id, ids))
     if below is not None:
         pages = pages.where(Page.level_rank < below)
     await session.execute(pages.values(parent_id=page.parent_id))
     if boards is not None:
         whiteboards = update(Whiteboard).where(
-            Whiteboard.parent_page_id.in_(ids), Whiteboard.id.not_in(boards)
+            matches_ids(Whiteboard.parent_page_id, ids), Whiteboard.id.not_in(boards)
         )
         if below is not None:
             whiteboards = whiteboards.where(Whiteboard.level_rank < below)
@@ -723,8 +723,10 @@ async def _has_outside_children(
     return bool(
         await session.scalar(
             select(
-                exists().where(Page.parent_id.in_(ids), Page.id.not_in(ids))
-                | exists().where(Whiteboard.parent_page_id.in_(ids), Whiteboard.id.not_in(boards))
+                exists().where(matches_ids(Page.parent_id, ids), ~matches_ids(Page.id, ids))
+                | exists().where(
+                    matches_ids(Whiteboard.parent_page_id, ids), Whiteboard.id.not_in(boards)
+                )
             )
         )
     )
@@ -1011,9 +1013,10 @@ def _cover_kind(page: Page) -> str | None:
 
 def _cover_images(page_ids: Sequence[uuid.UUID] | Select) -> Select:
     """Ids of the attachments that are the image cover of some pages."""
-    return select(Page.cover_attachment_id).where(
-        Page.id.in_(page_ids), Page.cover_attachment_id.is_not(None)
+    among = (
+        Page.id.in_(page_ids) if isinstance(page_ids, Select) else matches_ids(Page.id, page_ids)
     )
+    return select(Page.cover_attachment_id).where(among, Page.cover_attachment_id.is_not(None))
 
 
 async def _follow_covers(session: AsyncSession, page_ids: Sequence[uuid.UUID]) -> None:
@@ -1024,7 +1027,7 @@ async def _follow_covers(session: AsyncSession, page_ids: Sequence[uuid.UUID]) -
     rows = (
         await session.execute(
             select(Page.cover_attachment_id, Page.project_id, Page.level_rank).where(
-                Page.id.in_(page_ids), Page.cover_attachment_id.is_not(None)
+                matches_ids(Page.id, page_ids), Page.cover_attachment_id.is_not(None)
             )
         )
     ).all()
@@ -1133,7 +1136,7 @@ async def _carried_files(
         select(Page.id, Page.content_json, DatabaseRow.values, Database.properties)
         .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
         .outerjoin(Database, Database.id == Page.parent_id)
-        .where(Page.id.in_(page_ids))
+        .where(matches_ids(Page.id, page_ids))
         .order_by(Page.id)
         .with_for_update(of=Page)
     ):
@@ -1141,7 +1144,7 @@ async def _carried_files(
             shown.setdefault(attachment_id, set()).add(page_id)
     for page_id, attachment_id in await session.execute(
         select(ImportAsset.page_id, ImportAsset.attachment_id).where(
-            ImportAsset.page_id.in_(page_ids)
+            matches_ids(ImportAsset.page_id, page_ids)
         )
     ):
         shown.setdefault(attachment_id, set()).add(page_id)
@@ -1248,7 +1251,7 @@ async def _carried_files(
                 select(MemoryItem.id, MemoryItem.external_id).where(
                     MemoryItem.kind == MemoryKind.PAGE,
                     MemoryItem.project_id == page.project_id,
-                    MemoryItem.external_id.in_([str(id_) for id_ in mirrored]),
+                    matches_ids(MemoryItem.external_id, [str(id_) for id_ in mirrored]),
                 )
             )
         },
@@ -1308,7 +1311,7 @@ async def _carry_files(
             delete(ImportAsset)
             .where(
                 ImportAsset.attachment_id.in_([file.id for file in carried.staying]),
-                ImportAsset.page_id.in_(page_ids),
+                matches_ids(ImportAsset.page_id, page_ids),
             )
             .returning(ImportAsset.attachment_id)
         )
@@ -1726,7 +1729,7 @@ async def move_page(
         board_levels = {}
         for model, ids in [(Page, moving), (Whiteboard, moving_boards)]:
             for id_, rank in await session.execute(
-                select(model.id, model.level_rank).where(model.id.in_(ids))
+                select(model.id, model.level_rank).where(matches_ids(model.id, ids))
             ):
                 levels.append(rank)
                 placed[id_] = max(rank, floor)
@@ -1755,7 +1758,7 @@ async def move_page(
                     select(MemoryItem.id, MemoryItem.external_id).where(
                         MemoryItem.kind == MemoryKind.PAGE,
                         MemoryItem.project_id == page.project_id,
-                        MemoryItem.external_id.in_([str(id_) for id_ in placed]),
+                        matches_ids(MemoryItem.external_id, [str(id_) for id_ in placed]),
                     )
                 )
             },
@@ -1790,7 +1793,7 @@ async def move_page(
             select(PublicSite.slug).where(
                 PublicSite.project_id == page.project_id,
                 PublicSite.published_at.is_not(None),
-                PublicSite.root_id.in_(moving)
+                matches_ids(PublicSite.root_id, moving)
                 if change is not None
                 else PublicSite.root_id == page.id,
             )
@@ -2008,7 +2011,7 @@ async def change_level(
         select(func.count())
         .select_from(Page)
         .where(
-            Page.id.in_(ids),
+            matches_ids(Page.id, ids),
             Page.id != page.id,
             Page.level_rank < level_rank,
         )
@@ -2092,7 +2095,7 @@ async def trash_page(
     trashed = list(
         await session.scalars(
             update(Page)
-            .where(Page.id.in_(ids), Page.trashed_at.is_(None))
+            .where(matches_ids(Page.id, ids), Page.trashed_at.is_(None))
             .values(trashed_at=now)
             .returning(Page.id)
             .execution_options(synchronize_session=False)
@@ -2168,7 +2171,7 @@ async def restore_page(
     restored = list(
         await session.scalars(
             update(Page)
-            .where(Page.id.in_(ids), Page.trashed_at == batch)
+            .where(matches_ids(Page.id, ids), Page.trashed_at == batch)
             .values(trashed_at=None)
             .returning(Page.id)
             .execution_options(synchronize_session=False)
@@ -2267,7 +2270,7 @@ async def purge_page(
     if trashed_only and await session.scalar(
         select(
             or_(
-                exists().where(Page.id.in_(purged), Page.trashed_at.is_(None)),
+                exists().where(matches_ids(Page.id, purged), Page.trashed_at.is_(None)),
                 exists().where(Whiteboard.id.in_(boards), Whiteboard.trashed_at.is_(None)),
             )
         )

@@ -14,12 +14,12 @@ from sqlalchemy.orm import aliased
 
 from syna import events, permissions
 from syna.connections.models import Connection, RestrictedItem
+from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.memory import access, listing, service
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import MemoryItem, MemoryItemInputs, MemoryKind
 from syna.memory.schemas import ItemFilters, MoveImportedItems
-from syna.memory.service import matches_ids
 from syna.pages import dependencies
 from syna.pages.models import ContentDependency, Page
 from syna.workspaces.models import ConfidentialityLevel

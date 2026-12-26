@@ -31,16 +31,12 @@ from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import (
-    ARRAY,
     String,
-    Uuid,
     and_,
-    any_,
     cast,
     delete,
     exists,
     func,
-    literal,
     or_,
     select,
     update,
@@ -49,6 +45,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, jobs, permissions
+from syna.db import matches_ids
 from syna.memory import service as memory
 from syna.memory.content import UNKNOWN_WRITER, Provenance
 from syna.memory.models import WHITEBOARD_SOURCE_TYPE, MemoryItem, MemoryItemInputs, MemoryKind
@@ -62,6 +59,9 @@ __all__ = ["MIRROR_DELAY", "backfill", "sync_page"]
 # How long after a change the job runs: edits that arrive meanwhile share it.
 MIRROR_DELAY = timedelta(seconds=5)
 SYNC_TASK = "pages.sync_memory"
+# Pages restored together whose mirrors come back in the same transaction; more of them (the
+# rows of a large database) are marked, and return within minutes.
+MIRRORED_AT_ONCE = 500
 
 _STRUCTURE_ACTIONS = (
     "page.create",
@@ -150,7 +150,9 @@ async def _mirror_pages(
     session: AsyncSession, page_ids: list[uuid.UUID], writer: Provenance
 ) -> None:
     await session.flush()
-    rows = await session.execute(select(*_COLUMNS).where(Page.id.in_(page_ids)).with_for_update())
+    rows = await session.execute(
+        select(*_COLUMNS).where(matches_ids(Page.id, page_ids)).with_for_update()
+    )
     for page in rows.all():
         await _mirror(session, page, writer)
 
@@ -246,12 +248,28 @@ async def _on_structure_change(session: AsyncSession, event: events.Event) -> No
             # The subtree went along: its mirrors change project with it.
             tree = _subtree(page_ids[0])
             page_ids = list(await session.scalars(select(tree.c.id)))
+    page_ids = [uuid.UUID(str(page_id)) for page_id in page_ids]
     writer = memory_writer(session, event.actor_user_id, event.actor_token_id)
+    if event.action == "page.restore" and len(page_ids) > MIRRORED_AT_ONCE:
+        # They are out of the memory: coming back in a few minutes shows nothing to anyone.
+        await mark_for_sync(session, page_ids)
+        return
+    if event.action in ("page.trash", "page.purge"):
+        # Only what the memory has: the rows of a large database may not be there yet.
+        mirrored = await session.scalars(
+            select(MemoryItem.external_id).where(
+                MemoryItem.kind == MemoryKind.PAGE,
+                MemoryItem.source_type != WHITEBOARD_SOURCE_TYPE,
+                matches_ids(MemoryItem.external_id, [str(page_id) for page_id in page_ids]),
+            )
+        )
+        known = set(mirrored)
+        page_ids = [page_id for page_id in page_ids if str(page_id) in known]
     if event.action == "page.purge":
         for page_id in page_ids:
             await memory.remove_page_mirror(session, page_id, purge=True, writer=writer)
         return
-    await _mirror_pages(session, [uuid.UUID(str(page_id)) for page_id in page_ids], writer)
+    await _mirror_pages(session, page_ids, writer)
 
 
 async def mark_for_sync(
@@ -269,8 +287,7 @@ async def mark_for_sync(
     now = func.statement_timestamp()
     marked = await session.execute(
         update(Page)
-        # One array for the ids: a statement takes at most 65,535 parameters.
-        .where(Page.id == any_(literal(list(page_ids), ARRAY(Uuid))))
+        .where(matches_ids(Page.id, page_ids))
         .values(
             memory_sync_requested_at=(
                 func.coalesce(Page.memory_sync_requested_at, now) if same_text else now

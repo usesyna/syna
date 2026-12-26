@@ -9,7 +9,7 @@ visible to other sessions goes through :func:`after_outer_commit`.
 import enum
 import uuid
 import weakref
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Collection, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
 from typing import Annotated, Any
@@ -18,14 +18,18 @@ from fastapi import Depends
 from psycopg import Error as PsycopgError
 from psycopg.pq import TransactionStatus
 from sqlalchemy import (
+    ARRAY,
     BigInteger,
     Column,
+    ColumnElement,
     DateTime,
     DefaultClause,
     Enum,
     MetaData,
     Table,
     Uuid,
+    any_,
+    bindparam,
     func,
     inspect,
     text,
@@ -51,6 +55,12 @@ NAMING_CONVENTION = {
     "fk": "fk_%(table_name)s_%(column_0_N_name)s_%(referred_table_name)s",
     "pk": "pk_%(table_name)s",
 }
+
+
+def matches_ids(column: Any, ids: Collection[uuid.UUID] | Collection[str]) -> ColumnElement[bool]:
+    """Whether a column is one of these ids, as one array: a statement takes at most 65,535
+    parameters, and a database may have more rows than that."""
+    return column == any_(bindparam(None, list(ids), type_=ARRAY(column.type)))
 
 
 class Base(DeclarativeBase):

@@ -42,6 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna.config import get_settings
+from syna.db import matches_ids
 from syna.memory import access
 from syna.memory.access import ReferenceState
 from syna.memory.errors import Conflict, ItemNotFound, RuleViolation
@@ -458,7 +459,7 @@ async def mirror_ids(
         select(MemoryItem.external_id, MemoryItem.id).where(
             MemoryItem.kind == MemoryKind.PAGE,
             MemoryItem.source_type != WHITEBOARD_SOURCE_TYPE,
-            MemoryItem.external_id.in_([str(page_id) for page_id in page_ids]),
+            matches_ids(MemoryItem.external_id, [str(page_id) for page_id in page_ids]),
         )
     )
     return {uuid.UUID(external_id): item_id for external_id, item_id in rows}
