@@ -69,12 +69,15 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
             "search",
             "single_sign_on",
             "skills",
+            "snippets",
+            "synced_blocks",
             "two_step_verification",
             "whiteboards",
             "workspace_settings",
         ],
         "mcp_url": "http://localhost:5180/mcp",
         "version": None,
+        "upload_max_mb": None,
         "services": None,
         "push_public_key": None,
         "palette": "pine",
@@ -96,6 +99,7 @@ async def test_instance_tells_authenticated_callers_what_is_configured(
 
     info = (await owner.client.get("/instance")).json()
     assert info["version"] == "0.1.0"
+    assert info["upload_max_mb"] == 25
     # Nothing registers a model provider or a mail server yet.
     assert info["services"] == {
         "chat_model": False,
