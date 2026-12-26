@@ -604,6 +604,92 @@ async def test_a_kept_page_leaves_their_readers_to_what_is_in_it(
     assert await reads(viewer) == ["made", "inner", "database", "viewer"]
 
 
+async def _limit_people(owner: Actor, database: dict, *people: Actor) -> None:
+    changed = await owner.client.patch(
+        f"/databases/{database['id']}",
+        json={"restricted_to": [str(one.id) for one in people] or None},
+    )
+    assert changed.is_success, changed.text
+
+
+@pytest.mark.parametrize("kept_before", [True, False])
+async def test_who_loses_a_kept_page_loses_what_is_given_to_them_in_it(
+    place: Place, db: AsyncSession, kept_before: bool
+) -> None:
+    """A database kept for chosen people, its rows, and another page kept for some: they are
+    read again by the same people once these read the page."""
+    world, owner, viewer = place.world, place.world.owner, place.world.viewer
+    gamma = (await place.api.create_project(owner, world.acme, "Gamma", default_level_rank=0))["id"]
+    source = await note(db, owner, gamma, "Other", "Another source", level_rank=0)
+    made = await create(owner, place.alpha, "Made from Beta", level_rank=0)
+    between = await create(owner, place.alpha, "Between", parent_id=made["id"], level_rank=0)
+    deeper = await create(owner, place.alpha, "Gamma", parent_id=between["id"], level_rank=0)
+    database = await create_database(owner, place.alpha, parent_id=between["id"])
+    row = await create_row(owner, database, "Row")
+    await _limit_people(owner, database, viewer)
+    await _record(db, place, "page", made["id"])
+    await dependencies.record(
+        db, uuid.UUID(world.acme), "page", uuid.UUID(deeper["id"]), [source.id]
+    )
+    await db.commit()
+    all_of_it = [made, between, deeper, database, row]
+
+    async def reads(actor: Actor) -> list[bool]:
+        return [
+            (await actor.client.get(f"/pages/{page['id']}")).status_code == 200
+            for page in all_of_it
+        ]
+
+    if kept_before:
+        editor = await _joins(place)
+        assert await reads(editor) == [False] * 5
+        assert await reads(viewer) == [True] * 5
+    await place.limit(viewer, place.alpha, gamma)
+    assert await reads(viewer) == [False] * 5
+    assert await reads(owner) == [True] * 5
+    await place.limit(viewer, place.alpha, place.beta, gamma)
+    assert await reads(viewer) == [True] * 5
+    # One source less: the page made from it goes, and nothing around it.
+    await place.limit(viewer, place.alpha, place.beta)
+    assert await reads(viewer) == [True, True, False, True, True]
+
+
+async def test_a_database_opened_in_a_kept_page_is_read_by_who_reads_the_page(
+    place: Place, db: AsyncSession
+) -> None:
+    world, owner, viewer = place.world, place.world.owner, place.world.viewer
+    made = await create(owner, place.alpha, "Made from Beta", level_rank=0)
+    database = await create_database(owner, place.alpha, parent_id=made["id"])
+    row = await create_row(owner, database, "Row")
+    await _limit_people(owner, database, world.admin)
+    await _record(db, place, "page", made["id"])
+    editor = await _joins(place)
+    assert (await viewer.client.get(f"/pages/{row['id']}")).status_code == 404
+    await _limit_people(owner, database)
+    for page in (database, row):
+        assert (await viewer.client.get(f"/pages/{page['id']}")).status_code == 200
+        assert (await editor.client.get(f"/pages/{page['id']}")).status_code == 404
+
+
+async def test_a_kept_database_that_a_property_limits_follows_the_people(
+    place: Place, db: AsyncSession
+) -> None:
+    owner, viewer = place.world.owner, place.world.viewer
+    database = await create_database(owner, place.alpha)
+    prop = (await add_property(owner, database, "Owner", "person"))["id"]
+    row = await create_row(owner, database, "Row", values={prop: [str(viewer.id)]})
+    await _record(db, place, "page", database["id"])
+    await _joins(place)
+    limited = await owner.client.patch(
+        f"/databases/{database['id']}", json={"restricted_by": [prop]}
+    )
+    assert limited.is_success, limited.text
+    for projects, status in (((place.alpha,), 404), ((place.alpha, place.beta), 200)):
+        await place.limit(viewer, *projects)
+        for page in (database, row):
+            assert (await viewer.client.get(f"/pages/{page['id']}")).status_code == status
+
+
 async def test_two_changes_of_people_at_once_keep_the_readers_right(
     place: Place, db: AsyncSession
 ) -> None:

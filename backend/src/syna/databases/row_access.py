@@ -19,6 +19,7 @@ import itertools
 import uuid
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
+from dataclasses import dataclass
 
 from fastapi import status
 from sqlalchemy import (
@@ -32,6 +33,7 @@ from sqlalchemy import (
     exists,
     func,
     insert,
+    literal,
     or_,
     select,
     true,
@@ -42,6 +44,7 @@ from sqlalchemy.orm import aliased
 
 from syna import events, permissions, realtime
 from syna.audiences.models import Audience, AudienceMember
+from syna.audiences.service import list_audience_members
 from syna.databases.access import DatabaseAccess, load_database
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate
 from syna.databases.properties import PropertyType, Schema, invalid
@@ -57,6 +60,8 @@ from syna.workspaces.models import ProjectMember, Role, WorkspaceMember
 
 MAX_PROPERTIES = 10
 _BATCH = 500
+# How far down what is in a page is looked for.
+_DEEPEST = 200
 # How many pages one event says are read by other people.
 _ANNOUNCED = 5000
 # Files uploaded to a row, as opposed to the project's own files a row may point to.
@@ -173,19 +178,22 @@ async def sync_people(session: AsyncSession, database_id: uuid.UUID) -> None:
     if page.audience_id in set(await session.scalars(_withdrawn(page.workspace_id))):
         return
     old = await session.scalar(select(Audience.id).where(Audience.row_id == database_id))
+    limit_id = await above(session, database_id)
     if restricted_to is None:
         if old is None:
             return
         carried = list(await session.scalars(select(Page.id).where(Page.audience_id == old)))
-        await _release(session, [old], None)
+        await _release(session, [old], limit_id)
         # The rows a property limits get their files back.
         await sync(session, database_id)
-        await _announce(session, page, carried, private=False)
+        await _announce(session, page, carried, private=limit_id is not None)
         await _refresh(session, page, None)
         return
     wanted = await _members(
         session, page, {uuid.UUID(i) for i in restricted_to} | await _admins(session, page)
     )
+    if limit_id is not None:
+        wanted &= await list_audience_members(session, limit_id)
     audience_id = old
     if audience_id is None:
         audience_id = uuid.uuid4()
@@ -589,7 +597,7 @@ async def _carry(session: AsyncSession, inside: dict[uuid.UUID, uuid.UUID | None
 async def carry(session: AsyncSession, page: Page, audience_id: uuid.UUID) -> list[uuid.UUID]:
     """Put a page and what is read like it in an audience. Returns them. What has readers of
     its own, with what is in it, keeps them: a row limited to its people, a page kept for
-    others."""
+    others. ``inside`` finds it, to take from it who does not read the page."""
     tree = select(Page.id).where(Page.id == page.id).cte(recursive=True)
     child = aliased(Page)
     tree = tree.union(
@@ -600,24 +608,70 @@ async def carry(session: AsyncSession, page: Page, audience_id: uuid.UUID) -> li
     )
     inside = list(await session.scalars(select(tree.c.id)))
     await _carry(session, dict.fromkeys(inside, audience_id))
-    await narrow(session, [audience_id])
     return inside
 
 
-async def narrow(session: AsyncSession, audience_ids: Collection[uuid.UUID]) -> None:
-    """The people of these audiences are others: of the databases read by them, the rows that
-    a property limits have fewer or more too."""
-    for database_id in await session.scalars(
-        select(Database.id)
-        .join(Page, Page.id == Database.id)
-        .where(
-            Database.restricted_by.is_not(None),
-            Database.restricted_to.is_(None),
-            matches_ids(Page.audience_id, audience_ids),
+@dataclass(frozen=True, slots=True)
+class Own:
+    """A page read by people of its own, or whose rows are, below others that are kept."""
+
+    id: uuid.UUID
+    # Kept for some people, by who administers the database (``Database.restricted_to``).
+    limited_to: bool
+    # A property limits its rows (``Database.restricted_by``).
+    limited_by: bool
+
+
+async def inside(session: AsyncSession, audience_ids: Collection[uuid.UUID]) -> list[Own]:
+    """What has readers of its own among the pages of these audiences and all that is in them,
+    each after what it is in."""
+    tree = (
+        select(Page.id, literal(0).label("depth"))
+        .where(matches_ids(Page.audience_id, audience_ids))
+        .cte(recursive=True)
+    )
+    child, parent = aliased(Page), aliased(Database)
+    tree = tree.union(
+        select(child.id, tree.c.depth + 1).where(
+            child.parent_id == tree.c.id, tree.c.depth < _DEEPEST
         )
-        .order_by(Database.id)
-    ):
-        await sync(session, database_id, files=False)
+    )
+    rows = await session.execute(
+        select(
+            Page.id,
+            func.coalesce(func.bool_or(Database.restricted_to.is_not(None)), False),
+            func.coalesce(func.bool_or(Database.restricted_by.is_not(None)), False),
+        )
+        .join(tree, tree.c.id == Page.id)
+        .outerjoin(Database, Database.id == Page.id)
+        .outerjoin(Audience, Audience.id == Page.audience_id)
+        .outerjoin(parent, parent.id == Page.parent_id)
+        .where(
+            Audience.closed_at.is_(None),
+            # The rows a property limits are worked out with their database.
+            parent.restricted_by.is_(None),
+            or_(
+                Audience.row_id == Page.id,
+                Database.restricted_to.is_not(None),
+                Database.restricted_by.is_not(None),
+            ),
+        )
+        .group_by(Page.id)
+        .order_by(func.max(tree.c.depth), Page.id)
+    )
+    return [Own(*row) for row in rows]
+
+
+async def above(session: AsyncSession, page_id: uuid.UUID) -> uuid.UUID | None:
+    """The audience of what the page is in, when that is kept for some people: nobody else
+    reads the page."""
+    parent = aliased(Page)
+    return await session.scalar(
+        select(Audience.id)
+        .join(parent, parent.audience_id == Audience.id)
+        .join(Page, Page.parent_id == parent.id)
+        .where(Page.id == page_id, Audience.row_id.is_not(None), Audience.closed_at.is_(None))
+    )
 
 
 async def _place(

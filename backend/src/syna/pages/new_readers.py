@@ -16,11 +16,12 @@ audience then follows the people: who later reads the page's place and all its i
 
 import uuid
 from collections import defaultdict
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
-from sqlalchemy import Select, delete, func, or_, select, update
+from sqlalchemy import Select, and_, delete, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna import events, permissions
 from syna.audiences import service as audiences
@@ -299,6 +300,7 @@ async def _keep_for_others(
     else:
         kept = await audiences.create_audience(session, page.workspace_id, readers, row_id=page.id)
     inside = await row_access.carry(session, page, kept.id)
+    await _settle_inside(session, [kept.id], {})
     # Whiteboards have no audience: those in the page stay open, beside it.
     await session.execute(
         update(Whiteboard)
@@ -316,47 +318,92 @@ async def _keep_for_others(
     )
 
 
+def _is_kept():
+    """Whether ``Page`` is kept here for some readers, its ``Audience``. Who reads a database
+    kept for chosen people, or the rows a property limits, is decided there."""
+    own, around, record = aliased(Database), aliased(Database), aliased(ContentDependency)
+    return and_(
+        Audience.id == Page.audience_id,
+        Audience.row_id == Page.id,
+        Audience.closed_at.is_(None),
+        exists().where(record.target_id == Page.id, record.target_kind == "page"),
+        ~exists().where(own.id == Page.id, own.restricted_to.is_not(None)),
+        ~exists().where(
+            around.id == Page.parent_id,
+            or_(around.restricted_by.is_not(None), around.restricted_to.is_not(None)),
+        ),
+    )
+
+
+async def hold(session: AsyncSession, workspace_id: uuid.UUID) -> list[uuid.UUID]:
+    """Lock the audiences of the pages kept for some readers, and return them. Whoever changes
+    who reads several pages takes them first, before any page: the changes wait in line, and
+    each reads what the one before saved."""
+    await session.flush()
+    return list(
+        await session.scalars(
+            select(Audience.id)
+            .where(Audience.workspace_id == workspace_id, exists().where(_is_kept()))
+            .order_by(Audience.id)
+            .with_for_update(key_share=True)
+        )
+    )
+
+
 async def _follow_people(session: AsyncSession, workspace_id: uuid.UUID) -> None:
     """Give the pages kept for some readers, each with an audience of its own, those they have
-    now."""
-    from syna.databases import row_access
-
+    now, and take the others from what is in them."""
+    held = await hold(session, workspace_id)
+    if not held:
+        return
     rows = (
         await session.execute(
             select(Page, ContentDependency.source_ids)
             .join(ContentDependency, ContentDependency.target_id == Page.id)
             .join(Audience, Audience.id == Page.audience_id)
             .where(
-                ContentDependency.workspace_id == workspace_id,
-                ContentDependency.target_kind == "page",
-                Audience.row_id == Page.id,
-                Audience.closed_at.is_(None),
-                ~_restricted(Page.id, Page.parent_id).exists(),
+                ContentDependency.target_kind == "page", matches_ids(Audience.id, held), _is_kept()
             )
             .order_by(Page.id)
         )
     ).all()
-    if not rows:
-        return
-    # Held before their readers are read: another change of people was saved by then, or
-    # waits, and works them out again after this one.
-    await session.execute(
-        select(Audience.id)
-        .where(matches_ids(Audience.id, {page.audience_id for page, _ in rows}))
-        .order_by(Audience.id)
-        .with_for_update(key_share=True)
-    )
     sources = await _placed(session, {source for _, ids in rows for source in ids})
     needed: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     pages = {page.id: page for page, _ in rows}
     for page, ids in rows:
         needed[page.id] |= {sources[source].project_id for source in ids if source in sources}
-    for page_id, project_ids in needed.items():
-        page = pages[page_id]
-        await audiences.set_audience_members(
-            session, page.audience_id, await _readers(session, page, project_ids - {None})
-        )
-    await row_access.narrow(session, {page.audience_id for page in pages.values()})
+    readers = {
+        page_id: await _readers(session, pages[page_id], project_ids - {None})
+        for page_id, project_ids in needed.items()
+    }
+    await _settle_inside(session, held, readers)
+
+
+async def _settle_inside(
+    session: AsyncSession,
+    audience_ids: Collection[uuid.UUID],
+    readers: Mapping[uuid.UUID, set[uuid.UUID]],
+) -> None:
+    """Nobody reads what is in a kept page without reading the page. What was given to them
+    there stays written, and counts again once they do. ``readers``: who may read each kept
+    page, wherever it is; without, those it has."""
+    from syna.databases import row_access
+
+    for own in await row_access.inside(session, audience_ids):
+        if own.limited_to:
+            await row_access.sync_people(session, own.id)
+            continue
+        kept_id = await session.scalar(select(Audience.id).where(Audience.row_id == own.id))
+        if kept_id is not None:
+            people = readers.get(own.id)
+            if people is None:
+                people = await audiences.list_audience_members(session, kept_id)
+            limit_id = await row_access.above(session, own.id)
+            if limit_id is not None:
+                people &= await audiences.list_audience_members(session, limit_id)
+            await audiences.set_audience_members(session, kept_id, people)
+        if own.limited_by:
+            await row_access.sync(session, own.id, files=False)
 
 
 async def _on_settled(session: AsyncSession, event: events.Event) -> None:
