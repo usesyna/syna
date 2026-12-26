@@ -373,6 +373,7 @@ async def test_only_the_block_of_a_living_rule_is_changed_in_part(
     for refused in (
         {"living_block": {"shape": "iframe"}},
         {"living_block": {"page_id": page["id"]}},
+        {"living_block": {"instruction": None}},
         {**table, "action": rule["action"]},
     ):
         assert (await world.editor.client.patch(block, json=refused)).status_code == 422

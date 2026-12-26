@@ -726,6 +726,12 @@ class LivingBlockChanges(_Shape):
     max_statements: int | None = Field(default=None, ge=1, le=30)
     shape: BlockShape | None = Field(default=None, description=_BLOCK_SHAPE)
 
+    @model_validator(mode="after")
+    def _no_empty_change(self) -> "LivingBlockChanges":
+        if any(getattr(self, name) is None for name in self.model_fields_set):
+            raise ValueError("Leave out what does not change: null is not a value here")
+        return self
+
 
 class AutomationRuleUpdate(BaseModel):
     """Fields to change; the others keep their value."""
