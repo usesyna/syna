@@ -1,0 +1,101 @@
+"""What was given to a person by hand, beside the access that counts.
+
+Everybody keeps the access they have: until now it was all given by hand. On the way back
+what groups gave goes, and so does what had an end, which could no longer come: nobody reads
+more than before, somebody may read less.
+
+Revision ID: a1d7e4c85f30
+Revises: e7a3c5d81f26
+"""
+
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from alembic import op
+
+revision: str = "a1d7e4c85f30"
+down_revision: str | Sequence[str] | None = "e7a3c5d81f26"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+ROLES = "('owner', 'admin', 'editor', 'viewer', 'guest')"
+TABLES = ("workspace_members", "project_members")
+
+
+def _end(name: str) -> sa.Column:
+    return sa.Column(name, sa.DateTime(timezone=True), nullable=True)
+
+
+def upgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '2s'")
+    for table in TABLES:
+        op.add_column(table, sa.Column("given_role", sa.String(length=16), nullable=True))
+        op.add_column(table, _end("ends_at"))
+        op.add_column(table, _end("valid_until"))
+        op.create_check_constraint(op.f(f"ck_{table}_given_role"), table, f"given_role IN {ROLES}")
+        op.create_index(
+            op.f(f"ix_{table}_valid_until"),
+            table,
+            ["valid_until"],
+            postgresql_where=sa.text("valid_until IS NOT NULL"),
+        )
+    op.add_column(
+        "workspace_members", sa.Column("given_clearance_rank", sa.Integer(), nullable=True)
+    )
+    op.add_column(
+        "project_members",
+        sa.Column("by_hand", sa.Boolean(), server_default=sa.text("true"), nullable=False),
+    )
+    op.execute(
+        "UPDATE workspace_members SET given_role = role, given_clearance_rank = clearance_rank"
+    )
+    op.execute("UPDATE project_members SET given_role = role WHERE role IS NOT NULL")
+    op.alter_column("workspace_members", "given_role", nullable=False)
+    op.alter_column("workspace_members", "given_clearance_rank", nullable=False)
+    op.create_foreign_key(
+        "fk_workspace_members_given_clearance_level",
+        "workspace_members",
+        "confidentiality_levels",
+        ["workspace_id", "given_clearance_rank"],
+        ["workspace_id", "rank"],
+    )
+    op.create_check_constraint(
+        op.f("ck_project_members_given_role_not_owner"), "project_members", "given_role <> 'owner'"
+    )
+    op.create_check_constraint(
+        op.f("ck_project_members_given_by_hand"),
+        "project_members",
+        "by_hand OR (given_role IS NULL AND ends_at IS NULL)",
+    )
+
+
+def downgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '2s'")
+    op.execute("UPDATE workspace_members SET status = 'suspended' WHERE ends_at IS NOT NULL")
+    # Without its row a person reads an open project with their role in the workspace: the
+    # row that says they only read stays.
+    op.execute(
+        """
+        DELETE FROM project_members USING workspace_members, projects
+        WHERE workspace_members.workspace_id = project_members.workspace_id
+          AND workspace_members.user_id = project_members.user_id
+          AND projects.id = project_members.project_id
+          AND (NOT project_members.by_hand
+               OR project_members.ends_at IS NOT NULL
+                  AND NOT (project_members.given_role IS NOT DISTINCT FROM 'viewer'
+                           AND projects.visibility = 'workspace'
+                           AND workspace_members.all_projects))
+        """
+    )
+    op.execute(
+        "UPDATE workspace_members SET role = given_role, clearance_rank = given_clearance_rank "
+        "WHERE role <> given_role OR clearance_rank <> given_clearance_rank"
+    )
+    op.execute(
+        "UPDATE project_members SET role = given_role WHERE role IS DISTINCT FROM given_role"
+    )
+    op.drop_column("project_members", "by_hand")
+    op.drop_column("workspace_members", "given_clearance_rank")
+    for table in TABLES:
+        for column in ("valid_until", "ends_at", "given_role"):
+            op.drop_column(table, column)
