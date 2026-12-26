@@ -70,6 +70,7 @@ PHRASES = {
         "invited_assignments": "waiting for you",
         "invited_mentions": "where you were mentioned before you joined",
         "access_end": "ends in a few days",
+        "group_full": "joined, but there was no place left",
     },
     "it": {
         "mention": "ti ha menzionato",
@@ -93,6 +94,7 @@ PHRASES = {
         "invited_assignments": "in attesa di te",
         "invited_mentions": "in cui ti hanno menzionato prima del tuo ingresso",
         "access_end": "finisce tra pochi giorni",
+        "group_full": "ha accettato l'invito, ma non c'era più posto",
     },
 }
 

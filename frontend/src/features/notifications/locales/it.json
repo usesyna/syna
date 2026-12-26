@@ -106,6 +106,8 @@
     "automation_paused_place": "L’automazione «{{place}}» si è fermata. Aprila per vedere perché e riattivarla.",
     "page_date": "Promemoria di una data in una pagina",
     "page_date_place": "Promemoria da «{{place}}»",
+    "group_full": "ha accettato l’invito, ma un gruppo è pieno e non ne fa parte",
+    "group_full_place": "ha accettato l’invito, ma il gruppo {{place}} è pieno e non ne fa parte",
     "access_end": "Un accesso sta per finire",
     "access_end_place": "Un accesso a {{place}} sta per finire"
   },

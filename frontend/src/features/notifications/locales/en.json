@@ -106,6 +106,8 @@
     "automation_paused_place": "The automation “{{place}}” stopped. Open it to see why and resume it.",
     "page_date": "Reminder of a date in a page",
     "page_date_place": "Reminder from “{{place}}”",
+    "group_full": "accepted the invite, but a group is full and they are not in it",
+    "group_full_place": "accepted the invite, but the group {{place}} is full and they are not in it",
     "access_end": "An access is about to end",
     "access_end_place": "An access to {{place}} is about to end"
   },

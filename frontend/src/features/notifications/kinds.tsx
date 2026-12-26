@@ -43,6 +43,7 @@ export const KNOWN = [
   'meeting_prep',
   'automation_paused',
   'access_end',
+  'group_full',
 ] as const
 
 export type KnownKind = (typeof KNOWN)[number]
@@ -76,6 +77,7 @@ const ICONS: Record<KnownKind | 'other', LucideIcon> = {
   meeting_prep: CalendarClock,
   automation_paused: AlertTriangle,
   access_end: CalendarClock,
+  group_full: AlertTriangle,
   other: MessageSquare,
 }
 
