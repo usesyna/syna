@@ -31,6 +31,7 @@ from syna.databases.access import (
     load_database,
 )
 from syna.databases.compute import Computer, fitting_value, row_from
+from syna.databases.invited import INVITED
 from syna.databases.properties import (
     AUTOMATIC,
     COMPUTED,
@@ -144,8 +145,10 @@ async def _rows_csv(
             cell = await computer.text(row, schema, prop)
             if prop.type is T.PERSON and members is not None:
                 ids = fitting_value(row, prop) or []
-                # Someone invited reads so, also where the name of a member would be an id.
-                if not any(str(person) in ids for person in computer.invited):
+                waiting = [person for person in ids if uuid.UUID(person) in computer.invited]
+                if waiting:
+                    cell = _invited_cell(prop, ids, waiting, computer.users, members)
+                else:
                     cell = _person_cell(prop, cell, ids, members)
             elif prop.type is T.MENTION and members is not None:
                 cell = _mention_cell(await computer.mentions(fitting_value(row, prop)), members)
@@ -156,6 +159,22 @@ async def _rows_csv(
             cells.append(_inert(cell))
         writer.writerow(cells)
     return output.getvalue(), len(loaded), computer
+
+
+def _invited_cell(
+    prop: Property,
+    ids: list[str],
+    waiting: list[str],
+    users: Mapping[uuid.UUID, str],
+    members: MemberLookup,
+) -> str:
+    """The members of the cell as an import reads them back, then those not there yet: nobody
+    when imported, also where a member is called like that."""
+    present = [person for person in ids if person not in waiting]
+    names = ", ".join(users.get(uuid.UUID(person), person) for person in present)
+    cells = [_person_cell(prop, names, present, members)] if present else []
+    taken = INVITED.casefold() in members.by_name
+    return ", ".join(cells + (waiting if taken else [INVITED] * len(waiting)))
 
 
 def _person_cell(prop: Property, label: str, ids: list[str], members: MemberLookup) -> str:
