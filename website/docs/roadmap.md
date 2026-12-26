@@ -8,13 +8,13 @@ This page lists what the project intends to do after launch, in the order it pla
 
 ## Next
 
-1. **Page sharing with guests.** Today a guest reaches only the conversations they were added to, and no pages. The plan is to let guests open pages that are shared with them. See [Guests](admin/guests.md).
+1. **Editing for guests.** Today a guest can read the pages shared with them and comment on them, not edit them. See [Guests](admin/guests.md#share-a-page-with-a-guest).
 2. **Two-way GitHub sync.** Today GitHub data comes into Syna, and Syna can create issues and add comments in GitHub. Changes made to an imported issue in Syna do not flow back. See the [GitHub connector](connectors/github.md).
 3. **Installing custom connectors without rebuilding the image.** Today a third-party connector is added to the backend and the image is rebuilt. The plan is to publish the connector SDK as a package, so a connector can be installed into a running instance. See [Writing a connector](develop/connectors.md#adding-a-third-party-connector-to-your-instance).
 
 ## Known limits
 
 - **No custom domains for public sites.** A [public site](use/sites.md) is served under `/s/` on the address of your instance. This is a limit of the design, not a planned item.
-- **Guests see conversations only.** They cannot open pages until the first item above is built.
+- **Guests read, they do not edit.** They open their channels and the single pages shared with them.
 - **The assistant proposes, a person confirms.** In agent mode, Ask Syna never writes by itself.
 - **No calls of its own.** A call opens in Jitsi, in your own video room or in Google Meet; Syna carries no audio or video.

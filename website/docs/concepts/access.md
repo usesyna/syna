@@ -17,7 +17,7 @@ Every member of a company workspace has one role. Settings calls them **Owns it*
 | `editor` | Create and edit content, and add personal connections. |
 | `viewer` | Read, search, ask, comment, and use the agent server in read mode. |
 
-A **guest** is someone from outside the company invited into named channels. A guest reads and writes only in the conversations they were added to, opens direct conversations only with people they already share a conversation with, and reaches no project, page, memory, search or member list. See [Guests](../admin/guests.md).
+A **guest** is someone from outside the company invited into named channels. A guest reads and writes only in the conversations they were added to, opens direct conversations only with people they already share a conversation with, and reaches no project, memory, search or member list. Of the pages and databases, they open only the ones [shared with them](../admin/guests.md#share-a-page-with-a-guest). See [Guests](../admin/guests.md).
 
 A project member can carry a role of their own for that project (`admin`, `editor` or `viewer`), which replaces their workspace role inside the project. In the sample company, Tomás Ferreira is a viewer of the workspace and an editor in the Customer support project.
 
@@ -59,6 +59,10 @@ The rule is computed on every request, in one place in the code. Pages, search, 
 ## Private audiences
 
 Some content is limited to a named set of people on top of project and level: private channels, direct conversations and group conversations. Only the people in them read them, and the same holds for everything derived from them, in search, Ask Syna and the agent server. Workspace owners and admins get no access to a conversation they are not part of. Direct conversations belong to no project and have no level. See [Conversations](../use/conversations.md).
+
+## Single pages and databases
+
+A page or a database can be given to a [guest](../admin/guests.md#share-a-page-with-a-guest), and a database also to a [member who does not have its project](../use/databases.md#share-a-database-with-someone-outside-the-project). It opens that one thing to read, or to read and comment, in a screen of its own. The level still has to be at or below their clearance, and nothing else of the project opens with it.
 
 ## Personal access tokens
 

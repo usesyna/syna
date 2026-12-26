@@ -1,20 +1,21 @@
 ---
 title: Guests
-description: Invite people from outside the company into named channels, know what they can and cannot reach, and make a guest a member when the time comes.
+description: Invite people from outside the company into named channels, share single pages with them, know what they can and cannot reach, and make a guest a member when the time comes.
 ---
 
-A guest is someone from another company who takes part in some of your channels: a client, a contractor, a partner. A guest is a member of the workspace with the role `guest`, and that role reaches almost nothing.
+A guest is someone from another company who takes part in some of your channels: a client, a contractor, a partner. A guest is a member of the workspace with the role `guest`, and that role reaches almost nothing: those channels, and the single pages and databases somebody shares with them.
 
 ## What a guest can do
 
 - Read and write in the channels they were added to, up to the clearance they were given, with their whole history.
 - Use threads, reactions, files, voice messages, polls, emoji, commands and the bots of those channels.
 - Open a direct conversation only with people they already share a conversation with, and see only those people. A conversation counts only while the guest can still read it: if a channel's level was raised above their clearance, its people drop out of what they see, even though the membership remains.
+- Read the [pages and databases shared with them](#share-a-page-with-a-guest), and comment on them if they were allowed to.
 - Keep their own profile, status and notification settings.
 
 ## What a guest never reaches
 
-Projects, pages, databases, whiteboards, memory, search, Ask Syna, the member list, the settings. Guests also cannot read the chat of a database row, forward a message, make a row from one, or press the buttons of a bot. Every other part of the app shows "This part of Syna isn't available to guests", and every other route of the API refuses them. A guest is never in the audience of anything in the memory: when the assistant is asked a question in a channel with a guest in it, it does not answer from the memory. Guests have no personal workspace, and they cannot use the agent server.
+Projects, whiteboards, memory, every page and database that was not shared with them, search, Ask Syna, the member list, the settings. Guests also cannot read the chat of a database row, forward a message, make a row from one, or press the buttons of a bot. Every other part of the app shows "This part of Syna isn't available to guests", and every other route of the API refuses them. A guest is never in the audience of anything in the memory: when the assistant is asked a question in a channel with a guest in it, it does not answer from the memory. Guests have no personal workspace, and they cannot use the agent server.
 
 A rule never posts in a channel that has a guest in it. See [Rules](../use/rules.md).
 
@@ -39,6 +40,29 @@ Owners and admins choose it in **Settings, People and access**, **Who can invite
 | **Nobody** | Guests are switched off. Invitations not yet accepted stop working. | `off` |
 
 The change applies at once, and **Invite a guest** in a channel follows it: a channel manager sees it only while the workspace allows managers to invite. Through the API it is the workspace setting `guests` (`PATCH /api/v1/workspaces/{workspace_id}/settings` with `{"guests": "managers"}`).
+
+## Share a page with a guest
+
+Open the page or the database, choose **Share**, then **People**. The list says who can see it and why, with guests marked **External**. Under **Share with one person**, pick a guest who is already in the workspace, then choose:
+
+- **What they can do**: read, or read and comment. A guest never edits.
+- **For how long**: until you remove it, or up to a day you pick.
+- **Pages inside this one too**: off unless you turn it on. When it is on, pages added inside later are shared as well. For a database, it opens the pages of its rows.
+
+The guest finds the page under **Shared with you** in the sidebar, and nothing else of the project. The address the team uses for the page takes them there too.
+
+What they read is limited in these ways:
+
+- The confidentiality ceiling always holds. A page above the clearance of the guest, or above that of the person who shared it, stays closed, even inside a page shared with everything in it.
+- Private pages, HTML pages, whiteboards and single rows cannot be shared this way.
+- Links and mentions of what was not shared show no title, and names of people are hidden. Relations and rollups leave out what the guest does not read. Rows limited to some people never show.
+- A guest who may comment sees only the discussions they started. The team reads them with the other comments of the page, and an answer carries the name of who wrote it. A guest gets no notification of an answer: they find it on the page.
+- Search, Ask Syna, exports, access tokens and connected agents do not reach shared pages.
+- A page or a view shows at most 2,000 rows or pages, and says when there is more.
+
+Who can invite guests can also share pages: owners and admins, or, with **Whoever manages a channel too**, admins of the project and the author of the page. With **Nobody**, no page can be shared with a guest; what was already shared stays open until someone removes it.
+
+To stop, open **Share**, **People** and choose **Remove** next to the guest. The page closes at once, even where they have it open. **Settings, People and access**, **Who can invite guests** lists the pages each guest can open. Every change is in the audit log. Pages moved to another workspace stop being shared.
 
 ## Remove a guest
 

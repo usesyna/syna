@@ -31,6 +31,12 @@ Limits:
 - You cannot limit the rows while some of them hold whiteboards or databases. Move those out of the rows first.
 - The setting is changed in the app by a signed-in person, not with an access token. The change is recorded in the audit log.
 
+### Share a database with someone outside the project
+
+Open the database, choose **Share**, then **People**, and pick a person under **Share with one person**. You can choose a member of the workspace who does not have the project, or a [guest](../admin/guests.md#share-a-page-with-a-guest). They find the database under **Shared with you** in the sidebar, to read, or to read and comment.
+
+Admins of the project can do it, and the author of the database if they can edit it. The level of the database and of each row still has to be within the clearance of the person. If the rows are limited to the people named in them, a member sees only the rows that name them or that they created, and a guest sees none of the limited rows.
+
 ## Properties
 
 A database has exactly one `title` property, which is the title of each row's page. You add the others:
