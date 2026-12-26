@@ -487,11 +487,12 @@ async def _on_sharer_change(session: AsyncSession, event: events.Event) -> None:
     sharer = event.metadata.get("user_id") or (
         event.target_id if event.target_type == "user" else None
     )
-    if not sharer:
+    sharers = event.payload.get("access_user_ids") or ([uuid.UUID(str(sharer))] if sharer else [])
+    if not sharers:
         return
     grants = await session.execute(
         select(PageGrant.workspace_id, PageGrant.user_id)
-        .where(PageGrant.created_by_id == uuid.UUID(str(sharer)))
+        .where(matches_ids(PageGrant.created_by_id, sharers))
         .distinct()
     )
     people: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
@@ -505,6 +506,7 @@ async def _on_sharer_change(session: AsyncSession, event: events.Event) -> None:
 events.subscribe(
     _on_sharer_change,
     actions=[
+        "member.change_access",
         "member.change_clearance",
         "member.change_projects",
         "member.change_role",

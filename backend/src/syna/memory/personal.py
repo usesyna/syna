@@ -264,6 +264,7 @@ async def _follow(session: AsyncSession, event: events.Event) -> None:
 events.subscribe(
     _follow,
     actions=[
+        "member.change_access",
         "member.change_projects",
         "member.change_role",
         "project_member.add",

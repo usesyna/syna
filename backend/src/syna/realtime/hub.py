@@ -816,6 +816,7 @@ _SCOPE_CHANGED = frozenset(
         "member.change_role",
         "member.change_projects",
         "member.change_clearance",
+        "member.change_access",
         "project_member.add",
         "project_member.change_role",
         "project_member.remove",

@@ -1793,6 +1793,9 @@ async def _check_owners(session: AsyncSession, event: events.Event) -> None:
         if not event.metadata.get("changes", {}).get("require_two_step", {}).get("to"):
             return
         user_id = project_id = None
+    elif event.action == "member.change_access":
+        # Of many people at once: every connection of the workspace is looked at.
+        user_id = project_id = None
     elif event.target_type == "user":
         user_id, project_id = event.target_id, None
     else:
@@ -1854,6 +1857,7 @@ async def _check_owners(session: AsyncSession, event: events.Event) -> None:
 events.subscribe(
     _check_owners,
     actions=(
+        "member.change_access",
         "member.change_role",
         "member.change_projects",
         "member.change_clearance",

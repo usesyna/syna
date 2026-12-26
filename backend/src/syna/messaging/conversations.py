@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import ScalarSelect, and_, any_, func, literal, or_, select
+from sqlalchemy import ScalarSelect, and_, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
@@ -1543,12 +1543,12 @@ events.subscribe(_on_workspace_member_removed, actions=("member.remove",))
 async def _refresh_peer_access(session: AsyncSession, event: events.Event) -> None:
     if event.workspace_id is None or event.target_id is None:
         return
-    user_id = uuid.UUID(event.target_id)
+    user_ids = event.payload.get("access_user_ids") or [uuid.UUID(event.target_id)]
     affected = await session.scalars(
         select(Conversation).where(
             Conversation.workspace_id == event.workspace_id,
             Conversation.direct_key.is_not(None),
-            user_id == any_(Conversation.participant_ids),
+            Conversation.participant_ids.overlap(user_ids),
         )
     )
     for conversation in affected:
@@ -1556,7 +1556,13 @@ async def _refresh_peer_access(session: AsyncSession, event: events.Event) -> No
 
 
 events.subscribe(
-    _refresh_peer_access, actions=("member.remove", "member.change_status", "member.change_role")
+    _refresh_peer_access,
+    actions=(
+        "member.change_access",
+        "member.remove",
+        "member.change_status",
+        "member.change_role",
+    ),
 )
 
 

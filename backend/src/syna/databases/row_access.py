@@ -812,6 +812,7 @@ events.subscribe(
     _on_people,
     actions=[
         "invite.accept",
+        "member.change_access",
         "member.change_role",
         "member.change_projects",
         "member.convert_guest",

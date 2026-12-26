@@ -1327,6 +1327,7 @@ ACCESS_EVENTS = frozenset(
         "page.change_privacy",
         "page.lock",
         "page.unlock",
+        "member.change_access",
         "member.change_clearance",
         "member.change_role",
         "member.change_projects",
