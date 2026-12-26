@@ -974,6 +974,8 @@ async def build_later(world: LeakWorld, db: AsyncSession) -> None:
         at[f"ask_{name}"] = str((await ask_conversation(db, world.people[name], acme)).id)
     hidden.id("ask_author", at["ask_author"], {"author"})
     at["invite"] = await world.api.invite(owner, acme, "invited@example.com")
+    [waiting] = (await owner.client.get(f"/workspaces/{acme}/invites")).json()
+    at["invite_id"] = waiting["id"]
 
 
 def _first_block(content: dict) -> str:

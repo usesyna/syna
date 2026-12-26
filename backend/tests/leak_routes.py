@@ -102,6 +102,7 @@ PATHS: dict[str, dict[str, str]] = {
     "/ask/conversations/{conversation_id}": {"conversation_id": "ask_editor ask_author"},
     "/ask/conversations/{conversation_id}/proposals": {"conversation_id": "ask_editor ask_author"},
     "/auth/invites/{token}": {"token": "invite"},
+    "/workspaces/{workspace_id}/invites/{invite_id}/assignments": {"invite_id": "invite_id"},
     "/trash/{kind}/{target_id}/summary": {"target_id": "general beta"},
     "/public/shares/{token}/attachments/{attachment_id}": {"attachment_id": "row_file deal_file"},
     "/public/shares/{token}/pages/{page_id}/views/{view_id}": {
