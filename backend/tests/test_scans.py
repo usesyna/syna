@@ -346,6 +346,7 @@ async def test_a_failed_retry_loses_nothing_read_before(
         return (await file_of(world.editor, item_id))["extraction"]
 
     async def retry(*said: str | None) -> dict:
+        service.file_retries.clear()
         engine(*said)
         asked = await world.editor.client.post(f"/memory/items/{item_id}/file/extraction")
         assert asked.status_code == 200, asked.text
@@ -367,6 +368,16 @@ async def test_a_failed_retry_loses_nothing_read_before(
     found = await retry(None, "Second page")
     assert await body_of(world.editor, item_id) == "First page\n\nSecond page"
     assert found["scanned_pages"] == 2
+    # Nor a page for one that now seems empty, while a page read better is taken.
+    found = await retry("The first page", "")
+    assert await body_of(world.editor, item_id) == "The first page\n\nSecond page"
+    assert (found["detail"], found["scanned_pages"]) == (None, 2)
+    found = await retry("First page", None)
+    assert await body_of(world.editor, item_id) == "First page\n\nSecond page"
+    assert found["detail"] == (
+        "1 of 2 scanned pages could not be read. The text read before was kept"
+    )
+    service.file_retries.clear()
     monkeypatch.setattr(scan, "_found", None)
     monkeypatch.setattr(scan, "shutil", SimpleNamespace(which=lambda name: None))
     asked = await world.editor.client.post(f"/memory/items/{item_id}/file/extraction")

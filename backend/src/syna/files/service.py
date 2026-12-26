@@ -446,10 +446,8 @@ async def run_scan(file_id: uuid.UUID, *, until: datetime | None = None) -> Extr
             return None
         asked = file.extraction_requested_at
         known = {int(page): text for page, text in (file.scan_texts or {}).items()}
-        # Read to the end before, if any scan was: all or nothing takes its place.
-        whole = bool(file.scanned_pages) and file.scan_texts is None
         result, data = await _extract(session, file)
-    failed = result.state is ExtractionState.FAILED
+    failed = result.state in (ExtractionState.FAILED, ExtractionState.TOO_LARGE)
     try:
         read, scanned, texts = await _with_scans(result, data, known)
     except Exception:
@@ -476,14 +474,7 @@ async def run_scan(file_id: uuid.UUID, *, until: datetime | None = None) -> Extr
             state = file.extraction_state
         else:
             with importing(Import() if until is not None else None):
-                state = await _store(
-                    session,
-                    file,
-                    read,
-                    scanned_pages=scanned,
-                    scan_texts=texts,
-                    poorer=whole and texts is not None,
-                )
+                state = await _store(session, file, read, scanned_pages=scanned, scan_texts=texts)
         await session.commit()
         return state
 
@@ -491,14 +482,15 @@ async def run_scan(file_id: uuid.UUID, *, until: datetime | None = None) -> Extr
 async def _with_scans(
     result: Extraction, data: bytes, known: Mapping[int, str]
 ) -> tuple[Extraction, int | None, dict[str, str] | None]:
-    """The outcome with the text of its scanned pages, how many gave some and, when some are
-    missing, what the others say. Those ``known`` from before are not read again."""
+    """The outcome with the text of its scanned pages, how many gave some and what each says.
+    Only the pages missing from those ``known`` from before are read or, when none is, all of
+    them again: one that gives nothing this time keeps its text."""
     if not result.scans:
         looked = result.state in (ExtractionState.DONE, ExtractionState.NO_TEXT)
         return result, 0 if looked else None, None
     settings = get_settings()
     wanted = result.scans[: settings.scan_max_pages]
-    missing = [page for page in wanted if page not in known]
+    missing = [page for page in wanted if page not in known] or wanted
     found = await scan.read_scan(
         data,
         missing,
@@ -508,7 +500,7 @@ async def _with_scans(
         memory_bytes=settings.extract_memory_mb * 2**20,
     )
     pages = list(result.pages)
-    texts = {**known, **found.texts}
+    texts = known | {page: text or known.get(page, "") for page, text in found.texts.items()}
     for number, text in texts.items():
         # A page with a stamp or a number keeps it when the scan gave less.
         pages[number] = max(text, pages[number], key=len)
@@ -519,6 +511,8 @@ async def _with_scans(
         detail = f"The file has {total} scanned pages: only the first {len(wanted)} were read"
     elif found.unread:
         detail = f"{len(found.unread)} of {total} scanned pages could not be read"
+        if not known.keys().isdisjoint(found.unread):
+            detail = f"{detail}. {_KEPT}"
     state = ExtractionState.DONE
     if not text:
         state = ExtractionState.FAILED if detail else ExtractionState.NO_TEXT
@@ -533,7 +527,7 @@ async def _with_scans(
             truncated=result.truncated or cut,
         ),
         scanned,
-        {str(page): said.replace("\x00", "") for page, said in texts.items()} if detail else None,
+        {str(page): said.replace("\x00", "") for page, said in texts.items()},
     )
 
 

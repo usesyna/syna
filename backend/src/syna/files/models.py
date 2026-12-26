@@ -52,8 +52,8 @@ class MemoryFile(Base):
     page_count: Mapped[int | None] = mapped_column(Integer)
     # Pages whose text was read from a scan or a photo; None: scans were not looked for yet.
     scanned_pages: Mapped[int | None] = mapped_column(Integer)
-    # While some scanned pages are missing: the text of the others, by page from 0, so that
-    # another try only adds to it. Never shown by itself.
+    # The text of each scanned page read, by page from 0, so that another try never loses it.
+    # Never shown by itself.
     scan_texts: Mapped[dict[str, str] | None] = mapped_column(JSONB)
     # The nights a file stored before scans were read could not be looked at.
     scan_attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
