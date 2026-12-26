@@ -9,6 +9,8 @@ export type DryRun = Schemas['AutomationDryRun']
 export type Overview = Schemas['AutomationOverview']
 export type OverviewRule = Schemas['AutomationOverviewRule']
 export type LivingBlock = Schemas['AutomationLivingBlockOut']
+/** How a living block lays out its answer; `auto` leaves the choice to each refresh. */
+export type BlockShape = NonNullable<LivingBlock['shape']>
 export type Trigger = Rule['trigger']
 export type Conditions = Rule['conditions']
 export type Action = Rule['action']

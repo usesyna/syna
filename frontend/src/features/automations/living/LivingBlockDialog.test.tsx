@@ -3,12 +3,20 @@ import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import type { Workspace } from '@/api/hooks'
 import '@/i18n'
+import type * as Api from '../api'
+import type * as PartEditors from '../PartEditors'
 import { LivingBlockDialog } from './LivingBlockDialog'
 
 const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }))
 
-vi.mock('../api', () => ({ useCreateLivingBlock: () => ({ mutate }) }))
-vi.mock('../PartEditors', () => ({ ProjectScope: () => null }))
+vi.mock('../api', async (original) => ({
+  ...(await original<typeof Api>()),
+  useCreateLivingBlock: () => ({ mutate, reset: vi.fn() }),
+}))
+vi.mock('../PartEditors', async (original) => ({
+  ...(await original<typeof PartEditors>()),
+  ProjectScope: () => null,
+}))
 
 it.each([
   {
@@ -55,7 +63,34 @@ it.each([
   await user.click(screen.getByRole('button', { name: 'Add block' }))
 
   expect(mutate).toHaveBeenCalledWith(
-    { instruction: 'Upcoming events', project_ids: [], trigger },
+    { instruction: 'Upcoming events', shape: 'auto', project_ids: [], trigger },
+    expect.any(Object),
+  )
+})
+
+it('submits the shape chosen for the answer, and says what it is for', async () => {
+  mutate.mockClear()
+  const user = userEvent.setup()
+  render(
+    <LivingBlockDialog
+      open
+      onOpenChange={vi.fn()}
+      pageId="page"
+      workspace={{ id: 'workspace' } as Workspace}
+      onCreated={vi.fn()}
+    />,
+  )
+
+  const shape = screen.getByRole('combobox', { name: 'Shape' })
+  expect(shape).toHaveValue('auto')
+  expect(screen.getByText('Each refresh picks what suits the question.')).toBeVisible()
+  await user.selectOptions(shape, 'Table')
+  expect(screen.getByText('Several things compared on the same aspects.')).toBeVisible()
+  await user.type(screen.getByRole('textbox', { name: 'What should it answer?' }), 'Suppliers')
+  await user.click(screen.getByRole('button', { name: 'Add block' }))
+
+  expect(mutate).toHaveBeenCalledWith(
+    expect.objectContaining({ instruction: 'Suppliers', shape: 'table' }),
     expect.any(Object),
   )
 })

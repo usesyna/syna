@@ -810,6 +810,31 @@
     "tryAgain": "Riprova",
     "off": "La sua regola è disattivata, quindi questo blocco non viene aggiornato."
   },
+  "shape": {
+    "label": "Forma",
+    "current": "Forma: {{shape}}",
+    "failed": "Non è stato possibile cambiare la forma",
+    "options": {
+      "auto": "Automatica",
+      "list": "Elenco",
+      "headings": "Titoli",
+      "callouts": "Riquadri",
+      "table": "Tabella",
+      "todos": "Cose da fare",
+      "columns": "Colonne",
+      "numbers": "Numeri"
+    },
+    "help": {
+      "auto": "A ogni aggiornamento sceglie quella più adatta alla domanda.",
+      "list": "Un punto per riga.",
+      "headings": "Punti raggruppati per argomento.",
+      "callouts": "Poche cose che nessuno deve perdersi.",
+      "table": "Più cose a confronto sugli stessi aspetti.",
+      "todos": "Quello che qualcuno deve fare, spuntato quando una fonte dice che è fatto.",
+      "columns": "Due o tre lati uno accanto all'altro.",
+      "numbers": "Cifre in grande, ognuna con quello che misura."
+    }
+  },
   "results": {
     "summary": "Riassunto",
     "labels": "Etichette",

@@ -44,8 +44,9 @@ import { useSourceName } from '@/features/memories/marks'
 import { useMembers } from '@/features/people/api'
 import { hasCapability, sourceKeys, useConnections } from '@/features/sources/api'
 import { cn } from '@/lib/cn'
-import type { Action, ActionType, Conditions, Trigger, TriggerType } from './api'
+import type { Action, ActionType, BlockShape, Conditions, Trigger, TriggerType } from './api'
 import { ADMIN_ACTIONS, EVENT_ONLY_ACTIONS, isItemAction } from './api'
+import { BLOCK_SHAPE_KEYS } from './living/shapes'
 import { choicesOf } from './choices'
 import type { Draft } from './draft'
 import { EDITABLE_ACTIONS, defaultAction, defaultTrigger } from './draft'
@@ -965,6 +966,7 @@ function ActionSettings({ draft, onChange, workspace }: PartEditorProps) {
               onChange={(event) => set({ ...action, instruction: event.target.value })}
             />
           </FormField>
+          <ShapeField value={action.shape} onChange={(shape) => set({ ...action, shape })} />
           <ProjectScope
             workspace={workspace}
             value={action.project_ids}
@@ -973,6 +975,28 @@ function ActionSettings({ draft, onChange, workspace }: PartEditorProps) {
         </div>
       )
   }
+}
+
+/** How a living block lays out its answer: left to each refresh, or fixed. */
+export function ShapeField({
+  value,
+  onChange,
+}: {
+  value: BlockShape
+  onChange: (value: BlockShape) => void
+}) {
+  const { t } = useTranslation('automations')
+  return (
+    <FormField label={t('shape.label')} help={t(`shape.help.${value}`)}>
+      <Select value={value} onChange={(event) => onChange(event.target.value as BlockShape)}>
+        {BLOCK_SHAPE_KEYS.map((shape) => (
+          <option key={shape} value={shape}>
+            {t(`shape.options.${shape}`)}
+          </option>
+        ))}
+      </Select>
+    </FormField>
+  )
 }
 
 /** Where a living block looks: every project the page allows, or some of them. */

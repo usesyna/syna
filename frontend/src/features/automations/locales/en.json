@@ -810,6 +810,31 @@
     "tryAgain": "Try again",
     "off": "Its rule is turned off, so this block is not refreshed."
   },
+  "shape": {
+    "label": "Shape",
+    "current": "Shape: {{shape}}",
+    "failed": "The shape couldn't be changed",
+    "options": {
+      "auto": "Automatic",
+      "list": "List",
+      "headings": "Headings",
+      "callouts": "Callouts",
+      "table": "Table",
+      "todos": "To-dos",
+      "columns": "Columns",
+      "numbers": "Numbers"
+    },
+    "help": {
+      "auto": "Each refresh picks what suits the question.",
+      "list": "One point per line.",
+      "headings": "Points grouped by topic.",
+      "callouts": "A few things nobody should miss.",
+      "table": "Several things compared on the same aspects.",
+      "todos": "What someone has to do, ticked when a source says it's done.",
+      "columns": "Two or three sides next to each other.",
+      "numbers": "Figures set large, each with what it measures."
+    }
+  },
   "results": {
     "summary": "Summary",
     "labels": "Labels",

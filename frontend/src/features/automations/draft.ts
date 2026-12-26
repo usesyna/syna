@@ -85,7 +85,14 @@ export function defaultAction(
     case 'connection_action':
       return { type, connection_id: '', action: '', inputs: {}, model_text_inputs: [] }
     case 'living_block':
-      return { type, page_id: pageId ?? '', instruction: '', project_ids: [], max_statements: 8 }
+      return {
+        type,
+        page_id: pageId ?? '',
+        instruction: '',
+        project_ids: [],
+        max_statements: 8,
+        shape: 'auto',
+      }
     case 'webhook':
       return { type, webhook_id: '', fields: ['title'] }
   }

@@ -21,9 +21,9 @@ import { Textarea } from '@/components/ui/Input'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
-import type { Trigger } from '../api'
+import type { BlockShape, Trigger } from '../api'
 import { useCreateLivingBlock } from '../api'
-import { ProjectScope } from '../PartEditors'
+import { ProjectScope, ShapeField } from '../PartEditors'
 
 type Refresh = 'daily' | 'changes' | 'manual'
 
@@ -56,12 +56,14 @@ export function LivingBlockDialog({
   const notify = useToast()
   const create = useCreateLivingBlock(pageId)
   const [instruction, setInstruction] = useState('')
+  const [shape, setShape] = useState<BlockShape>('auto')
   const [refresh, setRefresh] = useState<Refresh>('daily')
   const [projects, setProjects] = useState<string[]>([])
   const clean = instruction.trim()
 
   const reset = () => {
     setInstruction('')
+    setShape('auto')
     setRefresh('daily')
     setProjects([])
     create.reset()
@@ -71,6 +73,7 @@ export function LivingBlockDialog({
     create.mutate(
       {
         instruction: clean,
+        shape,
         project_ids: projects,
         trigger: TRIGGERS[refresh],
         ...(afterBlockId ? { after_block_id: afterBlockId } : {}),
@@ -136,6 +139,7 @@ export function LivingBlockDialog({
                 ))}
               </div>
             </div>
+            <ShapeField value={shape} onChange={setShape} />
             <div className="grid gap-1.5">
               <p className="text-sm font-semibold text-fg">{t('living.refresh')}</p>
               <SegmentedControl<Refresh>
