@@ -42,7 +42,7 @@ from pydantic_core import to_jsonable_python
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
+from syna import change_history, permissions
 from syna.ask import conversations
 from syna.ask.models import AskConversation, AskProposal, AskTurn
 from syna.ask.provenance import (
@@ -82,7 +82,7 @@ from syna.ask.schemas import (
 from syna.audiences.preview import people_readers
 from syna.auth.models import User
 from syna.databases.access import get_database
-from syna.databases.models import DatabaseRow
+from syna.databases.models import Database, DatabaseForm, DatabaseRow, DatabaseView
 from syna.databases.properties import OPTION_TYPES, PropertyType, Schema
 from syna.errors import ApiError
 from syna.favourites import router as favourites
@@ -94,6 +94,7 @@ from syna.memory.service import matches_ids
 from syna.messaging import access as conversation_access
 from syna.messaging import messages
 from syna.messaging.models import Conversation, Message
+from syna.pages import branch_history
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
 from syna.permissions import Principal, Role
@@ -1471,6 +1472,17 @@ async def apply(
         if proposal.tool in ("update_row", "update_rows"):
             replaced.update(await _replaced(call, proposal.tool, model))
 
+    inverse: Json = {}
+
+    async def after(call: "tools.Call", outcome: "tools.Outcome") -> tuple[()]:
+        found = _inverse(proposal.tool, args, outcome.data, replaced)
+        if found is not None:
+            if proposal.tool in _UNDONE_UNCHANGED:
+                await call.session.flush()
+                found["left"] = await _left(call.session, found)
+            inverse.update(to_jsonable_python(found))
+        return ()
+
     invocation = await invoke.invoke(
         principal,
         tools.AssistantActor(
@@ -1481,11 +1493,11 @@ async def apply(
         proposal.tool,
         args,
         before=before,
+        after=after,
     )
     if invocation.error is None and invocation.outcome is not None:
-        inverse = _inverse(proposal.tool, args, invocation.outcome.data, replaced)
-        if inverse is not None:
-            proposal.preview = {**proposal.preview, "undo": to_jsonable_python(inverse)}
+        if inverse:
+            proposal.preview = {**proposal.preview, "undo": inverse}
         result = {} if proposal.tool in FAVOURITE_TOOLS else _result(invocation.outcome.data)
         await _settle(session, proposal, "applied", result)
         return proposal
@@ -1538,6 +1550,39 @@ async def _replaced(call: "tools.Call", tool: str, model: Any) -> Json:
     return found
 
 
+# The changes whose rows or view must be as they left them to be taken back. A change of
+# values carries the versions of its rows instead.
+_UNDONE_UNCHANGED = frozenset({"create_rows", "trash_rows", "create_view"})
+
+
+async def _left(session: AsyncSession, inverse: Json) -> str:
+    """How the rows (with what is under them) or the view that ``inverse`` acts on are now,
+    to tell whether anyone has touched them since; they stay locked with the transaction."""
+    given = inverse["arguments"]
+    database_id = uuid.UUID(str(given["database_id"]))
+    if "view_id" in given:
+        view_id = uuid.UUID(str(given["view_id"]))
+        await session.execute(
+            select(Database.id).where(Database.id == database_id).with_for_update()
+        )
+        state = await change_history.snapshot(
+            session,
+            change_history.revisions(DatabaseView, DatabaseView.id == view_id),
+            change_history.revisions(DatabaseForm, DatabaseForm.id == view_id),
+        )
+        return change_history.digest(state.sequences)
+    row_ids = sorted(uuid.UUID(str(row_id)) for row_id in given["row_ids"])
+    project_id = await session.scalar(select(Page.project_id).where(Page.id == database_id))
+    if project_id is not None:
+        await pages.lock_tree(session, project_id)
+    await branch_history.lock_schemas(session, row_ids, containing=[database_id])
+    await branch_history.lock_pages(session, row_ids)
+    state = change_history.Snapshot()
+    for row_id in row_ids:
+        state.include(await change_history.snapshot(session, *branch_history.subtree(row_id)))
+    return change_history.digest(state.sequences)
+
+
 def _inverse(tool: str, args: Json, data: Mapping[str, Any], replaced: Json) -> Json | None:
     """The call that takes a change back, kept with the applied proposal."""
     match tool:
@@ -1583,7 +1628,7 @@ async def undo(
     session: AsyncSession, principal: Principal, conversation_id: uuid.UUID, proposal_id: uuid.UUID
 ) -> AskProposal:
     """Take an applied change back, for the person who confirmed it, with what they may write
-    now; commits. A row changed since is left as it is, and so are all the others."""
+    now; commits. Rows or a view changed since are left as they are, and so are all the others."""
     _require_session(principal)
     proposal = await _locked(session, principal, conversation_id, proposal_id)
     if not _can_undo(proposal):
@@ -1596,12 +1641,18 @@ async def undo(
     proposal.status = "applying"
     await session.commit()
     invoke, tools = _mcp()
+
+    async def before(call: "tools.Call") -> None:
+        if "left" in inverse and await _left(call.session, inverse) != inverse["left"]:
+            raise tools.ToolError("database.conflict", "It changed since.")
+
     try:
         invocation = await invoke.invoke(
             dataclasses.replace(principal, workspace_id=proposal.workspace_id),
             tools.AssistantActor(conversation_id, proposal.id),
             inverse["tool"],
             inverse["arguments"],
+            before=before,
         )
         done = invocation.error is None
     except BaseException:

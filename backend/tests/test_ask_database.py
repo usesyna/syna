@@ -307,3 +307,67 @@ async def test_what_is_given_by_id_is_shown_by_name(db: AsyncSession, world: Wor
     names = proposed.proposal.preview["names"]
     assert (names[state["id"]], names[option_id(state, "Done")]) == ("State", "Done")
     assert set(names) == {state["id"], option_id(state, "Done"), owner["id"], str(world.editor.id)}
+
+
+async def _applied(actor: Actor, conversation, tool: str, arguments: dict) -> uuid.UUID:
+    proposed = await _propose(actor, conversation, tool, arguments, [])
+    applied = await _apply(actor, conversation, proposed.proposal.id)
+    assert applied.status_code == 200, applied.text
+    return proposed.proposal.id
+
+
+async def _refused(actor: Actor, conversation, proposal_id: uuid.UUID) -> None:
+    refused = await _undo(actor, conversation, proposal_id)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "ask.proposal_undo_refused"
+    assert refused.json()["params"] == {"code": "database.conflict"}
+
+
+async def test_added_rows_someone_has_worked_on_are_not_taken_back(
+    db: AsyncSession, world: World
+) -> None:
+    conversation = await _conversation(db, world.editor, world.acme)
+    database, state, _ = await _suppliers(world)
+    given = {"database_id": database["id"], "rows": [{"title": "Neri"}, {"title": "Gialli"}]}
+    for change in ("values", "page under it"):
+        added = await _applied(world.editor, conversation, "create_rows", given)
+        found = (await run_query(world.editor, database))["rows"]
+        row = next(row for row in reversed(found) if row["title"] == "Neri")
+        if change == "values":
+            await update_row(world.editor, row, {state["id"]: option_id(state, "Late")})
+        else:
+            made = await world.editor.client.post(
+                f"/projects/{world.general}/pages", json={"title": "Notes", "parent_id": row["id"]}
+            )
+            assert made.status_code == 201, made.text
+        await _refused(world.editor, conversation, added)
+    left = await titles(world.editor, database)
+    assert (left.count("Neri"), left.count("Gialli")) == (2, 2)
+
+
+async def test_rows_trashed_again_since_are_not_restored(db: AsyncSession, world: World) -> None:
+    conversation = await _conversation(db, world.editor, world.acme)
+    database, _, rows = await _suppliers(world)
+    ids = [row["id"] for row in rows[:2]]
+    given = {"database_id": database["id"], "row_ids": ids}
+    first = await _applied(world.editor, conversation, "trash_rows", given)
+    restored = await world.editor.client.post(f"/pages/{ids[0]}/restore")
+    assert restored.status_code in (200, 204), restored.text
+    assert (await world.editor.client.delete(f"/pages/{ids[0]}")).status_code in (200, 204)
+
+    await _refused(world.editor, conversation, first)
+    assert await titles(world.editor, database) == ["Verdi"]
+
+
+async def test_a_view_changed_since_is_not_taken_back(db: AsyncSession, world: World) -> None:
+    conversation = await _conversation(db, world.editor, world.acme)
+    database, _, _ = await _suppliers(world)
+    given = {"database_id": database["id"], "name": "By state", "config": {"group_by": "State"}}
+    made = await _applied(world.editor, conversation, "create_view", given)
+    url = f"/databases/{database['id']}"
+    view = (await world.editor.client.get(url)).json()["views"][-1]
+    renamed = await world.editor.client.patch(f"/database-views/{view['id']}", json={"name": "Mine"})
+    assert renamed.status_code == 200, renamed.text
+
+    await _refused(world.editor, conversation, made)
+    assert (await world.editor.client.get(url)).json()["views"][-1]["name"] == "Mine"

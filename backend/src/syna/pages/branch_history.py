@@ -42,6 +42,14 @@ async def lock_schemas(
     )
 
 
+async def lock_pages(session: AsyncSession, root_ids: Collection[uuid.UUID]) -> None:
+    """Exclude edits of the pages of a branch, whose tree the caller has locked."""
+    tree = select(_branch(root_ids).c.id)
+    await session.execute(
+        select(Page.id).where(Page.id.in_(tree)).order_by(Page.id).with_for_update()
+    )
+
+
 def subtree(root_id: uuid.UUID) -> tuple[Select, ...]:
     ids = select(_branch([root_id]).c.id)
     boards = select(Whiteboard.id).where(Whiteboard.parent_page_id.in_(ids))
