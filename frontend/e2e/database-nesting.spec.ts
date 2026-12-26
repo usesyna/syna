@@ -37,7 +37,9 @@ test('rows hold sub-items and a board splits into lanes', async ({ page }) => {
   const row = (title: string) => page.locator('[data-row-id]').filter({ hasText: title })
   await expect(row('Trip')).toBeVisible()
   await page.getByRole('button', { name: 'View settings' }).click()
-  await page.getByRole('switch', { name: 'Sub-items' }).click()
+  const nesting = page.getByRole('switch', { name: 'Sub-items' })
+  await nesting.click()
+  await expect(nesting).toBeChecked()
   await expect(page.getByRole('columnheader', { name: /Parent item/ })).toBeVisible()
   await page.keyboard.press('Escape')
 
