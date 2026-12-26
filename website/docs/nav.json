@@ -63,6 +63,7 @@
       "admin/guests",
       "admin/bots-and-webhooks",
       "admin/calls",
+      "admin/slack-history",
       "admin/connections",
       "admin/public-links",
       "admin/other-servers",

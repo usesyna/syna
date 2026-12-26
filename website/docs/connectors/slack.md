@@ -4,7 +4,7 @@ nav: Slack
 description: Import the conversations of chosen channels of an external Slack workspace as readable threads and days, and post messages back.
 ---
 
-The Slack connector imports the conversations of the channels you choose in a Slack workspace, keeps them up to date, and can post messages back. It reads a Slack workspace that your company already uses. Direct messages and group direct messages are never imported. Private channels are left out unless you decide otherwise (see "Restricted content"). For the setup steps and rules shared by all connections, see the [overview](index.md).
+The Slack connector imports the conversations of the channels you choose in a Slack workspace, keeps them up to date, and can post messages back. It reads a Slack workspace that your company already uses. Direct messages and group direct messages are never imported. Private channels are left out unless you decide otherwise (see "Restricted content"). For the setup steps and rules shared by all connections, see the [overview](index.md). To move the whole history of Slack into the conversations of Syna, use the [import of an export](../admin/slack-history.md).
 
 Everything the connection imports is readable by whoever can read its project and level in Syna, which may be more people than the Slack channel had. Choose the target with that in mind.
 
