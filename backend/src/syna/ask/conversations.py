@@ -62,10 +62,18 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, llm, permissions
-from syna.ask import intent
+from syna.ask import disagreements, intent
+from syna.ask.disagreements import Numbers
 from syna.ask.models import AskConversation, AskProposal, AskTurn
 from syna.ask.provenance import ContentRow, SourceKind, readable_rows, restricted_sources
-from syna.ask.schemas import AskSourceOut, AskStepOut, AskTurnOut, TurnMode
+from syna.ask.schemas import (
+    AskDisagreement,
+    AskDisagreementSide,
+    AskSourceOut,
+    AskStepOut,
+    AskTurnOut,
+    TurnMode,
+)
 from syna.ask.service import (
     MAX_HISTORY_TURNS,
     AskResult,
@@ -75,11 +83,12 @@ from syna.ask.service import (
     effective_verification,
     remap_citations,
 )
+from syna.contradictions import service as contradictions
 from syna.errors import ApiError
 from syna.memory import access, dating, derivations
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem, MemoryKind, mirrored
-from syna.memory.schemas import SummarySignals
+from syna.memory.schemas import AuthorOut, SummarySignals
 from syna.messaging.models import Conversation
 from syna.pages.models import Page, PageKind, VerificationState
 from syna.pages.verification import state_of
@@ -92,6 +101,8 @@ from syna.workspaces import hold
 
 TITLE_LENGTH = 120
 TITLE_TIMEOUT = 5
+# How much of a source is looked at for what it says about an answer.
+MAX_READ = 200_000
 
 
 async def title_from_question(
@@ -278,6 +289,9 @@ async def record(
         if upstream:
             stored["input_ids"] = [str(value) for value in sorted(upstream)]
         sources.append(stored)
+    for first, second in await _found_to_disagree(session, principal, result):
+        source = next(source for source in sources if source["number"] == first)
+        source["disagrees"] = [*source.get("disagrees", []), second]
     turn = AskTurn(
         id=turn_id,
         conversation_id=conversation.id,
@@ -304,6 +318,81 @@ async def record(
     await session.flush()
     await session.refresh(conversation)
     return conversation, turn
+
+
+async def _found_to_disagree(
+    session: AsyncSession, principal: Principal, result: AskResult
+) -> tuple[Numbers, ...]:
+    """The sources of an answer that say different things: those the model marked and those
+    already known to, but for what was decided. Each pair is kept to be decided on."""
+    if result.outcome != "answered" or result.stopped or not result.answer:
+        return ()
+    items = await _memory_items(
+        session,
+        {
+            source.number: (
+                source.passage.item_id,
+                source.passage.kind
+                if isinstance(source.passage, ToolSource)
+                else SourceKind.ITEM.value,
+            )
+            for source in result.sources
+        },
+    )
+    pairs = disagreements.told(
+        result.disagreements, items, await contradictions.between(session, items.values())
+    )
+    texts = await _said(session, result, {n for pair in pairs for n in pair if n in items}, items)
+    await contradictions.report(
+        session,
+        principal,
+        [
+            {items[number]: texts.get(number) for number in pair}
+            for pair in pairs
+            if items.keys() >= set(pair)
+        ],
+    )
+    return pairs
+
+
+async def _memory_items(
+    session: AsyncSession, sources: Mapping[int, tuple[uuid.UUID, str]]
+) -> dict[int, uuid.UUID]:
+    """The memory item of each source (its id and kind): of a page, its mirror. The others
+    have none."""
+    pages = {item_id for item_id, kind in sources.values() if kind == SourceKind.PAGE}
+    mirrors = await derivations.mirror_ids(session, pages)
+    found = {
+        number: item_id if kind == SourceKind.ITEM else mirrors.get(item_id)
+        for number, (item_id, kind) in sources.items()
+    }
+    return {number: item_id for number, item_id in found.items() if item_id is not None}
+
+
+async def _said(
+    session: AsyncSession,
+    result: AskResult,
+    numbers: Collection[int],
+    items: Mapping[int, uuid.UUID],
+) -> dict[int, str | None]:
+    """What each of these sources says about the answer, from the passage given to the model
+    or, when a tool gave the whole source, from its text."""
+    passages = {source.number: source.passage.text for source in result.sources}
+    whole = {items[number] for number in numbers if not passages[number]}
+    if whole:
+        rows = await session.execute(
+            select(MemoryItem.id, func.left(MemoryItem.body, MAX_READ)).where(
+                MemoryItem.id.in_(whole)
+            )
+        )
+        bodies = {row[0]: row[1] for row in rows}
+        passages |= {
+            number: bodies.get(items[number]) or "" for number in numbers if not passages[number]
+        }
+    return {
+        number: disagreements.quote(passages[number], result.answer or "", number)
+        for number in numbers
+    }
 
 
 async def start(
@@ -661,6 +750,7 @@ async def turns_out(
         | set(mirrors.values()),
     )
     shown = []
+    disagreeing = await _disagreements(session, principal, turns, references, dates)
     for turn in turns:
         readable = _readable(turn, references)
         withheld = turn.outcome == "answered" and not readable
@@ -674,6 +764,7 @@ async def turns_out(
         if query is not None and (not readable or (not turn.item_ids and turn.provenance is None)):
             # Older turns may have saved a rewrite without recording what it was based on.
             query = turn.question
+        told = disagreeing.get(turn.id, []) if readable and answer is not None else []
         if sources_unavailable:
             numbers = {
                 source.number: number
@@ -686,6 +777,7 @@ async def turns_out(
             ]
             if answer is not None:
                 answer = remap_citations(answer, numbers)
+            told = _renumbered(told, numbers)
         shown.append(
             AskTurnOut(
                 id=turn.id,
@@ -698,6 +790,7 @@ async def turns_out(
                 withheld=withheld,
                 sources=sources,
                 sources_unavailable=sources_unavailable,
+                disagreements=told,
                 ceiling_limited=turn.ceiling_limited,
                 workspaces_left_out=turn.workspaces_left_out,
                 retryable=turn.retryable,
@@ -720,6 +813,134 @@ async def turns_out(
             )
         )
     return shown
+
+
+async def _disagreements(
+    session: AsyncSession,
+    principal: Principal,
+    turns: Sequence[AskTurn],
+    references: _References,
+    dates: Mapping[uuid.UUID, dating.Dates],
+) -> dict[uuid.UUID, list[AskDisagreement]]:
+    """The disagreements of the turns the asker reads in full, by turn, with what was decided
+    about each since. ``turns_out`` shows them only with their answer."""
+    marked = {
+        turn.id: pairs
+        for turn in turns
+        if _readable(turn, references)
+        and (
+            pairs := [
+                (source["number"], other)
+                for source in turn.sources
+                for other in source.get("disagrees", [])
+            ]
+        )
+    }
+    if not marked:
+        return {}
+    items = {
+        turn.id: await _memory_items(
+            session,
+            {
+                source["number"]: (
+                    uuid.UUID(source["item_id"]),
+                    source.get("kind", SourceKind.ITEM.value),
+                )
+                for source in turn.sources
+            },
+        )
+        for turn in turns
+        if turn.id in marked
+    }
+    known = await contradictions.known(
+        session,
+        principal,
+        {
+            (min(a, b), max(a, b))
+            for turn_id, pairs in marked.items()
+            for first, second in pairs
+            if (a := items[turn_id].get(first)) and (b := items[turn_id].get(second))
+        },
+    )
+    found: dict[uuid.UUID, list[AskDisagreement]] = {}
+    for turn in turns:
+        sources = {source["number"]: source for source in turn.sources}
+        for pair in marked.get(turn.id, []):
+            ids = {number: items[turn.id].get(number) for number in pair}
+            kept = known.get(tuple(sorted(filter(None, ids.values()))))
+            found.setdefault(turn.id, []).append(
+                _disagreement(turn, [sources[n] for n in pair], ids, kept, references, dates)
+            )
+    if principal.session_id is None:
+        # Decided only in the app.
+        for entry in itertools.chain(*found.values()):
+            entry.can_decide = False
+    return found
+
+
+def _disagreement(
+    turn: AskTurn,
+    sources: Sequence[Mapping[str, Any]],
+    ids: Mapping[int, uuid.UUID | None],
+    kept: contradictions.Pair | None,
+    references: _References,
+    dates: Mapping[uuid.UUID, dating.Dates],
+) -> AskDisagreement:
+    decided = kept is not None and not kept.is_open
+    row = kept.contradiction if kept is not None else None
+    items = {item.id: item for item in (kept.first, kept.second)} if kept is not None else {}
+
+    def side(source: Mapping[str, Any]) -> AskDisagreementSide:
+        number, item_id = source["number"], ids[source["number"]]
+        reference = references.items.get(item_id) if item_id else None
+        item = items.get(item_id) or (reference.item if reference else None)
+        quote = disagreements.quote(source["excerpt"], turn.answer or "", number)
+        if quote is None and kept is not None and item is not None:
+            quote = kept.passage(item)
+        context = None
+        if decided and row is not None:
+            context = row.first_context if item_id == row.first_id else row.second_context
+        return AskDisagreementSide(
+            number=number,
+            quote=disagreements.shortened(quote),
+            author=AuthorOut.of(item) if item is not None else None,
+            holds_when=context,
+        )
+
+    def age(source: Mapping[str, Any]) -> tuple[bool, datetime]:
+        known = dates.get(item_id) if (item_id := ids[source["number"]]) else None
+        latest = known.latest if known is not None else None
+        return latest is not None, latest or datetime.min.replace(tzinfo=UTC)
+
+    return AskDisagreement(
+        sides=[side(source) for source in sorted(sources, key=age)],
+        contradiction_id=row.id if row is not None else None,
+        decided=decided,
+        resolution=row.resolution if decided and row is not None else None,
+        winner=next(
+            (n for n, item_id in ids.items() if decided and row and item_id == row.winner_id), None
+        ),
+        effective_on=row.effective_on if decided and row is not None else None,
+        can_decide=kept is not None and kept.can_resolve,
+    )
+
+
+def _renumbered(
+    told: Sequence[AskDisagreement], numbers: Mapping[int, int]
+) -> list[AskDisagreement]:
+    """With the numbers the sources still shown have; without what one of the two left."""
+    return [
+        entry.model_copy(
+            update={
+                "sides": [
+                    side.model_copy(update={"number": numbers[side.number]}) for side in entry.sides
+                ],
+                "winner": numbers[entry.winner] if entry.winner is not None else None,
+            }
+        )
+        for entry in told
+        if all(side.number in numbers for side in entry.sides)
+    ]
 
 
 async def history(

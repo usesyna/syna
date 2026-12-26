@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
@@ -12,9 +12,10 @@ from syna.ask.service import (
     ToolSource,
     source_verification,
 )
+from syna.contradictions.models import Resolution
 from syna.databases.query import MAX_SORTS
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
-from syna.memory.schemas import SummarySignals
+from syna.memory.schemas import AuthorOut, SummarySignals
 from syna.pages.models import VerificationState
 from syna.search.service import SearchFilters
 
@@ -273,6 +274,30 @@ class AskStepOut(BaseModel):
     )
 
 
+class AskDisagreementSide(BaseModel):
+    number: int = Field(description="The source, as `sources[].number`: its title and its date.")
+    quote: str | None = Field(description="What the source says about it, word for word.")
+    author: AuthorOut | None
+    holds_when: str | None = Field(
+        default=None, description="Decided that both hold: when this one does."
+    )
+
+
+class AskDisagreement(BaseModel):
+    """Two sources of the answer that say different things. Only who reads both is told."""
+
+    sides: list[AskDisagreementSide] = Field(description="Two, the older source first.")
+    contradiction_id: uuid.UUID | None = Field(
+        description="Where it is decided (`/memory/contradictions/{id}`). Null when it is not "
+        "kept: a source is not in the memory, or it changed since."
+    )
+    decided: bool = Field(description="Someone decided, and neither source changed since.")
+    resolution: Resolution | None = None
+    winner: int | None = Field(default=None, description="The number of the source chosen.")
+    effective_on: date | None = Field(default=None, description="From when the chosen one applies.")
+    can_decide: bool = Field(description="The caller can decide it, or undo the decision.")
+
+
 class AskTurnOut(BaseModel):
     id: uuid.UUID
     conversation_id: uuid.UUID
@@ -294,6 +319,10 @@ class AskTurnOut(BaseModel):
     sources: list[AskSourceOut]
     sources_unavailable: bool = Field(
         default=False, description="Some sources the turn used are no longer available."
+    )
+    disagreements: list[AskDisagreement] = Field(
+        default_factory=list,
+        description="The sources of the answer that say different things, two by two.",
     )
     ceiling_limited: bool = Field(
         description="Some readable sources could not be used because of their "

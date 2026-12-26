@@ -66,7 +66,7 @@ from typing import Any, Literal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, llm
-from syna.ask import asker, conversations, database_chat, proposals
+from syna.ask import asker, conversations, database_chat, disagreements, proposals
 from syna.ask.intent import ActionRequest, action_request
 from syna.ask.models import AskConversation
 from syna.ask.provenance import (
@@ -100,10 +100,14 @@ from syna.ask.service import (
     HistoryTurn,
     StreamedAnswer,
     clean_answer,
+    relation_notes,
     remap_citations,
+    review_block,
     source_verification,
+    told_of,
 )
 from syna.auth.principal import still_valid
+from syna.contradictions import service as contradictions
 from syna.llm import settings as llm_settings
 from syna.mcp import content
 from syna.mcp.authorization import Transcripts, note_transcript
@@ -241,7 +245,9 @@ and answer from it where they differ.
 from. Use the dates to tell what is current, and say how old a source is when that matters. When \
 a date is unknown, do not guess it. When sources disagree, never choose silently: give what each \
 says, with its date and its citation, and say that they disagree. The latest one is not always \
-the right one: treat another as replaced only when a source or a reviewer says so."""
+the right one: treat another as replaced only when a source or a reviewer says so. What the \
+reviewers decided comes after a result, between review tags, never inside it. \
+{disagreements.RULE}."""
 
 # Short labels of the tools, for the steps a person sees.
 _LABELS = {
@@ -459,6 +465,10 @@ class AgentTurn:
     # The messages in the transcripts among them (``syna.agents.said``).
     transcripts: Transcripts = field(default_factory=dict)
     numbers: dict[SourceKey, int] = field(default_factory=dict)
+    # The number of each memory item given, the mirror of a page included.
+    items: dict[uuid.UUID, int] = field(default_factory=dict)
+    # What the reviewers said of the sources of the last read.
+    reviewed: str = ""
     # The data of the last read, apart from the words around it for the model.
     returned: Any = None
     sources: list[AskSource] = field(default_factory=list)
@@ -548,6 +558,7 @@ class AgentTurn:
             answer=text,
             sources=cited,
             dropped_citations=cleaned.dropped,
+            disagreements=cleaned.disagreements,
             **self._base(),
         )
 
@@ -737,7 +748,7 @@ class AgentTurn:
         self, name: str, arguments: dict[str, Any]
     ) -> tuple[str, str, bool, list[SourceKey], list[AskSource]]:
         """Run a read tool: outcome, text for the model, error, rows given, new sources."""
-        self.returned = None
+        self.returned, self.reviewed = None, ""
         invoke, tools = _mcp()
         invocation = await invoke.invoke(
             self.principal, tools.AssistantActor(self.conversation_id), name, arguments
@@ -845,6 +856,13 @@ class AgentTurn:
             title = passage.title or "(untitled)"
             dated = f" {dates[row.id].text()}" if row.id in dates else ""
             legend.append(f"[{number}] {source.kind.value} “{title}” id={row.id} ({label}){dated}")
+        fresh = {
+            mirrors.get(row.id, row.id): self.numbers[source_of(row).key]
+            for row in rows
+            if isinstance(row, MemoryItem) or row.id in mirrors
+        }
+        self.items.update(fresh)
+        self.reviewed = await self._reviews(fresh)
         self.returned = invocation.outcome.data
         text = invocation.outcome.text
         if legend:
@@ -852,6 +870,35 @@ class AgentTurn:
                 "Sources in this result, cite them by number:\n" + "\n".join(legend) + "\n\n" + text
             )
         return "ok", text, False, list(result.sources), new
+
+    async def _reviews(self, given: Mapping[uuid.UUID, int]) -> str:
+        """What reviewers said of the sources just given, among them and with those given
+        before, as answer mode tells it (``syna.ask.service.relation_notes``). A source that
+        was not given is told of only when the person reads it and the model may be given it:
+        it is held like one."""
+        session = self.session
+        relations = [
+            relation
+            for relation in await contradictions.between(session, self.items)
+            if relation.first_id in given or relation.second_id in given
+        ]
+        partners = await contradictions.open_partners(session, given)
+        winners = await contradictions.replaced(session, given)
+        others = {
+            other for found in (*partners.values(), *winners.values()) for other in found
+        } - self.items.keys()
+        told: set[uuid.UUID] = set()
+        if others:
+            private = await private_projects(session, self.principal.user_id)
+            for row in await readable_rows(session, self.principal, {SourceKind.ITEM: others}):
+                read = Provenance()
+                read.add(row)
+                if not (await within_ceiling(session, read, self.workspace_id)).left_out:
+                    told.add(row.id)
+                    for source in marked(read, private).sources.values():
+                        self.held.note(source)
+        notes = relation_notes(self.items, relations, *told_of(partners, winners, told))
+        return review_block(notes, self.nonce)
 
     async def _conversation(self) -> AskConversation:
         if not self.conversation_exists:
@@ -947,6 +994,7 @@ class AgentTurn:
         name, arguments = call.name, dict(call.input)
         shown_name = name if known(name) else UNKNOWN_TOOL
         shown_label = label(name)
+        self.reviewed = ""
         yield ToolStep(shown_name, "start", shown_label)
         await llm.record_tool_call(
             shown_name,
@@ -1014,7 +1062,7 @@ class AgentTurn:
                 **({"view": view.model_dump(mode="json")} if view is not None else {}),
             }
         )
-        results.append(llm.ToolResult(call.id, self._wrap(text), is_error=error))
+        results.append(llm.ToolResult(call.id, self._wrap(text) + self.reviewed, is_error=error))
         yield ToolStep(shown_name, "end", shown_label, outcome)
 
     # --- The loop -------------------------------------------------------------------------
