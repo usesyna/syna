@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from syna import realtime
+from syna.ask import who
 from syna.db import SessionLocal
 from syna.messaging import presence
 from syna.permissions import Principal
@@ -13,9 +14,11 @@ from syna.workspaces import people
 
 from .conftest import Actor, Api, World
 from .messaging import create_channel, open_direct
+from .search_support import run_jobs
 from .test_ends import add, update_member
 from .test_groups import accept, change, invite, new_group, opens, person, state
 from .test_mcp import connect, ok, token
+from .test_who_knows import choose, suggested, turn_on, written
 
 
 @pytest.fixture
@@ -238,3 +241,29 @@ async def test_they_bring_to_a_conversation_only_who_they_know(
     assert code(refused) == (404, "conversation.participant_not_found")
     added = await external.client.put(f"{url}/{world.admin.id}", json={"confirm_widening": True})
     assert added.is_success, added.text
+
+
+async def test_who_knows_tells_them_and_of_them_only_within_their_projects(
+    world: World, external: Actor
+) -> None:
+    await turn_on(world)
+    await written(world.editor, world.secret)
+    await written(external, world.secret, "Dogane esterne")
+    for actor in (world.admin, external):
+        await choose(actor, world, suggested=True, ask_about="dogane")
+    await run_jobs()
+    assert list(await suggested(external, world)) == [world.editor.id]
+    assert set(await suggested(world.editor, world)) == {world.admin.id, external.id}
+    # Not in their project: not a word of them.
+    assert list(await suggested(world.viewer, world)) == [world.admin.id]
+
+
+async def test_who_knows_names_nobody_they_do_not_know(world: World, external: Actor) -> None:
+    await turn_on(world)
+    await written(world.editor, world.secret)
+    await run_jobs()
+    readers = [Principal(external.id), Principal(world.owner.id)]
+    async with SessionLocal() as session:
+        key = (uuid.UUID(world.acme), world.viewer.id)
+        assert key in await who._suggestible(session, [key], None, readers[1:])
+        assert not await who._suggestible(session, [key], None, readers)

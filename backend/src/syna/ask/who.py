@@ -11,6 +11,9 @@ What it never does
   told with the same words. Nor is anyone suggested for a source they do not read any longer.
 * Nothing restricted to some people counts, not even for those who read it: direct and private
   conversations, private pages, rows and databases kept for some people. Mails do not either.
+* An external person is told only of the people they may know of (``syna.workspaces.people``),
+  and is suggested only for what they did in their projects, never for what they say of
+  themselves.
 * There is no score, count or list of skills, and nothing is stored: a turn of Ask keeps the
   question alone. What someone did ranks by what it is (:class:`Did`), never by how much of it
   there is. Agents do not get it at all (:func:`offered`).
@@ -49,6 +52,7 @@ from syna.permissions import Principal
 from syna.search import service as search
 from syna.search.service import SearchFilters
 from syna.search.text import document_vector, fold, question_terms, term_query
+from syna.workspaces import people as workspace_people
 from syna.workspaces.models import Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
@@ -236,7 +240,7 @@ async def for_asker(
                 exists().where(
                     WorkspaceMember.user_id == principal.user_id,
                     WorkspaceMember.workspace_id.in_(ids),
-                    WorkspaceMember.all_projects.is_(False),
+                    or_(WorkspaceMember.all_projects.is_(False), WorkspaceMember.is_external),
                 )
             )
         )
@@ -293,6 +297,11 @@ async def _people(
             select(WhoKnowsPreference.user_id, WhoKnowsPreference.ask_about).where(
                 WhoKnowsPreference.workspace_id == workspace_id,
                 WhoKnowsPreference.ask_about != "",
+                WhoKnowsPreference.user_id.not_in(
+                    select(WorkspaceMember.user_id).where(
+                        WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.is_external
+                    )
+                ),
                 or_(
                     *(
                         document_vector(literal(""), WhoKnowsPreference.ask_about).op("@@")(
@@ -306,7 +315,7 @@ async def _people(
         for user_id, text in preferences:
             known[workspace_id, user_id].ask_about = text
 
-    people = await _suggestible(session, known.keys(), but)
+    people = await _suggestible(session, known.keys(), but, readers)
     places = {item_id: place for place, item_id in enumerate(found)}
     merged: dict[uuid.UUID, _Known] = defaultdict(_Known)
     for (workspace_id, user_id), entry in known.items():
@@ -380,16 +389,23 @@ async def _forget_unread(
 
 
 async def _suggestible(
-    session: AsyncSession, who: Iterable[tuple[uuid.UUID, uuid.UUID]], but: uuid.UUID | None
+    session: AsyncSession,
+    who: Iterable[tuple[uuid.UUID, uuid.UUID]],
+    but: uuid.UUID | None,
+    readers: Sequence[Principal],
 ) -> dict[tuple[uuid.UUID, uuid.UUID], User]:
     """Of these (workspace, person), those who may be suggested: people with access to the
-    workspace now, guests aside, who did not ask to be left out."""
+    workspace now, guests aside, whom every reader may know of and who did not ask to be left
+    out."""
     by_workspace: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     for workspace_id, user_id in who:
         if user_id != but:
             by_workspace[workspace_id].add(user_id)
     found = {}
     for workspace_id, user_ids in by_workspace.items():
+        for reader in readers:
+            known = await workspace_people.seen(session, reader, workspace_id)
+            user_ids = user_ids if known is None else user_ids & known
         members = await permissions.members_with_access(session, workspace_id, user_ids)
         users = await session.scalars(
             select(User).where(
