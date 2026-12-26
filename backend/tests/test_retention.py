@@ -303,14 +303,14 @@ async def test_a_hold_stops_every_deletion(world: World, db: AsyncSession, room:
     await nightly()
     assert await run.run(uuid.UUID(world.acme)) == 0
     assert await bodies(world.viewer, room) == ["old"]
-    seen = await world.viewer.client.get(f"/conversations/{room['id']}/retention")
+    seen = await world.owner.client.get(f"/conversations/{room['id']}/retention")
     assert seen.json()["held"] is True
 
     for refused in (
         await world.editor.client.delete(f"/messages/{old['id']}"),
         await world.owner.client.post(f"/pages/{page['id']}/purge"),
     ):
-        assert (refused.status_code, refused.json()["code"]) == (409, "workspace.held")
+        assert (refused.status_code, refused.json()["code"]) == (409, "workspace.keeps_everything")
 
     from syna.pages.service import purge_expired_trash
 
@@ -322,6 +322,24 @@ async def test_a_hold_stops_every_deletion(world: World, db: AsyncSession, room:
         assert await purge_expired_trash(session, now=later) == 1
     await nightly()
     assert await bodies(world.viewer, room) == []
+
+
+async def test_only_the_admins_learn_of_a_hold(world: World, db: AsyncSession, room: dict) -> None:
+    message = await post(world.editor, room, "old")
+    await turn_on(world, db)
+    await settings(world.owner, world.acme, legal_hold=True)
+    path = f"/conversations/{room['id']}/retention"
+    shown = (await world.owner.client.get(path)).json()
+    assert (shown["held"], shown["days"]) == (True, DAYS)
+    for member in (world.editor, world.viewer):
+        shown = (await member.client.get(path)).json()
+        assert (shown["held"], shown["days"], shown["starts_at"]) == (None, None, None)
+    refused = await world.editor.client.delete(f"/messages/{message['id']}")
+    assert (refused.status_code, refused.json()["code"]) == (409, "workspace.keeps_everything")
+    assert "hold" not in refused.json()["detail"]
+    await settings(world.owner, world.acme, legal_hold=False)
+    shown = (await world.viewer.client.get(path)).json()
+    assert (shown["held"], shown["days"]) == (None, DAYS)
 
 
 async def test_a_hold_turned_on_between_two_batches_stops_the_run(

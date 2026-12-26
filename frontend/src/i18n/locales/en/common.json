@@ -285,7 +285,7 @@
     "grantGone": "This is no longer shared.",
     "grantStillShared": "This database is shared with people outside the project. Remove them first, also from the pages in its rows.",
     "conversationManagersPost": "Only the managers post in this channel: reply in a thread.",
-    "workspaceHeld": "This workspace is on legal hold: nothing can be deleted for good until an admin turns it off.",
+    "workspaceKeeps": "Nothing in this workspace can be deleted for good for now. Ask an admin why.",
     "retentionConfirm": "Type the name of the workspace as it is written to confirm.",
     "retentionAdminsOnly": "Only the admins of the workspace choose how long messages are kept.",
     "pollClosed": "This poll is closed.",

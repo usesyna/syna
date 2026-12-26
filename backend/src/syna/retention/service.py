@@ -411,11 +411,15 @@ async def _emit(
     )
 
 
+async def is_admin(session: AsyncSession, principal: Principal, workspace_id: uuid.UUID) -> bool:
+    access = await permissions.get_workspace_access(session, principal, workspace_id)
+    return access is not None and access.role.at_least(Role.ADMIN)
+
+
 async def require_admin(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
 ) -> None:
-    access = await permissions.get_workspace_access(session, principal, workspace_id)
-    if access is None or not access.role.at_least(Role.ADMIN):
+    if not await is_admin(session, principal, workspace_id):
         raise ApiError(
             status.HTTP_403_FORBIDDEN,
             "retention.admins_only",

@@ -94,7 +94,10 @@ class WorkspaceRetentionOut(RetentionOut):
 
 class ConversationRetentionOut(RetentionOut):
     own: bool = Field(description="Whether the conversation has a rule of its own.")
-    held: bool
+    held: bool | None = Field(
+        description="On legal hold: nothing is deleted. Only for the admins of the workspace, "
+        "null for the others, who are told that messages are kept (`days` null)."
+    )
 
 
 class RetentionConversation(BaseModel):
@@ -183,16 +186,20 @@ async def set_workspace_retention(
 
 @router.get("/conversations/{conversation_id}/retention", responses=responses(404))
 async def get_conversation_retention(
-    access: ConversationDep, session: SessionDep
+    access: ConversationDep, principal: PrincipalDep, session: SessionDep
 ) -> ConversationRetentionOut:
     """How long the messages of a conversation are kept, for everybody in it."""
     conversation = access.conversation
     row = await service.own_row(session, conversation.id)
     rule = await service.rule_of(session, conversation.id)
+    held = await hold.is_held(session, conversation.workspace_id)
+    admin = await service.is_admin(session, principal, conversation.workspace_id)
+    if held and not admin:
+        rule = service.FOREVER
     return ConversationRetentionOut(
         **RetentionOut.of(rule).model_dump(),
         own=row is not None and not row.follows_workspace,
-        held=await hold.is_held(session, conversation.workspace_id),
+        held=held if admin else None,
     )
 
 
@@ -232,4 +239,4 @@ async def set_conversation_retention(
         session, access, payload.rule and payload.rule.rule(), confirm=payload.confirm
     )
     await session.commit()
-    return await get_conversation_retention(access, session)
+    return await get_conversation_retention(access, principal, session)

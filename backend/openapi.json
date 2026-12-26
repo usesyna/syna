@@ -13085,8 +13085,16 @@
             "title": "Days"
           },
           "held": {
-            "title": "Held",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On legal hold: nothing is deleted. Only for the admins of the workspace, null for the others, who are told that messages are kept (`days` null).",
+            "title": "Held"
           },
           "keep_pinned": {
             "title": "Keep Pinned",

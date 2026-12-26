@@ -18913,8 +18913,11 @@ export interface components {
     ConversationRetentionOut: {
       /** Days */
       days: number | null
-      /** Held */
-      held: boolean
+      /**
+       * Held
+       * @description On legal hold: nothing is deleted. Only for the admins of the workspace, null for the others, who are told that messages are kept (`days` null).
+       */
+      held: boolean | null
       /** Keep Pinned */
       keep_pinned: boolean
       /** Keep Saved */

@@ -51,4 +51,4 @@ If you [import the history of Slack](slack-history.md) into a workspace with a r
 - a connection can be removed only by keeping what it imported, an import of Slack cannot be removed, and a saved conversation with Ask cannot be deleted;
 - the workspace itself cannot be moved to the trash.
 
-People can still edit what they wrote. Messages and pages keep their earlier versions. Turning the hold on or off is recorded in the audit log, and it can be turned off only from the browser, not with an access token. When it ends, the rules and the trash go on from the next night.
+Only owners and admins are told about the hold. The others see that messages are kept and, when they try to delete something, that nothing can be deleted for now. People can still edit what they wrote. Messages and pages keep their earlier versions. Turning the hold on or off is recorded in the audit log, and it can be turned off only from the browser, not with an access token. When it ends, the rules and the trash go on from the next night.

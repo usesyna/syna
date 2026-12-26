@@ -54,7 +54,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'button.answered': 'buttonAnswered',
   'button.bot_gone': 'buttonBotGone',
   'conversation.managers_post': 'conversationManagersPost',
-  'workspace.held': 'workspaceHeld',
+  'workspace.keeps_everything': 'workspaceKeeps',
   'retention.confirm': 'retentionConfirm',
   'retention.admins_only': 'retentionAdminsOnly',
   'page.private_owner': 'pagePrivateOwner',
@@ -356,7 +356,7 @@ type ErrorKey =
   | 'databaseConflict'
   | 'factRevisionConflict'
   | 'withDetail'
-  | 'workspaceHeld'
+  | 'workspaceKeeps'
   | 'retentionConfirm'
   | 'retentionAdminsOnly'
 

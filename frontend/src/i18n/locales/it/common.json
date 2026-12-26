@@ -285,7 +285,7 @@
     "grantGone": "Non è più condivisa.",
     "grantStillShared": "Questo database è condiviso con persone esterne al progetto. Prima toglile, anche dalle pagine nelle sue righe.",
     "conversationManagersPost": "In questo canale scrivono solo i gestori: rispondi in un thread.",
-    "workspaceHeld": "Questo spazio di lavoro è in conservazione legale: niente si elimina per sempre finché un amministratore non la spegne.",
+    "workspaceKeeps": "Per ora in questo spazio di lavoro niente si elimina per sempre. Chiedi il motivo a un amministratore.",
     "retentionConfirm": "Per confermare scrivi il nome dello spazio di lavoro com'è scritto.",
     "retentionAdminsOnly": "Solo gli amministratori dello spazio di lavoro scelgono per quanto si tengono i messaggi.",
     "pollClosed": "Il sondaggio è chiuso.",

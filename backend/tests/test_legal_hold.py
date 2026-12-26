@@ -133,7 +133,7 @@ async def test_deleting_for_good_is_refused(world: World, api: Api) -> None:
             json={"name": acme["name"], "confirm_last_company_workspace": True},
         ),
     ):
-        assert (refused.status_code, refused.json()["code"]) == (409, "workspace.held")
+        assert (refused.status_code, refused.json()["code"]) == (409, "workspace.keeps_everything")
 
     # Whoever holds a token of an admin cannot end it.
     client, _ = await api.token(world.owner, workspace_id=world.acme)

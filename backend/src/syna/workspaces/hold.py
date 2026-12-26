@@ -49,8 +49,9 @@ async def is_held(session: AsyncSession, workspace_id: uuid.UUID) -> bool:
 
 async def ensure_not_held(session: AsyncSession, workspace_id: uuid.UUID) -> None:
     if await is_held(session, workspace_id):
+        # Members get this too, and only the admins know of a hold.
         raise ApiError(
             status.HTTP_409_CONFLICT,
-            "workspace.held",
-            "This workspace is on legal hold: nothing can be deleted for good",
+            "workspace.keeps_everything",
+            "Nothing in this workspace can be deleted for good for now",
         )
