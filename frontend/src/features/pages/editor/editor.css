@@ -693,3 +693,26 @@
     display: none;
   }
 }
+
+@media (max-width: 760px) {
+  /* The room a table keeps past the text for its controls ends where the screen does. */
+  [data-wide] .syna-editor [data-content-type='table'] .tableWrapper {
+    width: calc(100% + 9px + var(--space-5));
+    margin-right: calc(-1 * var(--space-5));
+    padding-right: var(--space-5);
+  }
+
+  /* The styles of a selection are wider than the screen: they scroll in one line. */
+  .bn-mantine .bn-formatting-toolbar {
+    max-width: calc(100vw - 2 * var(--space-2));
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .bn-mantine .bn-formatting-toolbar > * {
+    flex: none;
+  }
+  /* Glass on glass lets the text of the page through. */
+  .bn-mantine .bn-menu-dropdown {
+    background-color: var(--color-raised);
+  }
+}
