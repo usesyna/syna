@@ -194,6 +194,7 @@ class LinkedProperty(BaseModel):
     name: Name
     type: str
     number_format: str = "number"
+    precision: int | None = Field(default=None, description="Decimal places; null for all.")
     options: list[LinkedOption] = []
     editable: bool = False
 
@@ -315,12 +316,13 @@ def _property(wire: _WireProperty) -> LinkedProperty:
         for option in read(list[LinkedOption], wire.config.get("options") or []):
             option.color = option.color if option.color in COLORS else "default"
             options.append(option)
-    number_format = wire.config.get("format")
+    number_format, precision = wire.config.get("format"), wire.config.get("precision")
     return LinkedProperty(
         id=wire.id,
         name=wire.name,
         type=wire.type if known else "text",
         number_format=number_format if number_format in NUMBER_FORMATS else "number",
+        precision=precision if type(precision) is int and 0 <= precision <= 10 else None,
         options=options,
         editable=known and wire.type in EDITABLE and not wire.synced,
     )

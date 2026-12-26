@@ -28,3 +28,20 @@ def test_the_people_a_row_names_come_beside_its_values() -> None:
     assert row.cells["sum"].text == str(ANN)
     # Only those of this row.
     assert row.people == {str(ANN): "Ann"}
+
+
+def _number(config: dict) -> schemas.LinkedProperty:
+    ids = {name: str(uuid.uuid4()) for name in ("id", "workspace_id", "project_id")}
+    prop = {"id": "size", "name": "Size", "type": "number", "config": config}
+    body = ids | {"title": "Plots", "level_rank": 0, "breadcrumbs": [], "role": "editor"}
+    body |= {"properties": [prop], "views": []}
+    return schemas.database_out(body, read_only=False).properties[0]
+
+
+def test_a_number_keeps_its_format_and_its_decimals() -> None:
+    price = _number({"format": "euro", "precision": 4})
+    assert (price.number_format, price.precision) == ("euro", 4)
+    assert _number({}).precision is None
+    # What no property can have is no reason to refuse the database.
+    for wrong in (-1, 11, True, "2", 1.5):
+        assert _number({"precision": wrong}).precision is None

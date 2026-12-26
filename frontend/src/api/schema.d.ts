@@ -23594,6 +23594,11 @@ export interface components {
        * @default []
        */
       options: components['schemas']['LinkedOption'][]
+      /**
+       * Precision
+       * @description Decimal places; null for all.
+       */
+      precision: number | null
       /** Type */
       type: string
     }

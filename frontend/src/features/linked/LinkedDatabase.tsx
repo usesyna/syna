@@ -16,9 +16,10 @@ import {
 } from '@/components/ui/Table'
 import { OptionPill } from '@/features/databases/components/look'
 import { parseIso } from '@/features/databases/model/dates'
+import { formatNumber } from '@/features/databases/model/values'
 import { useDebouncedValue } from '@/features/search/api'
 import { usePageTitle } from '@/features/shell/WorkspaceContext'
-import { formatDate, formatDateTime, formatNumber } from '@/lib/format'
+import { formatDate, formatDateTime, formatNumber as formatCount } from '@/lib/format'
 import { useLinkedDatabase, useLinkedRows } from './api'
 import type { LinkedCell, LinkedProperty, LinkedRow } from './api'
 import { isChoice, isPerson, optionsOf, peopleOf } from './cells'
@@ -142,7 +143,7 @@ export function LinkedDatabase() {
           <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-fg-muted">
             {t('rows', {
               count: rows.data.pages[0]!.total,
-              total: formatNumber(rows.data.pages[0]!.total, i18n.language),
+              total: formatCount(rows.data.pages[0]!.total, i18n.language),
             })}
             {rows.hasNextPage ? (
               <Button
@@ -192,7 +193,11 @@ export function Cell({ property, row }: { property: LinkedProperty; row: LinkedR
     )
   if (isPerson(property)) return <>{peopleOf(property, row).join(', ')}</>
   if (cell.checked != null) return <>{t(cell.checked ? 'yes' : 'no')}</>
-  if (cell.number != null) return <>{formatNumber(cell.number, i18n.language)}</>
+  if (cell.number != null) {
+    // A formula or a rollup has no format of its own.
+    const { number_format: format, precision } = property
+    return <>{formatNumber(cell.number, { format, precision }, i18n.language)}</>
+  }
   if (cell.start) return <>{dates(cell, i18n.language)}</>
   if (cell.names) return <>{cell.names.map((name) => name || t('untitled')).join(', ')}</>
   if (property.type === 'url' && cell.text && /^https?:\/\//i.test(cell.text))

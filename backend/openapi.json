@@ -25266,6 +25266,18 @@
             "title": "Options",
             "type": "array"
           },
+          "precision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Decimal places; null for all.",
+            "title": "Precision"
+          },
           "type": {
             "title": "Type",
             "type": "string"
@@ -25276,6 +25288,7 @@
           "name",
           "type",
           "number_format",
+          "precision",
           "options",
           "editable"
         ],

@@ -28,3 +28,11 @@ it('names people only where a property holds people', () => {
   expect(shown(property('text'), { text: ANN })).toBe(ANN)
   expect(draftOf(property('text'), row({ text: ANN }))).toBe(ANN)
 })
+
+it('shows a number with the format and the decimals of its property', () => {
+  const number = (more: object, value: number) => shown(property('number', more), { number: value })
+  expect(number({ number_format: 'euro', precision: 2 }, 1250)).toBe('€1,250.00')
+  expect(number({ number_format: 'percent' }, 12.5)).toBe('12.5%')
+  expect(number({}, 0.00004)).toBe('0.00004')
+  expect(number({ precision: 1 }, 2.25)).toBe('2.3')
+})
