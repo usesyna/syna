@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { Link, NavLink, Outlet, useParams } from 'react-router'
+import { Link, NavLink, Outlet, useMatch, useParams } from 'react-router'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Page } from '@/components/Page'
@@ -49,6 +49,10 @@ export function LinkedLayout() {
 function ServerArea({ server }: { server: LinkedServer }) {
   const { t } = useTranslation('linked')
   const count = useLinkedCounts([server])[server.id] ?? 0
+  // A page and a database have a way of their own to where they are on that server.
+  const page = useMatch('/servers/:serverId/pages/:id')
+  const database = useMatch('/servers/:serverId/databases/:id')
+  const precise = page ?? database ?? server.state !== 'linked'
   const tabs = [
     { to: linkedPaths.home(server.id), label: t('tabs.browse'), end: true, shown: true },
     {
@@ -81,7 +85,7 @@ function ServerArea({ server }: { server: LinkedServer }) {
               </span>
             </span>
           </Link>
-          <OpenThere server={server} />
+          {precise ? null : <OpenThere server={server} />}
         </div>
         {server.state === 'linked' ? (
           <nav
