@@ -16,7 +16,7 @@ import {
   SmilePlus,
   Trash2,
 } from 'lucide-react'
-import { memo, Suspense, useRef, useState } from 'react'
+import { Fragment, memo, Suspense, useCallback, useRef, useState } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import type { ReactNode } from 'react'
 import type { Workspace } from '@/api/hooks'
@@ -37,6 +37,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover
 import { Skeleton } from '@/components/ui/Skeleton'
 import { errorMessage } from '@/api/errors'
 import { cn } from '@/lib/cn'
+import { useLongPress } from '@/lib/useLongPress'
+import { TOUCH, useMediaQuery } from '@/lib/useMediaQuery'
 import type { MessageActions } from '../actions'
 import { useRevisions } from '../api'
 import type { Conversation, Message } from '../api'
@@ -57,12 +59,14 @@ import { AssistantBody } from '../assistant/AssistantBody'
 import { QuestionLine } from '../assistant/AnsweringRow'
 import { CallCard } from '@/features/calls/CallCard'
 import { Attachments } from './Attachments'
+import type { MessageAction } from './actions'
 import { AuthorAvatar, AuthorTag, authorOf } from './author'
 import { ForwardDialog } from './ForwardDialog'
 import { ForwardedQuote } from './ForwardedQuote'
 import { LinkPreviews } from './LinkPreviews'
 import { MakeRowDialog } from './MakeRowDialog'
 import { MessageBody } from './MessageBody'
+import { MessageSheet } from './MessageSheet'
 import { MessageRows } from './MessageRows'
 import { MessageButtons } from './MessageButtons'
 import { Poll } from './Poll'
@@ -144,6 +148,11 @@ function MessageRowContent({
   const [reminding, setReminding] = useState(false)
   const [takingOut, setTakingOut] = useState<'forward' | 'row' | null>(null)
   const menuTrigger = useRef<HTMLButtonElement>(null)
+  const touch = useMediaQuery(TOUCH)
+  const openSheet = useCallback(() => setMenuOpen(true), [])
+  const usable =
+    !message.outgoing && !message.deleted_at && !conversation.archived_at && !context.readOnly
+  const longPress = useLongPress(touch && usable ? openSheet : undefined)
   if (message.author_kind === 'system' && message.system) {
     const source = context.origin?.(message)
     return (
@@ -175,6 +184,7 @@ function MessageRowContent({
   )
   const time = formatTime(message.created_at, i18n.language)
   const canAct = !outgoing && !deleted && !context.readOnly
+  const canUse = usable
   // A call message has no text of its own to edit or copy.
   const editable = mine && !message.call && !message.poll
   // Neither a call nor an answer written from sources each reader is checked for.
@@ -231,8 +241,100 @@ function MessageRowContent({
     )
   }
 
+  const menuItems: MessageAction[] = [
+    editable && {
+      label: t('actions.edit'),
+      icon: <Pencil aria-hidden />,
+      shortcut: 'E',
+      run: () => onEditingChange(true),
+    },
+    {
+      label: t('actions.copyLink'),
+      icon: <Link2 aria-hidden />,
+      shortcut: 'L',
+      run: copyLink,
+    },
+    message.body &&
+      !message.call && {
+        label: t('actions.copyText'),
+        icon: <Copy aria-hidden />,
+        run: () =>
+          void navigator.clipboard
+            ?.writeText(message.body ?? '')
+            .then(() => context.say(t('actions.textCopied'))),
+      },
+    takeable && {
+      label: t('rows.make'),
+      icon: <ListPlus aria-hidden />,
+      run: () => setTakingOut('row'),
+    },
+    takeable && {
+      label: t('forward.title'),
+      icon: <Forward aria-hidden />,
+      run: () => setTakingOut('forward'),
+    },
+    {
+      label: saved ? t('actions.unsave') : t('actions.save'),
+      icon: saved ? <BookmarkCheck aria-hidden /> : <Bookmark aria-hidden />,
+      shortcut: 'S',
+      run: () => actions.save(message, !saved),
+    },
+    !message.withheld && {
+      label: t('reminder.title'),
+      icon: <BellPlus aria-hidden />,
+      run: () => setReminding(true),
+    },
+    {
+      label: message.pinned_at ? t('actions.unpin') : t('actions.pin'),
+      icon: message.pinned_at ? <PinOff aria-hidden /> : <Pin aria-hidden />,
+      shortcut: 'P',
+      run: () => actions.pin(message),
+    },
+    !compact &&
+      conversation.membership && {
+        label: t('actions.markUnread'),
+        icon: <MailOpen aria-hidden />,
+        shortcut: 'U',
+        run: () => actions.unreadFrom(message),
+      },
+    mine && {
+      label: t('actions.delete'),
+      icon: <Trash2 aria-hidden />,
+      shortcut: '⌫',
+      danger: true,
+      run: () => setConfirmDelete(true),
+    },
+  ].filter((item) => Boolean(item)) as MessageAction[]
+
   const tools =
-    canAct && !archived ? (
+    canUse && touch ? (
+      <>
+        {/* Out of sight until the message is tapped; a screen reader finds it all along. */}
+        <IconButton
+          ref={menuTrigger}
+          label={t('actions.more')}
+          tooltip={false}
+          aria-haspopup="dialog"
+          icon={<MoreHorizontal aria-hidden />}
+          onClick={() => setMenuOpen(true)}
+          className={cn(
+            'sr-only bg-raised shadow-pop ring-1 ring-border-strong',
+            'group-focus-within/message:not-sr-only group-focus-within/message:absolute group-focus-within/message:-top-3 group-focus-within/message:right-3 group-focus-within/message:z-2 group-focus-within/message:size-(--control-sm)',
+          )}
+        />
+        <MessageSheet
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          author={author}
+          moment={fullMoment(message.created_at, i18n.language)}
+          actions={menuItems}
+          onReact={(emoji) => actions.react(message, emoji)}
+          onReply={
+            !compact && context.openThread ? () => context.openThread!(message.id) : undefined
+          }
+        />
+      </>
+    ) : canUse ? (
       <div
         className={cn(
           'absolute -top-3.5 right-4 z-2 hidden items-center gap-px rounded-md bg-raised p-0.5 shadow-pop ring-1 ring-border-strong sm:right-5',
@@ -302,118 +404,55 @@ function MessageRowContent({
               if (reminding || takingOut) event.preventDefault()
             }}
           >
-            {editable ? (
-              <DropdownMenuItem
-                icon={<Pencil aria-hidden />}
-                shortcut="E"
-                onSelect={() => onEditingChange(true)}
-              >
-                {t('actions.edit')}
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem icon={<Link2 aria-hidden />} shortcut="L" onSelect={copyLink}>
-              {t('actions.copyLink')}
-            </DropdownMenuItem>
-            {message.body && !message.call ? (
-              <DropdownMenuItem
-                icon={<Copy aria-hidden />}
-                onSelect={() =>
-                  void navigator.clipboard
-                    ?.writeText(message.body ?? '')
-                    .then(() => context.say(t('actions.textCopied')))
-                }
-              >
-                {t('actions.copyText')}
-              </DropdownMenuItem>
-            ) : null}
-            {takeable ? (
-              <>
+            {menuItems.map((item) => (
+              <Fragment key={item.label}>
+                {item.danger ? <DropdownMenuSeparator /> : null}
                 <DropdownMenuItem
-                  icon={<ListPlus aria-hidden />}
-                  onSelect={() => setTakingOut('row')}
+                  danger={item.danger}
+                  icon={item.icon}
+                  shortcut={item.shortcut}
+                  onSelect={item.run}
                 >
-                  {t('rows.make')}
+                  {item.label}
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon={<Forward aria-hidden />}
-                  onSelect={() => setTakingOut('forward')}
-                >
-                  {t('forward.title')}
-                </DropdownMenuItem>
-              </>
-            ) : null}
-            <DropdownMenuItem
-              icon={saved ? <BookmarkCheck aria-hidden /> : <Bookmark aria-hidden />}
-              shortcut="S"
-              onSelect={() => actions.save(message, !saved)}
-            >
-              {saved ? t('actions.unsave') : t('actions.save')}
-            </DropdownMenuItem>
-            {!message.withheld && (
-              <DropdownMenuItem icon={<BellPlus aria-hidden />} onSelect={() => setReminding(true)}>
-                {t('reminder.title')}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem
-              icon={message.pinned_at ? <PinOff aria-hidden /> : <Pin aria-hidden />}
-              shortcut="P"
-              onSelect={() => actions.pin(message)}
-            >
-              {message.pinned_at ? t('actions.unpin') : t('actions.pin')}
-            </DropdownMenuItem>
-            {!compact && conversation.membership ? (
-              <DropdownMenuItem
-                icon={<MailOpen aria-hidden />}
-                shortcut="U"
-                onSelect={() => actions.unreadFrom(message)}
-              >
-                {t('actions.markUnread')}
-              </DropdownMenuItem>
-            ) : null}
-            {mine ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  danger
-                  icon={<Trash2 aria-hidden />}
-                  shortcut="⌫"
-                  onSelect={() => setConfirmDelete(true)}
-                >
-                  {t('actions.delete')}
-                </DropdownMenuItem>
-              </>
-            ) : null}
+              </Fragment>
+            ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        {reminding && (
-          <ReminderDialog
-            messageId={message.id}
-            onClose={() => setReminding(false)}
-            onSaved={context.say}
-            restoreFocus={() => menuTrigger.current?.focus()}
-          />
-        )}
-        {takingOut === 'forward' ? (
-          <ForwardDialog
-            message={message}
-            conversation={conversation}
-            people={people}
-            onClose={() => setTakingOut(null)}
-            onDone={context.say}
-            restoreFocus={() => menuTrigger.current?.focus()}
-          />
-        ) : null}
-        {takingOut === 'row' ? (
-          <MakeRowDialog
-            message={message}
-            workspaceId={context.workspaceFor?.(message)?.id ?? conversation.workspace_id}
-            onClose={() => setTakingOut(null)}
-            onDone={context.say}
-            restoreFocus={() => menuTrigger.current?.focus()}
-          />
-        ) : null}
       </div>
     ) : null
+
+  const dialogs = canUse ? (
+    <>
+      {reminding && (
+        <ReminderDialog
+          messageId={message.id}
+          onClose={() => setReminding(false)}
+          onSaved={context.say}
+          restoreFocus={() => menuTrigger.current?.focus()}
+        />
+      )}
+      {takingOut === 'forward' ? (
+        <ForwardDialog
+          message={message}
+          conversation={conversation}
+          people={people}
+          onClose={() => setTakingOut(null)}
+          onDone={context.say}
+          restoreFocus={() => menuTrigger.current?.focus()}
+        />
+      ) : null}
+      {takingOut === 'row' ? (
+        <MakeRowDialog
+          message={message}
+          workspaceId={context.workspaceFor?.(message)?.id ?? conversation.workspace_id}
+          onClose={() => setTakingOut(null)}
+          onDone={context.say}
+          restoreFocus={() => menuTrigger.current?.focus()}
+        />
+      ) : null}
+    </>
+  ) : null
 
   return (
     <article
@@ -421,10 +460,13 @@ function MessageRowContent({
       tabIndex={tabStop ? 0 : -1}
       onKeyDown={onKeyDown}
       aria-label={t('message.label', { name: author, time })}
+      {...longPress}
       className={cn(
         'group/message relative grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-3 px-4 outline-none sm:px-5',
         'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:bg-subtle',
         'focus-visible:shadow-[inset_2px_0_0_var(--color-focus)]',
+        // A long press opens the actions of the message, among them copying its text.
+        '[@media(hover:none)]:select-none',
         grouped ? 'py-0.5' : 'pt-2 pb-1',
         compact &&
           'grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2.5 px-0 hover:bg-transparent focus-visible:bg-transparent sm:px-0',
@@ -437,7 +479,7 @@ function MessageRowContent({
         <time
           dateTime={message.created_at}
           title={fullMoment(message.created_at, i18n.language)}
-          className="mt-[0.2rem] text-right text-2xs leading-6 whitespace-nowrap text-fg-subtle tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100"
+          className="mt-[0.2rem] text-right text-2xs leading-6 whitespace-nowrap text-fg-subtle tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100 pointer-coarse:group-focus-within/message:opacity-100"
         >
           {formatClock(message.created_at, i18n.language)}
         </time>
@@ -607,6 +649,7 @@ function MessageRowContent({
         ) : null}
       </div>
       {tools}
+      {dialogs}
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
