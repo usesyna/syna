@@ -266,6 +266,13 @@ POSTS: dict[str, list[dict]] = {
         {"group_by": "@tasks_case tasks_deal cases_owner deals_who"},
     ],
     "/databases/{database_id}/formula/check": [{"expression": 'prop("Case")'}],
+    "/conversations/{conversation_id}/retention/preview": [
+        {"rule": {"days": 30}},
+        {"rule": {"days": 30, "keep_pinned": False, "keep_saved": False, "keep_used": False}},
+    ],
+    "/workspaces/{workspace_id}/retention/preview": [
+        {"days": 30, "keep_pinned": False, "keep_saved": False, "keep_used": False},
+    ],
     "/projects/{project_id}/site/preview": [
         {"slug": "other", "title": "Other", "level_rank": 0},
         {"slug": "other", "title": "Other", "level_rank": 0, "root_id": "@hub private row deals"},

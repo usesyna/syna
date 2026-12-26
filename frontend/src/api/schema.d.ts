@@ -3534,6 +3534,51 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/conversations/{conversation_id}/retention': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Conversation Retention
+     * @description How long the messages of a conversation are kept, for everybody in it.
+     */
+    get: operations['get_conversation_retention']
+    /**
+     * Set Conversation Retention
+     * @description Give a conversation a rule of its own, or have it follow the workspace again. For the
+     *     admins of the workspace who read it.
+     */
+    put: operations['set_conversation_retention']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/conversations/{conversation_id}/retention/preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Preview Conversation Retention
+     * @description How many messages of the conversation a rule would delete today (admins).
+     */
+    post: operations['preview_conversation_retention']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/conversations/{conversation_id}/rewrite': {
     parameters: {
       query?: never
@@ -13087,6 +13132,51 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/retention': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Workspace Retention
+     * @description How long the messages of the workspace are kept, and the conversations that differ.
+     */
+    get: operations['get_workspace_retention']
+    /**
+     * Set Workspace Retention
+     * @description Choose how long messages are kept. A rule that deletes more than the one before starts
+     *     24 hours later; keeping them forever stops it at once.
+     */
+    put: operations['set_workspace_retention']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/retention/preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Preview Workspace Retention
+     * @description How many messages a rule would delete today, and from where. Changes nothing.
+     */
+    post: operations['preview_workspace_retention']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/routing-rules': {
     parameters: {
       query?: never
@@ -18811,6 +18901,36 @@ export interface components {
        * Format: uuid
        */
       user_id: string
+    }
+    /** ConversationRetentionChange */
+    ConversationRetentionChange: {
+      /** Confirm */
+      confirm?: string | null
+      /** @description Null: as the workspace. */
+      rule: components['schemas']['RetentionRule'] | null
+    }
+    /** ConversationRetentionOut */
+    ConversationRetentionOut: {
+      /** Days */
+      days: number | null
+      /** Held */
+      held: boolean
+      /** Keep Pinned */
+      keep_pinned: boolean
+      /** Keep Saved */
+      keep_saved: boolean
+      /** Keep Used */
+      keep_used: boolean
+      /**
+       * Own
+       * @description Whether the conversation has a rule of its own.
+       */
+      own: boolean
+      /**
+       * Starts At
+       * @description No message is deleted before. Null when they are kept forever.
+       */
+      starts_at: string | null
     }
     /**
      * ConversationSection
@@ -29755,6 +29875,113 @@ export interface components {
      * @enum {string}
      */
     Resolution: 'keep' | 'supersede' | 'both' | 'merge'
+    /** RetentionChange */
+    RetentionChange: {
+      /**
+       * Confirm
+       * @description The `confirmation` of the preview, typed by the person. Needed when the change deletes messages that are kept now.
+       */
+      confirm?: string | null
+      /**
+       * Days
+       * @description Messages older than this are deleted every night. Null: kept forever.
+       */
+      days: number | null
+      /** Keep Pinned */
+      keep_pinned?: boolean
+      /**
+       * Keep Saved
+       * @description Those somebody saved for later.
+       */
+      keep_saved?: boolean
+      /**
+       * Keep Used
+       * @description Those turned into a row, or that a page was written from.
+       */
+      keep_used?: boolean
+    }
+    /** RetentionConversation */
+    RetentionConversation: {
+      /** Files */
+      files: number
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Is Private */
+      is_private: boolean
+      /** Messages */
+      messages: number
+      /**
+       * Name
+       * @description Null for a direct or group conversation.
+       */
+      name: string | null
+    }
+    /** RetentionException */
+    RetentionException: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string
+      /** Days */
+      days: number | null
+      /** Keep Pinned */
+      keep_pinned: boolean
+      /** Keep Saved */
+      keep_saved: boolean
+      /** Keep Used */
+      keep_used: boolean
+      /** Name */
+      name: string | null
+      /**
+       * Starts At
+       * @description No message is deleted before. Null when they are kept forever.
+       */
+      starts_at: string | null
+    }
+    /** RetentionPreview */
+    RetentionPreview: {
+      /**
+       * Confirmation
+       * @description What to type as `confirm`.
+       */
+      confirmation: string
+      /**
+       * Conversations
+       * @description Where from, of the conversations the caller reads. The private ones they are not in follow the same rule and are never counted here.
+       */
+      conversations: components['schemas']['RetentionConversation'][]
+      /** Files */
+      files: number
+      /**
+       * Messages
+       * @description How many messages would go today.
+       */
+      messages: number
+    }
+    /** RetentionRule */
+    RetentionRule: {
+      /**
+       * Days
+       * @description Messages older than this are deleted every night. Null: kept forever.
+       */
+      days: number | null
+      /** Keep Pinned */
+      keep_pinned?: boolean
+      /**
+       * Keep Saved
+       * @description Those somebody saved for later.
+       */
+      keep_saved?: boolean
+      /**
+       * Keep Used
+       * @description Those turned into a row, or that a page was written from.
+       */
+      keep_used?: boolean
+    }
     /** ReviewBatch */
     ReviewBatch: {
       /** Decisions */
@@ -36392,6 +36619,32 @@ export interface components {
       /** View Count */
       view_count: number
     }
+    /** WorkspaceRetentionOut */
+    WorkspaceRetentionOut: {
+      /** Days */
+      days: number | null
+      /**
+       * Exceptions
+       * @description The conversations with a rule of their own, of those the caller reads.
+       */
+      exceptions: components['schemas']['RetentionException'][]
+      /**
+       * Held
+       * @description On legal hold: nothing is deleted, whatever the rule says.
+       */
+      held: boolean
+      /** Keep Pinned */
+      keep_pinned: boolean
+      /** Keep Saved */
+      keep_saved: boolean
+      /** Keep Used */
+      keep_used: boolean
+      /**
+       * Starts At
+       * @description No message is deleted before. Null when they are kept forever.
+       */
+      starts_at: string | null
+    }
     /**
      * WorkspaceRules
      * @description The settings of a workspace that apply to its members, which every member may read.
@@ -36489,6 +36742,12 @@ export interface components {
        * @default false
        */
       integration_link_previews: boolean
+      /**
+       * Legal Hold
+       * @description Nothing of the workspace is deleted for good while it is on (``syna.workspaces.hold``): messages do not expire, the trash is not emptied.
+       * @default false
+       */
+      legal_hold: boolean
       /**
        * Link Previews
        * @description Whether external links in messages get a preview (title and description, fetched by the server from public addresses).
@@ -36598,6 +36857,11 @@ export interface components {
        * @description Whether links posted by bots and incoming webhooks get a preview too. Off: an integration cannot make the server fetch the addresses it chooses.
        */
       integration_link_previews?: boolean
+      /**
+       * Legal Hold
+       * @description Nothing of the workspace is deleted for good while it is on (``syna.workspaces.hold``): messages do not expire, the trash is not emptied.
+       */
+      legal_hold?: boolean
       /**
        * Link Previews
        * @description Whether external links in messages get a preview (title and description, fetched by the server from public addresses).
@@ -48177,6 +48441,188 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_conversation_retention: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ConversationRetentionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  set_conversation_retention: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ConversationRetentionChange']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ConversationRetentionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  preview_conversation_retention: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ConversationRetentionChange']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RetentionPreview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -80936,6 +81382,197 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_workspace_retention: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WorkspaceRetentionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  set_workspace_retention: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RetentionChange']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WorkspaceRetentionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  preview_workspace_retention: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RetentionRule']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RetentionPreview']
+        }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {

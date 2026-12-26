@@ -13038,6 +13038,99 @@
         "title": "ConversationParticipantOut",
         "type": "object"
       },
+      "ConversationRetentionChange": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetentionRule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: as the workspace."
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "title": "ConversationRetentionChange",
+        "type": "object"
+      },
+      "ConversationRetentionOut": {
+        "properties": {
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
+          },
+          "held": {
+            "title": "Held",
+            "type": "boolean"
+          },
+          "keep_pinned": {
+            "title": "Keep Pinned",
+            "type": "boolean"
+          },
+          "keep_saved": {
+            "title": "Keep Saved",
+            "type": "boolean"
+          },
+          "keep_used": {
+            "title": "Keep Used",
+            "type": "boolean"
+          },
+          "own": {
+            "description": "Whether the conversation has a rule of its own.",
+            "title": "Own",
+            "type": "boolean"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No message is deleted before. Null when they are kept forever.",
+            "title": "Starts At"
+          }
+        },
+        "required": [
+          "days",
+          "keep_pinned",
+          "keep_saved",
+          "keep_used",
+          "starts_at",
+          "own",
+          "held"
+        ],
+        "title": "ConversationRetentionOut",
+        "type": "object"
+      },
       "ConversationSection": {
         "additionalProperties": false,
         "description": "A section the person made inside their conversations; nobody else sees it.",
@@ -39313,6 +39406,238 @@
         "title": "Resolution",
         "type": "string"
       },
+      "RetentionChange": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `confirmation` of the preview, typed by the person. Needed when the change deletes messages that are kept now.",
+            "title": "Confirm"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Messages older than this are deleted every night. Null: kept forever.",
+            "title": "Days"
+          },
+          "keep_pinned": {
+            "title": "Keep Pinned",
+            "type": "boolean"
+          },
+          "keep_saved": {
+            "description": "Those somebody saved for later.",
+            "title": "Keep Saved",
+            "type": "boolean"
+          },
+          "keep_used": {
+            "description": "Those turned into a row, or that a page was written from.",
+            "title": "Keep Used",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "title": "RetentionChange",
+        "type": "object"
+      },
+      "RetentionConversation": {
+        "properties": {
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_private": {
+            "title": "Is Private",
+            "type": "boolean"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a direct or group conversation.",
+            "title": "Name"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "is_private",
+          "messages",
+          "files"
+        ],
+        "title": "RetentionConversation",
+        "type": "object"
+      },
+      "RetentionException": {
+        "properties": {
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
+          },
+          "keep_pinned": {
+            "title": "Keep Pinned",
+            "type": "boolean"
+          },
+          "keep_saved": {
+            "title": "Keep Saved",
+            "type": "boolean"
+          },
+          "keep_used": {
+            "title": "Keep Used",
+            "type": "boolean"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No message is deleted before. Null when they are kept forever.",
+            "title": "Starts At"
+          }
+        },
+        "required": [
+          "days",
+          "keep_pinned",
+          "keep_saved",
+          "keep_used",
+          "starts_at",
+          "conversation_id",
+          "name"
+        ],
+        "title": "RetentionException",
+        "type": "object"
+      },
+      "RetentionPreview": {
+        "properties": {
+          "confirmation": {
+            "description": "What to type as `confirm`.",
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "conversations": {
+            "description": "Where from, of the conversations the caller reads. The private ones they are not in follow the same rule and are never counted here.",
+            "items": {
+              "$ref": "#/components/schemas/RetentionConversation"
+            },
+            "title": "Conversations",
+            "type": "array"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "messages": {
+            "description": "How many messages would go today.",
+            "title": "Messages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "messages",
+          "files",
+          "conversations",
+          "confirmation"
+        ],
+        "title": "RetentionPreview",
+        "type": "object"
+      },
+      "RetentionRule": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Messages older than this are deleted every night. Null: kept forever.",
+            "title": "Days"
+          },
+          "keep_pinned": {
+            "title": "Keep Pinned",
+            "type": "boolean"
+          },
+          "keep_saved": {
+            "description": "Those somebody saved for later.",
+            "title": "Keep Saved",
+            "type": "boolean"
+          },
+          "keep_used": {
+            "description": "Those turned into a row, or that a page was written from.",
+            "title": "Keep Used",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "title": "RetentionRule",
+        "type": "object"
+      },
       "ReviewBatch": {
         "properties": {
           "decisions": {
@@ -54627,6 +54952,70 @@
         "title": "WorkspacePublicLink",
         "type": "object"
       },
+      "WorkspaceRetentionOut": {
+        "properties": {
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
+          },
+          "exceptions": {
+            "description": "The conversations with a rule of their own, of those the caller reads.",
+            "items": {
+              "$ref": "#/components/schemas/RetentionException"
+            },
+            "title": "Exceptions",
+            "type": "array"
+          },
+          "held": {
+            "description": "On legal hold: nothing is deleted, whatever the rule says.",
+            "title": "Held",
+            "type": "boolean"
+          },
+          "keep_pinned": {
+            "title": "Keep Pinned",
+            "type": "boolean"
+          },
+          "keep_saved": {
+            "title": "Keep Saved",
+            "type": "boolean"
+          },
+          "keep_used": {
+            "title": "Keep Used",
+            "type": "boolean"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No message is deleted before. Null when they are kept forever.",
+            "title": "Starts At"
+          }
+        },
+        "required": [
+          "days",
+          "keep_pinned",
+          "keep_saved",
+          "keep_used",
+          "starts_at",
+          "held",
+          "exceptions"
+        ],
+        "title": "WorkspaceRetentionOut",
+        "type": "object"
+      },
       "WorkspaceRules": {
         "description": "The settings of a workspace that apply to its members, which every member may read.\n\nOnly what a member is bound by or chooses within: no address, key or secret, nothing\nabout other people. Changing them stays with owners and admins.",
         "properties": {
@@ -54812,6 +55201,12 @@
             "title": "Integration Link Previews",
             "type": "boolean"
           },
+          "legal_hold": {
+            "default": false,
+            "description": "Nothing of the workspace is deleted for good while it is on (``syna.workspaces.hold``): messages do not expire, the trash is not emptied.",
+            "title": "Legal Hold",
+            "type": "boolean"
+          },
           "link_previews": {
             "default": true,
             "description": "Whether external links in messages get a preview (title and description, fetched by the server from public addresses).",
@@ -54910,7 +55305,8 @@
           "calls",
           "call_link_template",
           "call_link_hosts",
-          "call_database_id"
+          "call_database_id",
+          "legal_hold"
         ],
         "title": "WorkspaceSettings",
         "type": "object"
@@ -55004,6 +55400,11 @@
           "integration_link_previews": {
             "description": "Whether links posted by bots and incoming webhooks get a preview too. Off: an integration cannot make the server fetch the addresses it chooses.",
             "title": "Integration Link Previews",
+            "type": "boolean"
+          },
+          "legal_hold": {
+            "description": "Nothing of the workspace is deleted for good while it is on (``syna.workspaces.hold``): messages do not expire, the trash is not emptied.",
+            "title": "Legal Hold",
             "type": "boolean"
           },
           "link_previews": {
@@ -72069,6 +72470,270 @@
         "summary": "Mark Conversation Read",
         "tags": [
           "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/retention": {
+      "get": {
+        "description": "How long the messages of a conversation are kept, for everybody in it.",
+        "operationId": "get_conversation_retention",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationRetentionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Conversation Retention",
+        "tags": [
+          "retention"
+        ]
+      },
+      "put": {
+        "description": "Give a conversation a rule of its own, or have it follow the workspace again. For the\nadmins of the workspace who read it.",
+        "operationId": "set_conversation_retention",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationRetentionChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationRetentionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set Conversation Retention",
+        "tags": [
+          "retention"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/retention/preview": {
+      "post": {
+        "description": "How many messages of the conversation a rule would delete today (admins).",
+        "operationId": "preview_conversation_retention",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationRetentionChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Preview Conversation Retention",
+        "tags": [
+          "retention"
         ]
       }
     },
@@ -123100,6 +123765,280 @@
         "summary": "Revoke Workspace Public Link",
         "tags": [
           "public links"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/retention": {
+      "get": {
+        "description": "How long the messages of the workspace are kept, and the conversations that differ.",
+        "operationId": "get_workspace_retention",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRetentionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Workspace Retention",
+        "tags": [
+          "retention"
+        ]
+      },
+      "put": {
+        "description": "Choose how long messages are kept. A rule that deletes more than the one before starts\n24 hours later; keeping them forever stops it at once.",
+        "operationId": "set_workspace_retention",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetentionChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRetentionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set Workspace Retention",
+        "tags": [
+          "retention"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/retention/preview": {
+      "post": {
+        "description": "How many messages a rule would delete today, and from where. Changes nothing.",
+        "operationId": "preview_workspace_retention",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetentionRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Preview Workspace Retention",
+        "tags": [
+          "retention"
         ]
       }
     },
