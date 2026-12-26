@@ -54,8 +54,9 @@ test.beforeAll(async ({ browser, playwright }) => {
     spawn(
       'node_modules/.bin/vite',
       [
-        // Vite lets a project have one development server unless told otherwise.
-        process.env.SYNA_E2E_BUNDLE ? 'preview' : '--bypass-lock',
+        // Vite lets a project have one server unless told otherwise.
+        ...(process.env.SYNA_E2E_BUNDLE ? ['preview'] : []),
+        '--bypass-lock',
         ...['--host', '127.0.0.1', '--port', String(WEB_PORT), '--strictPort'],
       ],
       { env: { ...process.env, SYNA_API_URL: `http://localhost:${API_PORT}` }, stdio: 'ignore' },
