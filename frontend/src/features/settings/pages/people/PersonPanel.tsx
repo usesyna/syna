@@ -397,7 +397,7 @@ export function PersonPanel({
 
       {touches && inside && member.role !== 'owner' ? (
         <Pair title={t('wsPeople.ends.title')}>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 [&>button:first-child]:-ml-2.5">
             {stay ? null : <span>{t('wsPeople.ends.never')}</span>}
             <Until
               value={stay}
