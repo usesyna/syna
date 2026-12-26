@@ -10,11 +10,20 @@ Syna works without any model: pages, imports, connections and full-text search k
 In the app, all of this is **Settings, AI and usage**:
 
 - **What AI can read** is the external processing ceiling, and **Direct messages** decides whether Syna remembers them for the people who were there.
+- **Who knows what** lets Ask answer "who knows about customs?" with people. It is off until an owner turns it on: see [below](#who-knows-what).
 - **What it costs** is the usage of the workspace.
 - Under **Advanced**, **Model for answers**, **Model for automatic jobs** and **Model for search** are the slots `chat`, `fast` and `embedding` below. Each says which model works now. **Use a model of your own** asks for the **Provider**, the **Model**, the **Address** and the **Key**, **Test** tries it, and **Back to the server's** returns to the default.
 - **Search index**, under **Advanced** too, says whether everything can be found by meaning, and **Rebuild** makes the index again.
 
 Members who do not manage the workspace read how these are set, without the costs and the index. Every route below is under `/api/v1`, and all need the admin role of the workspace.
+
+## Who knows what
+
+With this on, a question such as "who knows about customs?" is answered with up to three people and the reason: what they decided, verified or wrote, among the sources the person asking can read. [Ask Syna](../use/ask.md#ask-who-knows-about-something) says how it works and what never counts. It calls no model.
+
+Only an owner can turn it on, from the browser; an admin can turn it off. In the API it is `who_knows` in the settings of the workspace.
+
+Before you turn it on, tell everyone, and tell them that each person can choose not to be suggested in their own profile. In some countries, Italy among them, tools that could be used to watch over work have rules of their own: ask whoever advises your company. Syna gives you no scores, rankings, lists of skills or exports of who knows what, and does not save the names it suggests. Agents never get this answer; an access token gets what its owner would.
 
 ## Slots and providers
 

@@ -77,6 +77,33 @@ An answer tells you when it may be incomplete:
 - Readable passages were left out because their level is above the external processing ceiling (`ceiling_limited`). Syna does not say which.
 - When asking every workspace, passages from a workspace that uses a different model provider were not sent to the answering workspace's model (`workspaces_left_out`).
 
+## Ask who knows about something
+
+When an owner has turned it on, you can ask Syna for people instead of an answer: "Who knows about customs?", "Who should I ask about supplier contracts?", and the same in Italian. You get up to three names, each with the reason, such as "decided Prices 2026, wrote Supplier terms". Each title opens the source.
+
+Syna looks for the topic in what **you** can read, then at who did something with what it found. Deciding counts more than answering for a page or verifying it, that counts more than writing, and writing more than starting a conversation in an open channel. How many things someone wrote does not count.
+
+It works by words and calls no model, so it costs nothing and nothing leaves the server. Use the words you expect in the documents: a synonym is not found.
+
+What you should know:
+
+- **You never learn that something is hidden.** Someone who wrote only what you cannot read is not suggested, and nothing says so. When there is nobody, the sentence is always the same: "I found nobody in what you can read".
+- **Some things never count:** direct messages, private channels, private pages and rows kept for some people, even when you can read them, and emails and calendar events.
+- **Some people are never suggested:** guests, suspended people, people who left, whoever chose not to be, and you. Syna does not say that it left someone out.
+- **In a channel**, `@Syna` uses only what everyone there can read. That reply is a message and stays in the channel like any other.
+- **The names are not saved.** Your conversation keeps only the question. **Search again** looks at today's sources and people.
+
+It is not a way to judge people. There are no scores, no ranking, no list of skills, no export and no page for managers. Do not read anything into who is missing: Syna knows only what is written in it, and only the part you can see.
+
+### Choose for yourself
+
+In **Settings, Profile and appearance**, **Who knows what** is there once a workspace uses it:
+
+- **Ask me about** says in your own words what colleagues can come to you for. Anyone working in the workspace can read it, so write nothing confidential.
+- **Don't suggest me** takes you out. Nobody is told, not even owners and admins.
+
+You choose for each workspace, and your choice stays if you leave and come back. To turn the feature on, see [Models and usage](../admin/models-and-usage.md#who-knows-what).
+
 ## Outcomes
 
 | Outcome | What you get |
@@ -85,6 +112,7 @@ An answer tells you when it may be incomplete:
 | `not_covered` | The sentence above, and no sources. |
 | `sources_only` | The best passages, without a model, because you asked for them. |
 | `no_model` | The workspace has no chat model: you get the best passages instead of an answer. |
+| `people` | Up to three people to ask, each with why. An empty list when there is nobody. |
 | `provider_error` | The model provider failed. Syna says whether trying again may help. |
 
 Ask for sources only when you want to read the passages yourself, or to avoid using the model.
@@ -136,6 +164,7 @@ All routes are under `/api/v1`. See [API](../develop/api.md).
 | `GET /memory/contradictions` | The sources that disagree, open or decided, when you can read both. |
 | `POST /memory/contradictions/{contradiction_id}/resolve` | Decide on a pair; `/reopen` in place of `/resolve` undoes the last decision. Only from a browser session. |
 | `GET /ask/preferences` | Your `log_questions` preference; `PUT` changes it. |
+| `GET /workspaces/{workspace_id}/who-knows/me` | Whether you may be suggested and what to ask you about; `PUT` changes it. Only from a browser session. |
 | `GET /workspaces/{workspace_id}/ask/unanswered` | The knowledge health entries you may see. |
 
 The request takes `question`, `workspace_id` or `project_id` (neither: every workspace), `conversation_id` to continue a conversation, and `mode` (`answer` or `sources_only`). The `result` event is authoritative: replace the streamed text with its `answer`.

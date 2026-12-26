@@ -16,7 +16,7 @@ Your photo is seen by the people who can see you: the members of the workspaces 
 
 **Your meeting link** is your own meeting room, a Zoom personal room or a Google Meet or Teams link you keep. In a workspace that uses people's own links, **Start a call** posts it. See [Conversations](conversations.md#start-a-call).
 
-**Theme**, **Text size** and **Language** change how Syna looks for you. The theme belongs to this browser, the other two follow your account. **Memories** is what Syna knows about you: only you read it. Under **Advanced** you find your **Google account**, **Transparency**, the **First steps guide**, and the **Colours and font** chosen for the whole server.
+**Theme**, **Text size** and **Language** change how Syna looks for you. The theme belongs to this browser, the other two follow your account. **Memories** is what Syna knows about you: only you read it. **Who knows what** appears when one of your workspaces uses it: there you say what colleagues can ask you about, or choose not to be suggested ([more](ask.md#choose-for-yourself)). Under **Advanced** you find your **Google account**, **Transparency**, the **First steps guide**, and the **Colours and font** chosen for the whole server.
 
 ## Security
 
