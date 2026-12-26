@@ -579,15 +579,16 @@ async def _reaches_further(
     session: AsyncSession, tool: str, model: Any, resolved: "proposals._Resolved", reach: Reach
 ) -> bool:
     """Whether a change where the agent may write shows or changes something elsewhere, which
-    is for a person to decide: on the web, or in the rows of a project it only proposes in,
-    through the other side of a relation."""
+    is for a person to decide: on the web, to somebody a page was given to, or in the rows of
+    a project it only proposes in, through the other side of a relation."""
+    from syna.grants.service import given_to
     from syna.synced_blocks.service import published_outside
 
     place = resolved.subject[1] if resolved.subject else getattr(resolved.parent, "id", None)
     if tool == "post_message" or place is None:
         return False
     page = await session.get_one(Page, place)
-    if await published_outside(session, page):
+    if await published_outside(session, page) or await given_to(session, page.id):
         return True
     if tool not in ("create_rows", "update_row"):
         return False

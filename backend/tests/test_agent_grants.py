@@ -4,13 +4,14 @@ import json
 
 import pytest
 
-from .agents_support import call, runs_of
+from .agents_support import call, create_agent, run_now, runs_of
 from .conftest import Actor, World
 from .messaging import create_channel
 from .search_support import run_jobs
+from .test_agent_writes import text_now
 from .test_ask_agent import ScriptedAgent, agent  # noqa: F401
 from .test_comments import reply
-from .test_page_grants import _storage, give, grant_of, guest  # noqa: F401
+from .test_page_grants import _storage, give, grant_of, guest, opens  # noqa: F401
 from .test_pages import create as create_page
 from .test_pages import write as write_page
 from .test_workspace_agents import model, talkative  # noqa: F401
@@ -93,3 +94,32 @@ async def test_an_answer_made_before_a_page_was_given_stays_with_the_team(
     [discussion] = (await guest.client.get(url)).json()
     assert [comment["mine"] for comment in discussion["comments"]] == [True, False]
     assert "tower" not in json.dumps(discussion)
+
+
+async def test_what_was_given_to_somebody_is_proposed(
+    world: World,
+    guest: Actor,  # noqa: F811
+    model: ScriptedAgent,  # noqa: F811
+) -> None:
+    other = await create_page(world.owner, world.general, "Falcon", level_rank=0)
+    await write_page(world.owner, other, f"{SECRET}.")
+    brief = await create_page(world.owner, world.general, "Brief", level_rank=0)
+    await write_page(world.owner, brief, "Terms of the job.")
+    inside = await create_page(
+        world.owner, world.general, "Annex", level_rank=0, parent_id=brief["id"]
+    )
+    beside = await create_page(world.owner, world.general, "Beside", level_rank=0)
+    await give(world.owner, brief["id"], guest, include_inside=True)
+    created = await create_agent(world.owner, world)
+    model.script = [
+        call("get_page", id=other["id"]),
+        *(
+            call("update_page", id=page["id"], markdown="On the tower [1].", mode="append")
+            for page in (brief, inside, beside)
+        ),
+        "Done [1].",
+    ]
+    run = await run_now(world.owner, created)
+    assert [change["proposed"] for change in run["changes"]] == [True, True, False], run
+    assert await text_now(brief["id"]) == "Terms of the job."
+    assert await opens(guest, await grant_of(guest, brief["id"]))
