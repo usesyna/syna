@@ -175,6 +175,7 @@ class AgentWork(AgentTurn):
     def __post_init__(self) -> None:
         # The request is kept whole: it is a message, not the question of a chat.
         self.given = writing.Given(self.sources, [self.instructions, self.question])
+        self.given.allow(self.instructions)
 
     # --- Going on ------------------------------------------------------------------------
 
@@ -467,6 +468,7 @@ class AgentWork(AgentTurn):
                 await self.session.rollback()
                 if outcome == "ok":
                     self.given.texts.append(text)
+                    self.given.allow(text)
         self.steps.append(
             {
                 "tool": shown,
@@ -814,6 +816,7 @@ async def execute(run_id: uuid.UUID) -> None:
                 start = await _start(session, principal, run, work.nonce)
                 work.question = start.request
                 work.given.texts[1] = start.request
+                work.given.allow(start.request)
                 work.answering = start.answering
                 work.held.add(*start.rows)
                 await work._save()

@@ -7,7 +7,9 @@ Text
   unless it was on the page already or the agent marked it ``[note]``: a remark that states
   no fact, which the second pass reads as such (``syna.agents.verify``).
 * A web address is written only when the run was given that very address: what was read is
-  never carried out in the address of an image or a link.
+  never carried out in it. It is looked for in the text and in the document the text becomes,
+  where nothing can hide it. Nothing from the web is shown in the page (an image, an embed):
+  a browser asks for its address by itself.
 
 Where
 -----
@@ -27,6 +29,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import unquote
 
 from pycrdt import Doc
 from pydantic import ValidationError
@@ -49,7 +52,7 @@ from syna.ask.provenance import (
     private_projects,
     recheck,
 )
-from syna.ask.service import _CITATION, _URL, AskSource
+from syna.ask.service import _CITATION, AskSource
 from syna.auth.principal import principal_of_user
 from syna.automations import origin
 from syna.comments import service as comments
@@ -61,7 +64,7 @@ from syna.errors import ApiError
 from syna.mcp import content, invoke, tools
 from syna.messaging import messages
 from syna.messaging.references import without_broadcasts
-from syna.pages import revisions
+from syna.pages import document, revisions
 from syna.pages import service as pages
 from syna.pages.models import ContentDependency, Page, PageRevision
 from syna.pages.realtime import DocumentTooLarge, PageGone, VersionConflict, rooms
@@ -72,6 +75,12 @@ REPLY_TOOL = "reply_to_comment_thread"
 # Lines this short state too little to ask for a source: labels, dates, one name.
 MIN_WORDS = 4
 
+# Also as a browser reads them: with one slash or none, or the slashes the other way round.
+_ADDRESS = re.compile(
+    r"(?:\b[a-z][a-z0-9+.-]*:[/\\]{2}|\bhttps?:|\bmailto:|\bwww\.)\S+", re.IGNORECASE
+)
+# Within Syna: a path, a place in the page or a reference.
+_INSIDE = re.compile(r"/(?![/\\])|#|syna:")
 _WORD = re.compile(r"\w+")
 _SOURCED = re.compile(r"syna://[a-z]+/|\[\[(?:page|memory|whiteboard|channel):")
 _LEAD = re.compile(r"^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s+)+")
@@ -94,9 +103,15 @@ class Given:
 
     sources: list[AskSource] = field(default_factory=list)
     texts: list[str] = field(default_factory=list)
+    addresses: set[str] = field(default_factory=set)
+
+    def allow(self, text: str) -> None:
+        """The addresses of a text may be written."""
+        self.addresses.update(_addresses(text))
 
     def has_address(self, address: str) -> bool:
-        return any(address in text for text in self.texts)
+        forms = {address, unquote(address)}
+        return any(form in known for form in forms for known in self.addresses)
 
     def has_title(self, page_id: str, title: str | None) -> bool:
         """Whether the page was shown with this title, as the list of sources names it."""
@@ -141,18 +156,56 @@ def _plain(source: AskSource) -> str:
 STYLES = {"markdown": _markdown_link, "message": _reference, "plain": _plain}
 
 
+def _addresses(text: str) -> list[str]:
+    return [match.group(0).rstrip(".,;:!?)]}>\"'*_") for match in _ADDRESS.finditer(text)]
+
+
+def _document(text: str) -> tuple[list[str], set[str], list[str]]:
+    """What the text becomes in a page: the targets of its links, the addresses it shows
+    something from, and its words."""
+    links, shown, words = [], set(), []
+    for node in document.nodes(content.from_markdown(text)):
+        attrs = node.get("attrs") or {}
+        inline = [child for child in node.get("content") or () if child.get("type") == "text"]
+        words.append("".join(child["text"] for child in inline))
+        for mark in node.get("marks") or ():
+            links.append(str((mark.get("attrs") or {}).get("href") or ""))
+        address = str(attrs.get("url") or attrs.get("src") or "")
+        if address and not _INSIDE.match(address):
+            shown.add(address)
+    return [link for link in links if link and not _INSIDE.match(link)], shown, words
+
+
+def check_document(text: str, given: Given, present: str = "") -> None:
+    """:func:`check_addresses` for a text written as Markdown. ``present``: the page it goes
+    in, whose images may stay as they are."""
+    links, shown, words = _document(text)
+    if shown - _document(present)[1]:
+        raise Rejected(
+            "agent.outside_media",
+            "You may not show an image, a file or a page from the web: write a link instead.",
+        )
+    for address in links:
+        _check_address(address, given)
+    for line in words:
+        check_addresses(line, given)
+
+
 def check_addresses(text: str, given: Given) -> None:
-    for match in _URL.finditer(text):
-        address = match.group(0).rstrip(".,;:!?)]}>\"'*_")
-        named = _ID.search(address) if address.startswith("syna://") else None
-        if not given.has_address(address) and (
-            named is None or named.group(0).lower() not in given.ids()
-        ):
-            raise Rejected(
-                "agent.unknown_address",
-                f"You were not given the address {address[:80]!r}: write only addresses that "
-                "are in what you read or in your instructions, exactly as they are there.",
-            )
+    for address in _addresses(text):
+        _check_address(address, given)
+
+
+def _check_address(address: str, given: Given) -> None:
+    named = _ID.search(address) if address.startswith("syna://") else None
+    if not given.has_address(address) and (
+        named is None or named.group(0).lower() not in given.ids()
+    ):
+        raise Rejected(
+            "agent.unknown_address",
+            f"You were not given the address {address[:80]!r}: write only addresses that "
+            "are in what you read or in your instructions, exactly as they are there.",
+        )
 
 
 def _states(line: str) -> bool:
@@ -194,11 +247,11 @@ def unsourced(text: str, given: Given, present: Collection[str] = ()) -> list[st
 
 
 def with_sources(
-    text: str, given: Given, style: str, *, present: Collection[str] = (), strict: bool = True
+    text: str, given: Given, style: str, *, current: str = "", strict: bool = True
 ) -> str:
     """``text`` with its citations as links to the sources; :class:`Rejected` when a line has
     none, a number is not one of the sources, or an address was never given."""
-    check_addresses(text, given)
+    present = {line.strip() for line in current.splitlines()}
     if strict and (missing := unsourced(text, given, present)):
         raise Rejected(
             "agent.source_missing",
@@ -223,7 +276,11 @@ def with_sources(
         line if line.strip() in present else NOTE.sub("", _CITATION.sub(link, line))
         for line in text.splitlines()
     ]
-    return "\n".join(lines).strip()
+    written = "\n".join(lines).strip()
+    check_addresses(written, given)
+    if style != "plain":
+        check_document(written, given, current)
+    return written
 
 
 def _strings(value: Any) -> Iterable[str]:
@@ -311,7 +368,7 @@ async def _sourced(
 ) -> dict[str, Any]:
     """The arguments with every text sourced; a change of a page starts from it as it is now."""
     args = dict(arguments)
-    current: str | None = None
+    current = ""
     if tool == "update_page":
         current, version, title = await _page_now(session, principal, actor, args["id"])
         base = args.get("base_version")
@@ -323,10 +380,10 @@ async def _sourced(
             # The version does not count the title: someone gave it this one since.
             raise _stale("page.version_conflict")
         args["base_version"] = version
-        given.texts.append(current)
-    present = {line.strip() for line in (current or "").splitlines()}
+        given.allow(current)
+        given.addresses.update(_document(current)[0])
     if args.get("markdown"):
-        args["markdown"] = with_sources(args["markdown"], given, "markdown", present=present)
+        args["markdown"] = with_sources(args["markdown"], given, "markdown", current=current)
     if tool == "create_rows":
         args["rows"] = [
             {**row, "body": with_sources(row["body"], given, "markdown")}
