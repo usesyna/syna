@@ -547,11 +547,13 @@ async def queue_rereads(session: AsyncSession, *, until: datetime) -> int:
     waiting = await session.scalars(
         select(MemoryFile.id)
         .join(MemoryItem, MemoryItem.id == MemoryFile.item_id)
+        .join(Attachment, Attachment.id == MemoryFile.attachment_id)
         .where(
             MemoryFile.scanned_pages.is_(None),
+            # One over the limit waits for a higher one, without a try of its own.
+            Attachment.size_bytes <= get_settings().extract_max_mb * 2**20,
             MemoryFile.extraction_state.in_(_REREAD_STATES),
             MemoryFile.file_type.in_((FileType.PDF, FileType.IMAGE)),
-            MemoryFile.attachment_id.is_not(None),
             MemoryItem.trashed_at.is_(None),
             permissions.active_project(MemoryItem.project_id),
         )

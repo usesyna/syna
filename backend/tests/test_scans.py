@@ -435,6 +435,27 @@ async def test_a_file_that_fails_at_night_is_tried_again_a_few_nights(
     assert "850 euro" in await body_of(world.editor, created["item"]["id"])
 
 
+async def test_a_file_over_the_limit_for_a_while_is_read_once_it_is_not(
+    world: World, db: AsyncSession, no_engine, engine, monkeypatch
+) -> None:
+    created = await upload_one(world.editor, world.general, "photo.png", photo())
+    await extract_all(db)
+    engine("The rent is 850 euro")
+    file_id = await db.scalar(select(MemoryFile.id))
+    await db.rollback()
+    tonight = datetime.now(UTC) + timedelta(hours=5)
+    limit = get_settings().extract_max_mb
+    monkeypatch.setattr(get_settings(), "extract_max_mb", 0)
+    # Lowered while it waited its turn, then for some nights.
+    await service.run_scan(file_id, until=tonight)
+    assert [await service.queue_rereads(db, until=tonight) for _ in range(4)] == [0] * 4
+    monkeypatch.setattr(get_settings(), "extract_max_mb", limit)
+    assert await service.queue_rereads(db, until=tonight) == 1
+    await db.commit()
+    await service.run_scan(file_id, until=tonight)
+    assert "850 euro" in await body_of(world.editor, created["item"]["id"])
+
+
 async def test_a_reader_that_ended_by_itself_loses_nothing(
     world: World, db: AsyncSession, engine, monkeypatch
 ) -> None:
