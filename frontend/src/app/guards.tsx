@@ -3,7 +3,9 @@ import { useInstance, useMe } from '@/api/hooks'
 import { RealtimeProvider } from '@/api/RealtimeProvider'
 import { BootSkeleton } from '@/components/BootSkeleton'
 import { LoadError } from '@/components/LoadError'
+import { SignedOutBeside } from '@/features/beside/SignedOutBeside'
 import { landingWorkspace } from '@/features/shell/landing'
+import { framed } from '@/lib/frame'
 import { paths } from '@/lib/paths'
 
 /** `/`: first-time setup, sign in, or the workspace to land in. */
@@ -26,6 +28,8 @@ export function RequireSignIn() {
   const me = useMe()
   if (me.isPending) return <BootSkeleton />
   if (me.isError) return <LoadError error={me.error} onRetry={me.refetch} />
+  // The first half goes to sign in and takes this one with it.
+  if (!me.data && framed) return <SignedOutBeside />
   if (!me.data) {
     const next = `${location.pathname}${location.search}${location.hash}`
     return <Navigate to={paths.login(next)} replace />

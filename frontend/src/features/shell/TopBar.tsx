@@ -7,6 +7,7 @@ import { LevelBadge } from '@/components/ui/Badge'
 import type { Level } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/Button'
 import { modKeyLabel } from '@/components/ui/Kbd'
+import { useHalf } from '@/features/beside/store'
 import { cn } from '@/lib/cn'
 import { EDGE_INTENT_MS } from './edgeIntent'
 import { useShell } from './ShellContext'
@@ -33,6 +34,8 @@ interface TopBarProps {
   star?: ReactNode
   /** The notification bell, last before the panel toggle. The bottom bar has it on phones. */
   bell?: ReactNode
+  /** Swaps and closes the halves, while there are two. */
+  halves?: ReactNode
 }
 
 /**
@@ -49,6 +52,7 @@ export function TopBar({
   actions,
   star,
   bell,
+  halves,
 }: TopBarProps) {
   const { t } = useTranslation()
   const {
@@ -63,6 +67,7 @@ export function TopBar({
     setPanelOpen,
     panelLabel,
   } = useShell()
+  const half = useHalf()
   const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(peekTimer.current), [])
   const ancestors = breadcrumb.slice(0, -1)
@@ -110,15 +115,15 @@ export function TopBar({
         aria-label={t('shell.breadcrumb')}
         className="-ml-1.5 flex min-w-0 items-center gap-0.5 whitespace-nowrap text-fg-muted"
       >
-        {workspaceControl}
-        {workspaceControl && (
+        {half ? null : workspaceControl}
+        {workspaceControl && !half && (
           <span aria-hidden className="text-fg-disabled">
             /
           </span>
         )}
         {ancestors.map((crumb, index) => (
           <Fragment key={`${crumb.label}-${index}`}>
-            <span className="hidden md:contents">
+            <span className={cn('hidden', !half && 'md:contents')}>
               {crumb.href ? (
                 <Link
                   to={crumb.href}
@@ -142,9 +147,15 @@ export function TopBar({
         ) : null}
       </nav>
 
-      {/* On a phone the level is its shield alone: the title is what says where you are. */}
+      {/* On a phone, or in half a window, the level is its shield alone: the title is what
+          says where you are. */}
       {level || levelControl ? (
-        <div className="contents max-sm:[&_[data-level-label]]:sr-only">
+        <div
+          className={cn(
+            'contents max-sm:[&_[data-level-label]]:sr-only',
+            half && '[&_[data-level-label]]:sr-only',
+          )}
+        >
           {level ? <LevelBadge level={level} className="shrink-0" /> : null}
           {levelControl}
         </div>
@@ -167,6 +178,7 @@ export function TopBar({
             onClick={() => setPanelOpen(true)}
           />
         ) : null}
+        {halves}
       </div>
     </header>
   )

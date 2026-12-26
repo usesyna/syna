@@ -17,6 +17,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { Trans, useTranslation } from 'react-i18next'
+import { OpenBesideItem } from '@/features/beside/OpenBesideItem'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { api, isApiError, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -510,6 +511,7 @@ function PageView({
                     name={page.title || t('untitled')}
                   />
                 ) : null}
+                <OpenBesideItem path={location.pathname} />
                 {(page.kind === 'doc' || isHtml) &&
                 canEdit &&
                 !page.private &&

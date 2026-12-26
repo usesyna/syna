@@ -11,6 +11,8 @@ import { ArrowUpRight, FileText, Layers, Lock, LockOpen, Plus, X } from 'lucide-
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
+import { clickedBeside, useOpenBeside } from '@/features/beside/open'
+import { useHalf } from '@/features/beside/store'
 import { api, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useMe, useProjects } from '@/api/hooks'
@@ -532,10 +534,16 @@ export function EmbeddedView({
     setUi,
   ])
 
-  const rowMode = phone ? 'full' : config.row_open
+  const half = useHalf()
+  const openBeside = useOpenBeside()
+  const rowMode = phone ? 'full' : half && config.row_open === 'side' ? 'center' : config.row_open
   const { reportRows, queries, viewRef } = useViewRowOrder()
   const openRow = useCallback(
     (row: Pick<Row, 'id'>, mode: 'peek' | 'page' = 'peek') => {
+      if (openBeside && clickedBeside()) {
+        openBeside(pagePaths.page(workspace.slug, project.slug, row.id))
+        return
+      }
       if (mode === 'page' || rowMode === 'full') {
         const params = new URLSearchParams({ v: view.id })
         if (ui.search) params.set('q', ui.search)
@@ -559,6 +567,7 @@ export function EmbeddedView({
     [
       database.id,
       navigate,
+      openBeside,
       project.slug,
       rowMode,
       setUi,

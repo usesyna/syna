@@ -14,6 +14,7 @@ import {
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { OpenBesideItem } from '@/features/beside/OpenBesideItem'
 import { Link, useLocation } from 'react-router'
 import type { Level, Project, Workspace } from '@/api/hooks'
 import { useLevels, useProjects, useWorkspaces } from '@/api/hooks'
@@ -558,6 +559,7 @@ function ArrangedRow({
         {(later) => (
           <>
             <MoveToSection id={id} name={name} onNew={() => later(onNewSection)} />
+            <OpenBesideItem path={paths.messageThread(id)} />
             <FavouriteMenuItem target={{ kind: 'conversation', target_id: id }} name={name} />
           </>
         )}

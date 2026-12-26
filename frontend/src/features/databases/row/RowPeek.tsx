@@ -2,6 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Copy, Ellipsis, ImagePlus, Maximize2, SmilePlus, Trash2, X } from 'lucide-react'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { OpenBesideItem } from '@/features/beside/OpenBesideItem'
+import { pagePaths } from '@/features/pages/paths'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useMe } from '@/api/hooks'
@@ -198,6 +200,9 @@ export default function RowPeek({
               <IconButton size="sm" label={t('row.actions')} icon={<Ellipsis aria-hidden />} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {project ? (
+                <OpenBesideItem path={pagePaths.page(workspace.slug, project.slug, rowId)} />
+              ) : null}
               <PageDisplayMenu page={page.data} projectName={project?.name} showWidth={false} />
               <DropdownMenuSeparator />
               {!database.source ? (

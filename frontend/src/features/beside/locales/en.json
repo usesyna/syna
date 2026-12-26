@@ -1,0 +1,18 @@
+{
+  "open": "Open beside",
+  "title": "The half beside",
+  "titled": "Beside: {{title}}",
+  "swap": "Swap the halves",
+  "close": "Close this half",
+  "cross": "Go to the other half",
+  "resize": "Width of the halves",
+  "openHere": "Open it here",
+  "failed": "This page did not open beside. If it happens every time, the server in front of Syna forbids frames: who runs it can allow them for its own address.",
+  "group": "Side by side",
+  "unsaved": {
+    "title": "Close before it is saved?",
+    "text": "The last changes of this half have not reached the server yet. If you close it now they may be lost.",
+    "keep": "Keep it open",
+    "close": "Close anyway"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "open": "Apri a fianco",
+  "title": "La metà a fianco",
+  "titled": "A fianco: {{title}}",
+  "swap": "Scambia le due metà",
+  "close": "Chiudi questa metà",
+  "cross": "Vai all'altra metà",
+  "resize": "Larghezza delle due metà",
+  "openHere": "Aprila qui",
+  "failed": "Questa pagina non si è aperta a fianco. Se succede ogni volta, il server davanti a Syna vieta i riquadri: chi lo gestisce può permetterli per il suo stesso indirizzo.",
+  "group": "Fianco a fianco",
+  "unsaved": {
+    "title": "Chiudere prima che sia salvato?",
+    "text": "Le ultime modifiche di questa metà non sono ancora arrivate al server. Se la chiudi adesso potrebbero andare perse.",
+    "keep": "Lasciala aperta",
+    "close": "Chiudi comunque"
+  }
+}

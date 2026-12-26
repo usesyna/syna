@@ -18,6 +18,11 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
+import { HalfControls } from '@/features/beside/HalfControls'
+import { onTold, restoreBeside, tell } from '@/features/beside/store'
+import { useBesideFrame } from '@/features/beside/useBesideFrame'
+import { useHalfCommands } from '@/features/beside/useHalfCommands'
+import { framed } from '@/lib/frame'
 import { useNavigationIntent } from '@/app/useNavigationIntent'
 import { errorMessage } from '@/api/errors'
 import { isAdminRole, useInstance, useMe, useProjects } from '@/api/hooks'
@@ -142,8 +147,12 @@ export function ShellLayout({ preloadRoute }: { preloadRoute: (path: string) => 
   return me ? <SignedInShell key={me.user.id} me={me} preloadRoute={preloadRoute} /> : null
 }
 
+const toggleFirstSidebar = () => tell({ type: 'sidebar' })
+
 function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: string) => void }) {
   useNavigationIntent(preloadRoute)
+  // Before the shell draws, so a reload shows both halves at once.
+  useState(() => restoreBeside(me.user.id))
   const { t } = useTranslation()
   const { t: tTasks } = useTranslation('tasks')
   const { t: ts } = useTranslation('sidebar')
@@ -255,8 +264,11 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
   }, [recentKey, recents])
   const unknownWorkspace = Boolean(slug) && !fromUrl && !legacyThread
 
+  useBesideFrame(me.user.id, crumbs.at(-1)?.label ?? '')
+
   useEffect(() => {
-    if (!fromUrl) return
+    // Where the app starts next time is what the first half shows.
+    if (!fromUrl || framed) return
     rememberWorkspace(fromUrl.slug)
     rememberRecentWorkspace(fromUrl.slug)
   }, [fromUrl])
@@ -358,8 +370,13 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
     () => setSidebarCollapsed(!sidebarCollapsed),
     [sidebarCollapsed, setSidebarCollapsed],
   )
-  useSidebarShortcut(!phone, toggleSidebar)
+  useEffect(
+    () => (framed ? undefined : onTold(({ type }) => type === 'sidebar' && toggleSidebar())),
+    [toggleSidebar],
+  )
+  useSidebarShortcut(framed || !phone, framed ? toggleFirstSidebar : toggleSidebar)
   const soloConversations = useSidebarConversations(solo ? workspace : undefined, me.user.id)
+  const halfCommands = useHalfCommands()
   const conversationCommands = useConversationCommands(workspace)
   const toolWorkspace =
     (solo || workspace?.role !== 'guest' ? workspace : navigationWorkspace)?.slug ?? ''
@@ -533,6 +550,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
             onSelect: toggleSidebar,
           },
         ]),
+    ...halfCommands,
     ...createCommands,
     ...conversationCommands.filter((c) => solo || c.id !== 'conversations-new-channel'),
     ...pageCommands.filter((c) => solo || c.id !== 'page-new'),
@@ -654,6 +672,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
           customisable={!guestSidebar}
         >
           <AppShell
+            userId={me.user.id}
             commands={guest ? commands.filter((item) => GUEST_COMMANDS.test(item.id)) : commands}
             onPaletteOpenChange={setPaletteOpen}
             paletteSearch={guest ? GuestPaletteSearch : ShellPaletteSearch}
@@ -767,6 +786,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
             topBar={
               <TopBar
                 workspaceControl={
+                  !framed &&
                   controlWorkspace &&
                   workspaceCrumb && (
                     <button
@@ -792,14 +812,15 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
                 presence={<span ref={setPresenceSlot} className="contents" />}
                 star={<FavouriteStar target={onScreen} name={onScreenName} />}
                 actions={<span ref={setActionsSlot} className="contents" />}
-                bell={<NotificationBell workspace={workspace} />}
+                bell={framed ? null : <NotificationBell workspace={workspace} />}
+                halves={<HalfControls />}
               />
             }
           >
             <CloseDrawerOnNavigate pathname={pathname} />
             <UserMenuSheet {...account} />
             {/* Inside the shell, so it can keep the end of the page clear; it renders in a portal. */}
-            <ActivityDock />
+            {framed ? null : <ActivityDock />}
             <InboxProvider workspaceId={solo ? workspace.id : undefined}>
               {unknownWorkspace ? (
                 <WorkspaceUnavailable slug={slug!} />

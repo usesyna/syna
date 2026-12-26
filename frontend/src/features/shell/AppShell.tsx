@@ -4,7 +4,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentType, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmbeddedRowProvider } from '@/features/embeds/EmbeddedRowSurface'
+import { BesidePane } from '@/features/beside/BesidePane'
+import { readShare, useBeside, useSplit } from '@/features/beside/store'
 import { cn } from '@/lib/cn'
+import { framed } from '@/lib/frame'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { CommandPalette } from './CommandPalette'
 import type { PaletteCommand, PaletteSearchProps } from './CommandPalette'
@@ -40,6 +43,8 @@ interface AppShellProps {
   /** Commands listed in the palette (⌘K / Ctrl+K). */
   commands?: PaletteCommand[]
   onPaletteOpenChange?: (open: boolean) => void
+  /** Whose halves to bring back after a reload. */
+  userId?: string
   /** Looks up what is typed in the palette, such as pages and memories. */
   paletteSearch?: ComponentType<PaletteSearchProps>
 }
@@ -63,10 +68,15 @@ export function AppShell({
   commands = [],
   onPaletteOpenChange,
   paletteSearch,
+  userId,
 }: AppShellProps) {
   const { t } = useTranslation()
   const phone = useMediaQuery(PHONE)
-  const panelDocked = useMediaQuery(PANEL_DOCKED)
+  const split = useSplit()
+  const beside = useBeside()
+  const [share, setShare] = useState(readShare)
+  // Half a window has no room for a column of its own: panels open over it.
+  const panelDocked = useMediaQuery(PANEL_DOCKED) && !split && !framed
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [dockedPanelOpen, setDockedPanelOpen] = useState(defaultPanelOpen)
   const [overlayPanelOpen, setOverlayPanelOpen] = useState(false)
@@ -78,8 +88,8 @@ export function AppShell({
   const [rowDocked, setRowDocked] = useState(false)
   const [docked, setDocked] = useState(0)
 
-  const sidebarDocked = !phone
-  const hasBottomBar = phone && Boolean(bottomBar)
+  const sidebarDocked = !phone && !framed
+  const hasBottomBar = phone && !framed && Boolean(bottomBar)
   const canCollapseSidebar = sidebarDocked && onSidebarCollapsedChange !== undefined
   const collapsed = canCollapseSidebar && sidebarCollapsed
   const { peeking, panelRef, reveal } = useSidebarPeek(collapsed)
@@ -124,7 +134,7 @@ export function AppShell({
 
   const context = useMemo<ShellContextValue>(
     () => ({
-      sidebarIsDrawer: !sidebarDocked,
+      sidebarIsDrawer: !sidebarDocked && !framed,
       sidebarOpen: drawerOpen,
       setSidebarOpen: setDrawerOpen,
       hasBottomBar,
@@ -168,6 +178,7 @@ export function AppShell({
     ],
   )
 
+  const columns = beside?.first ? [1 - share, share] : [share, 1 - share]
   const showDockedPanel = panel !== undefined && panelDocked && dockedPanelOpen
   const hasDock = panelDocked && (showDockedPanel || docked > 0)
 
@@ -175,12 +186,20 @@ export function AppShell({
     <ShellContext.Provider value={context}>
       <div
         data-shell
+        style={
+          split
+            ? {
+                gridTemplateColumns: `var(--app-sidebar) ${columns.map((part) => `minmax(0, ${part}fr)`).join(' ')}`,
+              }
+            : undefined
+        }
         className={cn(
           'canvas-ambient grid h-dvh grid-cols-1 overflow-hidden',
           !sidebarDocked && 'grid-rows-[minmax(0,1fr)_auto] pt-[env(safe-area-inset-top)]',
           sidebarDocked && 'gap-(--shell-gap) p-(--shell-gap)',
           sidebarDocked &&
             !rowDocked &&
+            !split &&
             'transition-[grid-template-columns] duration-(--duration-slow) ease-out',
           sidebarDocked && 'grid-cols-[var(--app-sidebar)_minmax(0,1fr)]',
           sidebarDocked &&
@@ -199,7 +218,7 @@ export function AppShell({
         {sidebarDocked ? (
           // The column stays in the grid, empty while collapsed; the sidebar itself
           // slides off to the left, and back in as a floating layer when peeking.
-          <div className="min-h-0 min-w-0">
+          <div className="-order-2 min-h-0 min-w-0">
             <aside
               ref={panelRef}
               aria-label={t('shell.sidebar')}
@@ -251,11 +270,16 @@ export function AppShell({
           {topBar}
           <main
             ref={setScrollElement}
-            className="min-h-0 flex-1 scroll-pt-[calc(var(--topbar-height)+var(--space-3))] overflow-y-auto pt-(--topbar-height)"
+            tabIndex={-1}
+            className="min-h-0 flex-1 outline-none scroll-pt-[calc(var(--topbar-height)+var(--space-3))] overflow-y-auto pt-(--topbar-height)"
           >
             <EmbeddedRowProvider>{children}</EmbeddedRowProvider>
           </main>
         </div>
+
+        {userId && !framed ? (
+          <BesidePane userId={userId} share={share} onShare={setShare} visible={split} />
+        ) : null}
 
         {hasBottomBar ? bottomBar : null}
 

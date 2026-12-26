@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useGlobalPreferences } from '../global/api'
 import type { GlobalThread } from '../global/api'
 import { useTranslation } from 'react-i18next'
+import { OpenBesideItem } from '@/features/beside/OpenBesideItem'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
 import type { Level, Project } from '@/api/hooks'
@@ -159,6 +160,7 @@ export function ConversationHeader({
               <DropdownMenuItem icon={<Info aria-hidden />} onSelect={() => setDetails('about')}>
                 {t('header.details')}
               </DropdownMenuItem>
+              <OpenBesideItem path={paths.messageThread(conversation.id)} />
               <DropdownMenuItem icon={<CheckCheck aria-hidden />} onSelect={global.onRead}>
                 {t('header.markRead')}
               </DropdownMenuItem>

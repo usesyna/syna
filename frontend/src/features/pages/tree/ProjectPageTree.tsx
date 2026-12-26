@@ -20,6 +20,7 @@ import {
 import { useState } from 'react'
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { OpenBesideItem } from '@/features/beside/OpenBesideItem'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
 import type { Project, Workspace } from '@/api/hooks'
@@ -700,6 +701,9 @@ function BoardRow({
                 target={{ kind: 'whiteboard', target_id: board.id }}
                 name={title}
               />
+              <OpenBesideItem
+                path={whiteboardPaths.board(workspace.slug, project.slug, board.id)}
+              />
               {canEdit ? (
                 <>
                   {favourites ? <DropdownMenuSeparator /> : null}
@@ -911,6 +915,7 @@ function PageRow({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
                 <FavouriteMenuItem target={{ kind: 'page', target_id: page.id }} name={title} />
+                <OpenBesideItem path={pagePaths.page(workspace.slug, project.slug, page.id)} />
                 {canEdit ? (
                   <>
                     {favourites ? <DropdownMenuSeparator /> : null}

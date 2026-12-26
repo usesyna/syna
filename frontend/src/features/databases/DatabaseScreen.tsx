@@ -16,6 +16,8 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
+import { clickedBeside, useOpenBeside } from '@/features/beside/open'
+import { useHalf } from '@/features/beside/store'
 import { isApiError } from '@/api/client'
 import { isAdminRole, useMe } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
@@ -355,7 +357,13 @@ function DatabaseView({
   ])
 
   const openRowId = params.get('row')
-  const rowMode = phoneScreen ? 'full' : config.row_open
+  const half = useHalf()
+  const openBeside = useOpenBeside()
+  const rowMode = phoneScreen
+    ? 'full'
+    : half && config.row_open === 'side'
+      ? 'center'
+      : config.row_open
   const [leavingPreview, setLeavingPreview] = useState<string | null>(null)
   const { reportRows, queries, registered, viewRef } = useViewRowOrder()
   const openAsPage = useCallback(
@@ -379,6 +387,10 @@ function DatabaseView({
   )
   const openRow = useCallback(
     (row: Pick<Row, 'id'>, mode: 'peek' | 'page' = 'peek') => {
+      if (openBeside && clickedBeside()) {
+        openBeside(pagePaths.page(workspace.slug, project.slug, row.id))
+        return
+      }
       if (mode === 'page' || rowMode === 'full') {
         // The address can change before React commits the full page. Close its old
         // preview now so it cannot handle a keyboard shortcut during that handoff.
@@ -392,7 +404,17 @@ function DatabaseView({
       }
       updateParams((next) => next.set('row', row.id), Boolean(openRowId))
     },
-    [location.key, openAsPage, openRowId, rowMode, updateParams, viewRef],
+    [
+      location.key,
+      openAsPage,
+      openBeside,
+      openRowId,
+      project.slug,
+      rowMode,
+      updateParams,
+      viewRef,
+      workspace.slug,
+    ],
   )
   useEffect(() => {
     if (openRowId && rowMode === 'full' && registered) openAsPage(openRowId, true, true)
