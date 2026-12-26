@@ -106,6 +106,7 @@ from syna.ask.service import (
 from syna.auth.principal import still_valid
 from syna.llm import settings as llm_settings
 from syna.mcp import content
+from syna.mcp.authorization import Transcripts, note_transcript
 from syna.memory import derivations
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation
@@ -450,6 +451,8 @@ class AgentTurn:
     nonce: str = field(default_factory=lambda: secrets.token_hex(8))
     # What the model was given: rows of tool results and of the earlier answers it read.
     held: Provenance = field(default_factory=Provenance)
+    # The messages in the transcripts among them (``syna.agents.said``).
+    transcripts: Transcripts = field(default_factory=dict)
     numbers: dict[SourceKey, int] = field(default_factory=dict)
     # The data of the last read, apart from the words around it for the model.
     returned: Any = None
@@ -769,6 +772,16 @@ class AgentTurn:
             self.ceiling_limited = True
             return "left_out", LEFT_OUT, error is not None, [], []
         result = marked(result, invocation.private_projects)
+        for item_id, messages in invocation.transcripts.items():
+            note_transcript(self.transcripts, item_id, messages)
+        # Of an item behind something else that was read, or read another way, it is not known
+        # which messages were in it.
+        behind_it = additional | {source.id for source in behind}
+        for kind, row_id in result.sources:
+            if kind is SourceKind.ITEM and (
+                row_id in behind_it or row_id not in invocation.transcripts
+            ):
+                note_transcript(self.transcripts, row_id, None)
         # Held as read: the rows shown, those computed from (never cited), and those a
         # refusal may quote.
         for source in result.sources.values():

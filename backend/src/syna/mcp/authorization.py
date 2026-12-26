@@ -64,6 +64,8 @@ from syna.auth.principal import (
     principal_of_token,
 )
 from syna.auth.token_locks import lock_token_owner_for_call
+from syna.memory.content import HELD_MESSAGES
+from syna.memory.models import MemoryItem
 from syna.workspaces.models import ProjectMember, Role, WorkspaceMember
 
 # The columns access to a content row depends on, when its table has them.
@@ -90,6 +92,18 @@ def _access_columns(mapper: Mapper[Any]) -> tuple[str, ...]:
     if not {"project_id", "level_rank"} <= keys or len(mapper.primary_key) != 1:
         return ()
     return tuple(key for key in _ACCESS_COLUMNS if key in keys)
+
+
+# The messages in a text of a transcript, with when they were last edited; None when it is not
+# known which they are.
+type Held = dict[str, str | None] | None
+type Transcripts = dict[uuid.UUID, Held]
+
+
+def note_transcript(transcripts: Transcripts, item_id: uuid.UUID, held: Held) -> None:
+    """Add what a reading of a transcript held to what was read of it before."""
+    before = transcripts.get(item_id, {})
+    transcripts[item_id] = None if held is None or before is None else {**held, **before}
 
 
 # What a scope row grants: its role and its clearance.
@@ -199,6 +213,8 @@ class Authorization:
     # (class, primary key) -> where a row an answer was computed from was when it was read
     # (a row counted, related or rolled up): what the answer depends on, never compared.
     depends: dict[_Key, _Values] = field(default_factory=dict)
+    # The messages in each transcript the call loaded, as its text says; None when it does not.
+    transcripts: Transcripts = field(default_factory=dict)
     # Checks of the call's own, run last by every final check; they refuse by raising.
     guards: list[Callable[[], Awaitable[None]]] = field(default_factory=list)
 
@@ -317,6 +333,9 @@ class Authorization:
 
     def _loaded(self, session: Session, instance: object) -> None:
         state = inspect(instance)
+        if isinstance(instance, MemoryItem):
+            held = (state.dict.get("meta") or {}).get(HELD_MESSAGES)
+            note_transcript(self.transcripts, state.identity[0], held)
         columns = _access_columns(state.mapper)
         key = (state.mapper.class_, state.identity)
         if not columns or key in self.loaded or key in self.written_rows:

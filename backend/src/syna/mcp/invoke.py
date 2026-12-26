@@ -47,6 +47,8 @@ from syna.mcp import sources as _sources  # noqa: F401
 from syna.mcp import summaries as _summaries  # noqa: F401
 from syna.mcp import synced_blocks as _synced_blocks  # noqa: F401
 from syna.mcp import whiteboards as _whiteboards  # noqa: F401
+from syna.mcp.authorization import Held, Transcripts, note_transcript
+from syna.memory.content import HELD_MESSAGES
 from syna.memory.models import MemoryItem
 from syna.messaging.models import Message
 from syna.pages import dependencies
@@ -86,6 +88,8 @@ class Invocation:
 
     inherited: Provenance = field(default_factory=Provenance)
 
+    # The messages in the transcripts whose text the outcome gives, as it gives it.
+    transcripts: Transcripts = field(default_factory=dict)
     excerpts: dict[uuid.UUID, str] = field(default_factory=dict)
     excerpt_inputs: dict[uuid.UUID, set[uuid.UUID]] = field(default_factory=dict)
     # The agent guides ``after`` read, only with the outcome of the tool itself: a refusal,
@@ -212,6 +216,16 @@ def _with_problems(outcome: tools.Outcome, problems: list[str]) -> tools.Outcome
     )
 
 
+def _found_in(row: Any, snippet: str | None) -> Held:
+    """The messages in a transcript a search showed. The index may be older than the item: only
+    what the item still says is known to come from the messages it has now."""
+    if not isinstance(row, MemoryItem) or snippet is None:
+        return None
+    if " ".join(snippet.split()) not in " ".join(row.body.split()):
+        return None
+    return row.meta.get(HELD_MESSAGES)
+
+
 def _shown(call: tools.Call) -> frozenset[tuple[type, Any]]:
     """The rows read again by id before the result left: content it shows unloaded."""
     shown: set[tuple[type, Any]] = set()
@@ -284,6 +298,7 @@ async def invoke(
     snapshot = isinstance(actor, tools.AssistantActor) and not spec.writes
     excerpts = {}
     excerpt_inputs = {}
+    transcripts: Transcripts = {}
     inherited = Provenance()
     tool_reads: Loaded | None = None
     replayed: tools.Outcome | None = None
@@ -314,6 +329,7 @@ async def invoke(
             if snapshot:
                 # Resolving lineage also loads rows that were never shown in the result.
                 tool_reads = dict(call.authorization.loaded)
+                transcripts = dict(call.authorization.transcripts)
                 # Read the lineage in the same snapshot as the tool's text. Withdrawing
                 # a region can leave its host readable and consume its dependency.
                 cited_keys = tool_reads.keys() | _shown(call) | call.authorization.seen.keys()
@@ -327,6 +343,14 @@ async def invoke(
                     raise tools.ToolError(
                         "content.source_unavailable", "A source is no longer available"
                     )
+                for (cls, (row_id,)), seen in call.authorization.seen.items():
+                    if cls is MemoryItem:
+                        held = _found_in(current.get(row_id), seen.get("snippet"))
+                        note_transcript(transcripts, row_id, held)
+                # What was made from a transcript earlier may tell messages it no longer has.
+                for item_id in inputs | {key[1] for key in inherited.sources}:
+                    if isinstance(current.get(item_id), MemoryItem):
+                        note_transcript(transcripts, item_id, None)
                 # Capture citations in the snapshot that supplied their dependencies.
                 cited = {key[0] for _, key in cited_keys}
                 for row in current.values():
@@ -400,6 +424,7 @@ async def invoke(
         computed=computed,
         private_projects=private,
         inherited=inherited,
+        transcripts=transcripts,
         excerpts=excerpts,
         excerpt_inputs=excerpt_inputs,
         guides=guides,

@@ -1367,6 +1367,7 @@ async def search(call: Call, args: Search) -> Outcome:
             project_id=hit.project_id,
             level_rank=hit.level_rank,
             audience_id=hit.audience_id,
+            snippet="".join(part.text for part in hit.snippet).strip("…"),
         )
     names = await Names.load(call.session, {hit.workspace_id for hit in results.hits})
     hits, lines = [], []

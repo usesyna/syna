@@ -17,7 +17,7 @@ from syna.ask.conversations import tool_source
 from syna.ask.provenance import Provenance, Source, SourceKind, readable_rows
 from syna.ask.service import AskSource
 from syna.db import matches_ids
-from syna.memory.content import HELD_MESSAGES
+from syna.mcp.authorization import Transcripts
 from syna.memory.models import MemoryItem
 from syna.messaging.mirror import SOURCE_TYPE, mirrored
 from syna.messaging.models import Conversation, Message
@@ -25,20 +25,6 @@ from syna.permissions import Principal
 
 # Messages a run holds this way: past them the items stay as they are.
 MAX_MESSAGES = 5000
-
-
-# The clock of who wrote an item, and the time it took to save it, are not those of the run.
-MARGIN = timedelta(minutes=1)
-
-
-def _read_in(item, since: datetime) -> list[uuid.UUID] | None:
-    """The messages an item was made from since the run began: those in it, and those that
-    left it meanwhile. None for an item that does not say."""
-    held = item.meta.get(HELD_MESSAGES)
-    if held is None:
-        return None
-    left = [key for key, at in held["left"].items() if datetime.fromisoformat(at) >= since - MARGIN]
-    return [uuid.UUID(key) for key in (*held["ids"], *left)]
 
 
 def _of(external_id: str):
@@ -62,63 +48,70 @@ async def hold_messages(
     held: Provenance,
     sources: list[AskSource],
     read_at: dict[uuid.UUID, datetime | None],
-    since: datetime,
+    transcripts: Transcripts,
 ) -> None:
     """Hold in ``held``, and cite in ``sources``, messages and their conversation in place of
-    the items they were read in since ``since``. ``read_at``: when each was last edited, as it
-    was read."""
+    the items they were read in. ``transcripts``: the messages in the text the run received of
+    each item; of one that is not there, all it may ever have had count. ``read_at``: when each
+    was last edited, as it was read."""
     ids = [row_id for kind, row_id in held.sources if kind is SourceKind.ITEM]
     if not ids:
         return
     items = (
         await session.execute(
-            select(
-                MemoryItem.id, MemoryItem.connection_id, MemoryItem.external_id, MemoryItem.meta
-            ).where(matches_ids(MemoryItem.id, ids), MemoryItem.source_type == SOURCE_TYPE)
+            select(MemoryItem.id, MemoryItem.connection_id, MemoryItem.external_id).where(
+                matches_ids(MemoryItem.id, ids), MemoryItem.source_type == SOURCE_TYPE
+            )
         )
     ).all()
     for item in items:
-        wanted = _read_in(item, since)
+        said = transcripts.get(item.id)
+        read = {
+            uuid.UUID(key): edited_at and datetime.fromisoformat(edited_at)
+            for key, edited_at in (said or {}).items()
+        }
         found = {
             row.id: row.edited_at
             for row in await session.execute(
                 select(Message.id, Message.edited_at)
                 .where(
                     Message.conversation_id == item.connection_id,
-                    mirrored(),
-                    _of(item.external_id) if wanted is None else matches_ids(Message.id, wanted),
+                    (Message.deleted_at.is_(None) & matches_ids(Message.id, read))
+                    if said is not None
+                    else (mirrored() & _of(item.external_id)),
                 )
                 .limit(MAX_MESSAGES + 1)
             )
         }
-        if len(read_at.keys() | set(wanted or found)) > MAX_MESSAGES:
+        if len(read_at.keys() | read.keys() | found.keys()) > MAX_MESSAGES:
             continue
-        if gone := set(wanted or ()) - found.keys():
-            # Deleted since it was read, and it had left the item (``edited_since``).
-            read_at.update(dict.fromkeys(gone, None))
+        if gone := read.keys() - found.keys():
+            # What the run read is no longer there: it stops (``edited_since``).
+            read_at.update((message_id, read[message_id]) for message_id in gone)
             continue
         if not found:
             continue
         rows = await readable_rows(session, principal, {SourceKind.MESSAGE: found})
         conversation = await session.get(Conversation, item.connection_id)
-        # Editing or deleting a message deletes its item at once: while it is there, these are
-        # the messages that were read.
+        # Editing or deleting a message deletes at once the items it is or was in: while this
+        # one is there, none of these changed.
         there = await session.scalar(select(MemoryItem.id).where(MemoryItem.id == item.id))
         if len(rows) != len(found) or conversation is None or there is None:
             continue
-        read = held.sources.pop((SourceKind.ITEM, item.id))
+        place = held.sources.pop((SourceKind.ITEM, item.id))
+        transcripts.pop(item.id, None)
         for row in rows:
             assert isinstance(row, Source)
-            levels = [rank for rank in (read.level_rank, row.level_rank) if rank is not None]
+            levels = [rank for rank in (place.level_rank, row.level_rank) if rank is not None]
             held.note(
                 dataclasses.replace(
                     row,
                     level_rank=max(levels, default=None),
-                    audience_id=read.audience_id or row.audience_id,
-                    project_private=read.project_private,
+                    audience_id=place.audience_id or row.audience_id,
+                    project_private=place.project_private,
                 )
             )
-        for message_id, edited_at in found.items():
+        for message_id, edited_at in (found | read).items():
             read_at.setdefault(message_id, edited_at)
         for index, source in enumerate(sources):
             if source.passage.item_id == item.id:

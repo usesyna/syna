@@ -75,7 +75,8 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy import and_, cast, exists, func, or_, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -106,9 +107,6 @@ SYNC_TASK = "messaging.sync_memory"
 MIRROR_DELAY = timedelta(seconds=5)
 # Marked messages mirrored per transaction.
 BATCH = 200
-# How long an item remembers a message that went to the item of its thread: longer than a run
-# of an agent, which may have read it before (``syna.agents.said``).
-LEFT_KEPT = timedelta(hours=1)
 
 
 # --- Marking ----------------------------------------------------------------
@@ -318,6 +316,7 @@ class _Line:
     mentions: list[dict]
     author_kind: AuthorKind = AuthorKind.PERSON
     integration: dict | None = None
+    edited_at: datetime | None = None
 
     @property
     def untrusted(self) -> bool:
@@ -401,6 +400,7 @@ def _live(conversation_id: uuid.UUID):
             Message.mentions,
             Message.author_kind,
             Message.integration,
+            Message.edited_at,
         )
         .where(
             Message.conversation_id == conversation_id,
@@ -416,20 +416,6 @@ _HAS_REPLIES = (
     .where(_reply.thread_root_id == Message.id, _reply.deleted_at.is_(None))
     .correlate(Message)
 )
-
-
-def _held(before: dict | None, lines: list[_Line]) -> dict[str, Any]:
-    """The messages a transcript is made from, and those that left it lately, with when."""
-    now = datetime.now(UTC)
-    ids = [str(line.id) for line in lines]
-    earlier = (before or {}).get(HELD_MESSAGES) or {"ids": [], "left": {}}
-    left = {
-        message_id: at
-        for message_id, at in earlier["left"].items()
-        if datetime.fromisoformat(at) > now - LEFT_KEPT
-    }
-    left |= dict.fromkeys(earlier["ids"], now.isoformat())
-    return {"ids": ids, "left": {key: at for key, at in left.items() if key not in ids}}
 
 
 def mirrored():
@@ -458,13 +444,12 @@ async def _write(
     """``moved``: the messages that left the item for that of their thread. An item they leave
     empty stays, for what was written from it."""
     body = await _transcript(session, conversation, lines)
-    before = await session.scalar(
-        select(MemoryItem.meta).where(
-            MemoryItem.connection_id == conversation.id, MemoryItem.external_id == external_id
-        )
+    # The messages in the text, each as it was edited last (``syna.agents.said``).
+    held = {str(line.id): line.edited_at and line.edited_at.isoformat() for line in lines}
+    written = and_(
+        MemoryItem.connection_id == conversation.id, MemoryItem.external_id == external_id
     )
-    held = _held(before, lines)
-    if not lines and before is not None:
+    if not lines and await session.scalar(select(exists().where(written))):
         lines = list(moved)
     if not lines:
         await memory.delete_source_item(
@@ -500,6 +485,16 @@ async def _write(
                 **({"untrusted_authors": True} if untrusted else {}),
             },
         ),
+    )
+    # A text that did not change is not written again, also when it did not say this yet.
+    await session.execute(
+        update(MemoryItem)
+        .where(written, MemoryItem.meta[HELD_MESSAGES].is_distinct_from(cast(held, JSONB)))
+        .values(
+            meta=MemoryItem.meta.concat(cast({HELD_MESSAGES: held}, JSONB)),
+            updated_at=MemoryItem.updated_at,
+        )
+        .execution_options(synchronize_session=False)
     )
 
 

@@ -1,7 +1,7 @@
 """What the log of an agent says of a run once what it read moved or is gone."""
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -10,9 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.agents import runner
 from syna.agents.models import AgentRun
-from syna.agents.said import hold_messages
+from syna.agents.said import edited_since, hold_messages
 from syna.ask.provenance import Provenance
 from syna.memory.models import MemoryItem
+from syna.messaging.models import Message
+from syna.search.models import MemoryChunk
 
 from .agents_support import call, create_agent, run_detail, run_now, runs_of
 from .conftest import Api, World
@@ -134,35 +136,128 @@ async def test_a_run_holds_only_the_messages_it_read(
         assert (await run_detail(world.owner, run))["answer"] == answer
 
 
+async def _held(db: AsyncSession, run: dict) -> set[str]:
+    stored = await db.get_one(AgentRun, uuid.UUID(run["id"]), populate_existing=True)
+    return {entry["id"] for entry in stored.provenance if entry["kind"] == "message"}
+
+
+async def _day_left_by(
+    db: AsyncSession, world: World, channel: dict
+) -> tuple[MemoryItem, dict, dict]:
+    """The item of a day a message has just left for its thread, that message, and one still
+    in it."""
+    left = await post(world.owner, channel, "The nest of the south tower is empty.")
+    said = await post(world.owner, channel, "The nest is on the north tower.")
+    await mirror_now(channel)
+    await run_jobs()
+    await post(world.viewer, channel, "Thank you", thread_root_id=left["id"])
+    await mirror_now(channel)
+    await run_jobs()
+    [day] = await db.scalars(select(MemoryItem).where(MemoryItem.external_id.like("day:%")))
+    return day, left, said
+
+
+@pytest.mark.parametrize("tool", ["get_memory_item", "search"])
+async def test_a_run_does_not_hold_what_left_an_item_before_it_was_read(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    tool: str,
+) -> None:
+    channel = await create_channel(world.owner, world.general, "birds", level_rank=0)
+    created = await talkative(world, world.owner, channel)
+    day, left, said = await _day_left_by(db, world, channel)
+    read = call(tool, id=str(day.id)) if tool != "search" else call(tool, query="north")
+    model.script = [read, "It is on the north tower [1]."]
+    run = await run_now(world.owner, created)
+    assert await _held(db, run) == {said["id"]}
+    assert (await world.owner.client.delete(f"/messages/{left['id']}")).is_success
+    assert (await run_detail(world.owner, run))["answer"] == "It is on the north tower [1]."
+
+
+@pytest.mark.parametrize("doubt", ["older index", "no record"])
+async def test_a_run_holds_all_it_may_have_read_when_that_is_not_known(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    doubt: str,
+) -> None:
+    channel = await create_channel(world.owner, world.general, "birds", level_rank=0)
+    created = await talkative(world, world.owner, channel)
+    day, left, said = await _day_left_by(db, world, channel)
+    if doubt == "no record":
+        meta = {key: value for key, value in day.meta.items() if key != "held_messages"}
+        await db.execute(update(MemoryItem).where(MemoryItem.id == day.id).values(meta=meta))
+        read = call("get_memory_item", id=str(day.id))
+    else:
+        await db.execute(
+            update(MemoryChunk)
+            .where(MemoryChunk.item_id == day.id)
+            .values(body=f"The nest of the south tower is empty.\n\n{day.body}")
+        )
+        read = call("search", query="north")
+    await db.commit()
+    model.script = [read, "It is on the north tower [1]."]
+    run = await run_now(world.owner, created)
+    assert await _held(db, run) == {left["id"], said["id"]}
+    assert (await world.owner.client.delete(f"/messages/{left['id']}")).is_success
+    assert (await run_detail(world.owner, run))["answer"] is None
+
+
+async def test_a_transcript_written_again_says_which_messages_are_in_it(
+    db: AsyncSession, world: World
+) -> None:
+    """Also when its text is the same, without counting as a change of it."""
+    channel = await create_channel(world.owner, world.general, "birds", level_rank=0)
+    day, _, said = await _day_left_by(db, world, channel)
+    assert day.meta["held_messages"] == {said["id"]: None}
+    changed_at = day.updated_at
+    meta = {key: value for key, value in day.meta.items() if key != "held_messages"}
+    await db.execute(
+        update(MemoryItem)
+        .where(MemoryItem.id == day.id)
+        .values(meta=meta, updated_at=MemoryItem.updated_at)
+    )
+    await db.execute(
+        update(Message)
+        .where(Message.id == uuid.UUID(said["id"]))
+        .values(memory_sync_requested_at=datetime.now(UTC))
+    )
+    await db.commit()
+    await mirror_now(channel)
+    await db.refresh(day)
+    assert (day.meta["held_messages"], day.updated_at) == ({said["id"]: None}, changed_at)
+
+
 async def test_a_run_holds_a_message_that_left_what_it_read_meanwhile(
     db: AsyncSession, world: World
 ) -> None:
+    """And stops when that message changed since it was read."""
     channel = await create_channel(world.owner, world.general, "birds", level_rank=0)
-    earlier = await post(world.owner, channel, "Long gone.")
     said = await post(world.owner, channel, "The nest is on the south tower.")
     await post(world.owner, channel, "Lunch is at noon.")
     await mirror_now(channel)
-    item = await db.scalar(select(MemoryItem).where(MemoryItem.external_id.like("day:%")))
-    assert item is not None
-    began_at = datetime.now(UTC)
-    for message in (earlier, said):
-        await post(world.viewer, channel, "Thank you", thread_root_id=message["id"])
-        await mirror_now(channel)
-    await db.refresh(item)
-    # It left before the run began.
-    held = item.meta["held_messages"]
-    assert held["left"].keys() == {earlier["id"], said["id"]}
-    held["left"][earlier["id"]] = (began_at - timedelta(minutes=5)).isoformat()
+    [item] = await db.scalars(select(MemoryItem).where(MemoryItem.external_id.like("day:%")))
+    read = dict(item.meta["held_messages"])
+    assert len(read) == 2
+    await post(world.viewer, channel, "Thank you", thread_root_id=said["id"])
+    await mirror_now(channel)
+
+    async def hold() -> dict:
+        provenance, read_at = Provenance(), {}
+        provenance.add(item)
+        await hold_messages(db, world.owner.principal, provenance, [], read_at, {item.id: read})
+        return read_at
+
+    read_at = await hold()
+    assert read_at.keys() == {uuid.UUID(key) for key in read}
+    assert not await edited_since(db, read_at)
     await db.execute(
-        update(MemoryItem)
-        .where(MemoryItem.id == item.id)
-        .values(meta={**item.meta, "held_messages": held})
+        update(Message)
+        .where(Message.id == uuid.UUID(said["id"]))
+        .values(edited_at=datetime.now(UTC))
     )
-    provenance, read_at = Provenance(), {}
-    provenance.add(item)
-    await hold_messages(db, world.owner.principal, provenance, [], read_at, began_at)
-    assert uuid.UUID(said["id"]) in read_at
-    assert (len(read_at), uuid.UUID(earlier["id"]) in read_at) == (2, False)
+    assert await edited_since(db, await hold())
 
 
 async def test_a_source_that_is_gone_is_not_called_closed(
