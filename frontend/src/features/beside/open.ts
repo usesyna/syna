@@ -8,6 +8,9 @@ import { besideReady, readBeside, setMode, startBeside, tell, WIDE } from './sto
 const OPENS =
   /^\/(w\/[^/]+\/p\/[^/]+\/(pages|whiteboards)\/[^/]+|messages\/[^/]+|w\/[^/]+\/c\/[^/]+)\/?$/
 
+/** Every other place of the app. */
+const INSIDE = /^\/(w|messages|settings)(\/|$)/
+
 export const opensBeside = (path: string) => OPENS.test(path.split(/[?#]/)[0]!)
 
 function openBeside(userId: string, path: string) {
@@ -47,10 +50,15 @@ export function listenForClicks(userId: string): () => void {
     const link = event.target instanceof Element ? event.target.closest('a') : null
     if (!link?.href) return
     const { origin, pathname, search, hash } = new URL(link.href)
-    if (origin !== window.location.origin || !opensBeside(pathname)) return
+    if (origin !== window.location.origin || !(opensBeside(pathname) || INSIDE.test(pathname)))
+      return
     event.preventDefault()
     event.stopPropagation()
-    openBeside(userId, `${pathname}${search}${hash}`)
+    const path = `${pathname}${search}${hash}`
+    // What has no half of its own opens as usual: left alone, the browser would download it.
+    if (opensBeside(pathname)) openBeside(userId, path)
+    else if (framed) tell({ type: 'open', path })
+    else openFirst(path)
   }
   window.addEventListener('click', onClick, true)
   return () => window.removeEventListener('click', onClick, true)

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { canFrame, frameUrl, onScreen } from '@/lib/frame'
+import { onHalves } from './actions'
 import { clickedBeside, listenForClicks, opensBeside } from './open'
 import {
   placeBeside,
@@ -95,6 +96,19 @@ it('opens a link beside with Alt alone, where two halves fit', () => {
   expect(readBeside()).toBeNull()
   click({ altKey: true })
   expect(readBeside()?.path).toBe(PAGE)
+  stop()
+})
+
+it('opens in place, never as a download, what has no half of its own', () => {
+  const stop = listenForClicks('ada')
+  const opened: unknown[] = []
+  const off = onHalves((action) => void opened.push(action))
+  expect(link('/w/lab/projects')({ altKey: true })).toBe(false)
+  expect(opened).toEqual([{ open: '/w/lab/projects' }])
+  // A file of the server stays with the browser.
+  expect(link('/api/v1/files/1')({ altKey: true })).toBe(true)
+  expect(opened).toHaveLength(1)
+  off()
   stop()
 })
 
