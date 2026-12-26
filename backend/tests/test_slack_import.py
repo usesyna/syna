@@ -1,15 +1,19 @@
 """The history of Slack: what is read, what is written, for whom, twice, half way and undone."""
 
 import json
+import re
 import uuid
 from collections import Counter
 from io import BytesIO
+from pathlib import Path
 
 import httpx
 import pytest
 from sqlalchemy import func, select
 
+from syna.config import get_settings
 from syna.imports.archive import ArchiveRejected, Limits
+from syna.main import BODY_LIMITS
 from syna.memory.models import MemoryItem
 from syna.messaging.access import member_ids
 from syna.messaging.models import Conversation, Message, Notification
@@ -671,3 +675,16 @@ def test_the_text_of_slack_becomes_markdown():
         assert to_markdown(source, context) == expected
     assert emoji_of("heart") == "❤️"
     assert emoji_of("flag-it") == "🇮🇹"
+
+
+def test_a_large_archive_passes_the_ceilings_of_the_api_and_of_the_proxy():
+    path = f"/api/v1/workspaces/{uuid.uuid4()}/slack-imports"
+    limits = [limit() for route, limit in BODY_LIMITS if re.fullmatch(route, path)]
+    assert [limit > get_settings().import_max_mb * 2**20 for limit in limits] == [True]
+    proxy = (Path(__file__).parents[2] / "docker/Caddyfile").read_text()
+    bulk = re.search(r"@bulk path_regexp (\S+)", proxy)[1]
+    assert re.search(bulk, path)
+    assert re.search(bulk, f"/api/v1/projects/{uuid.uuid4()}/imports")
+    assert not re.search(bulk, path + "/other")
+    # What is not large is under the other ceiling.
+    assert re.search(r"@other not path_regexp (\S+)", proxy)[1] == bulk

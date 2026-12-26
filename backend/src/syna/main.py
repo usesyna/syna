@@ -65,7 +65,7 @@ BODY_LIMITS = (
         lambda: files_service.MAX_FILES_PER_UPLOAD * get_settings().upload_max_mb * MB + 256 * 1024,
     ),
     (
-        rf"{API_PREFIX}/projects/[^/]+/imports",
+        rf"{API_PREFIX}/(projects/[^/]+/imports|workspaces/[^/]+/slack-imports)",
         lambda: get_settings().import_max_mb * MB + MULTIPART_ENVELOPE,
     ),
     (
