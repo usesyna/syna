@@ -701,18 +701,24 @@ class _Run:
                 Message.conversation_id == conversation.id, Message.pinned_at.is_not(None)
             )
         )
-        latest = sorted(channel.pins.items(), key=lambda pin: pin[1], reverse=True)
-        for at, when in latest[: max(MAX_PINS - pinned, 0)]:
-            await session.execute(
-                update(Message)
-                .where(
-                    Message.id == message_id(conversation.id, at),
+        pins = {message_id(conversation.id, at): when for at, when in channel.pins.items()}
+        free = set(
+            await session.scalars(
+                select(Message.id).where(
+                    Message.id.in_(pins),
                     # Not one that an earlier import pinned and somebody took down since.
                     Message.import_id == self.import_id,
                     Message.pinned_at.is_(None),
                     Message.deleted_at.is_(None),
                 )
-                .values(pinned_at=moment(when))
+            )
+        )
+        latest = sorted(free, key=lambda id: pins[id], reverse=True)
+        for id in latest[: max(MAX_PINS - pinned, 0)]:
+            await session.execute(
+                update(Message)
+                .where(Message.id == id)
+                .values(pinned_at=moment(pins[id]))
                 .execution_options(synchronize_session=False)
             )
 

@@ -24,6 +24,8 @@ MAX_JSON_BYTES = 16 * 2**20
 MAX_HELD = 100_000
 MAX_PEOPLE = 50_000
 MAX_CHANNELS = 20_000
+# Slack lets people pin 100 messages of a channel.
+MAX_PINS = 1000
 # Files left out, named to the admin; the others are only counted.
 MAX_ISSUES = 100
 MAX_TEXT = 40_000
@@ -222,7 +224,7 @@ def _channel(raw: dict[str, Any], kind: ChannelKind) -> Channel | None:
         return None
     members = raw.get("members") if isinstance(raw.get("members"), list) else []
     pins = {}
-    for pin in _items(raw.get("pins")):
+    for pin in _items(raw.get("pins"))[:MAX_PINS]:
         at, created = micros(pin.get("id")), pin.get("created")
         if at is not None:
             valid = isinstance(created, int) and 10**9 <= created < 10**10
