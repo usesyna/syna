@@ -82,7 +82,8 @@ function swallowClick() {
   window.addEventListener('pointercancel', lifted, options)
   // The next touch is a tap of its own, however soon it comes.
   window.addEventListener('pointerdown', stop, options)
-  // Away from the page the end of the touch may never be told.
-  window.addEventListener('blur', stop, options)
+  // Away from the page the end of the touch may never be told. Not captured: a field that
+  // loses the focus to what has opened is not the page losing it.
+  window.addEventListener('blur', stop, { signal: lift.signal })
   return stop
 }

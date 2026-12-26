@@ -75,6 +75,10 @@ test.each([
   act(() => vi.advanceTimersByTime(500))
   fireEvent.click(outside)
   expect(clicked).not.toHaveBeenCalled()
+  // The composer losing the focus to what has opened changes nothing.
+  fireEvent.blur(outside)
+  fireEvent.click(outside)
+  expect(clicked).not.toHaveBeenCalled()
   act(() => void happens())
   fireEvent.click(outside)
   expect(clicked).toHaveBeenCalledOnce()
