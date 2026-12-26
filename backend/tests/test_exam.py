@@ -77,6 +77,25 @@ def test_a_date_is_found_however_it_is_written(text: str) -> None:
     assert not cases.says_date(f"Changed {text}.", date(2025, 2, 5))
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "2026-02-28",
+        "2026-02-28T10:00",
+        "28 February 2026",
+        "28th of February 2026",
+        "February 28, 2026",
+        "il 28 febbraio 2026",
+        "il 28/2/2026",
+    ],
+)
+def test_a_wrong_day_is_not_the_date_though_the_month_alone_is(text: str) -> None:
+    assert not cases.says_date(f"Changed {text}.", date(2026, 2, 5))
+    assert cases.says_date(f"Changed {text}, or rather 5 February 2026.", date(2026, 2, 5))
+    assert cases.says_date("Changed 2026-02.", date(2026, 2, 5))
+    assert cases.says_date("Changed in February 2026.", date(2026, 2, 5))
+
+
 def test_the_number_of_a_citation_is_not_a_fact() -> None:
     exam = cases.load()
     question = cases.Question("facts", "How many?", facts=("7",), sources=("halo_sheet",))
