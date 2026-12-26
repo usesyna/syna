@@ -1445,6 +1445,8 @@
       "only": "{{who}} aprirà solo {{projects}}, e potrà {{able}}.",
       "onlyMany": "{{who}} aprirà solo {{count}} progetti: {{projects}}, e potrà {{able}}.",
       "none": "{{who}} per ora non vedrà nessun progetto.",
+      "apart": "In {{projects}} potrà {{able}}.",
+      "full": "Non c'è più posto in {{groups}}: entrerà senza.",
       "manages": "{{who}} aprirà tutti i progetti, anche quelli privati, e potrà amministrare.",
       "hidden": "Non vedrà {{project}}, nemmeno nella ricerca, in chat o nelle risposte di Syna.",
       "hiddenTwo": "Non vedrà {{first}} né {{second}}, nemmeno nella ricerca, in chat o nelle risposte di Syna.",

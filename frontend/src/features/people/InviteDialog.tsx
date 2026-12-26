@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ChevronRight,
   Eye,
@@ -145,7 +145,33 @@ function InviteForm({
     ? groups.filter((group) => !group.projects?.some((one) => one.role === 'admin'))
     : groups
   const inGroups = offered.filter((group) => groupIds.includes(group.id))
-  const nothing = limited && !reach.only.length && !inGroups.some((group) => group.projects?.length)
+  // With groups the server says what comes of it all: it is what works it out on acceptance.
+  const asked: Schemas['InviteReach'] = {
+    role,
+    clearance_rank: rank ?? 0,
+    all_projects: reach.all,
+    projects: grantsOf(reach),
+    group_ids: inGroups.map((group) => group.id),
+    is_external: external,
+  }
+  const given = useQuery({
+    queryKey: [...peopleKeys.invites(workspace.id), 'preview', asked],
+    queryFn: () =>
+      unwrap(
+        api.POST('/api/v1/workspaces/{workspace_id}/invites/preview', {
+          params: { path: { workspace_id: workspace.id } },
+          body: asked,
+        }),
+      ),
+    enabled: role !== 'admin' && rank !== null && inGroups.length > 0,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  })
+  const nothing =
+    limited &&
+    !reach.only.length &&
+    !(given.data?.projects ?? inGroups.flatMap((group) => group.projects ?? [])).length
 
   const create = useMutation({
     mutationFn: (body: Schemas['InviteBulkCreate']) =>
@@ -400,6 +426,8 @@ function InviteForm({
           role={role}
           reach={reach}
           groups={inGroups}
+          given={given.data}
+          failed={given.error}
           external={external}
           rank={rank}
           usual={rank === usual}
@@ -436,8 +464,10 @@ const shorten = (word: string) => (word.length > 26 ? `${word.slice(0, 25)}…` 
 function Answer({
   who,
   role,
-  reach: chosen,
+  reach,
   groups,
+  given,
+  failed,
   external,
   rank: chosenRank,
   usual,
@@ -450,8 +480,11 @@ function Answer({
   who: string
   role: InviteRole
   reach: Reach
-  /** The groups they are put in: what these open and give counts too. */
+  /** The groups they are put in. */
   groups: PeopleGroup[]
+  /** With groups: what they will have, as the server works it out. */
+  given: Schemas['InviteReachOut'] | undefined
+  failed: unknown
   external: boolean
   rank: number
   usual: boolean
@@ -463,25 +496,39 @@ function Answer({
   onRaise: (rank: number) => void
 }) {
   const { t, i18n } = useTranslation('settings')
-  const { naming, limit } = useReachWords()
+  const { naming, join, limit } = useReachWords()
   const admin = role === 'admin'
-  const able = t(
-    `wsPeople.able.${role === 'viewer' && groups.some((group) => group.role === 'editor') ? 'editor' : role}`,
-  )
-  const rank = Math.max(chosenRank, ...groups.map((group) => group.clearance_rank ?? 0))
-  const through = groups.flatMap((group) => group.projects ?? [])
-  const reach: Reach = {
-    ...chosen,
-    plus: [...chosen.plus, ...through],
-    only: [...chosen.only, ...through],
-  }
-  const seen = admin ? projects : seenBy(reach, projects)
+  const byGroups = !admin && groups.length > 0
+  const able = t(`wsPeople.able.${((byGroups && given?.role) || role) as InviteRole}`)
+  const rank = Math.max(chosenRank, (byGroups && given?.clearance_rank) || 0)
+  const roles = new Map(given?.projects.map((one) => [one.project_id, one.role]))
+  const seen = admin
+    ? projects
+    : byGroups
+      ? projects.filter((project) => (reach.all && isOpen(project)) || roles.has(project.id))
+      : seenBy(reach, projects)
+  // A group may give another role in some projects than in the workspace.
+  const apart = byGroups
+    ? ROLES.map((one) => ({ one, in: seen.filter((project) => roles.get(project.id) === one) }))
+        .filter((entry) => entry.in.length)
+        .map((entry) =>
+          t('wsPeople.answer.apart', {
+            projects: naming(entry.in, 5),
+            able: t(`wsPeople.able.${entry.one}`),
+          }),
+        )
+        .join(' ')
+    : null
+  const full = byGroups
+    ? groups.filter((group) => given?.full_group_ids.includes(group.id)).map((one) => one.name)
+    : []
   const hidden = projects.filter((project) => !seen.includes(project))
   const extra = seen.filter((project) => !isOpen(project))
   const open = projects.filter(isOpen)
 
   let text: string
   if (admin) text = t('wsPeople.answer.manages', { who })
+  else if (byGroups && !given) text = failed ? errorMessage(failed) : t('wsPeople.groups.check')
   else if (!seen.length) text = t('wsPeople.answer.none', { who })
   else if (!reach.all || !open.length) {
     text =
@@ -504,7 +551,7 @@ function Answer({
   }
   const [first, second] = hidden
   const without =
-    !seen.length || !first
+    !seen.length || !first || (byGroups && !given)
       ? null
       : hidden.length > 2
         ? t('wsPeople.answer.hiddenMany', { count: hidden.length })
@@ -523,7 +570,8 @@ function Answer({
     : seen.some(isOpen)
       ? `${t('wsPeople.external.answer')} ${t('wsPeople.external.open')}`
       : t('wsPeople.external.answer')
-  const spoken = useSettled([text, without, inside, names].filter(Boolean).join(' '))
+  const left = full.length ? t('wsPeople.answer.full', { groups: join(full) }) : null
+  const spoken = useSettled([text, apart, left, without, inside, names].filter(Boolean).join(' '))
 
   return (
     <div
@@ -531,7 +579,12 @@ function Answer({
       aria-label={t('wsPeople.answer.title')}
       className="grid max-h-[38dvh] shrink-0 gap-1.5 overflow-y-auto bg-secondary-soft px-5 py-3 text-sm"
     >
-      <Told icon={<Eye />}>{text}</Told>
+      <Told icon={<Eye />}>{[text, apart].filter(Boolean).join(' ')}</Told>
+      {left ? (
+        <Told icon={<TriangleAlert />} className="text-warning-text">
+          {left}
+        </Told>
+      ) : null}
       {stop ? (
         <Told icon={<TriangleAlert />} className="text-danger-text">
           <span role="alert">{t('wsPeople.projects.pick')}</span>
