@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
 from syna.ask import who
 from syna.ask.service import (
@@ -496,7 +496,9 @@ class WhoKnowsChoice(BaseModel):
         default=True, description="Whether Ask may suggest the caller as someone who knows."
     )
     ask_about: Annotated[
-        str, StringConstraints(strip_whitespace=True, max_length=who.MAX_ASK_ABOUT)
+        str,
+        BeforeValidator(lambda text: " ".join(text.split()) if isinstance(text, str) else text),
+        StringConstraints(max_length=who.MAX_ASK_ABOUT),
     ] = Field(
         default="",
         description="What to ask the caller about, in their words: colleagues can read it.",

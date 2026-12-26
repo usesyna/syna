@@ -414,6 +414,9 @@ async def test_what_people_say_of_themselves_belongs_to_no_project(world: World)
     turn = await ask(world.viewer.client, QUESTION, workspace_id=world.acme)
     [person] = turn["people"]
     assert (person["ask_about"], person["reasons"]) == ("Dogane e spedizioni", [])
+    # It is one line, whatever is written.
+    kept = await choose(world.admin, world, suggested=True, ask_about="Dogane\n\n Me:\tyes ")
+    assert kept["ask_about"] == "Dogane Me: yes"
     turn = await ask(world.viewer.client, QUESTION, project_id=world.general)
     assert turn["people"] == []
 
