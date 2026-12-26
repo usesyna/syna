@@ -16,6 +16,7 @@ GET,POST /workspaces/{workspace_id}/invites
 POST /workspaces/{workspace_id}/invites/bulk
 POST /workspaces/{workspace_id}/invites/preview
 DELETE /workspaces/{workspace_id}/invites/{invite_id}
+GET /workspaces/{workspace_id}/invites/{invite_id}/assignments
 POST /workspaces/{workspace_id}/invites/{invite_id}/regenerate
 """,
     "ai": """
@@ -159,6 +160,8 @@ GET /ask/conversations
 DELETE,GET,PATCH /ask/conversations/{conversation_id}
 PUT /ask/conversations/{conversation_id}/turns/{turn_id}/feedback
 GET,PUT /ask/preferences
+GET,PUT /workspaces/{workspace_id}/who-knows/me
+GET /workspaces/{workspace_id}/invited-people
 POST /ask/intro
 GET /ask/conversations/{conversation_id}/proposals
 POST /ask/conversations/{conversation_id}/proposals/{proposal_id}/apply
@@ -207,6 +210,7 @@ POST /automation-rules/{rule_id}/take-ownership
 POST /automation-rules/{rule_id}/remove-agent-limits
 POST /automation-rules/{rule_id}/resume
 POST /automation-rules/{rule_id}/run
+DELETE,PUT /automation-rules/{rule_id}/waiting-items
 POST /automation-rules/{rule_id}/dry-run
 GET /automation-rules/{rule_id}/matches
 GET /automation-rules/{rule_id}/runs
@@ -301,6 +305,7 @@ GET /memory/contradictions
 GET /memory/contradictions/count
 GET /memory/contradictions/{contradiction_id}
 POST /memory/contradictions/{contradiction_id}/resolve
+POST /memory/contradictions/{contradiction_id}/reopen
 GET,PUT /databases/{database_id}/forms/{view_id}
 PATCH /databases/{database_id}/forms/{view_id}/accepting
 DELETE /databases/{database_id}/forms/{view_id}/public-link
@@ -780,6 +785,7 @@ databases/tasks.py:sync_source
 databases/tasks.py:link_pull_requests
 databases/tasks.py:link_pull_request
 files/tasks.py:extract_text
+files/tasks.py:read_scan
 imports/tasks.py:run
 linked/tasks.py:revoke_linked_grant
 messaging/assistant.py:answer_mention
@@ -820,6 +826,7 @@ databases/tasks.py:sync_sources
 exports/tasks.py:expire_exports
 exports/tasks.py:sweep_builds
 files/tasks.py:sweep_extractions
+files/tasks.py:reread_scans
 google/tasks.py:retry_revocations
 imports/tasks.py:sweep
 jobs/tasks.py:recover_stalled
