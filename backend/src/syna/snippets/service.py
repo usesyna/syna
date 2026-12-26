@@ -12,6 +12,7 @@ from syna import events, permissions
 from syna.errors import ApiError, raise_on_unique
 from syna.permissions import Principal, Role, WorkspaceAccess
 from syna.snippets.models import Snippet
+from syna.workspaces import hold
 
 MAX_BODY = 10_000
 # Of the workspace, and of each person in it.
@@ -176,6 +177,7 @@ async def update(session: AsyncSession, snippet: Snippet, payload: SnippetIn) ->
 
 
 async def remove(session: AsyncSession, snippet: Snippet) -> None:
+    await hold.ensure_not_held(session, snippet.workspace_id)
     await session.delete(snippet)
     await session.flush()
     await _emit(session, snippet, "delete")

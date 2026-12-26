@@ -41,6 +41,7 @@ from syna.ratelimit import RateLimiter
 from syna.storage import service as storage
 from syna.storage.backend import BlobNotFound, get_storage
 from syna.storage.models import Attachment
+from syna.workspaces import hold
 from syna.workspaces import settings as workspace_settings
 from syna.workspaces.models import Workspace
 
@@ -383,6 +384,7 @@ async def remove_emoji(session: AsyncSession, access: WorkspaceAccess, row: Cust
             "emoji.not_yours",
             "Only who added a custom emoji or an admin removes it",
         )
+    await hold.ensure_not_held(session, access.workspace_id)
     attachment_id = row.attachment_id
     await session.delete(row)
     await session.flush()

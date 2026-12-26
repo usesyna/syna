@@ -25,6 +25,7 @@ from syna.messaging.throttle import admit
 from syna.permissions import Role, WorkspaceAccess
 from syna.ratelimit import RateLimiter
 from syna.storage import service as storage
+from syna.workspaces import hold
 
 uploads = RateLimiter(limit=limits.GIF_UPLOADS_PER_MINUTE, window=60.0)
 
@@ -204,6 +205,7 @@ async def remove(session: AsyncSession, access: WorkspaceAccess, row: WorkspaceG
             "gif.not_yours",
             "Only who added a GIF or an admin removes it",
         )
+    await hold.ensure_not_held(session, access.workspace_id)
     attachment_id = row.attachment_id
     await session.delete(row)
     await session.flush()

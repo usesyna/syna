@@ -104,6 +104,7 @@ from syna.pages.models import Page, PageKind
 from syna.pages.service import PageAccess
 from syna.permissions import Principal
 from syna.storage.models import Attachment
+from syna.workspaces import hold
 from syna.workspaces.models import Role, WorkspaceMember
 
 T = PropertyType
@@ -2454,6 +2455,7 @@ async def delete_template(
     session: AsyncSession, database: DatabaseAccess, template: DatabaseTemplate
 ) -> None:
     permissions.ensure_role(database.access, Role.EDITOR)
+    await hold.ensure_not_held(session, database.page.workspace_id)
     await events.emit(
         session,
         "database_template.delete",

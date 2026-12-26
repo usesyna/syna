@@ -20,8 +20,11 @@ from syna.workspaces import trash
 from syna.workspaces.models import Project
 
 from .conftest import Api, World
+from .database_support import create_database
 from .search_support import note
 from .test_comments import open_thread
+from .test_emoji import png
+from .test_gifs import gif
 from .test_pages import create as create_page
 from .test_sharing import upload
 from .test_whiteboards import create as create_board
@@ -145,3 +148,35 @@ async def test_deleting_for_good_is_refused(world: World, api: Api) -> None:
     assert member.status_code == 403
     await hold(world, False)
     assert (await owner.delete(f"/comments/{comment_id}")).is_success
+
+
+async def test_what_people_keep_to_use_again_stays_too(world: World) -> None:
+    owner, acme = world.owner.client, f"/workspaces/{world.acme}"
+
+    async def made(path: str, **sent) -> str:
+        response = await owner.post(path, **sent)
+        assert response.status_code == 201, response.text
+        made = response.json()
+        return made if isinstance(made, str) else made["id"]
+
+    page = await create_page(world.owner, world.general, "Page")
+    database = await create_database(world.owner, world.general, "Cases")
+    text = {"name": "Welcome", "body": "Hello"}
+    kept = [
+        f"{acme}/snippets/{await made(f'{acme}/snippets', json=text)}",
+        f"{acme}/snippets/" + await made(f"{acme}/snippets", json=text | {"scope": "workspace"}),
+        "/database-templates/"
+        + await made(f"/databases/{database['id']}/templates", json={"name": "Case"}),
+        "/page-templates/" + await made(f"/pages/{page['id']}/templates", json={"name": "Plan"}),
+    ]
+    for path, image in (("emoji", png()), ("gifs", gif())):
+        sent = await made(f"{acme}/{path}", data={"name": "logo"}, files={"image": ("x", image)})
+        kept.append(f"{acme}/{path}/{sent}")
+    await hold(world, True)
+    for path in kept:
+        refused = await owner.delete(path)
+        assert refused.status_code == 409, path
+        assert refused.json()["code"] == "workspace.keeps_everything"
+    await hold(world, False)
+    for path in kept:
+        assert (await owner.delete(path)).status_code == 204, path

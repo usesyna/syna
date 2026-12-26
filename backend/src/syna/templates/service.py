@@ -20,6 +20,7 @@ from syna.pages.realtime import rooms
 from syna.pages.template_catalog import BUILT_INS, Language
 from syna.permissions import Principal, ProjectAccess
 from syna.templates.models import PageTemplate
+from syna.workspaces import hold
 from syna.workspaces.models import Project, ProjectVisibility, Role
 
 type Json = dict[str, Any]
@@ -408,6 +409,7 @@ async def delete_page_template(
 ) -> None:
     """Pages made from it stay as they are."""
     template = await _lock_managed(session, principal, template_id)
+    await hold.ensure_not_held(session, template.workspace_id)
     await _record_change(session, "page_template.delete", template)
     await session.delete(template)
 
