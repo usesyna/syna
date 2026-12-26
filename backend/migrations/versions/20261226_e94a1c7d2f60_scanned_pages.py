@@ -1,7 +1,7 @@
 """Pages of a file read from a scan, and the state of a file while they are being read.
 
 Revision ID: e94a1c7d2f60
-Revises: c6f2d9a57b48
+Revises: f4b8d1c62e97
 """
 
 from collections.abc import Sequence
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "e94a1c7d2f60"
-down_revision: str | Sequence[str] | None = "c6f2d9a57b48"
+down_revision: str | Sequence[str] | None = "f4b8d1c62e97"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
