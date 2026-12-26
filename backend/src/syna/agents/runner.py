@@ -58,6 +58,7 @@ from syna.errors import ApiError
 from syna.instance import settings as instance_settings
 from syna.llm import settings as llm_settings
 from syna.llm.pricing import CACHE_WRITE, PRICES, estimate_cost
+from syna.llm.types import ModelConfig
 from syna.mcp import tools as mcp_tools
 from syna.messaging import messages
 from syna.messaging.access import ConversationAccess
@@ -131,6 +132,8 @@ class Halt(Exception):
 class Reserved:
     amount: Decimal
     month: date
+    # The model whose price was taken: the call goes to it, whatever is chosen meanwhile.
+    model: ModelConfig
 
 
 def price_of(model: str) -> tuple[Decimal, Decimal]:
@@ -334,7 +337,7 @@ class AgentWork(AgentTurn):
                 raise Halt("limited", "budget")
             await self._count(session, most, calls=1)
             await session.commit()
-        return Reserved(most, month)
+        return Reserved(most, month, model)
 
     async def _count(self, session: AsyncSession, amount: Decimal, *, calls: int = 0) -> None:
         await session.execute(
@@ -403,6 +406,7 @@ class AgentWork(AgentTurn):
                 max_tokens=MAX_TOKENS,
                 tools=tools,
                 tool_choice="none" if last else "auto",
+                model_config=reserved.model,
             )
             raw = ""
             try:
@@ -653,6 +657,7 @@ class AgentWork(AgentTurn):
                     system=verify.SYSTEM_PROMPT,
                     max_tokens=verify.MAX_TOKENS,
                     json_schema=verify.SCHEMA,
+                    model_config=reserved.model,
                 )
             )
         except llm.LlmError:

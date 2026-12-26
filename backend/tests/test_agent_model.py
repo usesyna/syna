@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.agents.models import AgentRun, AgentSpending
+from syna.agents.runner import AgentWork
 from syna.audit.models import AuditEvent
 from syna.llm import config as llm_config
 from syna.llm.models import LlmUsage
@@ -38,12 +39,16 @@ async def _change(world: World, created: dict, **fields):
     return await world.owner.client.put(f"/agents/{created['id']}", json=setup(world, **fields))
 
 
-async def _fast_slot(world: World, *, tools: bool) -> None:
+async def _slot(world: World, name: str, *, tools: bool = True) -> None:
     changed = await world.owner.client.put(
         f"/workspaces/{world.acme}/models/fast",
-        json={"provider": "openai_compatible", "model": FAST_MODEL, "tools": tools},
+        json={"provider": "openai_compatible", "model": name, "tools": tools},
     )
     assert changed.is_success, changed.text
+
+
+async def _fast_slot(world: World, *, tools: bool) -> None:
+    await _slot(world, FAST_MODEL, tools=tools)
 
 
 async def test_every_call_of_a_run_goes_to_the_model_chosen(
@@ -96,6 +101,35 @@ async def test_the_budget_is_held_at_the_price_of_the_model_chosen(
     assert (await _change(world, created, model="chat", monthly_budget_usd="0.05")).is_success
     run = await run_now(world.owner, created)
     assert (run["status"], run["reason"]) == ("limited", "budget")
+
+
+async def test_a_model_changed_after_the_money_is_taken_waits_for_the_next_call(
+    monkeypatch: pytest.MonkeyPatch,
+    db: AsyncSession,
+    world: World,
+    small: ScriptedAgent,
+    falcon: dict,  # noqa: F811
+) -> None:
+    """The turns and the check go to the model whose price was taken."""
+    small.script = [call("get_page", id=falcon["id"]), "It nests on the north tower [1]."]
+    created = await create_agent(world.owner, world, model="fast", monthly_budget_usd="0.05")
+    monkeypatch.setitem(PRICES, CHAT_MODEL, (Decimal(10**4), Decimal(10**4)))
+    reserve, taken = AgentWork._reserve, []
+
+    async def then_changed(self, *args, **kwargs):
+        await _slot(world, FAST_MODEL)
+        taken.append(await reserve(self, *args, **kwargs))
+        await _slot(world, CHAT_MODEL)
+        return taken[-1]
+
+    monkeypatch.setattr(AgentWork, "_reserve", then_changed)
+    run = await run_now(world.owner, created)
+    assert (run["status"], run["verification"]["done"], len(taken)) == ("succeeded", True, 3), run
+    used = await db.scalars(
+        select(LlmUsage.model).where(LlmUsage.feature.in_(("agents.run", "agents.verify")))
+    )
+    assert set(used) == {FAST_MODEL}
+    assert await db.scalar(select(AgentSpending.cost_usd)) <= Decimal("0.05")
 
 
 async def test_the_choice_is_shown_kept_and_audited(

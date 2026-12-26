@@ -68,6 +68,7 @@ async def _prepare(
     max_level_rank: int,
     workspace_id: uuid.UUID | None,
     user_id: uuid.UUID | None,
+    model_config: ModelConfig | None = None,
 ) -> tuple[LlmCall, ModelConfig]:
     call, model_config = await _call(
         operation,
@@ -76,6 +77,7 @@ async def _prepare(
         max_level_rank=max_level_rank,
         workspace_id=workspace_id,
         user_id=user_id,
+        model_config=model_config,
     )
     for item in middleware.chain():
         await item.before(call)
@@ -129,7 +131,9 @@ async def complete(
     json_schema: dict[str, Any] | None = None,
     tools: list[ToolDefinition] | None = None,
     tool_choice: ToolChoice | None = None,
+    model_config: ModelConfig | None = None,
 ) -> Completion:
+    """``model_config``: the model the slot was resolved to before, when its cost was counted."""
     call, model_config = await _prepare(
         "completion",
         slot,
@@ -137,6 +141,7 @@ async def complete(
         max_level_rank=max_level_rank,
         workspace_id=workspace_id,
         user_id=user_id,
+        model_config=model_config,
     )
     completion = await providers.complete(
         model_config,
@@ -246,8 +251,10 @@ async def stream(
     max_tokens: int | None = None,
     tools: list[ToolDefinition] | None = None,
     tool_choice: ToolChoice | None = None,
+    model_config: ModelConfig | None = None,
 ) -> CompletionStream:
-    """Check the call (configuration, ceiling, middlewares) now, then stream the answer."""
+    """Check the call (configuration, ceiling, middlewares) now, then stream the answer.
+    ``model_config`` as in :func:`complete`."""
     call, model_config = await _prepare(
         "completion",
         slot,
@@ -255,6 +262,7 @@ async def stream(
         max_level_rank=max_level_rank,
         workspace_id=workspace_id,
         user_id=user_id,
+        model_config=model_config,
     )
     request = CompletionRequest(messages, system, max_tokens, tools=tools, tool_choice=tool_choice)
     return CompletionStream(_stream_events(call, model_config, request))
