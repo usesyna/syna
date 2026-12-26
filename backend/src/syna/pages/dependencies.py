@@ -8,6 +8,7 @@ from collections.abc import Collection, Mapping
 from sqlalchemy import Select, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.pages.models import ContentDependency, Page
 
@@ -71,6 +72,15 @@ async def record(
     )
     session.add(dep)
     return dep
+
+
+async def with_inputs(session: AsyncSession, ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+    """Which of these were made from something else: the others have nothing to check."""
+    return set(
+        await session.scalars(
+            select(ContentDependency.target_id).where(matches_ids(ContentDependency.target_id, ids))
+        )
+    )
 
 
 def has_inputs(target_id):

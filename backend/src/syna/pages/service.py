@@ -1767,14 +1767,14 @@ async def move_page(
                 )
             },
         }
-        for id_, rank in going.items():
+        for id_ in await dependencies.with_inputs(session, going):
             await dependencies.check_place(
                 session,
                 principal,
                 id_,
                 page.workspace_id,
                 target_project,
-                rank,
+                going[id_],
                 arriving=arriving,
             )
         change = await move_change(
