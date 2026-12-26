@@ -11,6 +11,11 @@ export type PeopleGroup = Schemas['GroupOut']
 export type GroupChange = Schemas['GroupChange']
 /** All of a group, as a save leaves it. */
 export type GroupState = Omit<Schemas['GroupUpdate'], 'revision' | 'confirm'>
+/** Changes not saved yet, with the group they were made on. */
+export interface GroupDraft {
+  base: GroupState
+  state: GroupState
+}
 type Effect = GroupChange['effects'][number]
 
 export const groupsKey = (workspaceId: string) => ['workspaces', workspaceId, 'groups'] as const
@@ -41,6 +46,31 @@ export function useRefreshGroups(workspaceId: string) {
       ]),
     [queryClient, workspaceId],
   )
+}
+
+/** The changes of a draft on the group as it is now. What somebody else saved meanwhile stays:
+ * of a person, a project or a field they changed too, theirs counts. */
+export function onto({ base, state }: GroupDraft, now: GroupState): GroupState {
+  const mine = <T>(was: T, wanted: T, is: T) =>
+    JSON.stringify(was) === JSON.stringify(is) ? wanted : is
+  const list = <T>(of: (state: GroupState) => T[], id: (one: T) => string) => {
+    const find = (from: GroupState, key: string) => of(from).find((one) => id(one) === key)
+    const keys = new Set([...of(now), ...of(state)].map(id))
+    return [...keys].flatMap((key) => mine(find(base, key), find(state, key), find(now, key)) ?? [])
+  }
+  return {
+    name: mine(base.name, state.name, now.name),
+    role: mine(base.role, state.role, now.role),
+    clearance_rank: mine(base.clearance_rank, state.clearance_rank, now.clearance_rank),
+    people: list(
+      (from) => from.people,
+      (one) => one.user_id,
+    ),
+    projects: list(
+      (from) => from.projects ?? [],
+      (one) => one.project_id,
+    ),
+  }
 }
 
 /** Who a sentence names one by one; more people than these are a number. */

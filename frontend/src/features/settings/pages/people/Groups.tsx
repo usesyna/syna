@@ -26,8 +26,14 @@ import { Input, Select } from '@/components/ui/Input'
 import { PeoplePicker } from '@/features/conversations/manage/PeoplePicker'
 import { usePeopleDirectory } from '@/features/conversations/people'
 import { useMembers } from '@/features/people/api'
-import { groupsKey, useChangeWords, useGroups, useRefreshGroups } from '@/features/people/groups'
-import type { GroupChange, GroupState, PeopleGroup } from '@/features/people/groups'
+import {
+  groupsKey,
+  onto,
+  useChangeWords,
+  useGroups,
+  useRefreshGroups,
+} from '@/features/people/groups'
+import type { GroupChange, GroupDraft, GroupState, PeopleGroup } from '@/features/people/groups'
 import type { ReachProject } from '@/features/people/reach'
 import { ProjectMark } from '@/features/people/ReachFields'
 import { Segments } from '@/features/people/Segments'
@@ -55,7 +61,7 @@ export function Groups() {
   const { naming } = useReachWords()
   const [params, setParams] = useSearchParams()
   const [creating, setCreating] = useState(false)
-  const [drafts, setDrafts] = useState<Record<string, GroupState | undefined>>({})
+  const [drafts, setDrafts] = useState<Record<string, GroupDraft | undefined>>({})
   if (groups.isError) return <LineFailed id="ws.teams" query={groups} />
   const list = groups.data
   // Who looks after no group has nothing to do here.
@@ -178,12 +184,12 @@ function preview(workspaceId: string, group: PeopleGroup, state: GroupState) {
 /** Changes are kept aside until "Save", which says who gains and who loses what. */
 function GroupPanel({
   group,
-  draft,
+  draft: kept,
   onDraft,
 }: {
   group: PeopleGroup
-  draft: GroupState | undefined
-  onDraft: (draft: GroupState | undefined) => void
+  draft: GroupDraft | undefined
+  onDraft: (draft: GroupDraft | undefined) => void
 }) {
   const { t } = useTranslation('settings')
   const { t: tCommon } = useTranslation()
@@ -194,11 +200,13 @@ function GroupPanel({
   const projects = useReachProjects(workspace.id).data ?? []
   const [deleting, setDeleting] = useState(false)
   const now = stateOf(group)
-  const state = draft ?? now
+  // Somebody else may have saved the group since: their changes stay under these.
+  const state = kept ? onto(kept, now) : now
+  const draft = same(state, now) ? undefined : state
   const all = group.manages === 'all'
   const change = (part: Partial<GroupState>) => {
     const next = { ...state, ...part }
-    onDraft(same(next, now) ? undefined : next)
+    onDraft(same(next, now) ? undefined : { base: now, state: next })
   }
 
   const known = new Map(group.people.map((one) => [one.user_id, one]))
@@ -553,7 +561,16 @@ function Changes({
   const ready = { ...state, name: state.name.trim() }
   const change = useQuery({
     queryKey: [...groupsKey(workspace.id), group.id, 'preview', group.revision, ready],
-    queryFn: () => preview(workspace.id, group, ready),
+    queryFn: async () => {
+      try {
+        return await preview(workspace.id, group, ready)
+      } catch (error) {
+        // Read again, the changes are put on the group as it is now.
+        if (errorKey(error) === 'groupChanged')
+          void queryClient.invalidateQueries({ queryKey: groupsKey(workspace.id), exact: true })
+        throw error
+      }
+    },
     // While it is saved the group changes under the question.
     enabled: Boolean(ready.name) && !saving,
     retry: false,

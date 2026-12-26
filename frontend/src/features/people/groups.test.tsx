@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { today, useUntilWords } from './ends'
-import { useChangeWords } from './groups'
-import type { GroupChange } from './groups'
+import { onto, useChangeWords } from './groups'
+import type { GroupChange, GroupState } from './groups'
 import { Until } from './Until'
 
 const names: Record<string, string> = { sara: 'Sara', luca: 'Luca' }
@@ -26,6 +26,52 @@ beforeEach(() => i18n.changeLanguage('it'))
 afterEach(async () => {
   cleanup()
   await i18n.changeLanguage('en')
+})
+
+describe('changes on a group somebody else saved meanwhile', () => {
+  const person = (user_id: string, ends_on: string | null = null) => ({
+    user_id,
+    is_responsible: false,
+    ends_on,
+  })
+  const base: GroupState = {
+    name: 'Vendite',
+    role: null,
+    clearance_rank: null,
+    people: [person('sara'), person('luca')],
+    projects: [{ project_id: 'p', role: 'viewer' }],
+  }
+
+  it('keeps both', () => {
+    const state: GroupState = {
+      ...base,
+      name: 'Commerciale',
+      people: [person('sara'), person('mia')],
+      projects: [{ project_id: 'p', role: 'editor' }],
+    }
+    const now: GroupState = {
+      ...base,
+      clearance_rank: 20,
+      people: [person('sara', '2027-03-31'), person('luca'), person('nora')],
+      projects: [...base.projects!, { project_id: 'q', role: 'viewer' }],
+    }
+    expect(onto({ base, state }, now)).toEqual({
+      name: 'Commerciale',
+      role: null,
+      clearance_rank: 20,
+      people: [person('sara', '2027-03-31'), person('nora'), person('mia')],
+      projects: [
+        { project_id: 'p', role: 'editor' },
+        { project_id: 'q', role: 'viewer' },
+      ],
+    })
+  })
+
+  it('never brings back who was taken out, and leaves theirs where both changed one thing', () => {
+    const state = { ...base, people: [person('sara', '2027-01-31'), person('luca', '2027-01-31')] }
+    const now = { ...base, people: [person('sara', '2027-03-31')] }
+    expect(onto({ base, state }, now).people).toEqual([person('sara', '2027-03-31')])
+  })
 })
 
 describe('what a change does', () => {

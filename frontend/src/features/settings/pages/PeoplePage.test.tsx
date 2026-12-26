@@ -110,6 +110,7 @@ function show({
   limited = false,
   guest = false,
   grouped = false,
+  meanwhile = false,
   refuse,
   assigned,
 }: {
@@ -119,6 +120,8 @@ function show({
   guest?: boolean
   /** With a group, Bob in charge of it; one that opens Contracts. */
   grouped?: boolean | 'opening'
+  /** Somebody puts Cy in the group just before the first save. */
+  meanwhile?: boolean
   /** The code every change is refused with. */
   refuse?: string
   /** Someone invited, with this many rows assigned. */
@@ -126,6 +129,7 @@ function show({
 } = {}) {
   const sent: Sent[] = []
   const asked: string[] = []
+  let late = false
   const members = [
     person('ada', 'Ada Neri', 'owner'),
     { ...person('bob', 'Bob Rossi', 'editor'), all_projects: !limited },
@@ -166,7 +170,10 @@ function show({
     if (pathname.endsWith('/levels')) return levels
     if (pathname.endsWith('/w1/groups')) {
       const projects = grouped === 'opening' ? [{ project_id: 'p3', role: 'editor' }] : []
-      return grouped ? [{ ...group(role === 'owner'), projects }] : []
+      const one = { ...group(role === 'owner'), projects }
+      const cy = { ...one.people[0]!, user_id: 'cy', name: 'Cy Verdi', is_responsible: false }
+      if (late) Object.assign(one, { people: [...one.people, cy], revision: 'r2' })
+      return grouped ? [one] : []
     }
     if (pathname.endsWith('/members')) return members
     if (pathname.endsWith('/access'))
@@ -188,6 +195,10 @@ function show({
     return []
   }
   vi.stubGlobal('fetch', async (input: Request) => {
+    if (meanwhile && !late && input.method === 'PUT') {
+      late = true
+      return Response.json({ code: 'group.changed', detail: '' }, { status: 409 })
+    }
     const body = await answer(input)
     return refuse && input.method !== 'GET'
       ? Response.json({ code: refuse, detail: refuse }, { status: 409 })
@@ -475,6 +486,29 @@ it('says what a group will open before saving it, and sends back what was shown'
     people: [{ user_id: 'bob', is_responsible: true, ends_on: null }],
     revision: 'r1',
     confirm: 'shown',
+  })
+})
+
+it('saves a group on top of what somebody else changed meanwhile', async () => {
+  const user = userEvent.setup()
+  const { sent } = show({ path: '/people?open=group:g1', grouped: true, meanwhile: true })
+  const line = (await screen.findByText('In tutto lo spazio')).closest<HTMLElement>('[data-line]')!
+  await user.selectOptions(
+    within(line).getByRole('combobox', { name: 'Aggiungi un progetto' }),
+    'Contracts',
+  )
+  const save = () => within(line).getByRole('button', { name: 'Salva' })
+  await waitFor(() => expect(save()).toBeEnabled())
+  await user.click(save())
+  // Refused, and read again: the person added by the other is there, under the change.
+  expect(await within(line).findByText('Cy Verdi')).toBeVisible()
+  await waitFor(() => expect(save()).toBeEnabled())
+  await user.click(save())
+  await waitFor(() => expect(sent.some((one) => one.method === 'PUT')).toBe(true))
+  expect(sent.at(-1)?.body).toMatchObject({
+    projects: [{ project_id: 'p3', role: 'viewer' }],
+    people: [{ user_id: 'bob' }, { user_id: 'cy' }],
+    revision: 'r2',
   })
 })
 
