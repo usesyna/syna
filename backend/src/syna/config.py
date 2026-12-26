@@ -96,9 +96,9 @@ class Settings(BaseSettings):
     bot_allowed_hosts: Annotated[list[str], NoDecode] = []
     # Lets workspaces publish pages with public links; false forbids them on the instance.
     public_links_enabled: bool = True
-    # Synced blocks (one block shown and edited on several pages). Off until they pass their
-    # security review: while off, their endpoints answer 404 and the editor cannot insert them.
-    synced_blocks_enabled: bool = False
+    # Synced blocks (one block shown and edited on several pages). While off, their endpoints
+    # answer 404 and the editor cannot insert them; the ones already in pages are kept.
+    synced_blocks_enabled: bool = True
     # Requests one access token may send to the MCP server per minute.
     mcp_rate_limit_per_minute: int = Field(default=120, gt=0)
     # Custom emoji one workspace may have at most (every client loads the whole list).

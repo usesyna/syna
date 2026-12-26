@@ -96,6 +96,18 @@ A project template keeps buttons. A button that adds a row then adds it to the c
 
 Agents read and write these blocks too, through the [agent server](../develop/agent-server.md).
 
+### Synced blocks
+
+A synced block is a short titled list kept once and shown on several pages, such as the status of a launch or the address of the office. Choose **New synced block** in the `/` menu to make one, **Synced block** to show one that exists, or select some blocks of text and press **Sync these blocks**. The page where it is made is its original.
+
+- Whoever can read the original reads the block, on any page that shows it. Anyone else sees a placeholder there, with no title.
+- Whoever can edit the original can change the block, from any page that shows it, and the change shows everywhere. While the original is [locked](#lock-a-page) the block stays as it is.
+- The block's menu lists its earlier versions and the pages that show it, among those you can open.
+- **Unsync here** turns the block into ordinary text of the page. It is refused when more people read that page than the original, when the page is in another project, and when it is published.
+- A public link, a site and an export show a page without the content of its synced blocks. Search and Ask Syna do not read it either: keep there what is worth repeating, not what must be found. Agents read it with `get_synced_block` and change it with `update_synced_block`.
+
+An instance can turn synced blocks off with `SYNA_SYNCED_BLOCKS_ENABLED=false`. The blocks already in pages are kept, and come back when it is on again.
+
 ## Dates and reminders
 
 Type `@` and then a date: `today`, `tomorrow`, `fri 14:30`, `tomorrow at 9`, `24/12` (day first) or `2026-12-24`. The words also work in Italian. Choose it under **Dates** to put it in the text.

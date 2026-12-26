@@ -11,7 +11,9 @@ Anyone else, the public of a link or a site included, gets nothing of it: the
 host page shows a placeholder. The content never reaches the plain text, the
 memory mirror, the search index or the exports of a host page.
 
-Behind ``SYNA_SYNCED_BLOCKS_ENABLED`` (off by default): while off, every endpoint
+A locked original keeps its synced blocks as they are, from wherever they are shown.
+
+``SYNA_SYNCED_BLOCKS_ENABLED=false`` turns them off for the instance: while off, every endpoint
 answers 404 and the instance does not report the ``synced_blocks`` capability.
 """
 
@@ -19,5 +21,5 @@ from syna.config import get_settings
 
 
 def capabilities() -> tuple[str, ...]:
-    """Reported only while the instance turns synced blocks on."""
+    """Reported unless the instance turns synced blocks off."""
     return ("synced_blocks",) if get_settings().synced_blocks_enabled else ()

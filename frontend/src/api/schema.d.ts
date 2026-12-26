@@ -10272,7 +10272,8 @@ export interface paths {
     get: operations['get_synced_block']
     /**
      * Update Synced Block
-     * @description Change the content on every page that shows it. The caller must edit the original.
+     * @description Change the content on every page that shows it. The caller must edit the original,
+     *     which must not be locked (409 `page.locked`).
      */
     put: operations['update_synced_block']
     post?: never
@@ -31221,7 +31222,7 @@ export interface components {
     SyncedBlockOut: {
       /**
        * Can Edit
-       * @description Whether the caller can edit the original page.
+       * @description Whether the caller can change it: they edit the original page, and it is not locked.
        */
       can_edit: boolean
       /**
@@ -60034,6 +60035,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
     }
   }
   save_page_template: {
@@ -67313,6 +67323,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
     }
   }
   check_synced_block_detach: {
@@ -67462,6 +67481,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
     }
   }
   list_synced_block_revisions: {
@@ -67576,6 +67604,15 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }

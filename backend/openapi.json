@@ -45539,7 +45539,7 @@
       "SyncedBlockOut": {
         "properties": {
           "can_edit": {
-            "description": "Whether the caller can edit the original page.",
+            "description": "Whether the caller can change it: they edit the original page, and it is not locked.",
             "title": "Can Edit",
             "type": "boolean"
           },
@@ -91049,6 +91049,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
           }
         },
         "security": [
@@ -102136,7 +102146,7 @@
         ]
       },
       "put": {
-        "description": "Change the content on every page that shows it. The caller must edit the original.",
+        "description": "Change the content on every page that shows it. The caller must edit the original,\nwhich must not be locked (409 `page.locked`).",
         "operationId": "update_synced_block",
         "parameters": [
           {
@@ -102220,6 +102230,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
           }
         },
         "security": [
@@ -102432,6 +102452,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
           }
         },
         "security": [
@@ -102616,6 +102646,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
           }
         },
         "security": [

@@ -11,7 +11,7 @@ from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import UserSession
-from syna.config import get_settings
+from syna.config import Settings, get_settings
 from syna.db import SessionLocal, engine
 from syna.mcp import content as mcp_content
 from syna.pages import document
@@ -19,11 +19,14 @@ from syna.pages.markdown import page_content_to_markdown
 from syna.pages.models import ContentDependency, Page, PageReference, ReferenceTarget
 from syna.pages.realtime import rooms
 from syna.sharing.limits import public_limiter
+from syna.synced_blocks import service
 from syna.synced_blocks.models import SyncedBlock, SyncedBlockRevision
 from syna.workspaces.models import Project
 
 from .conftest import Actor, Api, World
 from .database_support import create_database, create_row
+from .mcp_support import call as call_tool
+from .mcp_support import connect, ok
 from .test_exports import build, download, request
 from .test_page_memory import mirror_of, run_job
 from .test_pages import create
@@ -31,13 +34,20 @@ from .test_sharing import allow, level, read, store
 from .test_sharing import publish as share
 from .test_sites import PUBLIC
 from .test_sites import publish as publish_site
+from .test_two_step_domains import require_two_step
 
 SECRET = "Launch moves to May"
 
 
 @pytest.fixture
+def disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "synced_blocks_enabled", False)
+
+
+@pytest.fixture
 def enabled(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(get_settings(), "synced_blocks_enabled", True)
+    service.changes.clear()
     monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
 
 
@@ -79,7 +89,13 @@ async def make(actor: Actor, page_id: str, title: str = "Status", lines=None) ->
     return response.json()["block"]
 
 
-async def test_synced_blocks_are_off_by_default(world: World, api: Api) -> None:
+async def test_synced_blocks_are_on_unless_turned_off(world: World) -> None:
+    assert Settings.model_fields["synced_blocks_enabled"].default is True
+
+
+async def test_an_instance_can_turn_synced_blocks_off(
+    world: World, api: Api, disabled: None
+) -> None:
     page = await create(world.editor, world.general, "Origin")
     client = world.editor.client
     response = await client.post(f"/pages/{page['id']}/synced-blocks", json={"title": "Status"})
@@ -105,7 +121,7 @@ async def test_synced_blocks_are_off_by_default(world: World, api: Api) -> None:
 
 
 async def test_while_off_nothing_makes_or_lists_a_synced_block(
-    world: World, db: AsyncSession
+    world: World, db: AsyncSession, disabled: None
 ) -> None:
     host = await create(world.editor, world.general, "Plan")
     target = str(uuid.uuid4())
@@ -1044,3 +1060,209 @@ async def test_a_project_moved_to_another_workspace_takes_its_synced_blocks(
         listed = await owner.client.get(f"/workspaces/{workspace_id}/synced-blocks")
         assert listed.is_success, listed.text
         assert [item["id"] for item in listed.json()] == found, listed.text
+
+
+async def test_a_private_original_keeps_its_block_to_its_readers(
+    world: World, enabled: None
+) -> None:
+    origin = await create(world.owner, world.general, "Private launch", level_rank=0)
+    block = await make(world.owner, origin["id"])
+    host = await create(world.owner, world.general, "Plan", level_rank=0)
+    await settle(host["id"], block["id"])
+    url = f"/synced-blocks/{block['id']}"
+    assert (await world.viewer.client.get(url)).status_code == 200
+
+    closed = await world.owner.client.put(
+        f"/pages/{origin['id']}/privacy", json={"mode": "author", "confirm": True}
+    )
+    assert closed.status_code == 200, closed.text
+    # Not even an admin of the workspace: the page showing it stays open to them.
+    for actor in (world.admin, world.viewer):
+        assert (await actor.client.get(f"/pages/{host['id']}")).status_code == 200
+        for path in (url, f"{url}/revisions", f"{url}/detach?page_id={host['id']}"):
+            hidden = await actor.client.get(path)
+            assert hidden.status_code == 404, path
+            assert "Private" not in hidden.text
+        listed = await actor.client.get(f"/workspaces/{world.acme}/synced-blocks")
+        assert listed.json() == []
+    # Its text never becomes text of a page others read.
+    refused = await world.owner.client.post(
+        f"{url}/detach",
+        json={"page_id": host["id"], "container_id": "synced", "base_version": 1},
+    )
+    assert (refused.status_code, refused.json()["params"]) == (409, {"reason": "audience"})
+
+
+async def test_titles_of_hidden_pages_never_show(world: World, enabled: None) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=0)
+    block = await make(world.editor, origin["id"])
+    hidden_host = await create(world.editor, world.general, "Hidden host", level_rank=10)
+    await settle(hidden_host["id"], block["id"])
+    seen = await world.viewer.client.get(f"/synced-blocks/{block['id']}")
+    assert seen.status_code == 200
+    assert "Hidden host" not in seen.text
+    assert hidden_host["id"] not in seen.text
+
+    secret = await create(world.editor, world.general, "Hidden origin", level_rank=10)
+    await make(world.editor, secret["id"], title="Hidden block")
+    for words in ("", "Hidden"):
+        listed = await world.viewer.client.get(
+            f"/workspaces/{world.acme}/synced-blocks", params={"q": words}
+        )
+        assert "Hidden" not in listed.text
+
+
+async def test_limited_tokens_reach_only_their_part(world: World, api: Api, enabled: None) -> None:
+    low = await create(world.owner, world.general, "Low", level_rank=0)
+    high = await create(world.owner, world.general, "High", level_rank=10)
+    elsewhere = await create(world.owner, world.secret, "Elsewhere", level_rank=0)
+    blocks = {page["title"]: await make(world.owner, page["id"]) for page in (low, high, elsewhere)}
+
+    limited, _ = await api.token(world.owner, project_ids=[world.general], max_level_rank=0)
+    assert (await limited.get(f"/synced-blocks/{blocks['Low']['id']}")).status_code == 200
+    for title in ("High", "Elsewhere"):
+        assert (await limited.get(f"/synced-blocks/{blocks[title]['id']}")).status_code == 404
+    listed = await limited.get(f"/workspaces/{world.acme}/synced-blocks")
+    assert [choice["source"]["title"] for choice in listed.json()] == ["Low"]
+
+    reading, _ = await api.token(world.owner, read_only=True)
+    url = f"/synced-blocks/{blocks['Low']['id']}"
+    assert (await reading.get(url)).json()["can_edit"] is False
+    refused = await reading.put(url, json={"title": "", "lines": ["Changed"], "base_version": 1})
+    assert refused.status_code == 403
+
+
+async def test_a_workspace_requiring_two_step_closes_its_blocks(
+    world: World, enabled: None
+) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=0)
+    block = await make(world.editor, origin["id"])
+    await require_two_step(world)
+    hidden = await world.editor.client.get(f"/synced-blocks/{block['id']}")
+    assert hidden.status_code in (403, 404)
+    assert SECRET not in hidden.text
+    changed = await world.editor.client.put(
+        f"/synced-blocks/{block['id']}", json={"title": "", "lines": ["Late"], "base_version": 1}
+    )
+    assert changed.status_code in (403, 404)
+    listed = await world.editor.client.get(f"/workspaces/{world.acme}/synced-blocks")
+    assert SECRET not in listed.text
+    assert block["id"] not in listed.text
+
+
+async def test_a_locked_original_keeps_its_block_as_it_is(world: World, enabled: None) -> None:
+    origin = await create(world.editor, world.general, "Policy", level_rank=0)
+    block = await make(world.editor, origin["id"])
+    url = f"/synced-blocks/{block['id']}"
+    change = {"title": "Status", "lines": ["Changed"], "base_version": 1}
+    locked = await world.editor.client.put(f"/pages/{origin['id']}/lock", json={"locked": True})
+    assert locked.is_success, locked.text
+    assert (await world.editor.client.get(url)).json()["can_edit"] is False
+    first = (await world.editor.client.get(f"{url}/revisions")).json()["revisions"][0]
+    for refused in (
+        await world.editor.client.put(url, json=change),
+        await world.editor.client.post(
+            f"{url}/revisions/{first['id']}/restore", json={"base_version": 1}
+        ),
+    ):
+        assert (refused.status_code, refused.json()["code"]) == (409, "page.locked")
+    await world.editor.client.put(f"/pages/{origin['id']}/lock", json={"locked": False})
+    assert (await world.editor.client.put(url, json=change)).status_code == 200
+
+
+async def test_a_change_resets_the_verification_of_the_original(
+    world: World, enabled: None
+) -> None:
+    origin = await create(world.owner, world.general, "Policy", level_rank=0)
+    block = await make(world.owner, origin["id"])
+    await world.owner.client.patch(
+        f"/projects/{world.general}", json={"verification_reset_on_edit": True}
+    )
+    await world.owner.client.post(f"/pages/{origin['id']}/verification")
+    changed = await world.editor.client.put(
+        f"/synced-blocks/{block['id']}",
+        json={"title": "Status", "lines": ["Changed"], "base_version": 1},
+    )
+    assert changed.status_code == 200, changed.text
+    page = (await world.owner.client.get(f"/pages/{origin['id']}")).json()
+    assert page["verification"]["state"] == "unverified"
+
+
+async def test_the_audit_log_names_changes_to_who_reads_the_page(
+    world: World, enabled: None
+) -> None:
+    origin = await create(world.owner, world.general, "Launch status", level_rank=10)
+    block = await make(world.owner, origin["id"])
+    url = f"/synced-blocks/{block['id']}"
+    await world.owner.client.put(
+        url, json={"title": "Status", "lines": ["Changed"], "base_version": 1}
+    )
+    first = (await world.owner.client.get(f"{url}/revisions")).json()["revisions"][-1]
+    await world.owner.client.post(
+        f"{url}/revisions/{first['id']}/restore", json={"base_version": 2}
+    )
+    host = await create(world.owner, world.general, "Plan", level_rank=10)
+    await settle(host["id"], block["id"])
+    detached = await world.owner.client.post(
+        f"{url}/detach",
+        json={"page_id": host["id"], "container_id": "synced", "base_version": 3},
+    )
+    assert detached.status_code == 200, detached.text
+    params = [
+        ("action", f"synced_block.{verb}") for verb in ("create", "update", "restore", "detach")
+    ]
+    log = f"/workspaces/{world.acme}/audit"
+    listed = await world.owner.client.get(log, params=params)
+    assert [(event["action"], event["target_id"]) for event in listed.json()["items"]] == [
+        ("synced_block.detach", host["id"]),
+        ("synced_block.restore", origin["id"]),
+        ("synced_block.update", origin["id"]),
+        ("synced_block.create", origin["id"]),
+    ]
+    assert SECRET not in listed.text
+    # Closed to its author, the original takes its events out of the log of the others.
+    await world.owner.client.put(
+        f"/pages/{origin['id']}/privacy", json={"mode": "author", "confirm": True}
+    )
+    assert (await world.admin.client.get(log, params=params)).json()["items"] == []
+
+
+async def test_changes_have_a_ceiling_per_person(
+    world: World, enabled: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=0)
+    block = await make(world.editor, origin["id"])
+    monkeypatch.setattr(service.changes, "limit", 2)
+    url = f"/synced-blocks/{block['id']}"
+    ok = await world.editor.client.put(url, json={"lines": ["One"], "base_version": 1})
+    assert ok.status_code == 200
+    refused = await world.editor.client.put(url, json={"lines": ["Two"], "base_version": 2})
+    assert (refused.status_code, refused.json()["code"]) == (429, "synced_block.rate_limited")
+    assert int(refused.headers["retry-after"]) > 0
+    # Another person is counted apart.
+    other = await world.owner.client.put(url, json={"lines": ["Two"], "base_version": 2})
+    assert other.status_code == 200
+
+
+async def test_agents_read_and_change_a_block_with_the_access_of_their_token(
+    world: World, api: Api, enabled: None
+) -> None:
+    origin = await create(world.owner, world.general, "Launch status", level_rank=10)
+    block = await make(world.owner, origin["id"])
+    _, created = await api.token(world.owner)
+    async with connect(created["token"]) as client:
+        read = await ok(client, "get_synced_block", id=block["id"])
+        assert read.data["synced_block"]["lines"] == [SECRET]
+        changed = await ok(
+            client,
+            "update_synced_block",
+            id=block["id"],
+            title="Status",
+            lines=["Launch moves to June"],
+            base_version=1,
+        )
+        assert changed.data["synced_block"]["version"] == 2
+    _, created = await api.token(world.owner, max_level_rank=0)
+    async with connect(created["token"]) as client:
+        hidden = await call_tool(client, "get_synced_block", id=block["id"])
+        assert hidden.error["code"] == "synced_block.not_found"
