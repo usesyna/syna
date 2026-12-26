@@ -394,7 +394,7 @@ NAMES_NO_CONTENT = {
     "issuer", "item_type", "items", "keep_pinned", "keep_saved", "keep_used", "private_channel",
     "kind", "language", "layout", "level_rank", "lost",
     "lost_access", "max_level_rank", "messages",
-    "method", "mode", "model", "model_calls", "moved", "name", "names",
+    "method", "mode", "model_calls", "moved", "name", "names",
     "oauth",
     "origin",
     "own", "owner_id", "pages",
