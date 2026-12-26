@@ -365,6 +365,13 @@ async def _ensure_can_put_in(
         permissions.ensure_can_grant(actor, clearance_rank=rank)
 
 
+def _managing(group_ids: Collection[uuid.UUID]) -> Select[tuple[uuid.UUID]]:
+    """Of these groups, those that have their people manage a project."""
+    return select(GroupProject.group_id).where(
+        GroupProject.group_id.in_(group_ids), GroupProject.role == Role.ADMIN
+    )
+
+
 async def _open_a_project(session: AsyncSession, group_ids: Collection[uuid.UUID]) -> bool:
     opened = (
         select(GroupProject.id)
@@ -439,7 +446,11 @@ async def create_invites(
             "invite.no_project",
             "Choose at least one project, or give access to every open project",
         )
-    if is_external and not limited:
+    if is_external and (
+        not limited
+        or any(entry.role is Role.ADMIN for entry in projects)
+        or await session.scalar(_managing(group_ids).limit(1)) is not None
+    ):
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "invite.external_limited",
@@ -686,15 +697,15 @@ async def get_pending_invite(session: AsyncSession, token: str, *, lock: bool = 
 
 
 def _groups_of(invite: Invite) -> Select[tuple[uuid.UUID]]:
-    """The groups of an invitation that are still there."""
-    return (
-        select(Group.id)
-        .where(
-            Group.workspace_id == invite.workspace_id,
-            Group.id.in_([uuid.UUID(value) for value in invite.group_ids]),
-        )
-        .order_by(Group.id)
+    """The groups of an invitation that are still there. An external person is in none that
+    has them manage a project, also when it came to later."""
+    group_ids = [uuid.UUID(value) for value in invite.group_ids]
+    found = select(Group.id).where(
+        Group.workspace_id == invite.workspace_id, Group.id.in_(group_ids)
     )
+    if invite.is_external:
+        found = found.where(Group.id.not_in(_managing(group_ids)))
+    return found.order_by(Group.id)
 
 
 async def opened(session: AsyncSession, invite: Invite) -> list[InviteProject]:

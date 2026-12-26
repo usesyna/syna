@@ -14,6 +14,7 @@ Nothing else writes these tables. The rules:
   membership it was in gives nothing until it is worked out again (``valid_until``), which a
   job does within a minute: a job that stands still closes, and never leaves open. For who is
   limited to some projects, the end of one closes the workspace until then.
+* An external person administers nothing: a change that would have them do it is refused.
 
 A change locks the memberships it touches first, in the order of their ids, as
 ``permissions.lock_readers`` does; a change of a group, or of a project that groups open,
@@ -36,6 +37,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from syna import events
 from syna.auth.token_locks import lock_token_owner_for_change
 from syna.db import matches_ids
+from syna.errors import ApiError
 from syna.workspaces.models import (
     Group,
     GroupMember,
@@ -633,7 +635,37 @@ async def _work_out(
         )
     roles = {row.user_id: result["role"] for row, result in results.items()}
     everywhere = {row.user_id for row in members if row.all_projects}
-    return changed | await _work_out_projects(session, workspace_id, roles, everywhere, groups, now)
+    changed |= await _work_out_projects(session, workspace_id, roles, everywhere, groups, now)
+    await _ensure_external_run_nothing(session, workspace_id, user_ids)
+    return changed
+
+
+async def _ensure_external_run_nothing(
+    session: AsyncSession, workspace_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+) -> None:
+    found = await session.scalar(
+        select(ProjectMember.id)
+        .join(
+            WorkspaceMember,
+            and_(
+                WorkspaceMember.workspace_id == ProjectMember.workspace_id,
+                WorkspaceMember.user_id == ProjectMember.user_id,
+            ),
+        )
+        .where(
+            ProjectMember.workspace_id == workspace_id,
+            matches_ids(ProjectMember.user_id, user_ids),
+            ProjectMember.role == Role.ADMIN,
+            WorkspaceMember.is_external,
+        )
+        .limit(1)
+    )
+    if found is not None:
+        raise ApiError(
+            409,
+            "access.external_admin",
+            "An external person reads or writes in a project, and does not manage it",
+        )
 
 
 async def _work_out_projects(

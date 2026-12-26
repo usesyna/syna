@@ -60,7 +60,7 @@ A contractor who works in a whole project needs an account like a colleague, and
 
 - opens only the projects you chose, and those of the [groups](#groups) they are in;
 - sees only the people who open one of those projects or share a conversation with them. Anybody else has no name for them: not in the list of people, in mentions, in the choice of a person in a table, in search, in presence, in Syna's answers, in exports, through an access token or through an agent;
-- cannot manage the workspace nor look after a group.
+- reads or writes: they cannot manage the workspace nor a project, look after a group, or be in a group that manages a project.
 
 Two things to know. In a project open to everyone they see the names of everybody who opens it, so give them a private one: the invite says it. And what people wrote stays as it was written: if a colleague typed a name in a page or a message the external person reads, they read it. The text that Syna keeps of a conversation also carries the names of who spoke in it.
 

@@ -14,7 +14,7 @@ from syna.workspaces import people
 from .conftest import Actor, Api, World
 from .messaging import create_channel, open_direct
 from .test_ends import add, update_member
-from .test_groups import change, new_group, opens, person
+from .test_groups import accept, change, invite, new_group, opens, person, state
 from .test_mcp import connect, ok, token
 
 
@@ -67,6 +67,56 @@ async def test_only_who_is_limited_to_some_projects_is_external(
         },
     )
     assert code(answer) == (422, "group.external_responsible")
+
+
+async def test_they_administer_nothing(world: World, external: Actor) -> None:
+    refused = (409, "access.external_admin")
+    answer = await world.owner.client.post(
+        f"/projects/{world.general}/members", json={"user_id": str(external.id), "role": "admin"}
+    )
+    assert code(answer) == refused
+    place = f"/projects/{world.secret}/members/{external.id}"
+    assert code(await world.owner.client.patch(place, json={"role": "admin"})) == refused
+    managing = [{"project_id": world.secret, "role": "admin"}]
+    answer = await update_member(world, external, projects=managing)
+    assert code(answer) == refused
+
+    # Neither by a group that comes to manage a project, nor by coming in one that does.
+    group = await new_group(world, "Partners", external)
+    url = f"/workspaces/{world.acme}/groups/{group['id']}/preview"
+    answer = await world.owner.client.post(url, json=state(group, projects=managing))
+    assert code(answer) == refused
+    lead = await change(world, await new_group(world, "Leads"), projects=managing)
+    url = f"/workspaces/{world.acme}/groups/{lead['id']}/preview"
+    answer = await world.owner.client.post(url, json=state(lead, people=[person(external)]))
+    assert code(answer) == refused
+
+    # Nor is somebody who manages a project marked as external.
+    assert (
+        await update_member(world, world.viewer, all_projects=False, projects=managing)
+    ).is_success
+    assert code(await update_member(world, world.viewer, is_external=True)) == refused
+
+
+async def test_an_invitation_has_them_administer_nothing(world: World, api: Api) -> None:
+    refused = (422, "invite.external_limited")
+    outside = {"role": "editor", "all_projects": False, "is_external": True}
+    outside |= {"projects": [{"project_id": world.secret}]}
+    managing = [{"project_id": world.secret, "role": "admin"}]
+    lead = await change(world, await new_group(world, "Leads"), projects=managing)
+    for more in ({"projects": managing}, {"group_ids": [lead["id"]]}):
+        answer = await invite(world, world.owner, "nora@example.com", **outside | more)
+        assert code(answer) == refused
+    # A group that comes to manage a project while the invitation waits is left out of it.
+    group = await new_group(world, "Partners")
+    made = await invite(
+        world, world.owner, "nora@example.com", **outside | {"group_ids": [group["id"]]}
+    )
+    assert made.status_code == 201, made.text
+    await change(world, group, projects=managing)
+    nora = await accept(world, api, made.json()["token"])
+    listed = await nora.client.get(f"/workspaces/{world.acme}/projects")
+    assert [(one["id"], one["role"]) for one in listed.json()] == [(world.secret, "editor")]
 
 
 async def test_they_know_the_people_of_their_projects_and_no_other(
