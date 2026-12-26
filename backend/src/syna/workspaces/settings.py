@@ -161,6 +161,14 @@ class WorkspaceSettings(BaseModel):
         "not private (``syna.messaging.call_rows``). Null: calls are not registered.",
     )
 
+    who_knows: bool = Field(
+        default=False,
+        description=(
+            "Whether Ask answers `who knows about ...` with up to three people, from what the "
+            "asker reads (``syna.ask.who``). Only an owner turns it on; each person can leave it."
+        ),
+    )
+
     legal_hold: bool = Field(
         default=False,
         description="Nothing of the workspace is deleted for good while it is on "
@@ -209,6 +217,7 @@ class WorkspaceRules(BaseModel):
     custom_emoji: Literal["everyone", "admins"]
     public_links: Literal["off", "admins", "editors"]
     guests: Literal["off", "admins", "managers"]
+    who_knows: bool
     models: list[RuleModel]
 
 
@@ -222,6 +231,7 @@ def rules_of(current: WorkspaceSettings, models: list[RuleModel]) -> WorkspaceRu
         custom_emoji=current.custom_emoji,
         public_links=current.public_links,
         guests=current.guests,
+        who_knows=current.who_knows,
         models=models,
     )
 
@@ -239,8 +249,10 @@ _PUBLIC_LINKS_ORDER = ("off", "admins", "editors")
 
 def widens(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
     """Whether ``patch`` lets more people publish, shows more on public pages, sends more
-    content to model providers or ends a legal hold."""
+    content to model providers, suggests people to each other or ends a legal hold."""
     fields = patch.model_fields_set
+    if "who_knows" in fields and patch.who_knows and not current.who_knows:
+        return True
     if "legal_hold" in fields and current.legal_hold and not patch.legal_hold:
         return True
     if "public_links" in fields and _PUBLIC_LINKS_ORDER.index(
@@ -287,6 +299,8 @@ async def update_settings(
             await service.ensure_level_exists(session, workspace.id, rank)
         # Raising the ceiling exposes content up to it: the usual limit applies.
         permissions.ensure_can_assign_level(actor, UNLIMITED_CLEARANCE if rank is None else rank)
+    if "who_knows" in changes and patch.who_knows:
+        permissions.ensure_role(actor, permissions.Role.OWNER)
     updated = current.model_copy(update={name: change["to"] for name, change in changes.items()})
     from syna.messaging import calls
 

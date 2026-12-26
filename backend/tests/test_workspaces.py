@@ -714,6 +714,7 @@ async def test_workspace_settings_start_without_an_external_processing_ceiling(
         "stale_page_days": 180,
         "require_two_step": False,
         "time_zone": "UTC",
+        "who_knows": False,
         "legal_hold": False,
         "models": {},
         **DEFAULT_SHARING,
@@ -738,6 +739,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
         "stale_page_days": 180,
         "require_two_step": False,
         "time_zone": "UTC",
+        "who_knows": False,
         "legal_hold": False,
         "models": {},
         **DEFAULT_SHARING,
@@ -750,6 +752,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
         "stale_page_days": 180,
         "require_two_step": False,
         "time_zone": "UTC",
+        "who_knows": False,
         "legal_hold": False,
         "models": {},
         **DEFAULT_SHARING,
@@ -765,6 +768,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
         "stale_page_days": 180,
         "require_two_step": False,
         "time_zone": "UTC",
+        "who_knows": False,
         "legal_hold": False,
         "models": {},
         **DEFAULT_SHARING,
@@ -778,6 +782,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
         "stale_page_days": 180,
         "require_two_step": False,
         "time_zone": "UTC",
+        "who_knows": False,
         "legal_hold": False,
         "models": {},
         **DEFAULT_SHARING,
@@ -794,6 +799,7 @@ RULE_FIELDS = {
     "custom_emoji",
     "public_links",
     "guests",
+    "who_knows",
     "models",
 }
 
@@ -829,6 +835,7 @@ async def test_every_member_reads_the_rules_that_apply_to_them(world: World) -> 
             "custom_emoji": "admins",
             "public_links": "off",
             "guests": "admins",
+            "who_knows": False,
         }
         assert [slot["slot"] for slot in rules["models"]] == ["chat", "fast", "embedding"]
         for slot in rules["models"]:

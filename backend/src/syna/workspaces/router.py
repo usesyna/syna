@@ -133,7 +133,8 @@ async def update_workspace_settings(
     Turning ``require_two_step`` off needs a browser session and, with two-step
     verification on for the caller, a second step confirmed recently
     (``POST /auth/two-step/confirm``). Widening ``public_links`` or raising
-    ``external_processing_max_rank`` needs a browser session too.
+    ``external_processing_max_rank`` needs a browser session too. Only an owner turns
+    ``who_knows`` on.
     """
     if payload.require_two_step and not principal.two_step_verified:
         # The caller would lose access to the workspace with the next request.
