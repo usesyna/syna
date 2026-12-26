@@ -25,7 +25,7 @@ export function WaitingNote({ rule }: { rule: Rule }) {
   const ask = useAskWaiting()
   const drop = useDropWaiting()
   const [open, setOpen] = useState<'ask' | 'drop' | null>(null)
-  const [choice, setChoice] = useState('all')
+  const [choice, setChoice] = useState(String(STEPS[0]))
   const waiting = rule.waiting
   if (!waiting) return null
 

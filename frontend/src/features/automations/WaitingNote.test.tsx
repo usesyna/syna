@@ -38,6 +38,9 @@ it('tells the calls and the days before asking', async () => {
   render(<WaitingNote rule={rule(10000, 0)} />)
   await user.click(screen.getByRole('button', { name: 'Run on these too' }))
   const dialog = screen.getByRole('dialog', { name: 'Run the rule on these too?' })
+  // The smallest choice comes first: all of them is asked for on purpose.
+  expect(dialog).toHaveTextContent('about 100 model calls')
+  await user.click(screen.getByRole('radio', { name: 'All (10,000)' }))
   expect(dialog).toHaveTextContent('about 10,000 model calls')
   expect(dialog).toHaveTextContent('about 13 days')
   expect(ask).not.toHaveBeenCalled()

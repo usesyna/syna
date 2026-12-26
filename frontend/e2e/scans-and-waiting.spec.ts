@@ -99,6 +99,8 @@ test('the items of a large import wait, and one decides with the numbers in sigh
   await expect(note).toContainText('120 items are waiting')
   await note.getByRole('button', { name: 'Run on these too' }).click()
   const dialog = page.getByRole('dialog', { name: 'Run the rule on these too?' })
+  await expect(dialog).toContainText('about 100 model calls')
+  await dialog.getByRole('radio', { name: 'All (120)' }).click()
   await expect(dialog).toContainText('about 120 model calls')
   await dialog.getByRole('radio', { name: 'The latest 100' }).click()
   await dialog.getByRole('button', { name: 'Run on 100 items' }).click()
