@@ -17,10 +17,10 @@ import contextlib
 import uuid
 from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import and_, delete, exists, func, literal, or_, select, update
+from sqlalchemy import and_, delete, exists, false, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -66,7 +66,13 @@ async def expunge(
     going = {
         row.id: row
         for row in await session.execute(
-            select(Message.id, Message.thread_root_id, Message.created_at, Message.deleted_at)
+            select(
+                Message.id,
+                Message.thread_root_id,
+                Message.created_at,
+                Message.deleted_at,
+                Message.reply_count,
+            )
             .where(Message.conversation_id == conversation.id, Message.id.in_(message_ids))
             .with_for_update()
         )
@@ -75,7 +81,22 @@ async def expunge(
         return Expunged()
     ids = list(going)
     root_ids = {row.thread_root_id or row.id for row in going.values()}
-    files = await _remove_copies(session, conversation, ids, root_ids)
+    # The item of a day holds the messages without replies, and one that just got its first
+    # reply until the memory follows. A reply is in the item of its thread alone.
+    catching_up = set(
+        await session.scalars(
+            select(func.coalesce(Message.thread_root_id, Message.id)).where(
+                Message.memory_sync_requested_at.is_not(None),
+                or_(Message.id.in_(root_ids), Message.thread_root_id.in_(root_ids)),
+            )
+        )
+    )
+    days = {
+        row.created_at.astimezone(UTC).date()
+        for row in going.values()
+        if row.thread_root_id is None and (row.reply_count == 0 or row.id in catching_up)
+    }
+    files = await _remove_copies(session, conversation, ids, root_ids, days)
 
     placeholders = set(
         await session.scalars(
@@ -107,7 +128,7 @@ async def expunge(
         .execution_options(synchronize_session=False)
     )
     await _count_replies(session, root_ids)
-    await _mark_survivors(session, conversation, root_ids, [r.created_at for r in going.values()])
+    await _mark_survivors(session, conversation, root_ids, days)
     # Told as sources that are gone: the pages and answers written from them follow.
     await events.emit(
         session,
@@ -157,6 +178,7 @@ async def _remove_copies(
     conversation: Conversation,
     ids: list[uuid.UUID],
     root_ids: set[uuid.UUID],
+    days: set[date],
 ) -> int:
     """What holds the text of the messages elsewhere; returns how many files went."""
     files = list(
@@ -175,14 +197,12 @@ async def _remove_copies(
         )
     )
     await realtime.forget(session, *(f"message:{message_id}" for message_id in ids))
-    # The threads the messages are in, and the days those started on.
-    started = await session.scalars(select(Message.created_at).where(Message.id.in_(root_ids)))
     await memory.purge_source_items(
         session,
         connection_id=conversation.id,
         external_ids={
             *(f"thread:{root_id}" for root_id in root_ids),
-            *(f"day:{at.astimezone(UTC).date()}" for at in started),
+            *(f"day:{day}" for day in days),
         },
         reason="source_withdrawn",
     )
@@ -281,12 +301,18 @@ async def _mark_survivors(
     session: AsyncSession,
     conversation: Conversation,
     root_ids: set[uuid.UUID],
-    times: list[datetime],
+    days: set[date],
 ) -> None:
-    """The items of the memory that held what is gone are written again with what stays."""
-    days = {at.astimezone(UTC).date() for at in times}
-    first = datetime.combine(min(days), time(), UTC)
-    last = datetime.combine(max(days), time(), UTC) + timedelta(days=1)
+    """The items of the memory that held what is gone are written again with what stays. The
+    first message of a thread without replies left goes back to its day."""
+    of_the_days = false()
+    if days:
+        of_the_days = and_(
+            Message.thread_root_id.is_(None),
+            Message.created_at >= datetime.combine(min(days), time(), UTC),
+            Message.created_at < datetime.combine(max(days), time(), UTC) + timedelta(days=1),
+            func.date(func.timezone("UTC", Message.created_at)).in_(days),
+        )
     marked = await session.execute(
         update(Message)
         .where(
@@ -296,12 +322,7 @@ async def _mark_survivors(
             or_(
                 Message.id.in_(root_ids),
                 Message.thread_root_id.in_(root_ids),
-                and_(
-                    Message.thread_root_id.is_(None),
-                    Message.created_at >= first,
-                    Message.created_at < last,
-                    func.date(func.timezone("UTC", Message.created_at)).in_(days),
-                ),
+                of_the_days,
             ),
         )
         .values(memory_sync_requested_at=func.now())

@@ -12,7 +12,8 @@ from syna.audit.models import AuditEvent
 from syna.db import SessionLocal
 from syna.memory.models import MemoryItem
 from syna.messaging import tasks as messaging_tasks
-from syna.messaging.models import Message, Notification, SavedMessage
+from syna.messaging.expunge import expunge
+from syna.messaging.models import Conversation, Message, Notification, SavedMessage
 from syna.pages.models import ContentDependency
 from syna.realtime.models import RealtimeEvent
 from syna.retention import run, tasks
@@ -225,6 +226,67 @@ async def test_what_a_page_was_written_from_is_kept_with_it(
     await nightly()
     assert await bodies(world.viewer, room) == ["said"]
     assert (await world.viewer.client.get(f"/pages/{page['id']}")).status_code == 200
+
+
+async def test_a_reply_that_goes_leaves_the_rest_of_its_day_alone(
+    world: World, db: AsyncSession, room: dict
+) -> None:
+    other = await post(world.editor, room, "kept for the page")
+    root = await post(world.editor, room, "a question")
+    reply = await post(world.editor, room, "an answer", thread_root_id=root["id"])
+
+    async def sync() -> dict[str, MemoryItem]:
+        await messaging_tasks.sync_memory.func(conversation_id=room["id"])
+        db.expire_all()
+        items = await db.scalars(
+            select(MemoryItem).where(MemoryItem.connection_id == uuid.UUID(room["id"]))
+        )
+        return {item.external_id.partition(":")[0]: item for item in items}
+
+    before = await sync()
+    assert "a question" not in before["day"].body
+    page = await create_page(world.editor, world.general, "Answer", level_rank=0)
+    db.add(
+        ContentDependency(
+            workspace_id=uuid.UUID(world.acme),
+            target_kind="page",
+            target_id=uuid.UUID(page["id"]),
+            source_ids=[before["day"].id],
+        )
+    )
+    await db.commit()
+    async with SessionLocal() as session:
+        conversation = await session.get(Conversation, uuid.UUID(room["id"]), with_for_update=True)
+        await expunge(session, conversation, [uuid.UUID(reply["id"])])
+        await session.commit()
+    # What the page was written from is there, and so is the page.
+    assert (await world.viewer.client.get(f"/pages/{page['id']}")).status_code == 200
+    after = await sync()
+    assert after.keys() == {"day"}
+    assert after["day"].id == before["day"].id
+    assert "a question" in after["day"].body
+    assert "kept for the page" in after["day"].body
+    # A message of the day that goes takes its text out of it at once.
+    async with SessionLocal() as session:
+        conversation = await session.get(Conversation, uuid.UUID(room["id"]), with_for_update=True)
+        await expunge(session, conversation, [uuid.UUID(other["id"])])
+        await session.commit()
+    assert "kept for the page" not in " ".join(await db.scalars(select(MemoryItem.body)))
+    assert "a question" in (await sync())["day"].body
+
+
+async def test_what_was_just_answered_leaves_the_day_it_is_still_in(
+    world: World, db: AsyncSession, room: dict
+) -> None:
+    root = await post(world.editor, room, "secretissimo")
+    await messaging_tasks.sync_memory.func(conversation_id=room["id"])
+    # The memory did not follow the first reply yet.
+    reply = await post(world.editor, room, "an answer", thread_root_id=root["id"])
+    async with SessionLocal() as session:
+        conversation = await session.get(Conversation, uuid.UUID(room["id"]), with_for_update=True)
+        await expunge(session, conversation, [uuid.UUID(id) for id in (root["id"], reply["id"])])
+        await session.commit()
+    assert await db.scalar(select(func.count()).select_from(MemoryItem)) == 0
 
 
 async def test_a_hold_stops_every_deletion(world: World, db: AsyncSession, room: dict) -> None:
