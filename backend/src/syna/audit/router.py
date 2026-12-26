@@ -1,8 +1,8 @@
 """Reading the audit log.
 
-Workspace owners and admins read the events of their workspace. Instance
-admins read the instance-level events (those without a workspace): they never
-see what happens inside workspaces they do not belong to.
+Workspace owners and admins, and who looks after security, read the events of
+their workspace. Instance admins read the instance-level events (those without a
+workspace): they never see what happens inside workspaces they do not belong to.
 
 A domain whose objects are confidential beyond the role of the reader (a
 conversation, restricted to who can read it) registers them with
@@ -41,15 +41,17 @@ from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.permissions import (
+    Duty,
     Principal,
     Role,
     WorkspaceAccess,
     access_scope,
     list_workspace_access,
+    require_duty,
     require_instance_admin,
-    require_workspace_role,
     workspace_scope,
 )
+from syna.workspaces.models import Project
 
 router = APIRouter(tags=["audit"])
 
@@ -159,6 +161,22 @@ async def _workspace_log(
     return and_(*conditions)
 
 
+def _of_reached_projects(reader: Principal, workspace_id: uuid.UUID) -> ColumnElement[bool]:
+    """For a reader who is not an admin: no event is about, or refers to, a project they do
+    not reach. Of a project that no longer exists they are told nothing either."""
+    scope = access_scope(reader, workspace_id=workspace_id).subquery()
+    reached = select(cast(scope.c.project_id, Text))
+    hidden = select(Project.id).where(
+        Project.workspace_id == workspace_id,
+        Project.id.not_in(select(scope.c.project_id)),
+        func.strpos(cast(AuditEvent.details, Text), cast(Project.id, Text)) > 0,
+    )
+    return and_(
+        or_(AuditEvent.target_type.is_distinct_from("project"), AuditEvent.target_id.in_(reached)),
+        ~hidden.correlate(AuditEvent).exists(),
+    )
+
+
 async def _event_page(
     session: AsyncSession,
     in_log: ColumnElement[bool],
@@ -254,6 +272,8 @@ async def list_events(
     workspace_id: uuid.UUID | None,
     filters: AuditFilters,
     reader: Principal | None = None,
+    *,
+    is_admin: bool = True,
 ) -> AuditPage:
     """Newest first. ``workspace_id`` None selects the instance-level events."""
     if workspace_id is None:
@@ -262,7 +282,9 @@ async def list_events(
         # As for the agent activity: compiling the permission predicates with PostgreSQL JIT
         # takes seconds, reading the events a few milliseconds.
         await session.execute(text("SET LOCAL jit = off"))
-        in_log = await _workspace_log(session, reader, workspace_id, include_deleted=True)
+        in_log = await _workspace_log(session, reader, workspace_id, include_deleted=is_admin)
+        if not is_admin:
+            in_log = and_(in_log, _of_reached_projects(reader, workspace_id))
     else:
         in_log = AuditEvent.workspace_id == workspace_id
     return await _event_page(session, in_log, filters, reader=reader, workspace_id=workspace_id)
@@ -362,15 +384,21 @@ async def list_agent_activity(
 
 @router.get("/workspaces/{workspace_id}/audit", responses=responses(422))
 async def list_workspace_audit_events(
-    access: Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))],
+    access: Annotated[WorkspaceAccess, Depends(require_duty(Duty.SECURITY))],
     filters: Annotated[AuditFilters, Query()],
     principal: PrincipalDep,
     session: SessionDep,
 ) -> AuditPage:
     """The audit log of the workspace, newest first. The events about a conversation, or
     about or referring to content the reader cannot read, are listed only for who can read
-    it."""
-    return await list_events(session, access.workspace_id, filters, principal)
+    it; so are, for who looks after security without being an admin, those about projects."""
+    return await list_events(
+        session,
+        access.workspace_id,
+        filters,
+        principal,
+        is_admin=access.role.at_least(Role.ADMIN),
+    )
 
 
 @router.get("/instance/audit", responses=responses(422))
