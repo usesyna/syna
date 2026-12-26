@@ -94,6 +94,7 @@ import { Sidebar } from './Sidebar'
 import type { SidebarNavItem, SidebarProject } from './Sidebar'
 import { GuestGate } from '@/features/guests/GuestGate'
 import { isGuest } from '@/features/guests/access'
+import { SharedWithMe } from '@/features/grants/SharedWithMe'
 import { useHomeSync } from '@/features/home/sync'
 import { useNotificationCounts } from '@/features/notifications/api'
 import { NotificationBell } from '@/features/notifications/NotificationBell'
@@ -737,6 +738,13 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
                   projectOrderReady={contents.complete}
                   projectCount={contents.complete ? contents.projects.length : undefined}
                   conversationsOnly={guestSidebar}
+                  shared={
+                    <SharedWithMe
+                      workspaces={workspaces}
+                      only={solo ? workspace.id : undefined}
+                      className={guestSidebar ? 'mb-4' : 'mt-4'}
+                    />
+                  }
                   {...account}
                   more={<MoreGroup workspaceSlug={ws} />}
                 />

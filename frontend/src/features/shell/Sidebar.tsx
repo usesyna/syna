@@ -140,6 +140,8 @@ interface SidebarProps {
   onSignOut?: () => void
   /** Only the Conversations section, with nothing to arrange (a guest's sidebar). */
   conversationsOnly?: boolean
+  /** The pages shared with the person one by one: first of all for a guest. */
+  shared?: ReactNode
   /** What the person hid, at the bottom of the list. */
   more?: ReactNode
 }
@@ -188,6 +190,7 @@ export function Sidebar({
   onOpenSettings,
   onSignOut,
   conversationsOnly = false,
+  shared,
   more,
 }: SidebarProps) {
   const { t } = useTranslation()
@@ -340,6 +343,7 @@ export function Sidebar({
             <Skeleton className="w-2/3" />
           </div>
         ) : null}
+        {conversationsOnly && shared}
         {(arranging?.status === 'pending' ? [] : sections).map((key, index) => (
           <SectionBlock
             key={key}
@@ -455,7 +459,12 @@ export function Sidebar({
             ) : null}
           </SectionBlock>
         ))}
-        {conversationsOnly || arranging?.status === 'pending' ? null : more}
+        {conversationsOnly || arranging?.status === 'pending' ? null : (
+          <>
+            {shared}
+            {more}
+          </>
+        )}
       </div>
 
       <UserMenu user={user} onOpenSettings={onOpenSettings} onSignOut={onSignOut} />

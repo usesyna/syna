@@ -1,10 +1,10 @@
 {
   "tag": "Ospite",
-  "tagHelp": "Un ospite esterno allo spazio di lavoro. Vede solo le conversazioni a cui è stato aggiunto.",
+  "tagHelp": "Un ospite esterno allo spazio di lavoro. Vede solo le conversazioni a cui è stato aggiunto e le pagine condivise con lui.",
   "unavailable": {
     "title": "Non disponibile per gli ospiti",
     "heading": "Questa parte di Syna non è disponibile per gli ospiti",
-    "body": "Come ospite partecipi alle conversazioni in cui ti hanno aggiunto e hai il tuo profilo. Pagine, memoria, ricerca e il resto dello spazio di lavoro sono per i suoi membri.",
+    "body": "Come ospite partecipi alle conversazioni in cui ti hanno aggiunto e leggi le pagine condivise con te: le trovi nella barra laterale. Il resto dello spazio di lavoro è per i suoi membri.",
     "back": "Vai alle mie conversazioni"
   },
   "waiting": {

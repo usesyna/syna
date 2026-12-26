@@ -5,6 +5,8 @@ import { useMe, useProjects } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { TwoStepRequired } from '@/features/account/TwoStepRequired'
+import { useSharedWithMe } from '@/features/grants/api'
+import { sharedPath } from '@/features/grants/paths'
 import { useMemoryItem } from '@/features/memories/api'
 import { usePage } from '@/features/pages/api'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
@@ -55,7 +57,15 @@ export function PageLink() {
   const projects = useProjects(workspace?.id)
   const project = projects.data?.find((item) => item.id === page.data?.project_id)
 
-  if (page.isError) return <Unreadable error={page.error} onRetry={() => void page.refetch()} />
+  // A page outside their projects may have been shared with them alone.
+  const shared = useSharedWithMe(page.isError)
+  if (page.isError) {
+    if (shared.isPending) return <Opening />
+    const found = shared.data?.find((item) => item.page_id === id)
+    const at = workspaces.find((item) => item.id === found?.workspace_id)
+    if (found && at) return <Navigate to={sharedPath(at.slug, found.id)} replace />
+    return <Unreadable error={page.error} onRetry={() => void page.refetch()} />
+  }
   if (page.isPending) return <Opening />
   if (!workspace) return <NotFoundPage />
   if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />

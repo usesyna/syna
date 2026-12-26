@@ -1,10 +1,10 @@
 {
   "tag": "Guest",
-  "tagHelp": "A guest from outside the workspace. They only see the conversations they were added to.",
+  "tagHelp": "A guest from outside the workspace. They only see the conversations they were added to and the pages shared with them.",
   "unavailable": {
     "title": "Not available to guests",
     "heading": "This part of Syna isn't available to guests",
-    "body": "As a guest you take part in the conversations you were added to, and you have your own profile. Pages, memory, search and the rest of the workspace are for its members.",
+    "body": "As a guest you take part in the conversations you were added to, and read the pages shared with you: they are in the sidebar. The rest of the workspace is for its members.",
     "back": "Go to my conversations"
   },
   "waiting": {

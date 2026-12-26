@@ -15,6 +15,7 @@ describe('guestMay', () => {
     expect(guestMay('/account/security', slug)).toBe(true)
     expect(guestMay('/settings', slug)).toBe(true)
     expect(guestMay('/settings/w/acme/general', slug)).toBe(true)
+    expect(guestMay('/w/acme/shared/0b1c2d3e-aaaa-bbbb-cccc-1234567890ab', slug)).toBe(true)
   })
 
   it('keeps every other area closed', () => {
@@ -26,6 +27,7 @@ describe('guestMay', () => {
       '/w/acme/settings',
       '/w/acme/ask',
       '/w/acme/cx',
+      '/w/acme/sharedx',
       '/admin',
     ]) {
       expect(guestMay(path, slug), path).toBe(false)
