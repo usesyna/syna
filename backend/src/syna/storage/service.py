@@ -566,7 +566,7 @@ async def purge_trashed(
     after an error.
     """
     expired_before = func.now() - TRASH_RETENTION
-    candidates = select(Attachment.id, Attachment.trashed_at).where(
+    candidates = select(Attachment.id, Attachment.trashed_at, Attachment.workspace_id).where(
         Attachment.trashed_at < expired_before, hold.not_held(Attachment.workspace_id)
     )
     if after is not None:
@@ -579,18 +579,23 @@ async def purge_trashed(
     if not scanned:
         return PurgeBatch(scanned=0, deleted=0, cursor=after)
     ids = [row.id for row in scanned]
+    await hold.wait_for_changes(session, {row.workspace_id for row in scanned} - {None})
     cursor = (scanned[-1].trashed_at, scanned[-1].id)
     # Deleting a cover image clears it on its page: lock those pages before the attachments,
     # the order in which a page's cover is changed, so the two never wait for each other.
     await session.execute(
         select(Page.id).where(Page.cover_attachment_id.in_(ids)).order_by(Page.id).with_for_update()
     )
-    # The expiry is checked again on the rows this statement locks: a restore that committed
-    # meanwhile makes the row drop out.
+    # The expiry and the hold are checked again on the rows this statement locks: a restore
+    # that committed meanwhile makes the row drop out.
     expired = (
         await session.execute(
             select(Attachment.id, Attachment.storage_key)
-            .where(Attachment.id.in_(ids), Attachment.trashed_at < expired_before)
+            .where(
+                Attachment.id.in_(ids),
+                Attachment.trashed_at < expired_before,
+                hold.not_held(Attachment.workspace_id),
+            )
             .order_by(Attachment.trashed_at, Attachment.id)
             .with_for_update(skip_locked=True)
         )

@@ -1,12 +1,15 @@
 """A legal hold: what is asked to go for good is refused, what the jobs empty stays, and all
 of it goes on once the hold ends."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
 from syna.storage import service as storage
@@ -77,6 +80,40 @@ async def test_the_jobs_leave_a_held_workspace_alone(
     await db.commit()
     await hold(world, False)
     assert await emptied() == [1, 1, 1, 1]
+
+
+async def test_a_hold_waits_for_a_batch_and_no_batch_starts_after_it(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file_id = uuid.UUID(await upload(world.owner, world.general))
+    await db.execute(update(Attachment).where(Attachment.id == file_id).values(trashed_at=LONG_AGO))
+    await db.commit()
+    turned_on = []
+    asked = storage.hold.not_held
+
+    def before_the_blob(*args):
+        # The admin asks for the hold right after the batch looked for one.
+        if not turned_on:
+            turned_on.append(asyncio.create_task(hold(world, True)))
+        return asked(*args)
+
+    monkeypatch.setattr(storage.hold, "not_held", before_the_blob)
+    store = storage.get_storage()
+    deleted = []
+
+    class Slow:
+        async def delete(self, key: str) -> None:
+            await asyncio.sleep(0.5)
+            deleted.append(turned_on[0].done())
+            await store.delete(key)
+
+    monkeypatch.setattr(storage, "get_storage", Slow)
+    async with SessionLocal() as session:
+        purged = (await storage.purge_trashed(session)).deleted
+        await session.commit()
+    await turned_on[0]
+    # Either the hold came first and nothing went, or it waited for the batch to end.
+    assert (purged, deleted) in ((0, []), (1, [False]))
 
 
 async def test_deleting_for_good_is_refused(world: World, api: Api) -> None:

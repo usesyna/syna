@@ -6,6 +6,7 @@ messages leave the workspace alone.
 """
 
 import uuid
+from collections.abc import Collection
 
 from fastapi import status
 from sqlalchemy import exists, select
@@ -27,6 +28,18 @@ def not_held(workspace_id):
     workspace = aliased(Workspace)
     return ~exists().where(
         workspace.id == workspace_id, workspace.settings["legal_hold"].as_boolean().is_(True)
+    )
+
+
+async def wait_for_changes(session: AsyncSession, workspace_ids: Collection[uuid.UUID]) -> None:
+    """Keep the hold of these workspaces as it is until the transaction ends. Before asking
+    for it in a job, and before any other lock: a hold turned on meanwhile waits for what the
+    job deletes, and the next batch sees it."""
+    await session.execute(
+        select(Workspace.id)
+        .where(Workspace.id.in_(workspace_ids))
+        .order_by(Workspace.id)
+        .with_for_update(read=True)
     )
 
 

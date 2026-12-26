@@ -1,5 +1,6 @@
 """The history of Slack: what is read, what is written, for whom, twice, half way and undone."""
 
+import asyncio
 import json
 import logging
 import re
@@ -661,6 +662,28 @@ async def test_removing_leaves_what_moved_to_another_workspace(world, db):
     assert (await read(world.owner, found))["state"] == "removed"
     kept = select(func.count()).select_from(Message).where(Message.conversation_id == general)
     assert await db.scalar(kept) == 5
+
+
+async def test_a_hold_waits_for_the_batch_of_a_removal(world, db, monkeypatch):
+    found = await bring_in(world.owner, world.acme, export())
+    await act(world.admin, found, "remove")
+    expunge = run.expunge
+    turned_on = []
+
+    async def slow(*args):
+        if not turned_on:
+            path, on = f"/workspaces/{world.acme}/settings", {"legal_hold": True}
+            turned_on.append(asyncio.create_task(world.owner.client.patch(path, json=on)))
+            await asyncio.sleep(0.5)
+            assert not turned_on[0].done()
+        return await expunge(*args)
+
+    monkeypatch.setattr(run, "expunge", slow)
+    await run_jobs()
+    assert (await turned_on[0]).status_code == 200
+    # What came after the first batch is all there.
+    assert (await read(world.owner, found))["state"] == "removing"
+    assert await db.scalar(select(func.count()).select_from(Message)) > 0
 
 
 async def test_a_removal_that_failed_goes_on_removing(world, monkeypatch):

@@ -967,6 +967,7 @@ async def _remove_from(row: SlackImport, target: dict[str, Any]) -> Expunged:
     removed = Expunged()
     while True:
         async with SessionLocal() as session:
+            await hold.wait_for_changes(session, [row.workspace_id])
             if not await advance(session, import_id, State.REMOVING):
                 raise _Stopped
             conversation = await session.scalar(
