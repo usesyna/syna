@@ -61,7 +61,16 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import errors, events, permissions
-from syna.ask import agent, conversations, database_chat, health, proposals, provenance, service
+from syna.ask import (
+    agent,
+    conversations,
+    database_chat,
+    health,
+    proposals,
+    provenance,
+    service,
+    who,
+)
 from syna.ask.intent import ActionRequest, action_request
 from syna.ask.models import AskConversation
 from syna.ask.provenance import recheck
@@ -76,6 +85,7 @@ from syna.ask.schemas import (
     AskFeedbackIn,
     AskFilters,
     AskIntro,
+    AskPerson,
     AskPreferences,
     AskProposalApply,
     AskProposalOut,
@@ -96,6 +106,7 @@ from syna.ask.schemas import (
     TurnMode,
     UnansweredKind,
     UnansweredStatus,
+    WhoKnowsChoice,
 )
 from syna.ask.service import AskResult, AskStart, HistoryTurn
 from syna.auth.models import User
@@ -325,7 +336,10 @@ async def _save(
     [shown] = await conversations.turns_out(
         session, principal, [turn], conversation_title=conversation.title
     )
-    return shown.model_copy(update={"notice": notice})
+    people = None
+    if result.outcome == "people":
+        people = [AskPerson.of(person) for person in result.people]
+    return shown.model_copy(update={"notice": notice, "people": people})
 
 
 @router.post("/ask", responses=errors.responses(403, 404, 422, 429))
@@ -463,6 +477,13 @@ async def ask_question_stream(
         payload.mode in (None, "agent")
         and payload.filters == AskFilters()
         and await agent.available(session, principal, ask.workspace_id)
+        # Who to ask is found without a model, whatever the mode.
+        and not await service.asks_who(
+            session,
+            principal,
+            payload.question,
+            workspace_ids=[ask.workspace_id] if ask.workspace_id else None,
+        )
     )
     # Switched off by the instance admin: answered in answer mode, and told so.
     disabled = agent_mode and not (await instance_settings.get_settings(session)).ask_agent_mode
@@ -604,6 +625,10 @@ async def ask_question_stream(
                             case agent.Unavailable():
                                 unavailable = True
                             case AskResult():
+                                if start is not None and event.people:
+                                    # Checked before they are told, and saved nowhere.
+                                    told = who.item_ids(event.people)
+                                    start = dataclasses.replace(start, told_items=told)
                                 if turn is None and not await readable():
                                     raise _StreamRevoked
                                 result = event
@@ -816,6 +841,31 @@ async def update_ask_preferences(
     payload: AskPreferences, principal: PrincipalDep, session: SessionDep
 ) -> AskPreferences:
     await health.set_preference(session, principal.user_id, payload.log_questions)
+    await session.commit()
+    return payload
+
+
+@router.get("/workspaces/{workspace_id}/who-knows/me", responses=errors.responses(401, 403, 404))
+async def get_who_knows_choice(
+    workspace_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+) -> WhoKnowsChoice:
+    """What the caller chose about being suggested here; nobody else can read whether they left."""
+    await permissions.require_workspace_access(session, principal, workspace_id)
+    suggested, ask_about = await who.preference(session, workspace_id, principal.user_id)
+    return WhoKnowsChoice(suggested=suggested, ask_about=ask_about)
+
+
+@router.put(
+    "/workspaces/{workspace_id}/who-knows/me", responses=errors.responses(401, 403, 404, 422)
+)
+async def update_who_knows_choice(
+    workspace_id: uuid.UUID,
+    payload: WhoKnowsChoice,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> WhoKnowsChoice:
+    await permissions.require_workspace_access(session, principal, workspace_id)
+    await who.set_preference(session, workspace_id, principal.user_id, **payload.model_dump())
     await session.commit()
     return payload
 

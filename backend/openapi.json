@@ -3293,6 +3293,135 @@
         "title": "AskIntro",
         "type": "object"
       },
+      "AskPerson": {
+        "description": "Someone who may know about what was asked.",
+        "properties": {
+          "ask_about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What they asked to be asked about, in their words, when it matches.",
+            "title": "Ask About"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reasons": {
+            "description": "At most three, the strongest first.",
+            "items": {
+              "$ref": "#/components/schemas/AskPersonReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "avatar_url",
+          "ask_about",
+          "reasons"
+        ],
+        "title": "AskPerson",
+        "type": "object"
+      },
+      "AskPersonReason": {
+        "description": "What someone did with a source the asker reads.",
+        "properties": {
+          "did": {
+            "$ref": "#/components/schemas/Did"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for a page: what to open.",
+            "title": "Page Id"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "whiteboard_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whiteboard Id"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "did",
+          "item_id",
+          "title",
+          "page_id",
+          "whiteboard_id",
+          "workspace_id",
+          "project_id",
+          "level_rank"
+        ],
+        "title": "AskPersonReason",
+        "type": "object"
+      },
       "AskPreferences": {
         "properties": {
           "log_questions": {
@@ -4626,16 +4755,32 @@
             "title": "Notice"
           },
           "outcome": {
-            "description": "`answered`, `not_covered` (the knowledge the asker can read does not answer it), `sources_only`, `no_model` (no chat model: the best passages instead), `provider_error` (see `retryable`).",
+            "description": "`answered`, `not_covered` (the knowledge the asker can read does not answer it), `sources_only`, `no_model` (no chat model: the best passages instead), `provider_error` (see `retryable`), `people` (who to ask: see `people`).",
             "enum": [
               "answered",
               "not_covered",
               "sources_only",
               "no_model",
-              "provider_error"
+              "provider_error",
+              "people"
             ],
             "title": "Outcome",
             "type": "string"
+          },
+          "people": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AskPerson"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`people`: up to three people to ask, found in what the asker reads; empty when there is nobody. Only in the response that answered it: names are never saved.",
+            "title": "People"
           },
           "proposals": {
             "description": "The writes proposed in this turn, by the assistant or from the answer's actions, each checked again like the conversation's proposals.",
@@ -4729,6 +4874,7 @@
           "stopped",
           "steps",
           "proposals",
+          "people",
           "notice"
         ],
         "title": "AskTurnOut",
@@ -18124,6 +18270,19 @@
         ],
         "title": "DerivedSource",
         "type": "object"
+      },
+      "Did": {
+        "description": "What someone did with a source, what makes them more likely to know first.",
+        "enum": [
+          "decided",
+          "answers_for",
+          "verified",
+          "wrote",
+          "added",
+          "took_part"
+        ],
+        "title": "Did",
+        "type": "string"
       },
       "DirectOpen": {
         "properties": {
@@ -55284,6 +55443,48 @@
         "title": "WhiteboardUpdate",
         "type": "object"
       },
+      "WhoKnowsChoice": {
+        "description": "What the caller chose about being suggested to colleagues of a workspace.",
+        "properties": {
+          "ask_about": {
+            "default": "",
+            "description": "What to ask the caller about, in their words: colleagues can read it.",
+            "maxLength": 200,
+            "title": "Ask About",
+            "type": "string"
+          },
+          "suggested": {
+            "default": true,
+            "description": "Whether Ask may suggest the caller as someone who knows.",
+            "title": "Suggested",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "suggested",
+          "ask_about"
+        ],
+        "title": "WhoKnowsChoice",
+        "type": "object"
+      },
+      "WhoKnowsChoiceInput": {
+        "description": "What the caller chose about being suggested to colleagues of a workspace.",
+        "properties": {
+          "ask_about": {
+            "description": "What to ask the caller about, in their words: colleagues can read it.",
+            "maxLength": 200,
+            "title": "Ask About",
+            "type": "string"
+          },
+          "suggested": {
+            "description": "Whether Ask may suggest the caller as someone who knows.",
+            "title": "Suggested",
+            "type": "boolean"
+          }
+        },
+        "title": "WhoKnowsChoice",
+        "type": "object"
+      },
       "WorkerHeartbeat": {
         "properties": {
           "id": {
@@ -55908,6 +56109,10 @@
           "require_two_step": {
             "title": "Require Two Step",
             "type": "boolean"
+          },
+          "who_knows": {
+            "title": "Who Knows",
+            "type": "boolean"
           }
         },
         "required": [
@@ -55919,6 +56124,7 @@
           "custom_emoji",
           "public_links",
           "guests",
+          "who_knows",
           "models"
         ],
         "title": "WorkspaceRules",
@@ -56104,6 +56310,12 @@
             "maxLength": 64,
             "title": "Time Zone",
             "type": "string"
+          },
+          "who_knows": {
+            "default": false,
+            "description": "Whether Ask answers `who knows about ...` with up to three people, from what the asker reads (``syna.ask.who``). Only an owner turns it on; each person can leave it.",
+            "title": "Who Knows",
+            "type": "boolean"
           }
         },
         "required": [
@@ -56125,6 +56337,7 @@
           "call_link_template",
           "call_link_hosts",
           "call_database_id",
+          "who_knows",
           "legal_hold"
         ],
         "title": "WorkspaceSettings",
@@ -56296,6 +56509,11 @@
             "maxLength": 64,
             "title": "Time Zone",
             "type": "string"
+          },
+          "who_knows": {
+            "description": "Whether Ask answers `who knows about ...` with up to three people, from what the asker reads (``syna.ask.who``). Only an owner turns it on; each person can leave it.",
+            "title": "Who Knows",
+            "type": "boolean"
           }
         },
         "title": "WorkspaceSettings",
@@ -126341,7 +126559,7 @@
         ]
       },
       "patch": {
-        "description": "Change the settings present in the body; the others keep their value.\n\nTurning ``require_two_step`` off needs a browser session and, with two-step\nverification on for the caller, a second step confirmed recently\n(``POST /auth/two-step/confirm``). Widening ``public_links`` or raising\n``external_processing_max_rank`` needs a browser session too.",
+        "description": "Change the settings present in the body; the others keep their value.\n\nTurning ``require_two_step`` off needs a browser session and, with two-step\nverification on for the caller, a second step confirmed recently\n(``POST /auth/two-step/confirm``). Widening ``public_links`` or raising\n``external_processing_max_rank`` needs a browser session too. Only an owner turns\n``who_knows`` on.",
         "operationId": "update_workspace_settings",
         "parameters": [
           {
@@ -127648,6 +127866,177 @@
         "summary": "Get Workspace Usage",
         "tags": [
           "models"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/who-knows/me": {
+      "get": {
+        "description": "What the caller chose about being suggested here; nobody else can read whether they left.",
+        "operationId": "get_who_knows_choice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhoKnowsChoice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Who Knows Choice",
+        "tags": [
+          "ask"
+        ]
+      },
+      "put": {
+        "operationId": "update_who_knows_choice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhoKnowsChoiceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhoKnowsChoice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Who Knows Choice",
+        "tags": [
+          "ask"
         ]
       }
     }

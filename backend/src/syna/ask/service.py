@@ -54,7 +54,8 @@ How a question is answered
 Outcomes: ``answered``, ``not_covered``, ``sources_only`` (passages without a
 model, on request), ``no_model`` (no chat model configured: the best passages,
 so the product stays useful), ``provider_error`` (``retryable`` says whether
-trying again may help). ``ceiling_limited`` tells that readable passages above
+trying again may help), ``people`` (who to ask about something, found without a model:
+``syna.ask.who``). ``ceiling_limited`` tells that readable passages above
 the external processing ceiling were not used, without saying which.
 """
 
@@ -73,7 +74,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm, permissions
-from syna.ask import asker, disagreements
+from syna.ask import asker, disagreements, who
 from syna.ask.disagreements import Numbers
 from syna.ask.provenance import Provenance, Source, SourceKind, recorded_sources_readable
 from syna.auth.principal import still_valid
@@ -102,6 +103,7 @@ __all__ = [
     "ToolSource",
     "answer",
     "answer_shared",
+    "asks_who",
     "clean_answer",
     "last_result",
     "stopped",
@@ -111,7 +113,7 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-Outcome = Literal["answered", "not_covered", "sources_only", "no_model", "provider_error"]
+Outcome = Literal["answered", "not_covered", "sources_only", "no_model", "provider_error", "people"]
 Mode = Literal["answer", "sources_only"]
 
 PASSAGES = 8
@@ -310,6 +312,8 @@ class AskResult:
     provenance: tuple[dict[str, Any], ...] | None = None
     # The numbers of cited sources that say different things, two by two.
     disagreements: tuple[Numbers, ...] = ()
+    # ``people``: who to ask, at most three; nobody when empty. Never saved.
+    people: tuple[who.Person, ...] = ()
 
 
 # --- Output filter ------------------------------------------------------------
@@ -1444,6 +1448,14 @@ async def stream(
     simply yield nothing, as in search.
     """
     workspaces = await _scope_workspaces(session, principal, workspace_ids)
+    offering = [entry for entry in workspaces if who.offered(principal, entry)]
+    if mode == "answer" and offering and (topic := who.topic_of(question)):
+        people = await who.for_asker(
+            session, principal, topic, offering, project_ids=project_ids, filters=filters
+        )
+        for event in _suggested(question, people):
+            yield event
+        return
     if (
         filters.author_user_id is None
         and filters.author is None
@@ -1507,6 +1519,26 @@ async def stream(
         if noted.sources and isinstance(event, (AskStart, AskResult)):
             event = dataclasses.replace(event, provenance=_with(event.provenance, noted))
         yield event
+
+
+def _suggested(question: str, people: Sequence[who.Person]) -> tuple[AskStart, AskResult]:
+    question = question.strip()[:MAX_QUESTION_LENGTH]
+    result = AskResult("people", question, question, None, [], people=tuple(people))
+    return AskStart(question, []), result
+
+
+async def asks_who(
+    session: AsyncSession,
+    principal: Principal,
+    question: str,
+    *,
+    workspace_ids: Sequence[uuid.UUID] | None = None,
+) -> bool:
+    """Whether :func:`stream` answers ``question`` with people."""
+    if who.topic_of(question) is None:
+        return False
+    workspaces = await _scope_workspaces(session, principal, workspace_ids)
+    return any(who.offered(principal, workspace) for workspace in workspaces)
 
 
 def _with(
@@ -1576,6 +1608,15 @@ async def stream_shared(
     """
     workspace = await session.get(Workspace, workspace_id)
     workspaces = [workspace] if workspace is not None and principals else []
+    if (
+        workspaces
+        and all(who.offered(principal, workspaces[0]) for principal in principals)
+        and (topic := who.topic_of(question))
+    ):
+        people = await who.for_conversation(session, principals, topic, workspaces[0])
+        for event in _suggested(question, people):
+            yield event
+        return
 
     async def retriever(
         query: str, within_ceiling: bool, rewritten: search.Rewritten | None

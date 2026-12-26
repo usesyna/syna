@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
+from syna.ask import who
 from syna.ask.service import (
     MAX_QUESTION_LENGTH,
     AskSource,
@@ -302,6 +303,35 @@ class AskDisagreement(BaseModel):
     can_decide: bool = Field(description="The caller can decide it, or undo the decision.")
 
 
+class AskPersonReason(BaseModel):
+    """What someone did with a source the asker reads."""
+
+    did: who.Did
+    item_id: uuid.UUID
+    title: str | None
+    page_id: uuid.UUID | None = Field(description="Set for a page: what to open.")
+    whiteboard_id: uuid.UUID | None = None
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    level_rank: int
+
+
+class AskPerson(BaseModel):
+    """Someone who may know about what was asked."""
+
+    user_id: uuid.UUID
+    name: str
+    avatar_url: str | None
+    ask_about: str | None = Field(
+        description="What they asked to be asked about, in their words, when it matches."
+    )
+    reasons: list[AskPersonReason] = Field(description="At most three, the strongest first.")
+
+    @classmethod
+    def of(cls, person: who.Person) -> Self:
+        return cls.model_validate(person, from_attributes=True)
+
+
 class AskTurnOut(BaseModel):
     id: uuid.UUID
     conversation_id: uuid.UUID
@@ -311,7 +341,7 @@ class AskTurnOut(BaseModel):
     outcome: Outcome = Field(
         description="`answered`, `not_covered` (the knowledge the asker can read does not "
         "answer it), `sources_only`, `no_model` (no chat model: the best passages instead), "
-        "`provider_error` (see `retryable`)."
+        "`provider_error` (see `retryable`), `people` (who to ask: see `people`)."
     )
     answer: str | None = Field(
         description="Plain text with citations like [1] that refer to `sources[].number`. "
@@ -364,6 +394,11 @@ class AskTurnOut(BaseModel):
         default_factory=list,
         description="The writes proposed in this turn, by the assistant or from the answer's "
         "actions, each checked again like the conversation's proposals.",
+    )
+    people: list[AskPerson] | None = Field(
+        default=None,
+        description="`people`: up to three people to ask, found in what the asker reads; empty "
+        "when there is nobody. Only in the response that answered it: names are never saved.",
     )
     notice: Notice | None = Field(
         default=None,
@@ -451,6 +486,20 @@ class AskPreferences(BaseModel):
     log_questions: bool = Field(
         description="Questions Ask Syna could not answer, and answers voted down, feed the "
         "knowledge health of the workspace, anonymously. Off: never."
+    )
+
+
+class WhoKnowsChoice(BaseModel):
+    """What the caller chose about being suggested to colleagues of a workspace."""
+
+    suggested: bool = Field(
+        default=True, description="Whether Ask may suggest the caller as someone who knows."
+    )
+    ask_about: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=who.MAX_ASK_ABOUT)
+    ] = Field(
+        default="",
+        description="What to ask the caller about, in their words: colleagues can read it.",
     )
 
 

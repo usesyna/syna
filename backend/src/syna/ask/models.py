@@ -59,7 +59,8 @@ class AskTurn(Base):
     __tablename__ = "ask_turns"
     __table_args__ = (
         CheckConstraint(
-            "outcome IN ('answered', 'not_covered', 'sources_only', 'no_model', 'provider_error')",
+            "outcome IN ('answered', 'not_covered', 'sources_only', 'no_model', "
+            "'provider_error', 'people')",
             name="outcome",
         ),
         CheckConstraint("mode IN ('answer', 'sources_only', 'agent')", name="mode"),
@@ -181,6 +182,24 @@ class AskPreference(UpdatedAtMixin, Base):
     # Whether the questions this person's answers could not cover feed knowledge health.
     log_questions: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     intro_seen: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+
+
+class WhoKnowsPreference(UpdatedAtMixin, Base):
+    """What a person chose about being suggested to colleagues (``syna.ask.who``).
+
+    Kept when they leave the workspace: someone added back stays as they chose.
+    """
+
+    __tablename__ = "who_knows_preferences"
+    __table_args__ = (UniqueConstraint("workspace_id", "user_id"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    suggested: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # What to ask them about, in their own words.
+    ask_about: Mapped[str] = mapped_column(Text, server_default=text("''"))
 
 
 class AskProposal(Base):
