@@ -130,7 +130,9 @@
     "linkedServerUnlink": "{{actor}} ha rimosso il server collegato {{server}}",
     "linkedServerStop": "Il collegamento di {{actor}} con {{server}} è terminato",
     "linkedServerEnd": "{{server}} ha chiuso il collegamento di {{actor}}",
-    "linkAccept": "{{actor}} ha permesso a un altro server di lavorare qui al posto suo: {{name}}"
+    "linkAccept": "{{actor}} ha permesso a un altro server di lavorare qui al posto suo: {{name}}",
+    "memberExternal": "{{actor}} ha segnato {{email}} come persona esterna",
+    "memberInternal": "{{actor}} ha tolto a {{email}} il segno di persona esterna"
   },
   "plain": {
     "invite_regenerate": "{{actor}} ha creato un nuovo link d'invito per {{email}}",
@@ -432,13 +434,18 @@
     "project_change_agent_guide": "{{actor}} ha cambiato la guida per gli agenti di un progetto",
     "project_member_add": "{{actor}} ha aggiunto una persona a un progetto",
     "project_member_change_role": "{{actor}} ha cambiato il ruolo di una persona in un progetto",
-    "project_member_remove": "{{actor}} ha rimosso una persona da un progetto"
+    "project_member_remove": "{{actor}} ha rimosso una persona da un progetto",
+    "member_change_end": "{{actor}} ha cambiato fino a quando {{email}} resta nello spazio",
+    "member_end_stay": "L'accesso di {{email}} allo spazio è finito alla data scelta",
+    "project_member_change_end": "{{actor}} ha cambiato fino a quando una persona resta in un progetto"
   },
   "actions": {
     "member_change_role": "Ruolo cambiato",
     "member_change_clearance": "Livello di accesso cambiato",
     "member_change_projects": "Progetti di una persona cambiati",
     "member_change_status": "Membro sospeso o riattivato",
+    "member_change_end": "Data di fine di una persona cambiata",
+    "member_end_stay": "Accesso finito alla data scelta",
     "member_remove": "Membro rimosso",
     "invite_create": "Invito inviato",
     "invite_accept": "Invito accettato",
@@ -453,6 +460,7 @@
     "project_change_fact_review_mode": "Revisione dei fatti cambiata",
     "project_member_add": "Aggiunto a un progetto",
     "project_member_change_role": "Ruolo nel progetto cambiato",
+    "project_member_change_end": "Data di fine in un progetto cambiata",
     "project_member_remove": "Rimosso da un progetto",
     "level_create": "Livello aggiunto",
     "level_update": "Livello rinominato o ricolorato",

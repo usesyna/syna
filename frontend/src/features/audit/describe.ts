@@ -307,6 +307,11 @@ export function describeEvent(
         to: level(meta.to),
       })
     case 'member.change_projects':
+      if (typeof meta.external === 'boolean')
+        return t(meta.external ? 'events.memberExternal' : 'events.memberInternal', {
+          actor,
+          email,
+        })
       // Which projects were added or removed is said by events of their own.
       return meta.to === 'all'
         ? t('events.memberAllProjects', { actor, email })
@@ -481,6 +486,8 @@ export const WORKSPACE_ACTIONS = [
   'member.change_clearance',
   'member.change_projects',
   'member.change_status',
+  'member.change_end',
+  'member.end_stay',
   'member.remove',
   'invite.create',
   'invite.accept',
@@ -498,6 +505,7 @@ export const WORKSPACE_ACTIONS = [
   'project.change_fact_review_mode',
   'project_member.add',
   'project_member.change_role',
+  'project_member.change_end',
   'project_member.remove',
   'level.create',
   'level.update',

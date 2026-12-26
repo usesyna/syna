@@ -130,7 +130,9 @@
     "linkedServerUnlink": "{{actor}} removed the linked server {{server}}",
     "linkedServerStop": "The link of {{actor}} with {{server}} ended",
     "linkedServerEnd": "{{server}} ended the link of {{actor}}",
-    "linkAccept": "{{actor}} let another server work here as them: {{name}}"
+    "linkAccept": "{{actor}} let another server work here as them: {{name}}",
+    "memberExternal": "{{actor}} marked {{email}} as an external person",
+    "memberInternal": "{{actor}} no longer marks {{email}} as an external person"
   },
   "plain": {
     "invite_regenerate": "{{actor}} made a new invite link for {{email}}",
@@ -432,13 +434,18 @@
     "project_change_agent_guide": "{{actor}} changed the agent guide of a project",
     "project_member_add": "{{actor}} added a person to a project",
     "project_member_change_role": "{{actor}} changed the role of a person in a project",
-    "project_member_remove": "{{actor}} removed a person from a project"
+    "project_member_remove": "{{actor}} removed a person from a project",
+    "member_change_end": "{{actor}} changed until when {{email}} stays in the workspace",
+    "member_end_stay": "The access of {{email}} to the workspace ended on the date chosen",
+    "project_member_change_end": "{{actor}} changed until when a person stays in a project"
   },
   "actions": {
     "member_change_role": "Role changed",
     "member_change_clearance": "Clearance changed",
     "member_change_projects": "A person's projects changed",
     "member_change_status": "Member suspended or reactivated",
+    "member_change_end": "A person's end date changed",
+    "member_end_stay": "Access ended on its date",
     "member_remove": "Member removed",
     "invite_create": "Invitation sent",
     "invite_accept": "Invitation accepted",
@@ -453,6 +460,7 @@
     "project_change_fact_review_mode": "Fact review changed",
     "project_member_add": "Added to a project",
     "project_member_change_role": "Project role changed",
+    "project_member_change_end": "End date in a project changed",
     "project_member_remove": "Removed from a project",
     "level_create": "Level added",
     "level_update": "Level renamed or recolored",
