@@ -11,6 +11,8 @@ export function Kbd({ className, tone = 'default', ...props }: KbdProps) {
     <kbd
       className={cn(
         'inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-xs px-1 font-text text-2xs leading-none font-semibold',
+        // A key means nothing on a touch screen.
+        '[@media(hover:none)]:hidden',
         tone === 'inverse'
           ? 'bg-fg-inverse/16 text-fg-inverse'
           : 'bg-glass-hover text-fg-subtle shadow-[inset_0_0_0_1px_var(--glass-divider)]',
