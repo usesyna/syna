@@ -172,14 +172,14 @@ def _libpq_dsn(database: str) -> str:
     return url.render_as_string(hide_password=False)
 
 
-def _rebuild_schema() -> None:
+def rebuild_schema(revision: str = "head") -> None:
     name = TEST_DATABASE_URL.database
     with psycopg.connect(_libpq_dsn(name), autocommit=True) as conn:
         current = conn.execute("SELECT current_database()").fetchone()[0]
         require_connected_to_test_database(current, "the schema reset", name)
         conn.execute("DROP SCHEMA public CASCADE")
         conn.execute("CREATE SCHEMA public")
-    command.upgrade(Config(BACKEND_DIR / "alembic.ini"), "head")
+    command.upgrade(Config(BACKEND_DIR / "alembic.ini"), revision)
 
 
 # PostgreSQL counts dropped columns towards its limit of 1600 for a table, and every
@@ -195,7 +195,7 @@ async def _renew_worn_schema() -> None:
         used = await conn.scalar(_MOST_COLUMNS)
     if used > 800:
         await engine.dispose()
-        await asyncio.to_thread(_rebuild_schema)
+        await asyncio.to_thread(rebuild_schema)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -206,7 +206,7 @@ def _database() -> None:
     with psycopg.connect(_libpq_dsn("postgres"), autocommit=True) as conn:
         if conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone() is None:
             conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-    _rebuild_schema()
+    rebuild_schema()
 
 
 _JOB_TABLES = ["procrastinate_jobs", "procrastinate_periodic_defers", "procrastinate_workers"]
