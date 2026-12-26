@@ -172,6 +172,7 @@
     "cannot_cancel": "This import already started: remove it instead.",
     "cannot_remove": "There is nothing of this import to remove.",
     "member_not_found": "One of the people you chose is no longer a member of the workspace.",
-    "not_found": "This import is not there any more."
+    "not_found": "This import is not there any more.",
+    "gave_up": "The archive stopped the server three times, so it is not tried again. Export a shorter period, or in more than one part."
   }
 }

@@ -545,6 +545,53 @@ async def test_removing_leaves_what_moved_to_another_workspace(world, db):
     assert await db.scalar(kept) == 5
 
 
+class Killed(BaseException):
+    """The worker dies: nothing after it runs."""
+
+
+async def test_an_archive_that_kills_the_worker_is_given_up(world, db, monkeypatch):
+    found = await upload(world.owner, world.acme, export())
+    id = uuid.UUID(found["id"])
+
+    async def killed(*args):
+        raise Killed
+
+    monkeypatch.setattr(run, "_open", killed)
+    for _ in range(3):
+        with pytest.raises(Killed):
+            await run.analyze(id)
+    await run.analyze(id)
+    failed = await read(world.owner, found)
+    assert (failed["state"], failed["error"]) == ("failed", "gave_up")
+
+
+async def test_an_import_that_goes_on_after_each_stop_is_not_given_up(world, monkeypatch):
+    found = await analyzed(world.owner, world.acme, export())
+    await act(world.owner, found, "confirm")
+    monkeypatch.setattr(run, "BATCH", 1)
+    insert_batch = run._Run._insert
+    written = 0
+
+    async def killed(self, session, channel, missing, ids, files):
+        nonlocal written
+        await insert_batch(self, session, channel, missing, ids, files)
+        written += bool(missing)
+        if missing and written % 2 == 0:
+            await session.commit()
+            raise Killed
+
+    monkeypatch.setattr(run._Run, "_insert", killed)
+    deaths = 0
+    while (await read(world.owner, found))["state"] == "running":
+        try:
+            await run.run(uuid.UUID(found["id"]))
+        except Killed:
+            deaths += 1
+    done = await read(world.owner, found)
+    assert (done["state"], done["report"]["messages"]) == ("done", 6)
+    assert deaths == 3
+
+
 async def audit(world: World, action: str) -> list[dict]:
     response = await world.owner.client.get(
         f"/workspaces/{world.acme}/audit", params={"action": action}

@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, func
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -62,6 +62,8 @@ class SlackImport(Base):
     progress: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # What it brought in: {"messages", "files", "files_missing"}.
     report: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # How many times a job started and brought nothing forward: one that keeps dying is given up.
+    attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     # Why it failed, as a code the client translates.
     error: Mapped[str | None] = mapped_column(String(64))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

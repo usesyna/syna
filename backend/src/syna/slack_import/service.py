@@ -86,6 +86,7 @@ async def log_step(session: AsyncSession, row: SlackImport, verb: str, **metadat
 
 def set_state(row: SlackImport, state: SlackImportState) -> None:
     row.state = state
+    row.attempts = 0
     row.state_changed_at = datetime.now(UTC)
 
 

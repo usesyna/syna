@@ -9,6 +9,7 @@ Its members join it then, with everything read, and nobody is told anything.
 """
 
 import asyncio
+import functools
 import itertools
 import logging
 import mimetypes
@@ -19,7 +20,7 @@ import uuid
 from array import array
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -88,6 +89,8 @@ REMOVE_BATCH = 500
 FILE_TIMEOUT_SECONDS = 120
 # After this many links in a row that do not answer, the others are not tried.
 DEAD_LINKS = 20
+# How many times in a row the work may start and bring nothing forward.
+MAX_ATTEMPTS = 3
 # Where Slack keeps the files of an export; no other address in an archive is ever asked.
 _FILE_HOSTS = re.compile(r"(?:[a-z0-9-]+\.)*(?:slack\.com|slack-files\.com)", re.IGNORECASE)
 
@@ -134,21 +137,56 @@ async def _fail(import_id: uuid.UUID, state: State, reason: str) -> None:
         await session.commit()
 
 
-@asynccontextmanager
-async def _working(import_id: uuid.UUID, state: State) -> AsyncIterator[None]:
-    """Record on the import why its work stopped, when it did not stop by itself."""
-    try:
-        yield
-    except _Stopped:
-        return
-    except _Failed as exc:
-        await _fail(import_id, state, str(exc))
-    except Exception as exc:
-        # Where and what kind, not its words: the database quotes the row it refuses.
-        kind = type(getattr(exc, "orig", None) or exc).__name__
-        where = "".join(traceback.format_tb(exc.__traceback__))
-        log.error("Slack import %s failed while %s: %s\n%s", import_id, state, kind, where)
-        await _fail(import_id, state, "unexpected")
+async def _start(import_id: uuid.UUID, state: State) -> None:
+    """Count this start of the work, until it brings something forward: an archive that
+    kills the worker each time would otherwise be tried for ever."""
+    async with SessionLocal() as session:
+        row = await session.get(SlackImport, import_id, with_for_update=True)
+        if row is None or row.state is not state:
+            raise _Stopped
+        if row.attempts >= MAX_ATTEMPTS:
+            raise _Failed("gave_up")
+        row.attempts += 1
+        row.state_changed_at = datetime.now(UTC)
+        await session.commit()
+
+
+async def _start_afresh(import_id: uuid.UUID) -> None:
+    """The work stopped by itself, as when the workspace goes to the trash: not an attempt."""
+    async with SessionLocal() as session:
+        await session.execute(
+            update(SlackImport).where(SlackImport.id == import_id).values(attempts=0)
+        )
+        await session.commit()
+
+
+type _Work = Callable[[uuid.UUID], Awaitable[None]]
+
+
+def _work(state: State) -> Callable[[_Work], _Work]:
+    """A job on an import in this state. Why it stopped, when not by itself, is recorded on
+    the import."""
+
+    def wrap(work: _Work) -> _Work:
+        @functools.wraps(work)
+        async def job(import_id: uuid.UUID) -> None:
+            try:
+                await _start(import_id, state)
+                await work(import_id)
+            except _Stopped:
+                await _start_afresh(import_id)
+            except _Failed as exc:
+                await _fail(import_id, state, str(exc))
+            except Exception as exc:
+                # Where and what kind, not its words: the database quotes the row it refuses.
+                kind = type(getattr(exc, "orig", None) or exc).__name__
+                where = "".join(traceback.format_tb(exc.__traceback__))
+                log.error("Slack import %s failed while %s: %s\n%s", import_id, state, kind, where)
+                await _fail(import_id, state, "unexpected")
+
+        return job
+
+    return wrap
 
 
 # --- Reading: nothing is written --------------------------------------------
@@ -218,8 +256,9 @@ def _title(channel: Channel, export: Export) -> str:
     return ", ".join(names)[:80] or channel.name
 
 
+@_work(State.ANALYZING)
 async def analyze(import_id: uuid.UUID) -> None:
-    async with _working(import_id, State.ANALYZING), SessionLocal() as session:
+    async with SessionLocal() as session:
         row = await session.get(SlackImport, import_id)
         if row is None or row.state is not State.ANALYZING:
             return
@@ -456,6 +495,7 @@ class _Run:
 
     async def _report(self, session: AsyncSession, **counts: int) -> None:
         row = await session.get_one(SlackImport, self.import_id, populate_existing=True)
+        row.attempts = 0
         row.report = {
             **row.report,
             **{key: row.report.get(key, 0) + count for key, count in counts.items()},
@@ -786,8 +826,9 @@ async def _in_order_of_time(
     await session.flush()
 
 
+@_work(State.RUNNING)
 async def run(import_id: uuid.UUID) -> None:
-    async with _working(import_id, State.RUNNING), SessionLocal() as session:
+    async with SessionLocal() as session:
         row = await session.get(SlackImport, import_id)
         if row is None or row.state is not State.RUNNING:
             return
@@ -852,10 +893,11 @@ async def _keep_members(session: AsyncSession, work: _Run) -> None:
 # --- Removing ---------------------------------------------------------------
 
 
+@_work(State.REMOVING)
 async def remove(import_id: uuid.UUID) -> None:
     """Take out what the import brought in, a batch at a time. A conversation it created goes
     too, unless somebody wrote in it since: then what they wrote stays."""
-    async with _working(import_id, State.REMOVING), SessionLocal() as session:
+    async with SessionLocal() as session:
         row = await session.get(SlackImport, import_id)
         if row is None or row.state is not State.REMOVING:
             return
@@ -909,6 +951,7 @@ async def _remove_from(row: SlackImport, target: dict[str, Any]) -> Expunged:
             )
             if ids:
                 removed += await expunge(session, conversation, ids)
+                await advance(session, import_id, State.REMOVING, attempts=0)
                 await announce(session, conversation)
             else:
                 await _close(session, conversation)

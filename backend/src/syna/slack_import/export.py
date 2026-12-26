@@ -19,7 +19,7 @@ from typing import IO, Any, Literal
 from syna.imports.archive import Archive, ArchiveRejected, Entry, Issue, Limits, read_archive
 
 # The largest JSON file read: one is held in memory as a whole.
-MAX_JSON_BYTES = 64 * 2**20
+MAX_JSON_BYTES = 16 * 2**20
 MAX_PEOPLE = 50_000
 MAX_CHANNELS = 20_000
 # Files left out, named to the admin; the others are only counted.

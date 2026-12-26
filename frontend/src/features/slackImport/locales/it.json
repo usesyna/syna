@@ -172,6 +172,7 @@
     "cannot_cancel": "Questa importazione è già partita: rimuovila.",
     "cannot_remove": "Di questa importazione non c'è nulla da rimuovere.",
     "member_not_found": "Una delle persone scelte non fa più parte dello spazio.",
-    "not_found": "Questa importazione non c'è più."
+    "not_found": "Questa importazione non c'è più.",
+    "gave_up": "L'archivio ha fermato il server tre volte, quindi non viene più riprovato. Esporta un periodo più breve, o in più parti."
   }
 }

@@ -59,6 +59,7 @@ def upgrade() -> None:
         _jsonb("targets"),
         _jsonb("progress", nullable=True),
         _jsonb("report"),
+        sa.Column("attempts", sa.Integer(), server_default=sa.text("0"), nullable=False),
         sa.Column("error", sa.String(length=64), nullable=True),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
