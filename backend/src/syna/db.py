@@ -15,6 +15,8 @@ from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import Depends
+from psycopg import Error as PsycopgError
+from psycopg.pq import TransactionStatus
 from sqlalchemy import (
     BigInteger,
     Column,
@@ -246,7 +248,13 @@ def _note_commit_sent(connection: Connection) -> None:
     _COMMIT_SENT.add(connection)
 
 
-def _without_jit(connection: Any, _record: object) -> None:
+# Statements a connection keeps prepared. Home alone repeats 20, which take 20 MB of the memory
+# of PostgreSQL in each connection.
+PREPARED_STATEMENTS = 50
+
+
+def _set_up(connection: Any, _record: object) -> None:
+    connection.driver_connection.prepared_max = PREPARED_STATEMENTS
     # Compiling a statement pays off in reports that run for seconds. Here it takes most of
     # the time of what would answer at once: 150 ms to count 100,000 rows read in 15.
     cursor = connection.cursor()
@@ -257,6 +265,70 @@ def _without_jit(connection: Any, _record: object) -> None:
     connection.commit()
 
 
+_NOTIFIED = "syna_notified"
+_CONNECTION = "syna_connection"
+
+
+def _note_begin(connection: Connection) -> None:
+    connection.info.pop(_NOTIFIED, None)
+
+
+def _note_notify(connection: Connection, _cursor: Any, statement: str, *_: Any) -> None:
+    if "pg_notify" in statement:
+        connection.info[_NOTIFIED] = True
+
+
+class _SyncSession(Session):
+    """Of :class:`ReadingSession`, to listen to those alone."""
+
+
+class ReadingSession(AsyncSession):
+    """A session whose reads stay prepared.
+
+    The driver has PostgreSQL prepare the statements a connection repeats, and forgets all of
+    them at every ROLLBACK, which is how a session that only read ends: each screen was
+    planned again from nothing, which took longer than answering it. A transaction that wrote
+    nothing ends the same either way, so it is committed on the connection. The session itself
+    never commits: what was changed in it and not saved is still dropped.
+    """
+
+    sync_session_class = _SyncSession
+
+    async def close(self) -> None:
+        connection: Connection | None = self.sync_session.info.pop(_CONNECTION, None)
+        try:
+            if connection is not None and not connection.closed and connection.in_transaction():
+                await _end_reads(connection)
+        finally:
+            await super().close()
+
+
+async def _end_reads(connection: Connection) -> None:
+    driver = connection.connection.driver_connection
+    if (
+        driver is None
+        or driver.info.transaction_status != TransactionStatus.INTRANS
+        or connection.info.get(_NOTIFIED)
+    ):
+        return
+    try:
+        # A transaction has an id once it has written or locked a row, whoever did it. What it
+        # only tells other sessions leaves no trace before the end: noted above.
+        cursor = await driver.execute("SELECT pg_current_xact_id_if_assigned() IS NULL")
+        if (await cursor.fetchone())[0]:
+            await driver.commit()
+    except PsycopgError:
+        # Rolled back by the session, as everything else.
+        return
+
+
+def _note_connection(session: Session, _transaction: Any, connection: Connection) -> None:
+    session.info[_CONNECTION] = connection
+
+
+sqlalchemy_event.listen(_SyncSession, "after_begin", _note_connection)
+
+
 def make_engine(pool_size: int, max_overflow: int) -> AsyncEngine:
     engine = create_async_engine(
         get_settings().database_url,
@@ -265,13 +337,15 @@ def make_engine(pool_size: int, max_overflow: int) -> AsyncEngine:
         pool_timeout=10,
     )
     sqlalchemy_event.listen(engine.sync_engine, "commit", _note_commit_sent)
-    sqlalchemy_event.listen(engine.sync_engine, "connect", _without_jit)
+    sqlalchemy_event.listen(engine.sync_engine, "connect", _set_up)
+    sqlalchemy_event.listen(engine.sync_engine, "begin", _note_begin)
+    sqlalchemy_event.listen(engine.sync_engine, "before_cursor_execute", _note_notify)
     return engine
 
 
 _settings = get_settings()
 engine = make_engine(_settings.db_pool_size, _settings.db_max_overflow)
-SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+SessionLocal = async_sessionmaker(engine, class_=ReadingSession, expire_on_commit=False)
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
