@@ -12,7 +12,7 @@ import weakref
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends
 from sqlalchemy import (
@@ -246,6 +246,17 @@ def _note_commit_sent(connection: Connection) -> None:
     _COMMIT_SENT.add(connection)
 
 
+def _without_jit(connection: Any, _record: object) -> None:
+    # Compiling a statement pays off in reports that run for seconds. Here it takes most of
+    # the time of what would answer at once: 150 ms to count 100,000 rows read in 15.
+    cursor = connection.cursor()
+    try:
+        cursor.execute("SET jit = off")
+    finally:
+        cursor.close()
+    connection.commit()
+
+
 def make_engine(pool_size: int, max_overflow: int) -> AsyncEngine:
     engine = create_async_engine(
         get_settings().database_url,
@@ -254,6 +265,7 @@ def make_engine(pool_size: int, max_overflow: int) -> AsyncEngine:
         pool_timeout=10,
     )
     sqlalchemy_event.listen(engine.sync_engine, "commit", _note_commit_sent)
+    sqlalchemy_event.listen(engine.sync_engine, "connect", _without_jit)
     return engine
 
 
