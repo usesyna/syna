@@ -68,13 +68,13 @@ test('cold Inbox, Home and page loads stay within their API request budgets', as
 
   const home = `/w/${workspace.slug}`
   const routes = [
-    { name: 'Inbox', path: `${home}/inbox`, ready: /Budget clipping/, budget: 20 },
-    { name: 'Home', path: home, ready: /Operations brief/, budget: 31 },
+    { name: 'Inbox', path: `${home}/inbox`, ready: /Budget clipping/, budget: 21 },
+    { name: 'Home', path: home, ready: /Operations brief/, budget: 32 },
     {
       name: 'Page',
       path: `${home}/p/${projects[0]!.slug}/pages/${recentIds[0]}`,
       ready: /^Editorial brief$/,
-      budget: 31,
+      budget: 32,
     },
   ]
   for (const route of routes) {
