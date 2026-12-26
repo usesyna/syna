@@ -86,7 +86,7 @@ export function Toolbar({
 
   return (
     <div
-      className="flex min-h-11 flex-wrap items-center gap-1 py-1.5"
+      className="flex min-h-11 flex-wrap items-center gap-1 py-1.5 max-sm:gap-x-0"
       role="toolbar"
       aria-label={t('toolbar.label')}
     >
@@ -101,7 +101,7 @@ export function Toolbar({
             disabled={controls.filterSavePending}
           >
             <ListFilter aria-hidden className="size-3.5" />
-            <span className="hidden sm:inline">{t('toolbar.filter')}</span>
+            <span className="max-sm:sr-only">{t('toolbar.filter')}</span>
             {filters ? <span className="tabular-nums">{filters}</span> : null}
           </Button>
         </PopoverTrigger>
@@ -127,7 +127,7 @@ export function Toolbar({
           <PopoverTrigger asChild>
             <Button size="sm" variant="ghost" className={toolClasses} data-active={sorts > 0}>
               <ArrowUpDown aria-hidden className="size-3.5" />
-              <span className="hidden sm:inline">{t('toolbar.sort')}</span>
+              <span className="max-sm:sr-only">{t('toolbar.sort')}</span>
               {sorts ? <span className="tabular-nums">{sorts}</span> : null}
             </Button>
           </PopoverTrigger>
@@ -374,7 +374,7 @@ function GroupMenu() {
       <DropdownMenuTrigger asChild>
         <Button size="sm" variant="ghost" className={toolClasses} data-active={Boolean(current)}>
           <Group aria-hidden className="size-3.5" />
-          <span className="hidden max-w-36 truncate sm:inline">
+          <span className="max-w-36 truncate max-sm:sr-only">
             {current ? t('toolbar.groupedBy', { name: current.name }) : t('toolbar.group')}
           </span>
         </Button>
@@ -481,7 +481,7 @@ function PropertiesMenu() {
           ) : (
             <Eye aria-hidden className="size-3.5" />
           )}
-          <span className="hidden sm:inline">{t('toolbar.properties')}</span>
+          <span className="max-sm:sr-only">{t('toolbar.properties')}</span>
           {hiddenCount ? (
             <span className="tabular-nums">{t('toolbar.hiddenCount', { count: hiddenCount })}</span>
           ) : null}
