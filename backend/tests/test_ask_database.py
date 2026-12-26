@@ -362,15 +362,27 @@ async def test_what_is_given_by_id_is_shown_by_name(db: AsyncSession, world: Wor
     conversation = await _conversation(db, world.editor, world.acme)
     database, state, rows = await _suppliers(world)
     owner = await add_property(world.editor, database, "Owner", "person")
-    values = {state["id"]: option_id(state, "Done"), owner["id"]: [str(world.editor.id)]}
+    await add_property(world.editor, database, "About", "mention")
+    note = await add_property(world.editor, database, "Note", "text")
+    done, me, other = option_id(state, "Done"), str(world.editor.id), rows[1]["id"]
+    values = {state["id"]: done, owner["id"]: [me], "About": [f"@{me}", other], note["id"]: other}
 
     proposed = await _propose(
         world.editor, conversation, "update_row", {"row_id": rows[0]["id"], "values": values}
     )
 
-    names = proposed.proposal.preview["names"]
-    assert (names[state["id"]], names[option_id(state, "Done")]) == ("State", "Done")
-    assert set(names) == {state["id"], option_id(state, "Done"), owner["id"], str(world.editor.id)}
+    editor = (await world.editor.client.get("/auth/me")).json()["user"]["name"]
+    preview = proposed.proposal.preview
+    assert preview["names"] == {
+        state["id"]: "State",
+        f"{state['id']}:{done}": "Done",
+        owner["id"]: "Owner",
+        f"{owner['id']}:{me}": editor,
+        f"About:@{me}": editor,
+        note["id"]: "Note",
+    }
+    # The same id written in a text stays the text it is.
+    assert preview["linked"] == [{"id": other, "name": "Bianchi", "value": f"About:{other}"}]
 
 
 async def _applied(actor: Actor, conversation, tool: str, arguments: dict) -> uuid.UUID:

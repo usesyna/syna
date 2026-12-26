@@ -472,6 +472,10 @@ class AskProposalNamed(BaseModel):
     name: str | None
 
 
+class AskProposalLinked(AskProposalNamed):
+    value: str = Field(description="Where it is given: `<property>:<value>`, as in `names`.")
+
+
 class AskProposalTarget(BaseModel):
     """The existing content the write changes, or where a message goes."""
 
@@ -550,10 +554,10 @@ class AskProposalPreview(BaseModel):
     )
     names: dict[str, str] = Field(
         default_factory=dict,
-        description="Changes of rows: the names of the properties, options and people that "
-        "`arguments` gives by id.",
+        description="Changes of rows: the names of what `arguments` gives by id. A property is "
+        "named by its id, and an option or a person by `<property>:<value>`, both as given.",
     )
-    linked: list[AskProposalNamed] = Field(
+    linked: list[AskProposalLinked] = Field(
         default_factory=list, description="Changes of rows: the rows and pages it links."
     )
 

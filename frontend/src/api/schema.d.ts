@@ -13196,6 +13196,21 @@ export interface components {
       /** Rank */
       rank: number
     }
+    /** AskProposalLinked */
+    AskProposalLinked: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string | null
+      /**
+       * Value
+       * @description Where it is given: `<property>:<value>`, as in `names`.
+       */
+      value: string
+    }
     /** AskProposalNamed */
     AskProposalNamed: {
       /**
@@ -13313,10 +13328,10 @@ export interface components {
        * Linked
        * @description Changes of rows: the rows and pages it links.
        */
-      linked: components['schemas']['AskProposalNamed'][]
+      linked: components['schemas']['AskProposalLinked'][]
       /**
        * Names
-       * @description Changes of rows: the names of the properties, options and people that `arguments` gives by id.
+       * @description Changes of rows: the names of what `arguments` gives by id. A property is named by its id, and an option or a person by `<property>:<value>`, both as given.
        */
       names: {
         [key: string]: string

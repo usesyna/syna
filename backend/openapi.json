@@ -1503,6 +1503,38 @@
         "title": "AskProposalLevel",
         "type": "object"
       },
+      "AskProposalLinked": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "value": {
+            "description": "Where it is given: `<property>:<value>`, as in `names`.",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "value"
+        ],
+        "title": "AskProposalLinked",
+        "type": "object"
+      },
       "AskProposalNamed": {
         "properties": {
           "id": {
@@ -1743,7 +1775,7 @@
           "linked": {
             "description": "Changes of rows: the rows and pages it links.",
             "items": {
-              "$ref": "#/components/schemas/AskProposalNamed"
+              "$ref": "#/components/schemas/AskProposalLinked"
             },
             "title": "Linked",
             "type": "array"
@@ -1752,7 +1784,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Changes of rows: the names of the properties, options and people that `arguments` gives by id.",
+            "description": "Changes of rows: the names of what `arguments` gives by id. A property is named by its id, and an option or a person by `<property>:<value>`, both as given.",
             "title": "Names",
             "type": "object"
           },

@@ -64,6 +64,23 @@ describe('proposals', () => {
     ])
   })
 
+  it('names a value only in the property it was given to', () => {
+    const id = '0d0d1c4e-6a52-4c8e-9f8b-0b8c3b5b8a11'
+    const proposal = {
+      arguments: { rows: [{ values: { p1: [id], p2: id, p3: 'o1', p4: 'o1' } }] },
+      preview: {
+        names: { p1: 'Client', p2: 'Note', p3: 'State', 'p3:o1': 'Done' },
+        linked: [{ id, name: 'Rossi', value: `p1:${id}` }],
+      },
+    } as unknown as AskProposal
+    expect(proposedRows(proposal)[0]?.values).toEqual([
+      ['Client', 'Rossi'],
+      ['Note', id],
+      ['State', 'Done'],
+      ['p4', 'o1'],
+    ])
+  })
+
   it('tells the title a row had apart from the values it sets', () => {
     const proposal = {
       arguments: { title: 'New', values: { Owner: null } },
@@ -140,8 +157,8 @@ it('changed rows show the names of what is given by id', () => {
     arguments: { rows: [{ row_id: 'r1', values: { p1: ['o1', 'x1'], Notes: 'As said' } }] },
     preview: {
       rows: [{ id: 'r1', name: 'Rossi' }],
-      names: { p1: 'State', o1: 'Late' },
-      linked: [{ id: 'x1', name: 'Order 7' }],
+      names: { p1: 'State', 'p1:o1': 'Late' },
+      linked: [{ id: 'x1', name: 'Order 7', value: 'p1:x1' }],
     },
   } as unknown as AskProposal)
   expect(rows).toEqual([

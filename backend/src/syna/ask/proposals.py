@@ -83,7 +83,13 @@ from syna.audiences.preview import people_readers
 from syna.auth.models import User
 from syna.databases.access import get_database
 from syna.databases.models import Database, DatabaseForm, DatabaseRow, DatabaseView
-from syna.databases.properties import OPTION_TYPES, PropertyType, Schema
+from syna.databases.properties import (
+    OPTION_TYPES,
+    PropertyType,
+    Schema,
+    mention_key,
+    mentioned_users,
+)
 from syna.errors import ApiError
 from syna.favourites import router as favourites
 from syna.mcp import content
@@ -792,17 +798,24 @@ async def _preview(
     return {**preview.model_dump(mode="json"), "reader_ids": reader_ids}
 
 
+# With mentions, the properties whose values are ids of people, rows or pages.
+_NAMED_TYPES = frozenset({PropertyType.PERSON, PropertyType.RELATION, PropertyType.PAGE})
+
+
 async def _named_values(
     session: AsyncSession, principal: Principal, tool: str, args: Mapping[str, Any], database: Page
 ) -> Json:
     """The names of what a change of rows gives by id, so that the person confirms words: the
-    properties, options and people, and the rows and pages linked that they read."""
+    properties, options and people, and the rows and pages linked that they read. A value is
+    named where it is given (``<property>:<value>``), and only where its property refers to
+    something: the same characters in a text are just that text."""
     from syna.databases.access import load_database
 
     schema = Schema((await load_database(session, database.id)).properties)
     entries = [args] if tool == "update_row" else args.get("rows") or []
     names: dict[str, str] = {}
-    ids: set[uuid.UUID] = set()
+    people: dict[str, uuid.UUID] = {}
+    linked: dict[str, uuid.UUID] = {}
     for entry in entries:
         for key, value in (entry.get("values") or {}).items():
             prop = schema.get(key)
@@ -812,17 +825,26 @@ async def _named_values(
             for item in value if isinstance(value, list) else [value]:
                 if not isinstance(item, str) or prop is None:
                     continue
+                given = f"{key}:{item}"
                 if prop.type in OPTION_TYPES:
                     if (option := prop.option(item)) is not None:
-                        names[item] = option["name"]
-                    continue
-                with contextlib.suppress(ValueError):
-                    ids.add(uuid.UUID(item))
-    if not ids:
+                        names[given] = option["name"]
+                elif prop.type is PropertyType.MENTION:
+                    found = mention_key(item)
+                    if users := mentioned_users([found]):
+                        people[given] = users[0]
+                    elif found is not None:
+                        with contextlib.suppress(ValueError):
+                            linked[given] = uuid.UUID(found)
+                elif prop.type in _NAMED_TYPES:
+                    with contextlib.suppress(ValueError):
+                        where = people if prop.type is PropertyType.PERSON else linked
+                        where[given] = uuid.UUID(item)
+    if not (people or linked):
         return {"names": names}
-    people = await session.execute(
+    members = await session.execute(
         select(User.id, User.name).where(
-            User.id.in_(ids),
+            User.id.in_(people.values()),
             User.id.in_(
                 select(WorkspaceMember.user_id).where(
                     WorkspaceMember.workspace_id == database.workspace_id
@@ -830,15 +852,21 @@ async def _named_values(
             ),
         )
     )
-    names.update((str(user_id), name) for user_id, name in people)
-    linked = await session.execute(
+    by_id = dict(members.tuples().all())
+    names.update((given, by_id[id_]) for given, id_ in people.items() if id_ in by_id)
+    read = await session.execute(
         pages.visible_pages(principal)
         .with_only_columns(Page.id, Page.title)
-        .where(Page.id.in_(ids))
+        .where(Page.id.in_(linked.values()))
     )
+    titles = dict(read.tuples().all())
     return {
         "names": names,
-        "linked": [{"id": str(page_id), "name": title} for page_id, title in linked],
+        "linked": [
+            {"id": str(id_), "name": titles[id_], "value": given}
+            for given, id_ in linked.items()
+            if id_ in titles
+        ],
     }
 
 

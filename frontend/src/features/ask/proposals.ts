@@ -29,25 +29,29 @@ export function proposedIcon(proposal: AskProposal): string | null {
   return string(proposal.arguments?.icon)
 }
 
-/** The names of what a change of rows gives by id, as the preview has them. */
+/** The names of what a change of rows gives by id, as the preview has them: a property by its
+ * id, a value by `<property>:<value>`, so that the same text elsewhere stays as it is. */
 type Names = ReadonlyMap<string, string>
 
 function namesOf(proposal: AskProposal): Names {
   const preview = proposal.preview
   return new Map([
     ...Object.entries(preview?.names ?? {}),
-    ...(preview?.linked ?? []).map((item): [string, string] => [item.id, item.name ?? '']),
+    ...(preview?.linked ?? []).map((item): [string, string] => [item.value, item.name ?? '']),
   ])
 }
 
 /** A value a row or a change sets, as one line of text; null when it empties the value. */
-export function valueText(value: unknown, names?: Names): string | null {
+export function valueText(
+  value: unknown,
+  name?: (text: string) => string | undefined,
+): string | null {
   if (value === null || value === undefined) return null
-  if (typeof value === 'string') return value.trim() ? names?.get(value) || value : null
+  if (typeof value === 'string') return value.trim() ? name?.(value) || value : null
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   if (Array.isArray(value)) {
     const items = value
-      .map((item) => valueText(item, names))
+      .map((item) => valueText(item, name))
       .filter((item): item is string => item !== null)
     return items.length ? items.join(', ') : null
   }
@@ -68,7 +72,7 @@ function valuesOf(values: unknown, names: Names): Array<[string, string | null]>
   if (!values || typeof values !== 'object' || Array.isArray(values)) return []
   return Object.entries(values as Record<string, unknown>).map(([key, value]) => [
     names.get(key) ?? key,
-    valueText(value, names),
+    valueText(value, (text) => names.get(`${key}:${text}`)),
   ])
 }
 
