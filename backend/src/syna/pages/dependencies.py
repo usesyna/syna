@@ -7,7 +7,8 @@ it added to something that was there already:
 * ``page_blocks``: the blocks ``element_ids`` of a page; ``page_blocks_past`` when the page
   no longer holds them and its history does (:func:`set_aside`, :func:`take_up`).
 * ``page_values``: the title of a page or the values of a row, each as :func:`value_mark`
-  writes it: taken back only while it is still the one written.
+  writes it: taken back only while it is still the one written. ``page_values_past`` when
+  only the history of the page may still tell the title.
 * ``comment``: one comment. The page or item it is on is not touched.
 """
 
@@ -28,6 +29,8 @@ from syna.pages.models import ContentDependency, Page
 BLOCKS = "page_blocks"
 PAST_BLOCKS = "page_blocks_past"
 VALUES = "page_values"
+PAST_VALUES = "page_values_past"
+PAST = (PAST_BLOCKS, PAST_VALUES)
 COMMENT = "comment"
 TITLE = "title"
 
@@ -51,7 +54,7 @@ def _comments_on(ids: Collection[uuid.UUID] | Select) -> Select:
 def of_content(ids: Collection[uuid.UUID] | Select):
     """The records of what ``ids`` hold now, the comments on them included."""
     return and_(
-        ContentDependency.target_kind != PAST_BLOCKS,
+        ContentDependency.target_kind.not_in(PAST),
         or_(
             ContentDependency.target_id.in_(ids),
             and_(
@@ -157,7 +160,7 @@ def has_inputs(target_id):
     return (
         select(ContentDependency.id)
         .where(
-            ContentDependency.target_id == target_id, ContentDependency.target_kind != PAST_BLOCKS
+            ContentDependency.target_id == target_id, ContentDependency.target_kind.not_in(PAST)
         )
         .exists()
     )
@@ -189,16 +192,16 @@ async def block_ids(session: AsyncSession, page_id: uuid.UUID) -> set[str]:
 
 async def set_aside(session: AsyncSession, record_ids: Collection[uuid.UUID]) -> None:
     """The writes of these records were undone. The history of the page still holds the
-    blocks: they are taken out of it all the same when an input is withdrawn."""
-    await session.execute(
-        update(ContentDependency)
-        .where(ContentDependency.id.in_(record_ids), ContentDependency.target_kind == BLOCKS)
-        .values(target_kind=PAST_BLOCKS)
-    )
+    blocks and the title: they are taken out of it all the same when an input is withdrawn."""
+    for kind, past in ((BLOCKS, PAST_BLOCKS), (VALUES, PAST_VALUES)):
+        await session.execute(
+            update(ContentDependency)
+            .where(ContentDependency.id.in_(record_ids), ContentDependency.target_kind == kind)
+            .values(target_kind=past)
+        )
     await session.execute(
         delete(ContentDependency).where(
-            ContentDependency.id.in_(record_ids),
-            ContentDependency.target_kind.in_((VALUES, COMMENT)),
+            ContentDependency.id.in_(record_ids), ContentDependency.target_kind == COMMENT
         )
     )
 

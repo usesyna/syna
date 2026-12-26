@@ -44,6 +44,8 @@ async def test_a_page_with_a_block_of_the_assistant_outlives_its_source(
     source = await create_page(editor, world.general, "Source")
     mine = await create_page(editor, world.general, "Mine")
     await write_page(editor, mine, "What I wrote.")
+    kept = await editor.client.post(f"/pages/{mine['id']}/revisions", json={})
+    assert kept.status_code == 201, kept.text
     conversation = await _conversation(db, editor, world.acme)
     for arguments in (
         {"markdown": SECRET, "mode": "append", "title": "From the source"},
@@ -64,9 +66,10 @@ async def test_a_page_with_a_block_of_the_assistant_outlives_its_source(
     page = await world.owner.client.get(f"/pages/{mine['id']}")
     assert page.status_code == 200, page.text
     assert (await text_now(mine["id"])).split() == ["What", "I", "wrote."]
-    assert page.json()["title"] == ""
+    assert page.json()["title"] == "Mine"
     # Nor does the history still hold it.
     revisions = await editor.client.get(f"/pages/{mine['id']}/revisions")
+    assert {revision["title"] for revision in revisions.json()} <= {"Mine", ""}
     for revision in revisions.json():
         shown = await editor.client.get(f"/pages/{mine['id']}/revisions/{revision['id']}")
         assert SECRET not in shown.text

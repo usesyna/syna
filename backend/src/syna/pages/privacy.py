@@ -380,7 +380,7 @@ async def withdraw_derived(session: AsyncSession, event: events.Event) -> None:
 async def withdraw_records(session, records, derived):
     """Withdraw the content of consumed records, including during legacy reconciliation."""
     # The values of a row are locked before its page, as a write of them does.
-    for dep in sorted(records, key=lambda dep: dep.target_kind != dependencies.VALUES):
+    for dep in sorted(records, key=lambda dep: not dep.target_kind.startswith(dependencies.VALUES)):
         if dep.target_kind == "living_block":
             from syna.automations.models import AutomationPageBlock
             from syna.automations.provenance import blank
@@ -405,7 +405,7 @@ async def withdraw_records(session, records, derived):
             await _withdraw_board_write(session, dep)
         elif dep.target_kind in (dependencies.BLOCKS, dependencies.PAST_BLOCKS):
             await _withdraw_page_blocks(session, dep)
-        elif dep.target_kind == dependencies.VALUES:
+        elif dep.target_kind in (dependencies.VALUES, dependencies.PAST_VALUES):
             await _withdraw_values(session, dep)
         elif dep.target_kind == dependencies.COMMENT:
             from syna.comments import service as comments
@@ -420,6 +420,7 @@ async def _withdraw_values(session: AsyncSession, dep: ContentDependency) -> Non
     from syna.databases import rows
     from syna.databases.models import DatabaseRow
     from syna.pages import mirror
+    from syna.pages.models import PageRevision
 
     marks = set(dep.element_ids or ())
     row = await session.get(
@@ -434,11 +435,23 @@ async def _withdraw_values(session: AsyncSession, dep: ContentDependency) -> Non
         for key, value in values.items()
         if dependencies.value_mark(key, value) not in marks
     }
+    # The title goes back to the last one it had from someone.
+    earlier = ""
+    for revision in await session.scalars(
+        select(PageRevision)
+        .where(PageRevision.page_id == page.id)
+        .order_by(PageRevision.created_at, PageRevision.id)
+        .with_for_update()
+    ):
+        if dependencies.value_mark(dependencies.TITLE, revision.title) in marks:
+            revision.title = ""
+        elif revision.title and revision.level_rank <= page.level_rank:
+            earlier = revision.title
     title = dependencies.value_mark(dependencies.TITLE, page.title) in marks
     if kept == values and not title:
         return
     if title:
-        page.title = ""
+        page.title = earlier
     if row is not None:
         row.values = kept
         row.version += 1
