@@ -25,6 +25,7 @@ const item: CentreItem = {
   ],
   excerpt: null,
   path: '/w/acme/c/1',
+  ending: null,
   read_at: null,
   created_at: '2026-12-26T10:00:00Z',
 }
