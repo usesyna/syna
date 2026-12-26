@@ -276,11 +276,11 @@ async def in_page(
     return waiting
 
 
-async def _add_late(session: AsyncSession, invite: Invite, ref: Ref) -> None:
+async def _add_late(session: AsyncSession, closed: Invite, ref: Ref) -> None:
     from syna.databases import handover
 
-    await session.refresh(invite, with_for_update=True)
-    if ref in invite.mentioned_in or invite.accepted_by_id is None:
+    invite = await handover.told_by(session, closed)
+    if invite is None or ref in invite.mentioned_in:
         return
     if refs := await readable(session, invite, [ref]):
         invite.mentioned_in = [*refs, *invite.mentioned_in][:MAX_PLACES]

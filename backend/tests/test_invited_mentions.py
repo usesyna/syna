@@ -306,6 +306,22 @@ async def test_a_page_read_long_after_they_joined_counts_too(
     assert notice["mentions"] == 1
 
 
+@pytest.mark.parametrize("told_before", [False, True])
+async def test_invitations_closed_together_give_one_notice(
+    api: Api, world: World, told_before: bool
+) -> None:
+    _, [guest] = await _bring(world, EMAIL)
+    invited = await invite(world)
+    if told_before:
+        await written(world.owner, world.general, guest, "Plan", level_rank=0)
+    luca = await accept(api, invited)
+    assert len(await told(luca)) == told_before
+    await _written_as_they_join(world, guest, invited)
+    await run_due()
+    [notice] = await told(luca)
+    assert notice["mentions"] == 2 + told_before
+
+
 async def test_many_mentions_take_as_many_queries_as_a_few(
     api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

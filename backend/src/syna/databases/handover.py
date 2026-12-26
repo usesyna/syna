@@ -428,7 +428,7 @@ async def accepted(session: AsyncSession, invite: Invite, user: User) -> list[uu
                 Invite.accepted_at.is_(None),
                 Invite.id != invite.id,
             )
-            .values(accepted_at=func.now(), accepted_by_id=user.id)
+            .values(accepted_at=invite.accepted_at, accepted_by_id=user.id)
             .returning(Invite.id)
             .execution_options(synchronize_session=False)
         )
@@ -460,6 +460,24 @@ async def announce(
         )
         invite.assigned_count = await session.scalar(select(func.count()).select_from(waiting)) or 0
     await tell(session, invite, user.id)
+
+
+async def told_by(session: AsyncSession, closed: Invite) -> Invite | None:
+    """Of the invitations one acceptance closed (``accepted``), all at the same moment, the one
+    its notification is about, held: that told already, or always the same one."""
+    told = exists().where(Notification.source_type == INVITE, Notification.source_id == Invite.id)
+    return await session.scalar(
+        select(Invite)
+        .where(
+            Invite.workspace_id == closed.workspace_id,
+            Invite.accepted_by_id == closed.accepted_by_id,
+            Invite.accepted_at == closed.accepted_at,
+        )
+        .order_by(told.desc(), Invite.id)
+        .limit(1)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
 
 
 async def tell(session: AsyncSession, invite: Invite, user_id: uuid.UUID) -> None:
