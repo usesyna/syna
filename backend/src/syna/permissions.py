@@ -156,6 +156,7 @@ import dataclasses
 import uuid
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
+from datetime import datetime
 
 from fastapi import status
 from sqlalchemy import (
@@ -286,9 +287,17 @@ _CLEARANCE = case(
     (WorkspaceMember.role == Role.OWNER, UNLIMITED_CLEARANCE),
     else_=WorkspaceMember.clearance_rank,
 )
-# A membership gives access only while it is active and its account is active.
+
+
+def _counts(valid_until: ColumnElement[datetime | None]) -> ColumnElement[bool]:
+    """Whether what a membership says still counts (``syna.workspaces.access``)."""
+    return or_(valid_until.is_(None), valid_until > func.statement_timestamp())
+
+
+# A membership gives access only while it is active, its account is active and it counts.
 _HAS_ACCESS = and_(
     WorkspaceMember.status == MembershipStatus.ACTIVE,
+    _counts(WorkspaceMember.valid_until),
     WorkspaceMember.user_id.in_(select(User.id).where(User.is_active)),
 )
 _NOT_GUEST = WorkspaceMember.role != Role.GUEST
@@ -403,7 +412,11 @@ def readership() -> ColumnElement[ProjectVisibility]:
             member.status == MembershipStatus.ACTIVE,
             person.is_active,
             ~select(grant.id)
-            .where(grant.project_id == Project.id, grant.user_id == member.user_id)
+            .where(
+                grant.project_id == Project.id,
+                grant.user_id == member.user_id,
+                _counts(grant.valid_until),
+            )
             .correlate(Project, member)
             .exists(),
         )
@@ -433,6 +446,7 @@ def _reachable_projects(stmt: Select, *, include_trashed_projects: bool = False)
             active_workspace(Project.workspace_id),
             # A guest reaches no project, whatever the project memberships say.
             _NOT_GUEST,
+            or_(_IS_MANAGER, _counts(ProjectMember.valid_until)),
             or_(
                 and_(
                     Project.visibility == ProjectVisibility.WORKSPACE,
