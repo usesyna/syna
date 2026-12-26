@@ -429,6 +429,8 @@
     "chain_limit_other": "{{count}} rows hit the three-rule chain limit.",
     "awaiting_approval_one": "Prepared a draft that waits for approval",
     "awaiting_approval_other": "Prepared {{count}} drafts that wait for approval",
+    "written_by_agent_one": "One row or page was last written by an agent: nothing was sent",
+    "written_by_agent_other": "{{count}} rows or pages were last written by an agent: nothing was sent for them",
     "webhook_paused_one": "The webhook is paused",
     "webhook_paused_other": "The webhook is paused ({{count}})"
   },

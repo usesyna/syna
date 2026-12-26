@@ -143,6 +143,8 @@ class RunContext:
     row_cursor: uuid.UUID | None = None
     next_row_cursor: uuid.UUID | None = None
     row_deadline: str | None = None
+    # The clock started the run, not what someone did.
+    by_clock: bool = False
     read: int = 0
     written: int = 0
     skipped: Counter[str] = field(default_factory=Counter)
@@ -947,6 +949,21 @@ async def within_connection_audience(
     return visibility is ProjectVisibility.WORKSPACE
 
 
+async def unasked(ctx: RunContext, item: MemoryItem) -> bool:
+    """Whether nobody asked for the item to leave the workspace: a run the clock started,
+    on a page or a row whose last change is of an agent of the workspace. What it writes
+    starts no rule, and does not wait for the clock to do it."""
+    if not ctx.by_clock or item.kind is not MemoryKind.PAGE or item.external_id is None:
+        return False
+    return bool(
+        await ctx.session.scalar(
+            select(Page.updated_by_agent.has_key("agent_id")).where(
+                Page.id == uuid.UUID(item.external_id)
+            )
+        )
+    )
+
+
 async def connection_action(
     ctx: RunContext,
     item: MemoryItem,
@@ -1026,6 +1043,8 @@ async def _connection_action(
     if connection is None:
         return
     ctx.read += 1
+    if await unasked(ctx, item):
+        return ctx.skip("written_by_agent")
     inputs = await _outbound_inputs(ctx, session, connection, item, action, row_inputs)
     if inputs is None:
         return

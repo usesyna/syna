@@ -3185,6 +3185,7 @@ def agent_revision(call: Call, **fields: Any) -> pages.AgentRevision:
         client_name=call.client_name
         if isinstance(call.actor, AgentActor) or not isinstance(call.actor, AssistantActor)
         else None,
+        agent_id=call.actor.agent_id if isinstance(call.actor, AgentActor) else None,
         **fields,
     )
 

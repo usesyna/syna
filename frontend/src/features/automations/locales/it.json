@@ -429,6 +429,8 @@
     "chain_limit_other": "{{count}} righe hanno raggiunto il limite di tre regole in catena.",
     "awaiting_approval_one": "Ha preparato una bozza che attende l'approvazione",
     "awaiting_approval_other": "Ha preparato {{count}} bozze che attendono l'approvazione",
+    "written_by_agent_one": "L'ultima modifica di una riga o pagina è di un agente: niente è stato inviato",
+    "written_by_agent_other": "L'ultima modifica di {{count}} righe o pagine è di un agente: per queste niente è stato inviato",
     "webhook_paused_one": "Il webhook è in pausa",
     "webhook_paused_other": "Il webhook è in pausa ({{count}})"
   },

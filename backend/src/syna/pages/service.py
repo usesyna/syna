@@ -2368,6 +2368,8 @@ class AgentRevision:
     through_api: bool = False
     # Written by the person from another server they linked: no agent, but its token is kept.
     linked: bool = False
+    # An agent of the workspace (``syna.agents``), which writes with no person asking.
+    agent_id: uuid.UUID | None = None
 
     @classmethod
     def for_token(cls, principal: Principal) -> "AgentRevision | None":
@@ -2392,6 +2394,7 @@ class AgentRevision:
             "client_name": self.client_name,
             "user_id": str(user_id) if user_id else None,
             "level_rank": level_rank,
+            **({"agent_id": str(self.agent_id)} if self.agent_id else {}),
         }
 
     def creator(self, user_id: uuid.UUID | None, level_rank: int) -> dict[str, Any] | None:

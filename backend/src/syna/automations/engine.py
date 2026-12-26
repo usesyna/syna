@@ -903,6 +903,7 @@ async def _run_chunk(
             if tick_at <= checked_at:
                 return
             ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=False)
+            ctx.by_clock = trigger == "schedule"
             ctx.row_window = rule.deadline_window_at or tick_at
             ctx.row_window_start = checked_at
             ctx.row_cursor = rule.deadline_cursor_id
@@ -967,6 +968,7 @@ async def _run_chunk(
             if rule is None:
                 return
             ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=False)
+            ctx.by_clock = trigger == "schedule"
         run_id = run.id
         ctx.run_id, ctx.lease = run_id, RUN_LEASE
         if row_event_parts:

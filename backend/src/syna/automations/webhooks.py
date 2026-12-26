@@ -701,6 +701,11 @@ async def send_for(
     if not within(webhook, item):
         ctx.skip("confidentiality")
         return
+    from syna.automations.actions import unasked
+
+    if await unasked(ctx, item):
+        ctx.skip("written_by_agent")
+        return
     payload = payload_of(ctx.rule, ctx.definition.trigger.type, webhook, item, action, row, body)
     if ctx.dry_run:
         if preview is not None:
