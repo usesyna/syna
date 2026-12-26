@@ -48,6 +48,15 @@ export function ShapeMenu({
     mutate(
       { shape: next, run: runs },
       {
+        onSuccess: ({ refreshError }) => {
+          if (!refreshError) return
+          setUi({ refresh: null })
+          notify({
+            tone: 'error',
+            title: t('block.refreshFailed'),
+            description: errorMessage(refreshError),
+          })
+        },
         onError: (error) => {
           setUi({ refresh: null })
           notify({ tone: 'error', title: t('shape.failed'), description: errorMessage(error) })

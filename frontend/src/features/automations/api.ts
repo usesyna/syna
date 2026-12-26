@@ -365,7 +365,14 @@ export function useSetBlockShape(ruleId: string) {
       const params = { path: { rule_id: ruleId } }
       // The shape alone: the rest of what the rule does stays as the server has it.
       await unwrap(api.PUT('/api/v1/automation-rules/{rule_id}/shape', { params, body: { shape } }))
-      if (run) await unwrap(api.POST('/api/v1/automation-rules/{rule_id}/run', { params }))
+      if (!run) return { refreshError: null }
+      try {
+        await unwrap(api.POST('/api/v1/automation-rules/{rule_id}/run', { params }))
+        return { refreshError: null }
+      } catch (error) {
+        // The shape is saved all the same: only its refresh has to be asked for again.
+        return { refreshError: error }
+      }
     },
     // Kept pending until the block's own data says the new shape.
     onSettled: () => invalidate(),

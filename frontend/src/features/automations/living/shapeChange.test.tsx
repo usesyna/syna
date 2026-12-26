@@ -74,4 +74,19 @@ describe('changing the shape of a living block', () => {
     await waitFor(() => expect(requests.PUT).toHaveBeenCalledTimes(2))
     expect(requests.PUT.mock.lastCall).toEqual([SHAPE, { params, body: { shape: 'numbers' } }])
   })
+
+  it.each([
+    { failing: 'PUT' as const, title: "The shape couldn't be changed", runs: 0 },
+    { failing: 'POST' as const, title: "The block couldn't be refreshed", runs: 1 },
+  ])('says what failed when $failing fails', async ({ failing, title, runs }) => {
+    requests[failing].mockResolvedValue({
+      error: { detail: 'No', code: 'other' },
+      response: new Response(null, { status: 500 }),
+    })
+    show()
+    await choose('Table')
+    await waitFor(() => expect(notify).toHaveBeenCalled())
+    expect(notify.mock.calls).toEqual([[expect.objectContaining({ tone: 'error', title })]])
+    expect(requests.POST).toHaveBeenCalledTimes(runs)
+  })
 })
