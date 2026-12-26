@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 
 from fastapi import status
 from sqlalchemy import (
+    ColumnElement,
     Select,
     Text,
     and_,
@@ -92,7 +93,9 @@ async def set_restricted(
         target_id=found.id,
         metadata={"private": property_ids is not None},
     )
-    await sync(session, found.id)
+    await sync(session, found.id, reopen=property_ids is None)
+    if property_ids is None:
+        await _check_opened(session, found.page)
 
 
 async def set_people(
@@ -140,6 +143,20 @@ async def set_people(
         },
     )
     await sync_people(session, page.id)
+    if people is None:
+        await _check_opened(session, page)
+
+
+async def _check_opened(session: AsyncSession, page: Page) -> None:
+    """More people read the rows of the database: those made from content that some of them
+    do not read are kept for the others (``syna.pages.new_readers``)."""
+    from syna.pages import new_readers
+
+    overview = permissions.workspace_access_overview(page.workspace_id).subquery()
+    readers = await session.scalars(
+        select(overview.c.user_id).where(overview.c.project_id == page.project_id)
+    )
+    await new_readers.recheck(session, page.workspace_id, set(readers))
 
 
 # Refuse to keep for some people a database that was given to others (``syna.grants``).
@@ -210,6 +227,12 @@ async def sync_people(session: AsyncSession, database_id: uuid.UUID) -> None:
         await _announce(session, page, list(carried), private=True)
     if old is None or current != wanted:
         await _refresh(session, page, None if old is None else current ^ wanted)
+
+
+def has_own_audience() -> ColumnElement[bool]:
+    """Whether ``Page`` is read by people of its own. In a database that no property limits,
+    such a row is kept for who reads what it was made from (``syna.pages.new_readers``)."""
+    return exists().where(Audience.id == Page.audience_id, Audience.row_id == Page.id)
 
 
 def _withdrawn(workspace_id: uuid.UUID):
@@ -326,10 +349,13 @@ async def sync(
     row_ids: Iterable[uuid.UUID] | None = None,
     *,
     files: bool = True,
+    reopen: bool = False,
 ) -> None:
     """Give the rows (all of them without ``row_ids``) the readers they have now. Without
     ``files``, for a change of people only, those of a row that has its audience already are
-    not looked for."""
+    not looked for. Where no property decides, a row with an audience of its own is kept for
+    who reads what it was made from (``syna.pages.new_readers``) and stays so: ``reopen`` is
+    for the rows a property limited until now."""
     await session.flush()
     restricted_by = await session.scalar(
         select(Database.restricted_by).where(Database.id == database_id)
@@ -350,6 +376,8 @@ async def sync(
     if restricted_by is None:
         # Nothing to do for the rows that are read like their database.
         chosen = chosen.where(Page.audience_id.is_distinct_from(limit_id))
+        if not reopen:
+            chosen = chosen.where(~has_own_audience())
     if row_ids is not None:
         row_ids = list(row_ids)
         chosen = chosen.where(matches_ids(Page.id, row_ids))

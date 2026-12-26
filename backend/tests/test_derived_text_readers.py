@@ -23,6 +23,7 @@ from .messaging import add_member, create_channel, history, open_direct, post
 from .search_support import note, search
 from .test_automations_living import INSTRUCTION, add_block, content
 from .test_guests import invite_guest
+from .test_invited_people import invite, withdraw
 from .test_pages import create
 
 WRITTEN = "on track"
@@ -413,6 +414,69 @@ async def test_a_database_with_rows_kept_for_some_is_not_restricted_over_them(
     )
     assert (refused.status_code, refused.json()["code"]) == (409, "content.source_audience")
     assert (await editor.client.get(f"/pages/{made['id']}")).status_code == 404
+
+
+@pytest.mark.parametrize("to", ["owner", "viewer", None])
+async def test_a_kept_row_stays_kept_when_its_people_change(
+    place: Place, db: AsyncSession, to: str | None
+) -> None:
+    world, owner = place.world, place.world.owner
+    invited = await invite(world)
+    database = await create_database(owner, place.alpha)
+    prop = (await add_property(owner, database, "Owner", "person"))["id"]
+    row = await create_row(owner, database, "From Beta", values={prop: [invited.id]})
+    await _record(db, place, "page", row["id"])
+    editor = await _joins(place)
+    chosen = {"reassign_to": str(getattr(world, to).id)} if to else {"assignments": "clear"}
+    done = await withdraw(owner, world, invited, **chosen)
+    assert done.status_code == 204, done.text
+    assert (await editor.client.get(f"/pages/{row['id']}")).status_code == 404
+    assert (await world.viewer.client.get(f"/pages/{row['id']}")).status_code == 200
+
+
+async def test_a_kept_row_stays_kept_when_a_value_of_it_is_withdrawn(
+    place: Place, db: AsyncSession
+) -> None:
+    owner = place.world.owner
+    source = await create(owner, place.alpha, "Second source", level_rank=0)
+    database = await create_database(owner, place.alpha)
+    prop = (await add_property(owner, database, "Note", "text"))["id"]
+    row = await create_row(owner, database, "From Beta", values={prop: "late"})
+    await _record(db, place, "page", row["id"])
+    await dependencies.record(
+        db,
+        uuid.UUID(place.world.acme),
+        dependencies.VALUES,
+        uuid.UUID(row["id"]),
+        [uuid.UUID(source["id"])],
+        elements=[dependencies.value_mark(prop, "late")],
+    )
+    await db.commit()
+    editor = await _joins(place)
+    raised = await owner.client.put(f"/pages/{source['id']}/level", json={"level_rank": 30})
+    assert raised.is_success, raised.text
+    assert "late" not in (await get_row(owner, row))["values"].values()
+    assert (await editor.client.get(f"/pages/{row['id']}")).status_code == 404
+
+
+@pytest.mark.parametrize("limit", ["restricted_by", "restricted_to"])
+async def test_a_database_opened_again_keeps_the_rows_made_from_other_projects(
+    place: Place, db: AsyncSession, limit: str
+) -> None:
+    owner = place.world.owner
+    database = await create_database(owner, place.alpha)
+    prop = (await add_property(owner, database, "Owner", "person"))["id"]
+    plain = await create_row(owner, database, "Plain")
+    row = await create_row(owner, database, "From Beta")
+    url = f"/databases/{database['id']}"
+    chosen = [prop] if limit == "restricted_by" else [str(owner.id)]
+    assert (await owner.client.patch(url, json={limit: chosen})).is_success
+    await _record(db, place, "page", row["id"])
+    editor = await _joins(place)
+    assert (await owner.client.patch(url, json={limit: None})).is_success
+    assert (await editor.client.get(f"/pages/{plain['id']}")).status_code == 200
+    assert (await editor.client.get(f"/pages/{row['id']}")).status_code == 404
+    assert (await owner.client.get(f"/pages/{row['id']}")).status_code == 200
 
 
 async def test_a_whole_database_is_kept_with_its_rows(place: Place, db: AsyncSession) -> None:
