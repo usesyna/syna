@@ -73,6 +73,7 @@
  "e2e/passkeys.spec.ts": 11.8,
  "e2e/paste-from-elsewhere.spec.ts": 9.4,
  "e2e/perf-budget.spec.ts": 9.7,
+ "e2e/phone.spec.ts": 40.7,
  "e2e/polls.spec.ts": 5.5,
  "e2e/preset-automation.spec.ts": 2.7,
  "e2e/private-pages.spec.ts": 22.0,
