@@ -7,6 +7,12 @@ Messages are mirrored as source items of ``syna.memory`` (source type
 * the messages of a day (UTC) that nobody replied to are one item per
   conversation, ``day:<date>``.
 
+A first reply moves a message from its day to its thread. A day left without
+messages that way keeps its item, empty and found nowhere
+(``memory.access.emptied``): what was written from it stays, and still goes with
+the item when one of its messages is edited or deleted, or fewer people read
+the conversation.
+
 The metadata of an item links back: ``conversation_id`` and ``message_id`` (the
 first message of the thread or of the day).
 
@@ -423,7 +429,19 @@ async def _write(
     lines: list[_Line],
     *,
     author: bool = False,
+    moved: Sequence[_Line] = (),
 ) -> None:
+    """``moved``: the messages that left the item for that of their thread. An item they leave
+    empty stays, for what was written from it."""
+    body = await _transcript(session, conversation, lines)
+    if not lines and await session.scalar(
+        select(
+            exists().where(
+                MemoryItem.connection_id == conversation.id, MemoryItem.external_id == external_id
+            )
+        )
+    ):
+        lines = list(moved)
     if not lines:
         await memory.delete_source_item(
             session, connection_id=conversation.id, external_id=external_id, purge=True
@@ -447,7 +465,7 @@ async def _write(
             external_id=external_id,
             type="thread" if author else "messages",
             title=title,
-            body=await _transcript(session, conversation, lines),
+            body=body,
             author=Author(name=name, external_id=str(first.author_id)) if name else None,
             created_at=first.created_at,
             labels=("integration",) if untrusted else (),
@@ -546,22 +564,28 @@ async def _mirror_day(
 ) -> None:
     """The item of a day: the messages nobody replied to."""
     start = datetime.combine(day, time(), UTC)
-    rows = await session.execute(
-        _live(conversation.id).where(
-            Message.thread_root_id.is_(None),
-            Message.created_at >= start,
-            Message.created_at < start + timedelta(days=1),
-            ~_HAS_REPLIES,
+    of_the_day = _live(conversation.id).where(
+        Message.thread_root_id.is_(None),
+        Message.created_at >= start,
+        Message.created_at < start + timedelta(days=1),
+    )
+    lines = [_Line(*row) for row in await session.execute(of_the_day.where(~_HAS_REPLIES))]
+    moved = (
+        []
+        if lines
+        else [_Line(*row) for row in await session.execute(of_the_day.where(_HAS_REPLIES))]
+    )
+    # Left empty, it is not news for automation rules.
+    with _without_news(writing_no_news() or not lines):
+        await _write(
+            session,
+            conversation,
+            placement,
+            f"day:{day}",
+            f"{placement.label}: {day}",
+            lines,
+            moved=moved,
         )
-    )
-    await _write(
-        session,
-        conversation,
-        placement,
-        f"day:{day}",
-        f"{placement.label}: {day}",
-        [_Line(*row) for row in rows.all()],
-    )
 
 
 # --- The job ----------------------------------------------------------------

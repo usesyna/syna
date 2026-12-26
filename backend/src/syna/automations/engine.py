@@ -65,7 +65,13 @@ from syna.connections.models import Connection
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.llm import settings as llm_settings
-from syna.memory.access import get_readable, readable_items, shown, within_conversations_option
+from syna.memory.access import (
+    emptied,
+    get_readable,
+    readable_items,
+    shown,
+    within_conversations_option,
+)
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation
@@ -292,7 +298,9 @@ async def recent_matches(
     if owner is None:
         raise ApiError(409, f"automation_rule.{code}", reason)
     definition = definition_of(rule)
-    stmt = readable_items(caller, workspace_id=rule.workspace_id, project_id=rule.project_id)
+    stmt = readable_items(caller, workspace_id=rule.workspace_id, project_id=rule.project_id).where(
+        ~emptied()
+    )
     trigger = definition.trigger
     if trigger.type == "page":
         stmt = stmt.where(MemoryItem.kind == MemoryKind.PAGE)
@@ -401,7 +409,7 @@ async def _batch(ctx: RunContext) -> list[MemoryItem]:
     )
     pending = select(deferred.item_id).where(deferred.rule_id == rule.id)
     stmt = (
-        stmt.where(or_(ahead, MemoryItem.id.in_(pending)))
+        stmt.where(or_(ahead, MemoryItem.id.in_(pending)), ~emptied())
         .order_by(MemoryItem.updated_at, MemoryItem.id)
         .limit(BATCH_SCAN)
     )

@@ -59,7 +59,7 @@ from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.llm.pricing import estimate_cost
 from syna.memory import service as memory
-from syna.memory.access import get_readable, readable_items
+from syna.memory.access import emptied, get_readable, readable_items
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind
 from syna.messaging import access as conversation_access
@@ -1836,6 +1836,7 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
         MemoryItem.level_rank <= channel.level_rank,
         MemoryItem.audience_id.is_(None),
         MemoryItem.updated_at >= since,
+        ~emptied(),
     )
     changed = list(
         await ctx.session.scalars(
@@ -2097,7 +2098,7 @@ async def digest(ctx: RunContext) -> None:
                 MemoryItem.external_id.in_(rows.with_only_columns(Page.id.cast(String))),
             )
         else:
-            query = query.where(MemoryItem.updated_at >= since)
+            query = query.where(MemoryItem.updated_at >= since, ~emptied())
         private = await private_projects(ctx.session, ctx.principal.user_id)
         query = query.where(
             MemoryItem.project_id.in_(projects),

@@ -95,6 +95,12 @@ def shown(item: type[MemoryItem] = MemoryItem) -> ColumnElement[bool]:
     )
 
 
+def emptied(item: type[MemoryItem] = MemoryItem) -> ColumnElement[bool]:
+    """Whether an item is the day of a conversation whose messages all moved to their threads
+    (``syna.messaging.mirror``). It is there for what was written from it: nothing lists it."""
+    return and_(item.source_type == CONVERSATION_SOURCE_TYPE, item.body == "")
+
+
 def readable(
     principal: Principal, scope: CTE, item: type[MemoryItem] = MemoryItem
 ) -> ColumnElement[bool]:

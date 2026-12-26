@@ -2684,6 +2684,7 @@ async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
             )
             .where(
                 memory_access.readable(call.principal, scope),
+                ~memory_access.emptied(),
                 MemoryItem.kind.in_(memory_kinds),
             )
         )

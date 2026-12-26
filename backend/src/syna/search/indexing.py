@@ -82,6 +82,7 @@ from syna.db import SessionLocal
 from syna.llm import config as llm_config
 from syna.llm import providers as llm_providers
 from syna.llm import settings as llm_settings
+from syna.memory.access import CONVERSATION_SOURCE_TYPE
 from syna.memory.models import MemoryItem
 from syna.search.models import EmbeddingState, IndexedItem, MemoryChunk
 from syna.search.text import chunk_hash, chunk_text, document_vector, embedding_input
@@ -171,6 +172,9 @@ def _source_hash_sql() -> ColumnElement[str]:
 
 def _pieces(item: MemoryItem) -> list[str]:
     """The body in chunks, then the summary an automation wrote, as a chunk of its own."""
+    if item.source_type == CONVERSATION_SOURCE_TYPE and not item.body:
+        # Its messages are found in their threads (``memory.access.emptied``).
+        return []
     pieces = chunk_text(item.body)
     summary = (item.summary or "").strip()
     return [*pieces, summary] if summary else pieces

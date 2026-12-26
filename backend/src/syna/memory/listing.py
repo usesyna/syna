@@ -75,7 +75,10 @@ def filtered_items(principal, filters: ItemFilters):
     stmt = (
         select(MemoryItem)
         .join(scope, visible)
-        .where(*(column == value for column, value in equal.items() if value is not None))
+        .where(
+            ~access.emptied(),
+            *(column == value for column, value in equal.items() if value is not None),
+        )
     )
     if filters.author is not None:
         stmt = stmt.where(func.lower(MemoryItem.author_name) == filters.author.lower())
