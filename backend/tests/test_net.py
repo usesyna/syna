@@ -28,6 +28,9 @@ NOBODY = net.Allowlist()
         ("::", False),
         ("fd00:ec2::254", False),
         ("fe80::1", False),
+        # Site-local: deprecated, still routed inside some networks.
+        ("fec0::1", False),
+        ("feff::1", False),
         ("ff02::1", False),
         ("::ffff:127.0.0.1", False),
         ("64:ff9b::a9fe:a9fe", False),

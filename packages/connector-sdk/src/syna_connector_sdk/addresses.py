@@ -24,6 +24,9 @@ def is_public(address: Address) -> bool:
             embedded = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
         if embedded is not None:
             return is_public(embedded)
+        # fec0::/10, deprecated and still used inside some networks: global for Python.
+        if address.is_site_local:
+            return False
     return address.is_global and not (
         address.is_private
         or address.is_loopback
