@@ -87,7 +87,6 @@ async def expunge(
                 Message.thread_root_id,
                 Message.created_at,
                 Message.deleted_at,
-                Message.reply_count,
             )
             .where(Message.conversation_id == conversation.id, Message.id.in_(message_ids))
             .with_for_update()
@@ -97,20 +96,12 @@ async def expunge(
         return Expunged()
     ids = list(going)
     root_ids = {row.thread_root_id or row.id for row in going.values()}
-    # The item of a day holds the messages without replies, and one that just got its first
-    # reply until the memory follows. A reply is in the item of its thread alone.
-    catching_up = set(
-        await session.scalars(
-            select(func.coalesce(Message.thread_root_id, Message.id)).where(
-                Message.memory_sync_requested_at.is_not(None),
-                or_(Message.id.in_(root_ids), Message.thread_root_id.in_(root_ids)),
-            )
-        )
-    )
+    # The item of a day holds the messages without replies, and what was written from it may
+    # come from one that had its first reply since. A reply is in the item of its thread alone.
     days = {
         row.created_at.astimezone(UTC).date()
         for row in going.values()
-        if row.thread_root_id is None and (row.reply_count == 0 or row.id in catching_up)
+        if row.thread_root_id is None
     }
     files = await _remove_copies(session, conversation, ids, root_ids, days)
 
