@@ -103,7 +103,10 @@ async def startup_context(
     favourites = await session.scalars(
         select(Page)
         .join(
-            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
         )
         .join(Favourite, Favourite.page_id == Page.id)
         .where(Favourite.user_id == principal.user_id, Page.trashed_at.is_(None))
@@ -137,7 +140,10 @@ async def startup_context(
     tasks = await session.scalars(
         select(Page)
         .join(
-            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
         )
         .join(DatabaseRow, DatabaseRow.id == Page.id)
         .join(Database, Database.id == Page.parent_id)

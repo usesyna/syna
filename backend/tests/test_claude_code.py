@@ -45,6 +45,8 @@ from .mcp_support import call, connect, http_client, ok
 from .messaging import create_channel, history
 from .test_guests import invite_guest
 from .test_notification_events import cursor_of, replayed
+from .test_pages import create as create_page
+from .test_private_pages import change as change_privacy
 
 PREFIX = "/mcp/claude-code"
 
@@ -1791,3 +1793,46 @@ async def test_installer_merges_hooks_and_runner_writes_once_to_a_real_server(
     assert notifications.status_code == 200, notifications.text
     assert [item["kind"] for item in notifications.json()["items"]] == ["claude_code_tasks"]
     assert "Update labels" not in notifications.text
+
+
+async def test_the_context_names_only_what_its_person_reads(api: Api, world: World):
+    # Changing who reads a page needs every level.
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"clearance_rank": 30}
+    )
+    page = await create_page(world.admin, world.general, "Quiet draft", level_rank=0)
+    added = await world.editor.client.post(
+        f"/workspaces/{world.acme}/favourites", json={"kind": "page", "target_id": page["id"]}
+    )
+    assert added.status_code == 201, added.text
+    database = await create_database(world.owner, world.general, "Cases", level_rank=0)
+    person = await add_property(world.owner, database, "Owner", "person")
+    status = await add_property(world.owner, database, "Status", "status")
+    await create_row(
+        world.owner,
+        database,
+        "Quiet case",
+        values={
+            person["id"]: [str(world.viewer.id)],
+            status["id"]: status["config"]["options"][0]["id"],
+        },
+    )
+    token = await redeem_confirmed(
+        api, world.editor, await prepare(world.editor, world.general, ["context"])
+    )
+
+    async def context() -> dict:
+        response = await credential(api, token.text).get(f"{PREFIX}/hooks/context")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    before = await context()
+    assert (before["pages"], before["tasks"]) == (1, 1)
+    await change_privacy(world.admin, page, "author")
+    limited = await world.owner.client.patch(
+        f"/databases/{database['id']}", json={"restricted_by": [person["id"]]}
+    )
+    assert limited.status_code == 200, limited.text
+    after = await context()
+    assert (after["pages"], after["tasks"]) == (0, 0)
+    assert "Quiet" not in after["context"]
