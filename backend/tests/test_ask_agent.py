@@ -220,6 +220,7 @@ async def test_a_read_tool_then_a_cited_answer(
             "label": "Searching",
             "summary": 'query="falcon nest"',
             "outcome": "ok",
+            "view": None,
         }
     ]
     assert result["proposals"] == []

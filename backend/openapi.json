@@ -992,6 +992,20 @@
         "title": "AskAnswerAction",
         "type": "object"
       },
+      "AskAvailability": {
+        "properties": {
+          "agent": {
+            "description": "Questions here can be answered in agent mode: a chat model that accepts tools is set up, and the instance allows it.",
+            "title": "Agent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agent"
+        ],
+        "title": "AskAvailability",
+        "type": "object"
+      },
       "AskConversationDetail": {
         "properties": {
           "created_at": {
@@ -1213,6 +1227,43 @@
           "title"
         ],
         "title": "AskConversationUpdate",
+        "type": "object"
+      },
+      "AskDatabase": {
+        "description": "The database on the asker's screen: ids only.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "row_ids": {
+            "description": "The rows selected in its table.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Row Ids",
+            "type": "array"
+          },
+          "view_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "View Id"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "AskDatabase",
         "type": "object"
       },
       "AskFeedbackIn": {
@@ -1483,6 +1534,12 @@
             "description": "What the tool is called with: the exact content written.",
             "title": "Arguments"
           },
+          "can_undo": {
+            "default": false,
+            "description": "`applied`: `/undo` can put back what the change replaced.",
+            "title": "Can Undo",
+            "type": "boolean"
+          },
           "conversation_id": {
             "format": "uuid",
             "title": "Conversation Id",
@@ -1588,6 +1645,12 @@
             "format": "uuid",
             "title": "Turn Id",
             "type": "string"
+          },
+          "undone": {
+            "default": false,
+            "description": "`applied`, then undone by the asker.",
+            "title": "Undone",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1602,6 +1665,8 @@
           "editable",
           "level_floor",
           "result",
+          "can_undo",
+          "undone",
           "expires_at",
           "decided_at",
           "created_at"
@@ -1665,6 +1730,22 @@
             ],
             "description": "Null for a direct conversation."
           },
+          "linked": {
+            "description": "Changes of rows: the rows and pages it links.",
+            "items": {
+              "$ref": "#/components/schemas/AskProposalNamed"
+            },
+            "title": "Linked",
+            "type": "array"
+          },
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Changes of rows: the names of the properties, options and people that `arguments` gives by id.",
+            "title": "Names",
+            "type": "object"
+          },
           "parent": {
             "anyOf": [
               {
@@ -1688,6 +1769,14 @@
           },
           "readers": {
             "$ref": "#/components/schemas/AskProposalReaders"
+          },
+          "rows": {
+            "description": "`update_rows`: the rows it changes.",
+            "items": {
+              "$ref": "#/components/schemas/AskProposalNamed"
+            },
+            "title": "Rows",
+            "type": "array"
           },
           "target": {
             "anyOf": [
@@ -1749,7 +1838,10 @@
           "base_version",
           "trashed",
           "evidence",
-          "thread"
+          "thread",
+          "rows",
+          "names",
+          "linked"
         ],
         "title": "AskProposalPreview",
         "type": "object"
@@ -1906,6 +1998,17 @@
             "description": "Continue a conversation: its scope applies (a different one is refused).",
             "title": "Conversation Id"
           },
+          "database": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskDatabase"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The database the question is asked from, in agent mode: the assistant knows which one it is and can show rows in its table (`view` events)."
+          },
           "filters": {
             "$ref": "#/components/schemas/AskFilters"
           },
@@ -1963,6 +2066,84 @@
           "question"
         ],
         "title": "AskRequest",
+        "type": "object"
+      },
+      "AskShownRows": {
+        "description": "`view` event of agent mode, and kept with its step: a filter, sorts or a grouping to put\non the asker's own screen. Nothing is saved in the view.",
+        "properties": {
+          "changes": {
+            "description": "What takes the place of the view's own; the rest stays as it is.",
+            "items": {
+              "enum": [
+                "filter",
+                "sorts",
+                "group_by"
+              ],
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "database_id": {
+            "format": "uuid",
+            "title": "Database Id",
+            "type": "string"
+          },
+          "filter": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter"
+          },
+          "group_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group By"
+          },
+          "sorts": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Sorts",
+            "type": "array"
+          },
+          "view_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "View Id"
+          }
+        },
+        "required": [
+          "database_id",
+          "view_id",
+          "changes",
+          "filter",
+          "sorts",
+          "group_by"
+        ],
+        "title": "AskShownRows",
         "type": "object"
       },
       "AskSourceOut": {
@@ -2262,13 +2443,25 @@
           "tool": {
             "title": "Tool",
             "type": "string"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskShownRows"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`show_rows`: what was put on the asker's screen. Null while the answer is withheld."
           }
         },
         "required": [
           "tool",
           "label",
           "summary",
-          "outcome"
+          "outcome",
+          "view"
         ],
         "title": "AskStepOut",
         "type": "object"
@@ -51409,6 +51602,108 @@
           }
         ],
         "summary": "Discard Ask Proposal",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
+    "/api/v1/ask/conversations/{conversation_id}/proposals/{proposal_id}/undo": {
+      "post": {
+        "description": "Put back what an applied change of rows or a new view replaced (`can_undo`), as the\nasker may write now. 409 `ask.proposal_not_undoable`, or `ask.proposal_undo_refused`\n(`params.code`: a row changed since, for example): then nothing is written. A browser\nsession only (403 `auth.session_required`).",
+        "operationId": "undo_ask_proposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskProposalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Undo Ask Proposal",
         "tags": [
           "ask"
         ]
@@ -105773,6 +106068,88 @@
         "summary": "Get Access Overview",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/ask/availability": {
+      "get": {
+        "description": "Whether a question about this workspace can be answered in agent mode: what decides if\na database offers to be asked. A browser session only (403 `auth.session_required`).",
+        "operationId": "get_ask_availability",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskAvailability"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Ask Availability",
+        "tags": [
+          "ask"
         ]
       }
     },

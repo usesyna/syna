@@ -23,6 +23,8 @@ sources), these come between ``start`` and ``result``, in the order they happen:
   at the end its outcome); never what it read;
 * ``source``: :class:`AskSourceEvent`, content newly given to the model, with the
   numbers the answer cites;
+* ``view``: :class:`AskShownRows`, rows to show in the table of the database the question
+  is asked from (``database`` of the request);
 * ``proposal``: :class:`AskProposalOut`, a write proposed for the person to
   confirm or discard (``/ask/conversations/{id}/proposals/{id}/apply``);
 * ``token``: the text of each model round. A round that ends in tool calls is
@@ -59,12 +61,13 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import errors, events, permissions
-from syna.ask import agent, conversations, health, proposals, provenance, service
+from syna.ask import agent, conversations, database_chat, health, proposals, provenance, service
 from syna.ask.intent import ActionRequest, action_request
 from syna.ask.models import AskConversation
 from syna.ask.provenance import recheck
 from syna.ask.schemas import (
     AskAnswerAction,
+    AskAvailability,
     AskConversationDetail,
     AskConversationListItem,
     AskConversationOut,
@@ -162,6 +165,7 @@ class _Ask:
     project_id: uuid.UUID | None
     conversation_id: uuid.UUID | None
     history: list[HistoryTurn]
+    database: database_chat.OpenDatabase | None = None
 
 
 def _scope_mismatch() -> ApiError:
@@ -194,12 +198,21 @@ async def _prepare(session: AsyncSession, principal: Principal, payload: AskRequ
         workspace_id = project.workspace_id
     elif workspace_id is not None:
         await permissions.require_workspace_access(session, principal, workspace_id)
+    database = None
+    if payload.database is not None:
+        database = database_chat.OpenDatabase(
+            payload.database.id, payload.database.view_id, tuple(payload.database.row_ids)
+        )
+        place = await database_chat.require(session, principal, database)
+        if place[0] != workspace_id or project_id not in (None, place[1]):
+            raise _scope_mismatch()
     _check_rate(principal)
     return _Ask(
         workspace_id=workspace_id,
         project_id=project_id,
         conversation_id=payload.conversation_id,
         history=history,
+        database=database,
     )
 
 
@@ -468,6 +481,7 @@ async def ask_question_stream(
                     conversation_exists=ask.conversation_id is not None,
                     history=ask.history,
                     turn_id=turn_id,
+                    database=ask.database,
                 )
                 events: AsyncIterator[object] = turn.run()
             else:
@@ -579,6 +593,9 @@ async def ask_question_stream(
                             case agent.Proposed():
                                 if await readable():
                                     yield _sse("proposal", event.proposal)
+                            case agent.ShownRows():
+                                if await readable():
+                                    yield _sse("view", event.view)
                             case agent.Unavailable():
                                 unavailable = True
                             case AskResult():
@@ -636,6 +653,19 @@ async def ask_question_stream(
         body(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/workspaces/{workspace_id}/ask/availability", responses=errors.responses(403, 404))
+async def get_ask_availability(
+    workspace_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+) -> AskAvailability:
+    """Whether a question about this workspace can be answered in agent mode: what decides if
+    a database offers to be asked. A browser session only (403 `auth.session_required`)."""
+    await permissions.require_workspace_access(session, principal, workspace_id)
+    enabled = (await instance_settings.get_settings(session)).ask_agent_mode
+    return AskAvailability(
+        agent=enabled and await agent.available(session, principal, workspace_id)
     )
 
 
@@ -834,6 +864,24 @@ async def apply_ask_proposal(
     """
     edits = payload.edits if payload is not None else None
     proposal = await proposals.apply(session, principal, conversation_id, proposal_id, edits)
+    return _proposal_out(await proposals.view(session, principal, proposal))
+
+
+@router.post(
+    "/ask/conversations/{conversation_id}/proposals/{proposal_id}/undo",
+    responses=errors.responses(403, 404, 409),
+)
+async def undo_ask_proposal(
+    conversation_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> AskProposalOut:
+    """Put back what an applied change of rows or a new view replaced (`can_undo`), as the
+    asker may write now. 409 `ask.proposal_not_undoable`, or `ask.proposal_undo_refused`
+    (`params.code`: a row changed since, for example): then nothing is written. A browser
+    session only (403 `auth.session_required`)."""
+    proposal = await proposals.undo(session, principal, conversation_id, proposal_id)
     return _proposal_out(await proposals.view(session, principal, proposal))
 
 

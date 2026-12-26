@@ -27,6 +27,7 @@ It is derived from everything the answer depended on, checked again first, and c
 like any other proposal.
 """
 
+import contextlib
 import dataclasses
 import re
 import uuid
@@ -82,7 +83,7 @@ from syna.audiences.preview import people_readers
 from syna.auth.models import User
 from syna.databases.access import get_database
 from syna.databases.models import DatabaseRow
-from syna.databases.properties import PropertyType, Schema
+from syna.databases.properties import OPTION_TYPES, PropertyType, Schema
 from syna.errors import ApiError
 from syna.favourites import router as favourites
 from syna.mcp import content
@@ -121,11 +122,12 @@ __all__ = [
     "of_turns",
     "out",
     "propose",
+    "undo",
     "view",
 ]
 
 # The writes the assistant may propose. Everything else that writes (purges, levels,
-# moves, database structure, channels and their members, scheduling, editing or deleting
+# moves, the properties of a database, channels and their members, scheduling, editing or deleting
 # messages) stays with a person in Syna.
 FAVOURITE_TOOLS = frozenset({"add_favourite", "remove_favourite", "reorder_favourites"})
 WRITE_TOOLS = frozenset(
@@ -136,6 +138,8 @@ WRITE_TOOLS = frozenset(
         "create_note",
         "create_rows",
         "update_row",
+        "update_rows",
+        "create_view",
         "create_whiteboard",
         "add_whiteboard_elements",
         "add_whiteboard_diagram",
@@ -151,6 +155,9 @@ WRITE_TOOLS = frozenset(
 REMEMBER = "remember_about_me"
 # Trashing takes content away from its readers: it never widens who reads anything.
 TRASH_TOOLS = frozenset({"trash_page", "trash_rows", "trash_whiteboard"})
+_ROW_TOOLS = frozenset({"create_rows", "update_row", "update_rows"})
+# Nothing of what the turn read is stored as the content of what these write.
+_NO_CONTENT = TRASH_TOOLS | {"create_view"}
 # Tools that create content at a level of their own (``level_rank``).
 _LEVEL_TOOLS = frozenset({"create_page", "create_note", "create_whiteboard", "add_fact"})
 # What the person may change before confirming, by tool.
@@ -234,6 +241,8 @@ class _Resolved:
     thread: AskProposalThread | None = None
     # A row: its version, read with its title, level and role in one statement.
     row_version: int | None = None
+    # Several rows: the version of each.
+    row_versions: dict[uuid.UUID, int] = field(default_factory=dict)
     # Something kept for the person alone: its one reader, whoever reads its project.
     only_reader: uuid.UUID | None = None
     pins: list[favourites.FavouriteOut] = field(default_factory=list)
@@ -442,6 +451,17 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
             resolved = _in_place(row, "database_row")
             resolved.row_version = version
             return resolved
+        case "update_rows":
+            return await _rows_to_change(session, principal, args)
+        case "create_view":
+            if args.page_id is not None:
+                raise ProposalRefused(
+                    "request.invalid", "Propose a view of the database, not of a page."
+                )
+            database = await _editable_page(
+                session, principal, args.database_id, {PageKind.DATABASE}
+            )
+            return _in_place(database, "database")
         case "trash_rows":
             database = await _editable_page(
                 session, principal, args.database_id, {PageKind.DATABASE}
@@ -472,6 +492,32 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
                 thread=await _thread(session, conversation, args.thread_root_id),
             )
     raise ProposalRefused("tool.not_proposable", f"{tool} cannot be proposed.")
+
+
+async def _rows_to_change(session: AsyncSession, principal: Principal, args: Any) -> _Resolved:
+    """Rows of one database, each one the person can edit. The change counts as written at the
+    lowest level of the rows: whoever reads that one reads what it says."""
+    changed = [
+        await _editable_row(session, principal, row_id)
+        for row_id in dict.fromkeys(entry.row_id for entry in args.rows)
+    ]
+    databases = {row.parent_id for row, _ in changed}
+    if len(databases) != 1 or args.database_id not in (None, *databases):
+        raise ProposalRefused(
+            "request.invalid", "Propose a change to rows of one database at a time."
+        )
+    [database_id] = databases
+    database = await pages.find_page(session, principal, database_id)
+    if database is None:
+        raise _unreachable()
+    level = min(row.level_rank for row, _ in changed)
+    resolved = _in_place(database.page, "database")
+    resolved.target = Place(database.page.workspace_id, database.page.project_id, level)
+    resolved.level_rank = level
+    resolved.rows = [row for row, _ in changed]
+    resolved.read += resolved.rows
+    resolved.row_versions = {row.id: version for row, version in changed}
+    return resolved
 
 
 async def _thread(
@@ -676,6 +722,8 @@ _ACTIONS: dict[str, Literal["create", "update", "trash", "post"]] = {
     "create_whiteboard": "create",
     "update_page": "update",
     "update_row": "update",
+    "update_rows": "update",
+    "create_view": "create",
     "add_whiteboard_elements": "update",
     "add_whiteboard_diagram": "update",
     "post_message": "post",
@@ -736,8 +784,61 @@ async def _preview(
         trashed=_trashed(resolved) if tool in TRASH_TOOLS else None,
         evidence=[AskProposalNamed(id=item.id, name=item.title) for item in resolved.evidence],
         thread=resolved.thread,
+        rows=[AskProposalNamed(id=row.id, name=row.title) for row in resolved.rows]
+        if tool == "update_rows"
+        else [],
     )
     return {**preview.model_dump(mode="json"), "reader_ids": reader_ids}
+
+
+async def _named_values(
+    session: AsyncSession, principal: Principal, tool: str, args: Mapping[str, Any], database: Page
+) -> Json:
+    """The names of what a change of rows gives by id, so that the person confirms words: the
+    properties, options and people, and the rows and pages linked that they read."""
+    from syna.databases.access import load_database
+
+    schema = Schema((await load_database(session, database.id)).properties)
+    entries = [args] if tool == "update_row" else args.get("rows") or []
+    names: dict[str, str] = {}
+    ids: set[uuid.UUID] = set()
+    for entry in entries:
+        for key, value in (entry.get("values") or {}).items():
+            prop = schema.get(key)
+            if prop is not None:
+                names[key] = prop.name
+            prop = prop or schema.by_name_folded(key)
+            for item in value if isinstance(value, list) else [value]:
+                if not isinstance(item, str) or prop is None:
+                    continue
+                if prop.type in OPTION_TYPES:
+                    if (option := prop.option(item)) is not None:
+                        names[item] = option["name"]
+                    continue
+                with contextlib.suppress(ValueError):
+                    ids.add(uuid.UUID(item))
+    if not ids:
+        return {"names": names}
+    people = await session.execute(
+        select(User.id, User.name).where(
+            User.id.in_(ids),
+            User.id.in_(
+                select(WorkspaceMember.user_id).where(
+                    WorkspaceMember.workspace_id == database.workspace_id
+                )
+            ),
+        )
+    )
+    names.update((str(user_id), name) for user_id, name in people)
+    linked = await session.execute(
+        pages.visible_pages(principal)
+        .with_only_columns(Page.id, Page.title)
+        .where(Page.id.in_(ids))
+    )
+    return {
+        "names": names,
+        "linked": [{"id": str(page_id), "name": title} for page_id, title in linked],
+    }
 
 
 def _public(preview: Mapping[str, Any]) -> Json:
@@ -813,6 +914,8 @@ def _summary(tool: str, preview: Mapping[str, Any], args: Mapping[str, Any]) -> 
         "create_whiteboard": f"create the whiteboard “{title}”",
         "update_page": f"change the page “{title}”",
         "update_row": f"change the row “{title}”",
+        "update_rows": f"change {count} rows of the database “{title}”",
+        "create_view": f"save the view “{args.get('name', '')}” of the database “{title}”",
         "add_whiteboard_elements": f"draw on the whiteboard “{title}”",
         "add_whiteboard_diagram": f"draw a diagram on the whiteboard “{title}”",
         "post_message": f"post a message in “{title}”",
@@ -897,6 +1000,10 @@ async def propose(
             # proposal stale instead of being overwritten. The title shown, the level read
             # and the version come from one statement (:func:`_editable_row`).
             args["base_version"] = resolved.row_version or 0
+        elif tool == "update_rows":
+            for entry, checked in zip(args["rows"], model.rows, strict=True):
+                if checked.base_version is None:
+                    entry["base_version"] = resolved.row_versions[checked.row_id]
     except ProposalRefused as refused:
         # It tells about the target, as a reply about the proposal would.
         refused.read = read
@@ -910,6 +1017,11 @@ async def propose(
         current_markdown=current_markdown,
         base_version=base_version,
     )
+    if tool in _ROW_TOOLS:
+        [database] = [page for page in resolved.read if page.kind is PageKind.DATABASE] or [
+            await session.get_one(Page, resolved.read[0].parent_id)
+        ]
+        preview |= await _named_values(session, principal, tool, args, database)
     proposal = AskProposal(
         conversation_id=conversation.id,
         turn_id=turn_id,
@@ -1333,6 +1445,7 @@ async def apply(
         base_version=shown.get("base_version"),
     )
     proposal.arguments = args
+    preview |= {key: shown[key] for key in ("names", "linked") if key in shown}
     proposal.preview = preview
     if proposal.tool not in TRASH_TOOLS and set(preview["reader_ids"]) - set(
         shown.get("reader_ids", [])
@@ -1350,19 +1463,29 @@ async def apply(
     await session.commit()
 
     invoke, tools = _mcp()
+    hold = _hold(stored, proposal.tool, model, target, shown.get("reader_ids", []))
+    replaced: Json = {}
+
+    async def before(call: "tools.Call") -> None:
+        await hold(call)
+        if proposal.tool in ("update_row", "update_rows"):
+            replaced.update(await _replaced(call, proposal.tool, model))
 
     invocation = await invoke.invoke(
         principal,
         tools.AssistantActor(
             conversation_id,
             proposal.id,
-            tuple(stored.dump()) if proposal.tool not in TRASH_TOOLS else (),
+            tuple(stored.dump()) if proposal.tool not in _NO_CONTENT else (),
         ),
         proposal.tool,
         args,
-        before=_hold(stored, proposal.tool, model, target, shown.get("reader_ids", [])),
+        before=before,
     )
     if invocation.error is None and invocation.outcome is not None:
+        inverse = _inverse(proposal.tool, args, invocation.outcome.data, replaced)
+        if inverse is not None:
+            proposal.preview = {**proposal.preview, "undo": to_jsonable_python(inverse)}
         result = {} if proposal.tool in FAVOURITE_TOOLS else _result(invocation.outcome.data)
         await _settle(session, proposal, "applied", result)
         return proposal
@@ -1381,6 +1504,128 @@ async def apply(
         "ask.proposal_failed",
         "The change could not be made: nothing was written",
         params={"code": error.code},
+    )
+
+
+async def _replaced(call: "tools.Call", tool: str, model: Any) -> Json:
+    """What a change of rows is about to replace, by row: only the values it gives, as the
+    person reads them (what they cannot read in a cell stays there, now and when undone)."""
+    from syna.databases import rows
+    from syna.databases.access import load_database
+    from syna.databases.compute import Reader
+    from syna.mcp.databases import _property_id
+
+    found: Json = {}
+    for entry in model.rows if tool == "update_rows" else [model]:
+        page = await call.session.get_one(Page, entry.row_id, populate_existing=True)
+        schema = Schema((await load_database(call.session, page.parent_id)).properties)
+        stored = await call.session.get(DatabaseRow, entry.row_id, populate_existing=True)
+        visible = await rows.visible_values(
+            call.session,
+            Reader(call.principal),
+            schema,
+            stored.values if stored is not None else {},
+            project_id=page.project_id,
+        )
+        keys = {_property_id(schema, key) for key in entry.values}
+        titles = {prop.id for prop in schema.active if prop.type is PropertyType.TITLE}
+        before: Json = {"values": {key: visible.get(key) for key in keys - titles}}
+        if entry.title is not None or keys & titles:
+            before["title"] = page.title or ""
+        if tool == "update_row" and entry.page_layout is not None:
+            before["page_layout"] = page.page_layout or "default"
+        found[str(entry.row_id)] = before
+    return found
+
+
+def _inverse(tool: str, args: Json, data: Mapping[str, Any], replaced: Json) -> Json | None:
+    """The call that takes a change back, kept with the applied proposal."""
+    match tool:
+        case "update_row":
+            row_id = str(args["row_id"])
+            version = data["row"]["version"]
+            return {
+                "tool": tool,
+                "arguments": {"row_id": row_id, "base_version": version, **replaced[row_id]},
+            }
+        case "update_rows":
+            rows = [
+                {
+                    "row_id": str(row["id"]),
+                    "base_version": row["version"],
+                    **replaced[str(row["id"])],
+                }
+                for row in data["rows"]
+            ]
+            return {"tool": tool, "arguments": {"rows": rows}}
+        case "create_rows":
+            return {
+                "tool": "trash_rows",
+                "arguments": {
+                    "database_id": data["database_id"],
+                    "row_ids": [row["id"] for row in data["rows"]],
+                },
+            }
+        case "trash_rows":
+            return {
+                "tool": "restore_rows",
+                "arguments": {"database_id": data["database_id"], "row_ids": data["row_ids"]},
+            }
+        case "create_view":
+            return {
+                "tool": "delete_view",
+                "arguments": {"database_id": data["database_id"], "view_id": data["view"]["id"]},
+            }
+    return None
+
+
+async def undo(
+    session: AsyncSession, principal: Principal, conversation_id: uuid.UUID, proposal_id: uuid.UUID
+) -> AskProposal:
+    """Take an applied change back, for the person who confirmed it, with what they may write
+    now; commits. A row changed since is left as it is, and so are all the others."""
+    _require_session(principal)
+    proposal = await _locked(session, principal, conversation_id, proposal_id)
+    if not _can_undo(proposal):
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "ask.proposal_not_undoable",
+            "This change cannot be undone here",
+        )
+    inverse, result = proposal.preview["undo"], proposal.result or {}
+    proposal.status = "applying"
+    await session.commit()
+    invoke, tools = _mcp()
+    try:
+        invocation = await invoke.invoke(
+            dataclasses.replace(principal, workspace_id=proposal.workspace_id),
+            tools.AssistantActor(conversation_id, proposal.id),
+            inverse["tool"],
+            inverse["arguments"],
+        )
+        done = invocation.error is None
+    except BaseException:
+        done = False
+        raise
+    finally:
+        proposal.status = "applied"
+        proposal.result = {**result, "undone": True} if done else result
+        await session.commit()
+    if invocation.error is not None:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "ask.proposal_undo_refused",
+            "The change could not be undone: nothing was written",
+            params={"code": invocation.error.code},
+        )
+    return proposal
+
+
+def _can_undo(proposal: AskProposal) -> bool:
+    return (
+        proposal.status == "applied"
+        and "undo" in proposal.preview
+        and not (proposal.result or {}).get("undone")
     )
 
 
@@ -1452,6 +1697,7 @@ async def _targets_readable(
     ):
         return False
     page_ids = [entry["id"] for entry in (preview.get("trashed") or {}).get("rows", [])]
+    page_ids += [entry["id"] for key in ("rows", "linked") for entry in preview.get(key) or []]
     if preview.get("parent"):
         page_ids.append(preview["parent"]["id"])
     target = preview.get("target")
@@ -1572,6 +1818,8 @@ def out(shown: Shown) -> AskProposalOut:
         editable=editable(proposal) if shown.status == "pending" else [],
         level_floor=proposal.level_floor,
         result=None if restricted else proposal.result,
+        can_undo=not restricted and _can_undo(proposal),
+        undone=bool((proposal.result or {}).get("undone")),
         expires_at=proposal.expires_at,
         decided_at=proposal.decided_at,
         created_at=proposal.created_at,

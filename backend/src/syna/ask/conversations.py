@@ -580,6 +580,7 @@ def _steps(turn: AskTurn, hidden: bool) -> list[AskStepOut]:
             label=agent.label(step["tool"]),
             summary=None if hidden else step.get("summary"),
             outcome=step["outcome"],
+            view=None if hidden else step.get("view"),
         )
         for step in turn.steps
     ]

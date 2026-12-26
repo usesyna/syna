@@ -39,6 +39,37 @@ class AskFilters(BaseModel):
         )
 
 
+class AskDatabase(BaseModel):
+    """The database on the asker's screen: ids only."""
+
+    id: uuid.UUID
+    view_id: uuid.UUID | None = None
+    row_ids: list[uuid.UUID] = Field(
+        default_factory=list, max_length=50, description="The rows selected in its table."
+    )
+
+
+class AskShownRows(BaseModel):
+    """`view` event of agent mode, and kept with its step: a filter, sorts or a grouping to put
+    on the asker's own screen. Nothing is saved in the view."""
+
+    database_id: uuid.UUID
+    view_id: uuid.UUID | None = None
+    changes: list[Literal["filter", "sorts", "group_by"]] = Field(
+        description="What takes the place of the view's own; the rest stays as it is."
+    )
+    filter: dict[str, Any] | None = None
+    sorts: list[dict[str, str]] = Field(default_factory=list)
+    group_by: str | None = None
+
+
+class AskAvailability(BaseModel):
+    agent: bool = Field(
+        description="Questions here can be answered in agent mode: a chat model that accepts "
+        "tools is set up, and the instance allows it."
+    )
+
+
 RequestMode = Literal["agent", "answer", "sources_only"]
 # How a saved turn was answered.
 TurnMode = Literal["answer", "sources_only", "agent"]
@@ -66,6 +97,11 @@ class AskRequest(BaseModel):
         "no filters, a chat model that accepts tools), answer mode otherwise.",
     )
     filters: AskFilters = Field(default_factory=AskFilters)
+    database: "AskDatabase | None" = Field(
+        default=None,
+        description="The database the question is asked from, in agent mode: the assistant "
+        "knows which one it is and can show rows in its table (`view` events).",
+    )
 
     def answer_mode(self) -> Mode:
         """The mode of the answer pipeline (``syna.ask.service``) for this request."""
@@ -206,6 +242,11 @@ class AskStepOut(BaseModel):
         description="`ok`, `proposed` (a write proposed for confirmation), `left_out` (above "
         "the external processing ceiling: not given to the model), `limit` (a limit of the "
         "turn was reached) or the code of the refusal."
+    )
+    view: AskShownRows | None = Field(
+        default=None,
+        description="`show_rows`: what was put on the asker's screen. Null while the answer is "
+        "withheld.",
     )
 
 
@@ -491,6 +532,17 @@ class AskProposalPreview(BaseModel):
     thread: AskProposalThread | None = Field(
         default=None, description="`post_message`: the thread it replies in."
     )
+    rows: list[AskProposalNamed] = Field(
+        default_factory=list, description="`update_rows`: the rows it changes."
+    )
+    names: dict[str, str] = Field(
+        default_factory=dict,
+        description="Changes of rows: the names of the properties, options and people that "
+        "`arguments` gives by id.",
+    )
+    linked: list[AskProposalNamed] = Field(
+        default_factory=list, description="Changes of rows: the rows and pages it links."
+    )
 
 
 class AskProposalEdits(BaseModel):
@@ -530,6 +582,10 @@ class AskProposalOut(BaseModel):
         description="`applied`: ids, links and versions of what was written; otherwise the "
         "`code` of the refusal."
     )
+    can_undo: bool = Field(
+        default=False, description="`applied`: `/undo` can put back what the change replaced."
+    )
+    undone: bool = Field(default=False, description="`applied`, then undone by the asker.")
     expires_at: datetime
     decided_at: datetime | None
     created_at: datetime

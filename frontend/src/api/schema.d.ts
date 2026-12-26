@@ -150,6 +150,29 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/ask/conversations/{conversation_id}/proposals/{proposal_id}/undo': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Undo Ask Proposal
+     * @description Put back what an applied change of rows or a new view replaced (`can_undo`), as the
+     *     asker may write now. 409 `ask.proposal_not_undoable`, or `ask.proposal_undo_refused`
+     *     (`params.code`: a row changed since, for example): then nothing is written. A browser
+     *     session only (403 `auth.session_required`).
+     */
+    post: operations['undo_ask_proposal']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/ask/conversations/{conversation_id}/turns/{turn_id}/actions': {
     parameters: {
       query?: never
@@ -10942,6 +10965,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/ask/availability': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Ask Availability
+     * @description Whether a question about this workspace can be answered in agent mode: what decides if
+     *     a database offers to be asked. A browser session only (403 `auth.session_required`).
+     */
+    get: operations['get_ask_availability']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/ask/unanswered': {
     parameters: {
       query?: never
@@ -12939,6 +12983,14 @@ export interface components {
       /** Title */
       title?: string | null
     }
+    /** AskAvailability */
+    AskAvailability: {
+      /**
+       * Agent
+       * @description Questions here can be answered in agent mode: a chat model that accepts tools is set up, and the instance allows it.
+       */
+      agent: boolean
+    }
     /** AskConversationDetail */
     AskConversationDetail: {
       /**
@@ -13035,6 +13087,24 @@ export interface components {
     AskConversationUpdate: {
       /** Title */
       title: string
+    }
+    /**
+     * AskDatabase
+     * @description The database on the asker's screen: ids only.
+     */
+    AskDatabase: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Row Ids
+       * @description The rows selected in its table.
+       */
+      row_ids?: string[]
+      /** View Id */
+      view_id?: string | null
     }
     /** AskFeedbackIn */
     AskFeedbackIn: {
@@ -13145,6 +13215,12 @@ export interface components {
         [key: string]: unknown
       } | null
       /**
+       * Can Undo
+       * @description `applied`: `/undo` can put back what the change replaced.
+       * @default false
+       */
+      can_undo: boolean
+      /**
        * Conversation Id
        * Format: uuid
        */
@@ -13198,6 +13274,12 @@ export interface components {
        * Format: uuid
        */
       turn_id: string
+      /**
+       * Undone
+       * @description `applied`, then undone by the asker.
+       * @default false
+       */
+      undone: boolean
     }
     /**
      * AskProposalPreview
@@ -13226,10 +13308,27 @@ export interface components {
       evidence: components['schemas']['AskProposalNamed'][]
       /** @description Null for a direct conversation. */
       level: components['schemas']['AskProposalLevel'] | null
+      /**
+       * Linked
+       * @description Changes of rows: the rows and pages it links.
+       */
+      linked: components['schemas']['AskProposalNamed'][]
+      /**
+       * Names
+       * @description Changes of rows: the names of the properties, options and people that `arguments` gives by id.
+       */
+      names: {
+        [key: string]: string
+      }
       /** @description The page a new page or whiteboard goes under. */
       parent: components['schemas']['AskProposalNamed'] | null
       project: components['schemas']['AskProposalNamed'] | null
       readers: components['schemas']['AskProposalReaders']
+      /**
+       * Rows
+       * @description `update_rows`: the rows it changes.
+       */
+      rows: components['schemas']['AskProposalNamed'][]
       target: components['schemas']['AskProposalTarget'] | null
       /** @description `post_message`: the thread it replies in. */
       thread: components['schemas']['AskProposalThread'] | null
@@ -13312,6 +13411,8 @@ export interface components {
        * @description Continue a conversation: its scope applies (a different one is refused).
        */
       conversation_id?: string | null
+      /** @description The database the question is asked from, in agent mode: the assistant knows which one it is and can show rows in its table (`view` events). */
+      database?: components['schemas']['AskDatabase'] | null
       filters?: components['schemas']['AskFilters']
       /**
        * Mode
@@ -13330,6 +13431,35 @@ export interface components {
        * @description Ask one workspace. Without it and `project_id`: every workspace.
        */
       workspace_id?: string | null
+    }
+    /**
+     * AskShownRows
+     * @description `view` event of agent mode, and kept with its step: a filter, sorts or a grouping to put
+     *     on the asker's own screen. Nothing is saved in the view.
+     */
+    AskShownRows: {
+      /**
+       * Changes
+       * @description What takes the place of the view's own; the rest stays as it is.
+       */
+      changes: ('filter' | 'sorts' | 'group_by')[]
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /** Filter */
+      filter: {
+        [key: string]: unknown
+      } | null
+      /** Group By */
+      group_by: string | null
+      /** Sorts */
+      sorts: {
+        [key: string]: string
+      }[]
+      /** View Id */
+      view_id: string | null
     }
     /**
      * AskSourceOut
@@ -13434,6 +13564,8 @@ export interface components {
       summary: string | null
       /** Tool */
       tool: string
+      /** @description `show_rows`: what was put on the asker's screen. Null while the answer is withheld. */
+      view: components['schemas']['AskShownRows'] | null
     }
     /** AskSuggestionOut */
     AskSuggestionOut: {
@@ -34176,6 +34308,74 @@ export interface operations {
     }
   }
   discard_ask_proposal: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+        proposal_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskProposalOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  undo_ask_proposal: {
     parameters: {
       query?: never
       header?: never
@@ -69784,6 +69984,64 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['AccessOverview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_ask_availability: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskAvailability']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

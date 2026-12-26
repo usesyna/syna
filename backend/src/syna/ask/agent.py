@@ -66,7 +66,7 @@ from typing import Any, Literal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, llm
-from syna.ask import asker, conversations, proposals
+from syna.ask import asker, conversations, database_chat, proposals
 from syna.ask.intent import ActionRequest, action_request
 from syna.ask.models import AskConversation
 from syna.ask.provenance import (
@@ -84,7 +84,7 @@ from syna.ask.provenance import (
     source_of,
     within_ceiling,
 )
-from syna.ask.schemas import AskProposalOut
+from syna.ask.schemas import AskProposalOut, AskShownRows
 from syna.ask.service import (
     _ABOUT,
     _CITATION,
@@ -192,6 +192,7 @@ LEFT_OUT = (
     "[left out] This result cannot be given to you: part of it may not be processed by this "
     "model. Try a narrower request, or answer without it."
 )
+SHOWN_TEXT = "The rows are shown in the table."
 PROPOSED_TEXT = "Changes are proposed and wait for your confirmation."
 ACTION_UNAVAILABLE = "[ACTION_UNAVAILABLE]"
 
@@ -238,6 +239,7 @@ and answer from it where they differ."""
 # Short labels of the tools, for the steps a person sees.
 _LABELS = {
     PREVIOUS_ANSWER: "Reading a previous answer",
+    database_chat.SHOW_ROWS: "Showing rows in the table",
     "list_workspaces": "Listing workspaces",
     "list_projects": "Listing projects",
     "search": "Searching",
@@ -304,7 +306,11 @@ def _mcp() -> tuple[Any, Any]:
 
 def known(name: str) -> bool:
     """Whether the chat has a tool of this name: one it reads with or one it proposes."""
-    return name == PREVIOUS_ANSWER or name in READ_TOOLS or name in proposals.WRITE_TOOLS
+    return (
+        name in (PREVIOUS_ANSWER, database_chat.SHOW_ROWS)
+        or name in READ_TOOLS
+        or name in proposals.WRITE_TOOLS
+    )
 
 
 def _as_read(row: ContentRow, loaded: Mapping[tuple[type, Any], Mapping[str, Any]]) -> Source:
@@ -396,11 +402,20 @@ class Proposed:
     proposal: AskProposalOut
 
 
+@dataclass(frozen=True, slots=True)
+class ShownRows:
+    """Rows to show in the table the person asks from."""
+
+    view: AskShownRows
+
+
 class Unavailable:
     """The model refused tools before anything was given to it: answer in answer mode."""
 
 
-type AgentEvent = AskStart | str | ToolStep | NewSources | Proposed | Unavailable | AskResult
+type AgentEvent = (
+    AskStart | str | ToolStep | NewSources | Proposed | ShownRows | Unavailable | AskResult
+)
 
 
 class _Withheld(Exception):
@@ -427,6 +442,8 @@ class AgentTurn:
     conversation_exists: bool
     history: Sequence[HistoryTurn] = ()
     turn_id: uuid.UUID = field(default_factory=uuid.uuid4)
+    # The database whose screen the question is asked from.
+    database: database_chat.OpenDatabase | None = None
 
     nonce: str = field(default_factory=lambda: secrets.token_hex(8))
     # What the model was given: rows of tool results and of the earlier answers it read.
@@ -435,6 +452,8 @@ class AgentTurn:
     sources: list[AskSource] = field(default_factory=list)
     steps: list[dict[str, Any]] = field(default_factory=list)
     proposal_ids: list[uuid.UUID] = field(default_factory=list)
+    # Rows were shown in the person's table: the answer may say only that.
+    shown: AskShownRows | None = None
     calls: int = 0
     ceiling_limited: bool = False
     model: str | None = None
@@ -483,6 +502,11 @@ class AgentTurn:
             and bool(text)
         )
 
+    @property
+    def _acted(self) -> bool:
+        """Something was proposed or shown: an answer that only says so needs no citation."""
+        return bool(self.proposal_ids) or self.shown is not None
+
     def _final(self, raw: str, action: ActionRequest | None) -> AskResult:
         cleaned = clean_answer(raw, len(self.sources))
         insufficient = bool(_MARKER.match(raw.lstrip()))
@@ -490,11 +514,13 @@ class AgentTurn:
         unavailable = raw.lstrip().startswith(ACTION_UNAVAILABLE)
         if self.proposal_ids and (insufficient or unavailable or not text):
             text = PROPOSED_TEXT
-        elif not self.proposal_ids and (action is not None or unavailable):
+        elif self.shown is not None and (insufficient or unavailable or not text):
+            text = SHOWN_TEXT
+        elif not self._acted and (action is not None or unavailable):
             return AskResult(
                 "answered", answer=(action or ActionRequest()).help, sources=[], **self._base()
             )
-        elif insufficient or not (cleaned.cited or self.proposal_ids or self._profile(raw, text)):
+        elif insufficient or not (cleaned.cited or self._acted or self._profile(raw, text)):
             return AskResult(
                 "not_covered",
                 answer=NOT_COVERED_TEXT,
@@ -639,6 +665,14 @@ class AgentTurn:
             for spec in tools.available(self.principal)
             if spec.name in names
         ]
+        if self.database is not None:
+            definitions.append(
+                llm.ToolDefinition(
+                    database_chat.SHOW_ROWS,
+                    database_chat.DESCRIPTION,
+                    database_chat.input_schema(),
+                )
+            )
         if self.history:
             definitions.append(
                 llm.ToolDefinition(
@@ -860,9 +894,26 @@ class AgentTurn:
             return "proposed", proposed.bare, False, shown, []
         return "proposed", proposed.text, False, shown, keys
 
+    async def _show(
+        self, arguments: dict[str, Any]
+    ) -> tuple[str, str, bool, list[SourceKey], list[AskSource]]:
+        """Read the rows as ``query_database`` would, then show them in the person's table."""
+        assert self.database is not None
+        try:
+            query = database_chat.query_of(self.database, arguments)
+        except database_chat.Refused as refused:
+            return "request.invalid", f"Error request.invalid: {refused}", True, [], []
+        outcome, text, error, keys, new = await self._read("query_database", query)
+        if outcome == "ok":
+            self.shown = await database_chat.shown_rows(
+                self.session, self.principal, self.database, arguments
+            )
+            text = "Shown in the person's table.\n" + text
+        return outcome, text, error, keys, new
+
     async def _tool(
         self, call: llm.ToolUse, deadline: float, results: list[llm.ToolResult]
-    ) -> AsyncIterator[ToolStep | NewSources | Proposed]:
+    ) -> AsyncIterator[ToolStep | NewSources | Proposed | ShownRows]:
         name, arguments = call.name, dict(call.input)
         shown_name = name if known(name) else UNKNOWN_TOOL
         shown_label = label(name)
@@ -874,6 +925,7 @@ class AgentTurn:
             user_id=self.principal.user_id,
         )
         keys: list[SourceKey] = []
+        view: AskShownRows | None = None
         if self.calls >= MAX_TOOL_CALLS or time.monotonic() > deadline:
             outcome, text, error = (
                 "limit",
@@ -907,6 +959,15 @@ class AgentTurn:
             await self.session.rollback()
             if new:
                 yield NewSources(new)
+        elif name == database_chat.SHOW_ROWS and self.database is not None:
+            self.calls += 1
+            outcome, text, error, keys, new = await self._show(arguments)
+            await self.session.rollback()
+            if new:
+                yield NewSources(new)
+            if outcome == "ok" and self.shown is not None:
+                view = self.shown
+                yield ShownRows(view)
         else:
             outcome, text, error = (
                 "tool.not_available",
@@ -920,6 +981,7 @@ class AgentTurn:
                 "summary": _summary(arguments),
                 "outcome": outcome,
                 "items": [{"kind": kind.value, "id": str(row_id)} for kind, row_id in keys],
+                **({"view": view.model_dump(mode="json")} if view is not None else {}),
             }
         )
         results.append(llm.ToolResult(call.id, self._wrap(text), is_error=error))
@@ -947,7 +1009,9 @@ class AgentTurn:
         scope = f"The question is scoped to workspace {self.workspace_id}"
         if self.project_id is not None:
             scope += f", project {self.project_id}"
-        system = asker.with_rules(f"{SYSTEM_PROMPT}\n\n{scope}.", self.about)
+        if self.database is not None:
+            scope += f". {self.database.told()}"
+        system = asker.with_rules(f"{SYSTEM_PROMPT}\n\n{scope.rstrip('.')}.", self.about)
         messages = [llm.Message("user", self._opening())]
         definitions = self._definitions()
         action = action_request(self.question)
@@ -1008,7 +1072,7 @@ class AgentTurn:
                         insufficient = bool(_MARKER.match(head)) or head.startswith(
                             ACTION_UNAVAILABLE
                         )
-                    if insufficient or (action is not None and not self.proposal_ids):
+                    if insufficient or (action is not None and not self._acted):
                         continue
                     partial = clean_answer(raw[: _stable_end(raw)], len(self.sources))
                     text = partial.text.lstrip()
