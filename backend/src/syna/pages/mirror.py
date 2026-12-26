@@ -27,9 +27,11 @@ A trashed page has no readable mirror and a purged page leaves nothing.
 
 import uuid
 from collections.abc import Awaitable, Callable, Collection
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
+from pydantic_core import to_jsonable_python
 from sqlalchemy import (
     String,
     and_,
@@ -45,6 +47,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, jobs, permissions
+from syna.auth.models import User
 from syna.db import matches_ids
 from syna.memory import service as memory
 from syna.memory.content import UNKNOWN_WRITER, Provenance
@@ -91,6 +94,7 @@ _COLUMNS = (
     Page.created_by_id,
     Page.updated_at,
     Page.memory_sync_requested_at,
+    Page.memory_sync_writer,
     Page.trashed_at,
     Page.content_text,
     Page.content_json,
@@ -157,6 +161,14 @@ async def _mirror_pages(
         await _mirror(session, page, writer)
 
 
+async def _waiting_writer(session: AsyncSession, stored: dict[str, Any] | None) -> Provenance:
+    """Who restored a page that waited for its mirror; unknown once the account is gone."""
+    if stored is None or stored["user_id"] is None:
+        return UNKNOWN_WRITER
+    user_id = await session.scalar(select(User.id).where(User.id == uuid.UUID(stored["user_id"])))
+    return UNKNOWN_WRITER if user_id is None else replace(Provenance(**stored), user_id=user_id)
+
+
 async def sync_page(session: AsyncSession, page_id: uuid.UUID) -> bool:
     """Refresh the mirror and the references of a page from its stored content.
 
@@ -180,13 +192,13 @@ async def sync_page(session: AsyncSession, page_id: uuid.UUID) -> bool:
     ).one_or_none()
     if page is None:
         return False
-    await _mirror(session, page)
+    await _mirror(session, page, await _waiting_writer(session, page.memory_sync_writer))
     await references.replace(session, page.id, page.content_json)
     await dates.replace(session, page.id, page.content_json)
     await session.execute(
         update(Page)
         .where(Page.id == page.id)
-        .values(memory_sync_requested_at=None)
+        .values(memory_sync_requested_at=None, memory_sync_writer=None)
         .execution_options(synchronize_session=False)
     )
     return True
@@ -252,7 +264,7 @@ async def _on_structure_change(session: AsyncSession, event: events.Event) -> No
     writer = memory_writer(session, event.actor_user_id, event.actor_token_id)
     if event.action == "page.restore" and len(page_ids) > MIRRORED_AT_ONCE:
         # They are out of the memory: coming back in a few minutes shows nothing to anyone.
-        await mark_for_sync(session, page_ids)
+        await mark_for_sync(session, page_ids, writer=writer)
         return
     if event.action in ("page.trash", "page.purge"):
         # Only what the memory has: the rows of a large database may not be there yet.
@@ -273,9 +285,14 @@ async def _on_structure_change(session: AsyncSession, event: events.Event) -> No
 
 
 async def mark_for_sync(
-    session: AsyncSession, page_ids: Collection[uuid.UUID], *, same_text: bool = False
+    session: AsyncSession,
+    page_ids: Collection[uuid.UUID],
+    *,
+    same_text: bool = False,
+    writer: Provenance | None = None,
 ) -> None:
-    """Mark pages whose mirror is out of date; the sweeper syncs them within minutes.
+    """Mark pages whose mirror is out of date; the sweeper syncs them within minutes, in the
+    name of ``writer`` when given.
 
     Each statement marks at its own time, not the start of the transaction: a mirror
     refreshed in between took in the marks before it only (``MemoryItem.synced_mark_at``).
@@ -285,14 +302,17 @@ async def mark_for_sync(
     if not page_ids:
         return
     now = func.statement_timestamp()
+    values: dict[str, Any] = {
+        "memory_sync_requested_at": (
+            func.coalesce(Page.memory_sync_requested_at, now) if same_text else now
+        )
+    }
+    if writer is not None:
+        values["memory_sync_writer"] = to_jsonable_python(writer)
     marked = await session.execute(
         update(Page)
         .where(matches_ids(Page.id, page_ids))
-        .values(
-            memory_sync_requested_at=(
-                func.coalesce(Page.memory_sync_requested_at, now) if same_text else now
-            )
-        )
+        .values(**values)
         .returning(Page.id, Page.memory_sync_requested_at, now)
         .execution_options(synchronize_session=False)
     )

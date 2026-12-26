@@ -6,6 +6,9 @@ has its values row by the end of the transaction that creates it. The rows are f
 committed batches and the indexes built concurrently, so reads and writes go on meanwhile;
 every step can run again after a failure.
 
+``pages.memory_sync_writer`` keeps who restored many pages at once until the memory has them
+back.
+
 Revision ID: d3b8f60a5e17
 Revises: d4b17e90c3a5
 """
@@ -112,6 +115,7 @@ def _fill() -> None:
 
 def upgrade() -> None:
     op.execute("ALTER TABLE database_rows ADD COLUMN IF NOT EXISTS database_id UUID")
+    op.execute("ALTER TABLE pages ADD COLUMN IF NOT EXISTS memory_sync_writer JSONB")
     op.execute(_TRIGGERS)
     with op.get_context().autocommit_block():
         _fill()
@@ -139,3 +143,4 @@ def downgrade() -> None:
     for function in ("ensure_row_values", "follow_row_database", "set_row_database"):
         op.execute(f"DROP FUNCTION {function}()")
     op.execute("ALTER TABLE database_rows DROP COLUMN database_id")
+    op.execute("ALTER TABLE pages DROP COLUMN memory_sync_writer")

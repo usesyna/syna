@@ -24,7 +24,7 @@ from syna.pages import mirror
 from syna.pages import service as pages
 from syna.pages.models import Page
 
-from .conftest import Actor, World
+from .conftest import Actor, Api, World
 from .database_support import (
     add_property,
     create_database,
@@ -252,7 +252,7 @@ async def test_the_pages_of_a_large_branch_are_one_parameter(
 
 
 async def test_many_rows_restored_together_return_to_the_memory_shortly(
-    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(mirror, "MIRRORED_AT_ONCE", 1)
     database = await create_database(world.owner, world.general, "Deals")
@@ -264,10 +264,17 @@ async def test_many_rows_restored_together_return_to_the_memory_shortly(
 
     assert (await world.owner.client.delete(f"/pages/{database['id']}")).status_code == 204
     assert set(await db.scalars(mirrored)) == set()
-    restored = await world.owner.client.post(f"/pages/{database['id']}/restore")
+    credential, _ = await api.token(world.editor, name="Restorer")
+    restored = await credential.post(f"/pages/{database['id']}/restore")
     assert restored.is_success, restored.text
     assert set(await db.scalars(mirrored)) == set()
 
     while await mirror.backfill(db):
         await db.commit()
     assert set(await db.scalars(mirrored)) == set(ids)
+    # Whoever restored them is who brought them back, as when they are few.
+    changed = select(MemoryItem.updated_by_user_id, MemoryItem.updated_by_is_agent).where(
+        MemoryItem.external_id.in_(ids)
+    )
+    assert set((await db.execute(changed)).tuples()) == {(world.editor.id, True)}
+    assert set(await db.scalars(select(Page.memory_sync_writer))) == {None}

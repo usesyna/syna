@@ -275,6 +275,11 @@ class Page(ChangeSequence, Base):
     # Set in the transaction of a content change; the job that refreshes the memory
     # mirror and the references of the page clears it (see ``syna.pages.mirror``).
     memory_sync_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Who restored the page while its mirror waits to come back (the fields of a
+    # ``Provenance``); cleared with the mark.
+    memory_sync_writer: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), deferred=True
+    )
 
 
 class PageRevision(Base):
