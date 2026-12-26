@@ -189,6 +189,11 @@ async def token(request: Request) -> Response:
     items = [(key, value) for key, value in form.multi_items() if isinstance(value, str)]
     if _foreign_resource(form):
         return _token_error("invalid_target", "The resource is not one of this Syna")
+    if (named := form.get("resource")) is not None:
+        # Each of the two resources is right only for what was approved for it.
+        meant = await provider.resource_meant(form.get("code"), form.get("refresh_token"))
+        if meant is not None and canonical_url(str(named)) != meant:
+            return _token_error("invalid_target", "The approval was for another resource")
     verifier = form.get("code_verifier")
     if form.get("grant_type") == "authorization_code" and not (
         isinstance(verifier, str) and CODE_VERIFIER.fullmatch(verifier)

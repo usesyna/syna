@@ -393,6 +393,24 @@ class SynaProvider:
                 )
             )
 
+    async def resource_meant(self, code: object, refresh_token: object) -> str | None:
+        """The resource the person approved, for the code or the refresh token of a request.
+        None when it carries neither, or one Syna does not know."""
+        async with SessionLocal() as session:
+            if isinstance(code, str):
+                return await session.scalar(
+                    select(OAuthAuthorization.resource).where(
+                        OAuthAuthorization.code_hash == hash_token(code)
+                    )
+                )
+            if isinstance(refresh_token, str):
+                return await session.scalar(
+                    select(OAuthGrant.resource).where(
+                        OAuthGrant.refresh_hash == hash_token(refresh_token)
+                    )
+                )
+        return None
+
     async def exchange_authorization_code(
         self, client: OAuthClientInformationFull, authorization_code: AuthorizationCode
     ) -> OAuthToken:

@@ -903,6 +903,29 @@ async def test_a_grant_stops_when_the_address_of_the_server_changes(
     assert (await refresh(grant)).json()["error"] == "invalid_target"
 
 
+@pytest.mark.parametrize("accepting", [False, True])
+async def test_a_token_is_asked_for_the_resource_it_was_approved_for(
+    api: Api, world: World, accepting: bool
+) -> None:
+    """The other resource of Syna, the one of links, is as wrong as anyone else's."""
+    await world.owner.client.patch("/instance/settings", json={"accept_links": accepting})
+    other = "http://localhost:5180/api/v1"
+    async with http_client() as http:
+        client = await register(http)
+        verifier, challenge = pkce()
+        code = await approved_code(
+            world.editor, request_of(await authorize(http, client["client_id"], challenge))
+        )
+        wrong = await exchange(http, client["client_id"], code, verifier, resource=other)
+        assert (wrong.status_code, wrong.json()["error"]) == (400, "invalid_target")
+        # Refused before the code was used.
+        assert (await exchange(http, client["client_id"], code, verifier)).status_code == 200
+    grant = await oauth_flow(world.editor)
+    wrong = await refresh(grant, resource=other)
+    assert (wrong.status_code, wrong.json()["error"]) == (400, "invalid_target")
+    assert (await refresh(grant)).status_code == 200
+
+
 async def test_the_one_scope_granted_is_mcp(api: Api, world: World, db: AsyncSession) -> None:
     async with http_client() as http:
         client = await register(http, scope="claudeai")
