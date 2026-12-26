@@ -1,0 +1,667 @@
+# Questions in other words than the texts they look for, with the names of the texts that
+# answer them. They were written after the ranking was tuned, from the texts alone and before
+# any result on them was seen, to judge it: never tune on them.
+English:
+  - ask: "which details are stored for each recorded action"
+    in: ["Audit log: What an event holds"]
+  - ask: "how many times an hour can one rule fire"
+    in: ["Automation limits: The limits", "Rules and living blocks: Limits"]
+  - ask: "set up a program that writes in our channels by itself"
+    in: ["Bots and incoming webhooks: Bots"]
+  - ask: "write to a channel from my mailbox"
+    in: ["Bots and incoming webhooks: Post by e-mail"]
+  - ask: "send future imports to another project without moving the old ones"
+    in: ["Connections: Change where content goes"]
+  - ask: "what happens to a synced mailbox when its owner quits the company"
+    in: ["Connections: Personal connections and the people who own them"]
+  - ask: "what can an outsider do once we let them in"
+    in: ["Guests: What a guest can do", "Conversations: Guests"]
+  - ask: "throw an outside collaborator out of every room at once"
+    in: ["Guests: Remove a guest"]
+  - ask: "if I switch to another vendor is my saved credential reused"
+    in: ["Models and usage: Keys"]
+  - ask: "how much did we spend on models last month"
+    in: ["Models and usage: Read usage"]
+  - ask: "a freelancer should see one project and nothing else"
+    in: ["People: Let someone see only some projects"]
+  - ask: "can an administrator hand out more access than they have"
+    in: ["People: Choose a role and a clearance"]
+  - ask: "nobody left in charge of the workspace"
+    in: ["People: The last owner"]
+  - ask: "where do I edit the options of a single project"
+    in: ["Projects and levels: Project settings"]
+  - ask: "hide a project from everybody except a few people"
+    in: ["Projects and levels: Make a project private"]
+  - ask: "create a new degree of secrecy and pick its colour"
+    in: ["Projects and levels: Add, rename and recolour levels"]
+  - ask: "who is allowed to share a page with the outside world"
+    in: ["Public links: Who may create and manage a link"]
+  - ask: "force everyone to use an authenticator app"
+    in: ["Two-step verification: Require it in a workspace", "Your account: Two-step verification"]
+  - ask: "how does the app decide whether I can see something"
+    in: ["Roles, levels and projects: The rule", "Roles, levels and projects: Levels and clearance"]
+  - ask: "difference between a source and a fact"
+    in: ["Memory: Kinds of items", "Memory: What is in the memory"]
+  - ask: "how long do deleted things stay before they vanish"
+    in: ["Memory: Lifecycle", "Pages: Delete and restore", "Memory: Delete and restore", "Whiteboards: Delete and restore"]
+  - ask: "could a malicious text imported from outside give orders to the assistant"
+    in: ["Trust rules: Imported text is untrusted", "Security and hardening: Untrusted input"]
+  - ask: "does the assistant make things up"
+    in: ["Trust rules: Answers are grounded", "Ask Syna: Where the answer comes from"]
+  - ask: "which outside services receive our data"
+    in: ["What leaves the instance: Requests that leave the instance"]
+  - ask: "difference between a company space and my own private one"
+    in: ["Workspaces and projects: Workspaces"]
+  - ask: "which spaces of our wiki will be brought in"
+    in: ["Confluence connector: Settings"]
+  - ask: "wiki edits should show up immediately"
+    in: ["Confluence connector: Real-time updates"]
+  - ask: "are files attached to wiki pages copied too"
+    in: ["Confluence connector: Limits"]
+  - ask: "pick the branch of the code host to read"
+    in: ["Git repository connector: Settings"]
+  - ask: "only a few people may read this codebase, how do I mark it"
+    in: ["Git repository connector: Restricted content", "GitHub connector: Restricted content"]
+  - ask: "biggest repository file that gets read"
+    in: ["Git repository connector: Limits"]
+  - ask: "leave out pull requests and take only bug reports"
+    in: ["GitHub connector: Settings"]
+  - ask: "how does a source file look once it has been stored"
+    in: ["GitHub connector: How files become items"]
+  - ask: "I removed an issue on GitHub but it is still here"
+    in: ["GitHub connector: Deletions"]
+  - ask: "bring in only the mail that has a certain tag"
+    in: ["Gmail connector: Settings"]
+  - ask: "verification of my Google mailbox is not passing"
+    in: ["Gmail connector: When the check fails"]
+  - ask: "why does new mail take a while to appear"
+    in: ["Gmail connector: Real-time updates"]
+  - ask: "ways to authorise access to my agenda"
+    in: ["Google Calendar connector: What it needs", "Google Calendar connector: Your Google account in Syna (`account`, the default)", "Google Calendar connector: OAuth with your own client (`oauth`)", "Google Calendar connector: Service account (`service_account`)"]
+  - ask: "set up the Google client once for the whole server"
+    in: ["Google Calendar connector: The Google OAuth client of the instance"]
+  - ask: "does every calendar update read all the events again"
+    in: ["Google Calendar connector: How syncs work"]
+  - ask: "read a shared folder with an account that belongs to nobody"
+    in: ["Google Drive connector: Service account (shared connections)"]
+  - ask: "what is kept of a file taken from Drive"
+    in: ["Google Drive connector: What is imported"]
+  - ask: "I threw away a file on Drive, when does it go away here"
+    in: ["Google Drive connector: Deletions"]
+  - ask: "replies to the same mail should stay together"
+    in: ["IMAP mail connector: Conversations and routing"]
+  - ask: "steps to link an outside tool"
+    in: ["Connectors and connections: Set up a connection"]
+  - ask: "what does a red source mean and what do I do about it"
+    in: ["Connectors and connections: Health and errors"]
+  - ask: "unplug a tool but keep what it brought in"
+    in: ["Connectors and connections: Removing a connection", "Connections: Remove a connection"]
+  - ask: "which tickets from Atlassian do we want to bring in"
+    in: ["Jira connector: Settings"]
+  - ask: "tickets should update the moment they change"
+    in: ["Jira connector: Real-time updates"]
+  - ask: "where do I get the key for Linear"
+    in: ["Linear connector: What it needs"]
+  - ask: "a Linear import was interrupted, will something be lost"
+    in: ["Linear connector: How syncs work"]
+  - ask: "how many requests per hour does Linear allow"
+    in: ["Linear connector: Limits"]
+  - ask: "are private Slack channels copied"
+    in: ["Slack connector: Restricted content"]
+  - ask: "write a message in Slack from here"
+    in: ["Slack connector: Actions"]
+  - ask: "which services can deliver the recordings of our calls"
+    in: ["Meeting transcripts connector: Choose the provider"]
+  - ask: "link my Fireflies account"
+    in: ["Meeting transcripts connector: Fireflies"]
+  - ask: "how long must the shared password of an incoming hook be"
+    in: ["Webhook connector: What it needs"]
+  - ask: "if the same event is delivered twice do I get duplicates"
+    in: ["Webhook connector: What is imported"]
+  - ask: "largest request an outside system may push"
+    in: ["Webhook connector: Limits"]
+  - ask: "YouTrack tickets visible only to one team"
+    in: ["YouTrack connector: Restricted content"]
+  - ask: "what is a robot assistant permitted to change"
+    in: ["Agent server: What an agent can and cannot do"]
+  - ask: "how are errors reported to an assistant that calls a tool"
+    in: ["Agent server: Results and errors"]
+  - ask: "log in to the REST interface from a script"
+    in: ["HTTP API: Authentication"]
+  - ask: "protocol used when several people type in the same document"
+    in: ["HTTP API: Realtime documents"]
+  - ask: "what gets loaded when the coding assistant starts"
+    in: ["Claude Code: The hooks"]
+  - ask: "example of a plugin that reads bookmarks"
+    in: ["Writing a connector: Write your first connector"]
+  - ask: "fake server answers in the tests of a plugin"
+    in: ["Writing a connector: How `MockSource` picks an answer"]
+  - ask: "fields that every imported element must have"
+    in: ["Writing a connector: Items"]
+  - ask: "a plugin tries to reach a machine inside our office"
+    in: ["Writing a connector: Network access"]
+  - ask: "tell the admin how big the first import will be"
+    in: ["Writing a connector: Estimate"]
+  - ask: "install a plugin written by someone else"
+    in: ["Writing a connector: Adding a third-party connector to your instance"]
+  - ask: "add my own routes and background jobs with a package"
+    in: ["Licence and editions: Extension points"]
+  - ask: "what kind of machine do I need to host it"
+    in: ["Installation and operations: Requirements"]
+  - ask: "register the very first user after installing"
+    in: ["Installation and operations: 4. Create the first account", "Command-line reference: syna admin setup-token", "Troubleshooting: First sign-in"]
+  - ask: "where are the container images published"
+    in: ["Installation and operations: Images"]
+  - ask: "configure outgoing mail"
+    in: ["Installation and operations: E-mail and push notifications"]
+  - ask: "make a copy of all data while the server is running"
+    in: ["Installation and operations: Create and verify a backup", "Command-line reference: syna backup create"]
+  - ask: "lock a person out of the whole server"
+    in: ["Instance administration: Accounts"]
+  - ask: "where are changes to server settings logged"
+    in: ["Instance administration: Audit"]
+  - ask: "what happens to search if I switch the vector model"
+    in: ["Model providers: Changing the embedding model"]
+  - ask: "stop people from signing in with a password alone"
+    in: ["Security and hardening: Accounts and tokens"]
+  - ask: "register the app at Okta or Keycloak"
+    in: ["Single sign-on: Register Syna with the provider"]
+  - ask: "containers exit immediately complaining about a missing key"
+    in: ["Troubleshooting: The stack does not start"]
+  - ask: "why can't I find something I just added"
+    in: ["Troubleshooting: Search and answers"]
+  - ask: "fetch the compose file from the terminal"
+    in: ["Quick start: 1. Download two files", "Installation and operations: 1. Download the files and generate the secrets"]
+  - ask: "try the demo data with an MCP client"
+    in: ["Quick start: 5. Connect an agent"]
+  - ask: "ideas behind the design of the interface"
+    in: ["Architecture and design reference: Experience principles"]
+  - ask: "hidden documents must not even reveal how many they are"
+    in: ["Architecture and design reference: Trust rules"]
+  - ask: "how is the left column organised"
+    in: ["Architecture and design reference: Navigation"]
+  - ask: "technical description of how questions are answered"
+    in: ["Architecture and design reference: Ask Syna"]
+  - ask: "which protocol do AI clients connect with"
+    in: ["Architecture and design reference: MCP"]
+  - ask: "where is the frontend code in the source tree"
+    in: ["Architecture and design reference: Repository layout"]
+  - ask: "run the server on my laptop to work on it"
+    in: ["Architecture and design reference: Backend"]
+  - ask: "give someone control of the entire server from the terminal"
+    in: ["Command-line reference: syna admin promote &lt;email&gt;", "Installation and operations: Recovery from the command line"]
+  - ask: "generate the pair needed for browser notifications"
+    in: ["Command-line reference: syna push keys"]
+  - ask: "bring an old demo company up to date"
+    in: ["Command-line reference: syna sample top-up"]
+  - ask: "change my picture"
+    in: ["Your account: Profile and appearance"]
+  - ask: "a warning says the reply may be incomplete"
+    in: ["Ask Syna: Notices under an answer"]
+  - ask: "say that a reply was bad"
+    in: ["Ask Syna: Rate an answer"]
+  - ask: "maximum size of a document I can load"
+    in: ["Capture and import: Upload files"]
+  - ask: "did my archive finish loading and what was left behind"
+    in: ["Capture and import: 2. Confirm and follow the import"]
+  - ask: "save a web page with one click from the browser"
+    in: ["Captures: Capture"]
+  - ask: "can a read-only person leave a remark on a page"
+    in: ["Comments: Who can see and write comments"]
+  - ask: "mark a discussion as finished"
+    in: ["Comments: Resolve a thread"]
+  - ask: "can the boss read my private messages"
+    in: ["Conversations: Who can read a conversation"]
+  - ask: "fix a typo in something I already posted"
+    in: ["Conversations: Edit, delete, react, pin, save"]
+  - ask: "look for an old sentence in a chat"
+    in: ["Conversations: Find a message"]
+  - ask: "let the others know I am on vacation"
+    in: ["Conversations: Your status, away and pausing notifications"]
+  - ask: "people of another company in a channel, what do they see"
+    in: ["Conversations: Guests", "Guests: What a guest can do"]
+  - ask: "which kinds of columns are there"
+    in: ["Databases: Properties"]
+  - ask: "link each task to its project and count them"
+    in: ["Databases: Relations and rollups"]
+  - ask: "see the same records as cards or as a calendar"
+    in: ["Databases: Views"]
+  - ask: "start every new record with the same fields filled in"
+    in: ["Databases: Row templates"]
+  - ask: "move the fields of a record to the side"
+    in: ["Databases: Where the properties show"]
+  - ask: "who can take all the data out"
+    in: ["Exports: Who can export what"]
+  - ask: "see how everything is connected as a picture"
+    in: ["Knowledge graph: Open it", "Knowledge graph: Read it"]
+  - ask: "publish a page that contains scripts"
+    in: ["HTML pages: Sharing"]
+  - ask: "short statements taken automatically from documents"
+    in: ["Memory: Facts"]
+  - ask: "correct a text that came from a synced tool"
+    in: ["Memory: Edit an item"]
+  - ask: "where do I see who mentioned me"
+    in: ["Notifications: The bell"]
+  - ask: "choose what people see first when they open a project"
+    in: ["Pages: A page as the home of a project"]
+  - ask: "put an emoji next to the title of a document"
+    in: ["Pages: Give a page an icon"]
+  - ask: "be alerted about a deadline written in a text"
+    in: ["Pages: Dates and reminders"]
+  - ask: "find documents nobody has touched in months"
+    in: ["Review inbox and knowledge health: Pages to review"]
+  - ask: "when can an automatic action start"
+    in: ["Rules and living blocks: Triggers"]
+  - ask: "who will be able to read a summary written by a rule"
+    in: ["Rules and living blocks: What rules write, and who can read it"]
+  - ask: "why was my automation postponed"
+    in: ["Rules and living blocks: Limits", "Automation limits: The limits"]
+  - ask: "get the reply as a table rather than as prose"
+    in: ["Rules and living blocks: The shape of the answer"]
+  - ask: "keyboard shortcut to jump to a document"
+    in: ["Search: Open search"]
+  - ask: "show only results from the last week coming from one tool"
+    in: ["Search: Filter results"]
+  - ask: "what are the entries on the left for"
+    in: ["Sidebar and favourites: What is in it"]
+  - ask: "change the order of my channels and hide the ones I never use"
+    in: ["Sidebar and favourites: Arrange the sidebar"]
+  - ask: "who may put a whole website online"
+    in: ["Public sites: Who can publish"]
+  - ask: "someone opens a site I took offline"
+    in: ["Public sites: What visitors see when something is wrong"]
+  - ask: "teach agents a procedure of ours"
+    in: ["Skills: Write a skill"]
+  - ask: "my coding assistant does not have the approved instructions"
+    in: ["Skills: How agents get skills"]
+  - ask: "place a document on the canvas"
+    in: ["Whiteboards: Put pages, databases and boards on a board"]
+  - ask: "undo the removal of a drawing"
+    in: ["Whiteboards: Delete and restore"]
+  - ask: "filter the history by person and date"
+    in: ["Audit log: Read the log"]
+  - ask: "sources where some elements are visible to fewer people"
+    in: ["Connections: Restricted content", "Connectors and connections: Restricted content"]
+  - ask: "why can't a script invite new members"
+    in: ["People: What needs a browser session"]
+  - ask: "see what would become visible before going online"
+    in: ["Public links: Publish a page"]
+  - ask: "warn me before more people can read something"
+    in: ["Trust rules: Widening is explicit"]
+  - ask: "write into the wiki from here"
+    in: ["Confluence connector: Actions"]
+  - ask: "GitHub should notify us right away"
+    in: ["GitHub connector: Real-time updates"]
+  - ask: "what should I know before meeting these people"
+    in: ["Google Calendar connector: Meeting prep"]
+  - ask: "open a ticket in the original tool without leaving the app"
+    in: ["Connectors and connections: Write back to the source", "GitHub connector: Actions", "Jira connector: Actions", "Linear connector: Actions", "YouTrack connector: Actions"]
+  - ask: "open a Linear task with a priority"
+    in: ["Linear connector: Actions"]
+  - ask: "is the audio of a meeting stored"
+    in: ["Meeting transcripts connector: Limits"]
+  - ask: "machine readable description of the endpoints"
+    in: ["HTTP API: The schema"]
+  - ask: "what does a plugin receive when it runs"
+    in: ["Writing a connector: The context"]
+  - ask: "build everything from a clone"
+    in: ["Installation and operations: Install from source"]
+  - ask: "things to check before exposing the server to the internet"
+    in: ["Security and hardening: Checklist"]
+  - ask: "which demo users can I try"
+    in: ["Quick start: 4. Sign in as different people"]
+  - ask: "what would a paid version contain"
+    in: ["Architecture and design reference: Editions and extension seams"]
+  - ask: "get rid of the demo company"
+    in: ["Command-line reference: syna demo remove"]
+  - ask: "see what an archive contains before bringing it in"
+    in: ["Capture and import: 1. Upload and review the analysis"]
+  - ask: "loop over the linked records in an expression"
+    in: ["Databases: Lists"]
+  - ask: "add a record through the REST interface"
+    in: ["Databases: For integrations"]
+  - ask: "keep message text out of phone alerts for the whole company"
+    in: ["Notifications: What a workspace allows"]
+  - ask: "who may create automatic actions"
+    in: ["Rules and living blocks: Who can manage rules"]
+  - ask: "query the content from a program"
+    in: ["Search: For integrations"]
+  - ask: "embed a drawing in a document"
+    in: ["Whiteboards: Show a board inside a page"]
+Italian:
+  - ask: "quale reparto del cliente grande riceve l'aggiornamento per ultimo"
+    in: ["Chiamata con Lagunare: ordine del passaggio alla 3.0"]
+  - ask: "perché nelle cliniche ci vuole una settimana per installare la versione nuova"
+    in: ["Chiamata con Lagunare: ordine del passaggio alla 3.0", "Scheda contratto: Lagunare Facility", "Revisione del pilota con Lagunare"]
+  - ask: "quante persone lavorano nella sede e quante nei reparti sanitari"
+    in: ["Chiamata con Lagunare: ordine del passaggio alla 3.0"]
+  - ask: "per quanto tempo chi è già abbonato non subisce rincari"
+    in: ["Prezzi: mantenere il prezzo attuale ai clienti esistenti", "Prezzi e piani", "R: Prezzi della 3.0 per i clienti esistenti"]
+  - ask: "chi controlla quali altri abbonati hanno uno sconto simile"
+    in: ["Prezzi: mantenere il prezzo attuale ai clienti esistenti", "R: Prezzi della 3.0 per i clienti esistenti"]
+  - ask: "il cronometro del contratto continua a correre anche se il lavoro è fermo"
+    in: ["Conteggio SLA e interventi sospesi", "Problemi noti delle release candidate 3.0"]
+  - ask: "come correggere a mano il report mensile di una clinica"
+    in: ["Conteggio SLA e interventi sospesi"]
+  - ask: "cosa succede se riaccendo tutti i processi insieme"
+    in: ["Come riavviare i worker di sincronizzazione", "Procedura: la sincronizzazione resta indietro"]
+  - ask: "quanto deve essere corta la fila prima di passare al prossimo processo"
+    in: ["Come riavviare i worker di sincronizzazione", "Procedura: la sincronizzazione resta indietro"]
+  - ask: "i neoassunti non sapevano dove leggere le scelte fatte"
+    in: ["Cosa ci hanno detto gli ultimi due arrivati"]
+  - ask: "cosa aggiungere alla telefonata di accoglienza"
+    in: ["Cosa ci hanno detto gli ultimi due arrivati"]
+  - ask: "percentuale destinata agli aumenti di quest'anno"
+    in: ["Dati per la revisione degli stipendi"]
+  - ask: "due programmatori pagati meno del dovuto"
+    in: ["Dati per la revisione degli stipendi"]
+  - ask: "un cliente ha altri uffici pronti a comprare se risolviamo il login"
+    in: ["Brentella e l'accesso unico", "Piano assunzioni dei prossimi due trimestri"]
+  - ask: "chi segue i rapporti con l'azienda di Valentina"
+    in: ["Brentella e l'accesso unico"]
+  - ask: "quando pensavamo di uscire in origine"
+    in: ["Prima ipotesi sulla data di lancio", "Ipotesi sulla data di lancio (vecchia)"]
+  - ask: "un mese dopo la seconda versione candidata"
+    in: ["Prima ipotesi sulla data di lancio"]
+  - ask: "cosa scrivo a chi si lamenta dei lavori creati due volte"
+    in: ["risposte-pronte-assistenza.md"]
+  - ask: "testo da inviare a chi non riesce a scaricare il file esportato"
+    in: ["risposte-pronte-assistenza.md"]
+  - ask: "come faccio ad aggiungere uno scatto quando torna la rete"
+    in: ["risposte-pronte-assistenza.md", "Problemi noti delle release candidate 3.0", "Centro assistenza: modalità offline"]
+  - ask: "quanti tecnici si dicono scontenti"
+    in: ["questionario-pilota-lagunare.csv"]
+  - ask: "percentuale di persone sicure che il lavoro venga registrato"
+    in: ["questionario-pilota-lagunare.csv"]
+  - ask: "gli operai vorrebbero tenere il nostro programma dopo il test"
+    in: ["questionario-pilota-lagunare.csv"]
+  - ask: "come fare per far comparire il doppione apposta"
+    in: ["#sviluppo-squadra: interventi doppi dopo la riconnessione", "Interventi duplicati quando un tecnico torna online"]
+  - ask: "discussione tra programmatori sulla causa dei lavori ripetuti"
+    in: ["#sviluppo-squadra: interventi doppi dopo la riconnessione"]
+  - ask: "allungare l'attesa non basta, serve un codice unico per ogni invio"
+    in: ["#sviluppo-squadra: interventi doppi dopo la riconnessione"]
+  - ask: "in che giorno della settimana ci riuniamo per dare il via libera"
+    in: ["#lancio-squadra-3: data del go/no-go", "Aggiornamento settimanale: la settimana del go/no-go"]
+  - ask: "quali fatti ci farebbero rimandare l'uscita"
+    in: ["#lancio-squadra-3: data del go/no-go", "Piano di lancio di Squadra 3.0"]
+  - ask: "i venditori vogliono il listino sette giorni prima"
+    in: ["#lancio-squadra-3: data del go/no-go"]
+  - ask: "solo una persona su tre apprezza il giro consigliato"
+    in: ["#prodotto: i percorsi suggeriti nel pilota", "DEC-008: I percorsi suggeriti restano in beta"]
+  - ask: "non si capisce il motivo del cambio proposto"
+    in: ["#prodotto: i percorsi suggeriti nel pilota", "Revisione del pilota con Lagunare"]
+  - ask: "quanto tempo serve per tenere conto delle specializzazioni"
+    in: ["#prodotto: i percorsi suggeriti nel pilota"]
+  - ask: "prima cosa da domandare a chi segnala un doppione"
+    in: ["#assistenza: avviso per il rilascio della rc2"]
+  - ask: "quali telefoni rischiano di non aggiornarsi subito"
+    in: ["#assistenza: avviso per il rilascio della rc2", "Aggiornamento settimanale: la rc2 sul campo"]
+  - ask: "cosa mi hanno confidato sul direttore del cliente"
+    in: ["Messaggio diretto: Marco e Luca"]
+  - ask: "rischiamo di perdere il cliente più importante a favore di un altro fornitore"
+    in: ["Messaggio diretto: Marco e Luca"]
+  - ask: "cosa pensa il cliente delle sei settimane di prova"
+    in: ["Revisione del pilota con Lagunare"]
+  - ask: "spostare i lavori di chi è ammalato tutti in una volta"
+    in: ["Revisione del pilota con Lagunare"]
+  - ask: "incontro finale con i responsabili del cliente"
+    in: ["Revisione del pilota con Lagunare"]
+  - ask: "quante modifiche fatte senza rete sono arrivate in pochi minuti"
+    in: ["Revisione del pilota con Lagunare", "Piano del pilota con Lagunare", "Retrospettiva: il pilota con Lagunare"]
+  - ask: "riunione urgente sui file aperti da estranei"
+    in: ["Chiamata d'incidente: link di esportazione"]
+  - ask: "quanti indirizzi per scaricare erano ancora utilizzabili"
+    in: ["Chiamata d'incidente: link di esportazione", "Analisi dell'incidente: link di esportazione senza accesso"]
+  - ask: "dobbiamo capire quali aziende informare della fuga di dati"
+    in: ["Chiamata d'incidente: link di esportazione"]
+  - ask: "richiesta dell'ufficio acquisti per firmare altri due anni"
+    in: ["R: Rinnovo e passaggio alla 3.0", "Scheda contratto: Lagunare Facility"]
+  - ask: "quanto ci costa ogni ora di fermo del servizio"
+    in: ["R: Rinnovo e passaggio alla 3.0", "Scheda contratto: Lagunare Facility"]
+  - ask: "chi accompagnerà le strutture sanitarie nel cambio"
+    in: ["R: Rinnovo e passaggio alla 3.0"]
+  - ask: "quante aziende pagherebbero di più dopo un anno"
+    in: ["R: Prezzi della 3.0 per i clienti esistenti"]
+  - ask: "quanto incassiamo in meno se non alziamo il listino"
+    in: ["R: Prezzi della 3.0 per i clienti esistenti", "Prezzi e piani"]
+  - ask: "messaggio dell'amministrazione con i conti sul listino"
+    in: ["R: Prezzi della 3.0 per i clienti esistenti"]
+  - ask: "gli ispettori vogliono le immagini di prima e dopo"
+    in: ["R: Foto senza campo"]
+  - ask: "un cliente chiede quando potrà scattare senza connessione"
+    in: ["R: Foto senza campo"]
+  - ask: "quante persone partecipano alla sperimentazione"
+    in: ["Piano del pilota con Lagunare", "Retrospettiva: il pilota con Lagunare"]
+  - ask: "quali risultati deve raggiungere la prova per dirsi riuscita"
+    in: ["Piano del pilota con Lagunare"]
+  - ask: "cosa non misuriamo durante il test"
+    in: ["Piano del pilota con Lagunare"]
+  - ask: "dopo quanto eliminiamo le informazioni personali di chi se ne va"
+    in: ["Policy di trattamento e accesso ai dati"]
+  - ask: "serve il permesso di un collega per entrare nel sistema vero"
+    in: ["Policy di trattamento e accesso ai dati"]
+  - ask: "dove sono custodite le copie di sicurezza"
+    in: ["Policy di trattamento e accesso ai dati"]
+  - ask: "a che ora chiude l'help desk"
+    in: ["Orari e copertura dell'assistenza"]
+  - ask: "entro quanto rispondiamo a una richiesta poco importante"
+    in: ["Orari e copertura dell'assistenza"]
+  - ask: "un cliente telefona di domenica per un guasto"
+    in: ["Orari e copertura dell'assistenza", "Procedura di escalation"]
+  - ask: "ci confrontiamo con quanto pagano le altre aziende"
+    in: ["Principi retributivi"]
+  - ask: "ogni quanto aggiorniamo i livelli di paga"
+    in: ["Principi retributivi", "Fasce retributive"]
+  - ask: "motivo per cui un lavoro compariva due volte"
+    in: ["Causa degli interventi doppi", "#sviluppo-squadra: interventi doppi dopo la riconnessione", "Interventi duplicati quando un tecnico torna online"]
+  - ask: "in quale versione è stato risolto il problema delle copie"
+    in: ["Causa degli interventi doppi", "risposte-pronte-assistenza.md", "Domande frequenti sul lancio per commerciale e customer success", "Aggiornamento settimanale: la rc2 sul campo", "Revisione del pilota con Lagunare"]
+  - ask: "da quale pagina parto per orientarmi"
+    in: ["Da dove cominciare"]
+  - ask: "chi può vedere il progetto con le buste paga"
+    in: ["Da dove cominciare"]
+  - ask: "differenza tra contenuto pubblico e interno"
+    in: ["Da dove cominciare"]
+  - ask: "a chi mi rivolgo per una domanda sui contratti"
+    in: ["Guida per chi arriva"]
+  - ask: "di cosa si occupa la nostra azienda"
+    in: ["Guida per chi arriva"]
+  - ask: "devo rispondere anch'io ai clienti se faccio il programmatore"
+    in: ["Guida per chi arriva"]
+  - ask: "elenco di cose da fare appena assunto"
+    in: ["La prima settimana"]
+  - ask: "posso mandare un nostro documento a qualcuno di esterno"
+    in: ["La prima settimana", "Come mettiamo le cose per iscritto"]
+  - ask: "indirizzo dell'ambiente di prova"
+    in: ["La prima settimana", "Manuale dello sviluppo"]
+  - ask: "meglio un documento o un appunto veloce"
+    in: ["Come mettiamo le cose per iscritto"]
+  - ask: "dopo un incontro cosa bisogna scrivere"
+    in: ["Come mettiamo le cose per iscritto"]
+  - ask: "non so quanto deve essere riservato quello che scrivo"
+    in: ["Come mettiamo le cose per iscritto"]
+  - ask: "schema da seguire per registrare una scelta"
+    in: ["Come mettiamo le cose per iscritto"]
+  - ask: "cosa comprende la nuova versione"
+    in: ["Piano di lancio di Squadra 3.0", "Note di rilascio: Squadra 3.0 (bozza)"]
+  - ask: "condizioni da rispettare per dare il via libera"
+    in: ["Piano di lancio di Squadra 3.0", "#lancio-squadra-3: data del go/no-go"]
+  - ask: "tappe e scadenze dell'uscita"
+    in: ["Piano di lancio di Squadra 3.0"]
+  - ask: "cose che restano da spuntare prima di uscire"
+    in: ["Checklist del lancio", "Checklist di rilascio della 3.0.0"]
+  - ask: "bisogna avvisare Brentella che il login aziendale non arriva subito"
+    in: ["Checklist del lancio"]
+  - ask: "differenza tra abbonamento base e quello più ricco"
+    in: ["Prezzi e piani"]
+  - ask: "costo dell'abbonamento più caro"
+    in: ["Prezzi e piani"]
+  - ask: "chi stabilisce lo sconto per il login aziendale"
+    in: ["Prezzi e piani"]
+  - ask: "un possibile cliente chiede se lavorare senza rete si paga a parte"
+    in: ["Domande frequenti sul lancio per commerciale e customer success"]
+  - ask: "cosa rispondere a chi vuole attivare il giro consigliato"
+    in: ["Domande frequenti sul lancio per commerciale e customer success"]
+  - ask: "risposte per chi vende"
+    in: ["Domande frequenti sul lancio per commerciale e customer success"]
+  - ask: "testo per annunciare le novità ai clienti"
+    in: ["Note di rilascio: Squadra 3.0 (bozza)"]
+  - ask: "la nuova pianificazione si fa trascinando i lavori"
+    in: ["Note di rilascio: Squadra 3.0 (bozza)"]
+  - ask: "cosa non si può ancora fare nella versione nuova"
+    in: ["Note di rilascio: Squadra 3.0 (bozza)", "Problemi noti delle release candidate 3.0"]
+  - ask: "elenco delle scelte ufficiali"
+    in: ["Schede delle decisioni"]
+  - ask: "quali decisioni sono state approvate finora"
+    in: ["Schede delle decisioni"]
+  - ask: "perché non si può spegnere il lavoro senza rete"
+    in: ["DEC-007: La modalità offline è attiva per tutti gli account"]
+  - ask: "mantenere due versioni raddoppia le verifiche"
+    in: ["DEC-007: La modalità offline è attiva per tutti gli account"]
+  - ask: "perché i venditori non devono far vedere il giro consigliato"
+    in: ["DEC-008: I percorsi suggeriti restano in beta"]
+  - ask: "dopo quale versione terremo conto dei mestieri dei tecnici"
+    in: ["DEC-008: I percorsi suggeriti restano in beta"]
+  - ask: "dove trovo il riassunto del venerdì"
+    in: ["Aggiornamenti settimanali"]
+  - ask: "resoconti da leggere in cinque minuti"
+    in: ["Aggiornamenti settimanali"]
+  - ask: "come sta andando la seconda candidata dai clienti"
+    in: ["Aggiornamento settimanale: la rc2 sul campo"]
+  - ask: "cosa faremo nei prossimi sette giorni secondo il riepilogo"
+    in: ["Aggiornamento settimanale: la rc2 sul campo"]
+  - ask: "due segnalazioni arrivate da telefoni non aggiornati"
+    in: ["Aggiornamento settimanale: la rc2 sul campo"]
+  - ask: "cosa succede se la correzione della lentezza non è pronta per mercoledì"
+    in: ["Aggiornamento settimanale: la settimana del go/no-go"]
+  - ask: "i clienti sono stati avvertiti del problema dei file scaricabili"
+    in: ["Aggiornamento settimanale: la settimana del go/no-go", "Analisi dell'incidente: link di esportazione senza accesso"]
+  - ask: "cosa abbiamo imparato dalla prova di sei settimane"
+    in: ["Retrospettiva: il pilota con Lagunare"]
+  - ask: "perché non ci siamo accorti prima del difetto"
+    in: ["Retrospettiva: il pilota con Lagunare"]
+  - ask: "gli operai non scrivono più su fogli"
+    in: ["Retrospettiva: il pilota con Lagunare"]
+  - ask: "vecchie opzioni per la data di uscita"
+    in: ["Ipotesi sulla data di lancio (vecchia)"]
+  - ask: "documento non più valido sul calendario"
+    in: ["Ipotesi sulla data di lancio (vecchia)"]
+  - ask: "come va trattato chi ci scrive"
+    in: ["Manuale dell'assistenza"]
+  - ask: "dove trovo le regole per rispondere ai clienti"
+    in: ["Manuale dell'assistenza"]
+  - ask: "una richiesta di fatturazione è urgente?"
+    in: ["Priorità dei ticket"]
+  - ask: "un estraneo vede informazioni di un cliente, quanto è grave"
+    in: ["Priorità dei ticket"]
+  - ask: "molti tecnici non riescono a lavorare, che livello do"
+    in: ["Priorità dei ticket"]
+  - ask: "nessuno risponde in chat, cosa faccio"
+    in: ["Procedura di escalation"]
+  - ask: "chi avverte il cliente se sono usciti dei dati"
+    in: ["Procedura di escalation"]
+  - ask: "cosa non bisogna scrivere nella richiesta visibile al cliente"
+    in: ["Procedura di escalation"]
+  - ask: "abbiamo addebitato persone che non lavorano più lì"
+    in: ["Note di credito e rimborsi"]
+  - ask: "posso regalare altri trenta giorni di prova"
+    in: ["Note di credito e rimborsi"]
+  - ask: "chi autorizza un risarcimento per il servizio fermo"
+    in: ["Note di credito e rimborsi"]
+  - ask: "difetti conosciuti della versione candidata"
+    in: ["Problemi noti delle release candidate 3.0"]
+  - ask: "il tasto per scattare è disattivato"
+    in: ["Problemi noti delle release candidate 3.0"]
+  - ask: "spiegazione per il cliente su come lavorare senza rete"
+    in: ["Centro assistenza: modalità offline"]
+  - ask: "che succede se io e l'ufficio cambiamo lo stesso lavoro"
+    in: ["Centro assistenza: modalità offline"]
+  - ask: "devo attivare qualcosa prima di scendere in cantina"
+    in: ["Centro assistenza: modalità offline"]
+  - ask: "quante licenze ha il cliente più grande"
+    in: ["Scheda contratto: Lagunare Facility"]
+  - ask: "da quanti anni è nostro cliente"
+    in: ["Scheda contratto: Lagunare Facility"]
+  - ask: "riassunto degli accordi con Lagunare"
+    in: ["Scheda contratto: Lagunare Facility"]
+  - ask: "quante richieste abbiamo chiuso"
+    in: ["Andamento dell'assistenza: il mese scorso"]
+  - ask: "argomenti più frequenti tra chi chiede aiuto"
+    in: ["Andamento dell'assistenza: il mese scorso"]
+  - ask: "tempo medio prima che qualcuno risponda"
+    in: ["Andamento dell'assistenza: il mese scorso"]
+  - ask: "materiale per i programmatori"
+    in: ["Manuale dello sviluppo"]
+  - ask: "a chi chiedo le credenziali per l'ambiente di prova"
+    in: ["Manuale dello sviluppo"]
+  - ask: "per quanto teniamo i codici che evitano le ripetizioni"
+    in: ["Architettura: sincronizzazione offline", "Inviare una chiave di idempotenza con ogni modifica offline in coda"]
+  - ask: "cosa succede se un telefono resta spento quattro giorni"
+    in: ["Architettura: sincronizzazione offline"]
+  - ask: "come fa il server a riconoscere una richiesta già ricevuta"
+    in: ["Architettura: sincronizzazione offline", "Inviare una chiave di idempotenza con ogni modifica offline in coda"]
+  - ask: "chi deve approvare il codice prima di unirlo"
+    in: ["Processo di rilascio"]
+  - ask: "quanto prima mandiamo l'app ad Apple e Google"
+    in: ["Processo di rilascio"]
+  - ask: "comando per preparare una versione candidata"
+    in: ["Processo di rilascio"]
+  - ask: "i tecnici vedono da dieci minuti modifiche non partite"
+    in: ["Procedura: la sincronizzazione resta indietro"]
+  - ask: "cosa controllare per primo se i dati non arrivano"
+    in: ["Procedura: la sincronizzazione resta indietro"]
+  - ask: "cosa è successo durante il turno di notte"
+    in: ["Passaggi di consegne della reperibilità"]
+  - ask: "cosa deve sapere chi prende il turno dopo di me"
+    in: ["Passaggi di consegne della reperibilità"]
+  - ask: "ricostruzione ora per ora della fuga di dati"
+    in: ["Analisi dell'incidente: link di esportazione senza accesso"]
+  - ask: "quali clienti hanno subito download sospetti"
+    in: ["Analisi dell'incidente: link di esportazione senza accesso"]
+  - ask: "cosa cambia dopo che un esterno ha aperto i nostri file"
+    in: ["Analisi dell'incidente: link di esportazione senza accesso"]
+  - ask: "stipendio di chi risponde ai clienti"
+    in: ["Fasce retributive"]
+  - ask: "quanto prende un responsabile di prodotto esperto"
+    in: ["Fasce retributive"]
+  - ask: "stiamo cercando un programmatore per telefoni"
+    in: ["Piano assunzioni dei prossimi due trimestri"]
+  - ask: "quando prenderemo un'altra persona per l'help desk"
+    in: ["Piano assunzioni dei prossimi due trimestri"]
+  - ask: "passi per ottenere il difetto con la modalità aereo"
+    in: ["Interventi duplicati quando un tecnico torna online"]
+  - ask: "la coda manda due volte la stessa richiesta"
+    in: ["Interventi duplicati quando un tecnico torna online"]
+  - ask: "soluzione tecnica contro gli invii ripetuti"
+    in: ["Inviare una chiave di idempotenza con ogni modifica offline in coda"]
+  - ask: "quante volte abbiamo provato lo script senza copie"
+    in: ["Inviare una chiave di idempotenza con ogni modifica offline in coda"]
+  - ask: "il sistema manda un elettricista a riparare una caldaia"
+    in: ["I percorsi suggeriti ignorano le competenze dei tecnici"]
+  - ask: "il suggerimento guarda solo chilometri e orari"
+    in: ["I percorsi suggeriti ignorano le competenze dei tecnici"]
+  - ask: "striscia in alto che dice quante cose restano da spedire"
+    in: ["Mostrare lo stato della sincronizzazione nell'app dei tecnici"]
+  - ask: "i tecnici chiedevano se quello che scrivevano era partito"
+    in: ["Mostrare lo stato della sincronizzazione nell'app dei tecnici"]
+  - ask: "chiunque abbia l'indirizzo può scaricare il file"
+    in: ["I link di download delle esportazioni devono scadere e richiedere l'accesso"]
+  - ask: "problema di sicurezza da correggere negli scaricamenti"
+    in: ["I link di download delle esportazioni devono scadere e richiedere l'accesso"]
+  - ask: "quanto dura ora l'indirizzo per scaricare"
+    in: ["Link di esportazione validi 15 minuti e solo con sessione attiva", "risposte-pronte-assistenza.md", "Note di rilascio: Squadra 3.0 (bozza)", "Analisi dell'incidente: link di esportazione senza accesso"]
+  - ask: "annullare gli indirizzi generati in passato"
+    in: ["Link di esportazione validi 15 minuti e solo con sessione attiva"]
+  - ask: "ci mette otto secondi a mostrare i lavori della settimana"
+    in: ["La bacheca di pianificazione è lenta oltre i 500 interventi aperti"]
+  - ask: "il lunedì mattina il calendario dei lavori è lentissimo"
+    in: ["La bacheca di pianificazione è lenta oltre i 500 interventi aperti", "Passaggi di consegne della reperibilità"]
+  - ask: "mostrare cento elementi per volta e gli altri scorrendo"
+    in: ["Paginare la query della bacheca di pianificazione"]
+  - ask: "cosa resta da finire per velocizzare la schermata"
+    in: ["Paginare la query della bacheca di pianificazione"]
+  - ask: "cosa va verificato prima di pubblicare la tre punto zero"
+    in: ["Checklist di rilascio della 3.0.0", "Checklist del lancio", "Piano di lancio di Squadra 3.0"]
+  - ask: "chi deve rileggere il testo delle novità"
+    in: ["Checklist di rilascio della 3.0.0"]
