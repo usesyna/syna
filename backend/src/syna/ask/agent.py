@@ -107,7 +107,7 @@ from syna.auth.principal import still_valid
 from syna.llm import settings as llm_settings
 from syna.mcp import content
 from syna.mcp.authorization import Transcripts, note_transcript
-from syna.memory import derivations
+from syna.memory import dating, derivations
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation
 from syna.pages.models import Page, VerificationState
@@ -236,7 +236,12 @@ not guess what it referred to.
 9. Prefer verified sources when they cover the question.
 10. A source marked "unverified, may be outdated" may no longer hold: you may use it, but say \
 that it may be outdated. When a result says what it was derived from, read that source too \
-and answer from it where they differ."""
+and answer from it where they differ.
+11. Sources are listed with their date: when they were written or last changed where they come \
+from. Use the dates to tell what is current, and say how old a source is when that matters. When \
+a date is unknown, do not guess it. When sources disagree, never choose silently: give what each \
+says, with its date and its citation, and say that they disagree. The latest one is not always \
+the right one: treat another as replaced only when a source or a reviewer says so."""
 
 # Short labels of the tools, for the steps a person sees.
 _LABELS = {
@@ -810,6 +815,7 @@ class AgentTurn:
             self.session,
             {row.id for row in rows if isinstance(row, MemoryItem)} | set(mirrors.values()),
         )
+        dates = await dating.of_rows(self.session, rows, mirrors)
         ranked = []
         for row in rows:
             passage = conversations.tool_source(row, page_verification=verification.get(row.id))
@@ -837,7 +843,8 @@ class AgentTurn:
                 self.sources.append(cited)
                 new.append(cited)
             title = passage.title or "(untitled)"
-            legend.append(f"[{number}] {source.kind.value} “{title}” id={row.id} ({label})")
+            dated = f" {dates[row.id].text()}" if row.id in dates else ""
+            legend.append(f"[{number}] {source.kind.value} “{title}” id={row.id} ({label}){dated}")
         self.returned = invocation.outcome.data
         text = invocation.outcome.text
         if legend:

@@ -1,0 +1,141 @@
+"""The date of what a source says: when it was written or last changed, never when it was imported.
+
+The model is given these dates with each source, and the sources of an answer show them.
+
+* Imported items: the dates of their source. When it gave none (an uploaded file, an import
+  without dates) the date is unknown, and said so.
+* Pages and whiteboards: when they were made, and when their text last changed.
+* Notes: when they were written, and when their text last changed.
+* Facts written by people: the same. Facts taken from other items: the date of the latest of
+  those items, since the fact was only found later. Who reads a fact reads its evidence.
+"""
+
+import uuid
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind
+
+#: Written in Syna, by a person or an agent: Syna itself knows when.
+WRITTEN_HERE = frozenset({"manual", "mcp", "personal", "assistant"})
+
+
+@dataclass(frozen=True, slots=True)
+class Dates:
+    #: When it was first in Syna: said only when nothing else is known.
+    added: datetime
+    written: datetime | None = None
+    changed: datetime | None = None
+    #: The date is the one of the item a fact was taken from.
+    of_source: bool = False
+
+    @property
+    def latest(self) -> datetime | None:
+        """When what it says was last true to its author; None when unknown."""
+        return self.changed or self.written
+
+    def text(self) -> str:
+        """For the model, in a few words."""
+        if self.latest is None:
+            return f"Date: unknown (added to Syna on {_day(self.added)})"
+        if self.of_source:
+            return f"Date: taken from a source of {_day(self.latest)}"
+        written = _day(self.written) if self.written else None
+        changed = _day(self.changed) if self.changed else None
+        if written is None:
+            return f"Date: last changed {changed}"
+        if changed is None or changed == written:
+            return f"Date: written {written}"
+        return f"Date: written {written}, last changed {changed}"
+
+
+def _day(at: datetime) -> str:
+    return at.astimezone(UTC).date().isoformat()
+
+
+async def dates(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, Dates]:
+    """The dates of memory items, by id. The caller has checked that they can be read."""
+    if not item_ids:
+        return {}
+    found, taken = await _own(session, item_ids)
+    if not taken:
+        return found
+    evidence: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+    for fact_id, source_id in await session.execute(
+        select(FactEvidence.fact_id, FactEvidence.source_id).where(FactEvidence.fact_id.in_(taken))
+    ):
+        evidence[fact_id].append(source_id)
+    sources, _ = await _own(session, {source for ids in evidence.values() for source in ids})
+    for fact_id, source_ids in evidence.items():
+        known = [
+            sources[source].latest
+            for source in source_ids
+            if source in sources and sources[source].latest is not None
+        ]
+        added = found[fact_id].added
+        found[fact_id] = Dates(added, max(known), of_source=True) if known else Dates(added)
+    return found
+
+
+async def of_rows(
+    session: AsyncSession, rows: Iterable[Any], mirrors: Mapping[uuid.UUID, uuid.UUID]
+) -> dict[uuid.UUID, Dates]:
+    """The dates of what a tool returned: memory items, and pages and whiteboards by their own
+    id (``mirrors``: the mirror of each page). Conversations have none: their messages do."""
+    from syna.whiteboards.models import Whiteboard  # imports the memory
+
+    rows = list(rows)
+    known = await dates(
+        session, {row.id for row in rows if isinstance(row, MemoryItem)} | set(mirrors.values())
+    )
+    found = {row.id: known[key] for row in rows if (key := mirrors.get(row.id, row.id)) in known}
+    for row in rows:
+        if isinstance(row, Whiteboard):
+            found[row.id] = Dates(row.created_at, row.created_at, row.updated_at)
+    return found
+
+
+async def _own(
+    session: AsyncSession, item_ids: Collection[uuid.UUID]
+) -> tuple[dict[uuid.UUID, Dates], set[uuid.UUID]]:
+    """The dates each item has by itself, and the facts that were taken from other items."""
+    if not item_ids:
+        return {}, set()
+    rows = await session.execute(
+        # Columns: some are deferred on the entity.
+        select(
+            MemoryItem.id,
+            MemoryItem.kind,
+            MemoryItem.source_type,
+            MemoryItem.origin,
+            MemoryItem.occurred_at,
+            MemoryItem.created_at,
+            MemoryItem.source_created_at,
+            MemoryItem.source_updated_at,
+            MemoryItem.written_at,
+            MemoryItem.content_changed_at,
+        ).where(MemoryItem.id.in_(item_ids))
+    )
+    found: dict[uuid.UUID, Dates] = {}
+    taken: set[uuid.UUID] = set()
+    for row in rows:
+        if row.kind is MemoryKind.FACT:
+            found[row.id] = Dates(row.created_at, row.created_at, row.written_at)
+            if row.origin is FactOrigin.AUTO:
+                taken.add(row.id)
+        elif row.kind is MemoryKind.PAGE:
+            changed = row.written_at or row.source_updated_at
+            found[row.id] = Dates(row.created_at, row.occurred_at, changed)
+        elif row.source_created_at is not None or row.source_updated_at is not None:
+            found[row.id] = Dates(row.created_at, row.source_created_at, row.source_updated_at)
+        elif row.source_type in WRITTEN_HERE:
+            found[row.id] = Dates(row.created_at, row.occurred_at, row.content_changed_at)
+        else:
+            found[row.id] = Dates(row.created_at)
+    return found, taken

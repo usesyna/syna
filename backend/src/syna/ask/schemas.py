@@ -157,6 +157,11 @@ class AskSourceOut(SummarySignals):
     verified: bool | None = None
     verification_state: VerificationState | None = None
     occurred_at: datetime | None = None
+    dated_at: datetime | None = Field(
+        default=None,
+        description="When it was written or last changed where it comes from. Null when that is "
+        "not known: `occurred_at` is then when it was added.",
+    )
     excerpt: str | None = Field(default=None, description="The passage the answer used.")
 
     @classmethod

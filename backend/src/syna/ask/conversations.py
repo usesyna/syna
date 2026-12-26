@@ -39,7 +39,7 @@ import itertools
 import re
 import uuid
 from collections import defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -76,7 +76,7 @@ from syna.ask.service import (
     remap_citations,
 )
 from syna.errors import ApiError
-from syna.memory import access, derivations
+from syna.memory import access, dating, derivations
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem, MemoryKind, mirrored
 from syna.memory.schemas import SummarySignals
@@ -552,9 +552,13 @@ def _with_summary(
     source: AskSourceOut,
     summaries: Mapping[uuid.UUID, derivations.Shown],
     mirrors: Mapping[uuid.UUID, uuid.UUID],
+    dates: Mapping[uuid.UUID, dating.Dates],
 ) -> AskSourceOut:
-    """A source with what is known of it as a summary, as the asker reads it now."""
+    """A source with its date and what is known of it as a summary, as the asker reads it
+    now."""
     item_id = source.item_id or (mirrors.get(source.page_id) if source.page_id else None)
+    if item_id in dates:
+        source = source.model_copy(update={"dated_at": dates[item_id].latest})
     found = summaries.get(item_id) if item_id else None
     if found is None:
         return source
@@ -579,7 +583,14 @@ async def with_summaries(
         principal,
         {source.item_id for source in sources if source.item_id} | set(mirrors.values()),
     )
-    return [_with_summary(source, summaries, mirrors) for source in sources]
+    dates = await dating.dates(session, _dated(sources, mirrors))
+    return [_with_summary(source, summaries, mirrors, dates) for source in sources]
+
+
+def _dated(
+    sources: Iterable[AskSourceOut], mirrors: Mapping[uuid.UUID, uuid.UUID]
+) -> set[uuid.UUID]:
+    return {source.item_id for source in sources if source.item_id} | set(mirrors.values())
 
 
 def _readable(turn: AskTurn, references: _References) -> bool:
@@ -639,6 +650,16 @@ async def turns_out(
         }
         | set(mirrors.values()),
     )
+    dates = await dating.dates(
+        session,
+        {
+            uuid.UUID(source["item_id"])
+            for turn in turns
+            for source in turn.sources
+            if source.get("kind", SourceKind.ITEM.value) == SourceKind.ITEM
+        }
+        | set(mirrors.values()),
+    )
     shown = []
     for turn in turns:
         readable = _readable(turn, references)
@@ -646,7 +667,7 @@ async def turns_out(
         clearance = clearances.get(turn.workspace_id)
         shows_processing = readable and turn.model and clearance is not None
         sources, sources_unavailable = _sources(turn, references, turn_readable=readable)
-        sources = [_with_summary(source, summaries, mirrors) for source in sources]
+        sources = [_with_summary(source, summaries, mirrors, dates) for source in sources]
         sources_unavailable = sources_unavailable or not readable
         answer = None if withheld else turn.answer
         query = turn.query

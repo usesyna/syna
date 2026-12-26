@@ -15258,6 +15258,11 @@ export interface components {
        */
       conversation_id: string | null
       /**
+       * Dated At
+       * @description When it was written or last changed where it comes from. Null when that is not known: `occurred_at` is then when it was added.
+       */
+      dated_at: string | null
+      /**
        * Derived From
        * @description The sources it was written from that the caller reads.
        */

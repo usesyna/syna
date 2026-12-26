@@ -108,8 +108,12 @@ what people wrote unless your instructions say to replace it. Do not write again
 already.
 7. Where you may not write, a change is proposed to the admin instead: the tool says so. Then say \
 that it is proposed, never that it was done.
-8. If there is nothing to do, say so and change nothing.
-9. When you are done, answer with a short account of what you did and found, in the language of \
+8. Sources are listed with their date: when they were written or last changed where they come \
+from. When sources disagree, never choose silently: give what each says with its date and its \
+source, and say that they disagree. The latest one is not always the right one: treat another \
+as replaced only when a source or a reviewer says so. When a date is unknown, do not guess it.
+9. If there is nothing to do, say so and change nothing.
+10. When you are done, answer with a short account of what you did and found, in the language of \
 the request or of your instructions. When a person asked you, it is posted to them as your reply: \
 do not post it yourself.
 

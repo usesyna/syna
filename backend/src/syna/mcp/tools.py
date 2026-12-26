@@ -86,7 +86,7 @@ from syna.icons import StandardIcon
 from syna.mcp import content
 from syna.mcp.authorization import Authorization
 from syna.memory import access as memory_access
-from syna.memory import derivations, personal
+from syna.memory import dating, derivations, personal
 from syna.memory import service as memory
 from syna.memory.access import ReferenceState
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind, mirrored
@@ -1370,6 +1370,7 @@ async def search(call: Call, args: Search) -> Outcome:
             snippet="".join(part.text for part in hit.snippet).strip("…"),
         )
     names = await Names.load(call.session, {hit.workspace_id for hit in results.hits})
+    dates = await dating.dates(call.session, {hit.item_id for hit in results.hits})
     hits, lines = [], []
     for number, hit in enumerate(results.hits, start=1):
         level = names.level(hit.workspace_id, hit.level_rank)
@@ -1393,6 +1394,7 @@ async def search(call: Call, args: Search) -> Outcome:
                 "origin": hit.origin,
                 "verified": hit.verified,
                 "occurred_at": hit.occurred_at,
+                "dated_at": dates[hit.item_id].latest if hit.item_id in dates else None,
                 "snippet": snippet,
                 "untrusted": True,
                 **(
@@ -1411,6 +1413,7 @@ async def search(call: Call, args: Search) -> Outcome:
             + (f" page_id={hit.page_id}" if hit.page_id else "")
             + (f" whiteboard_id={hit.whiteboard_id}" if hit.whiteboard_id else "")
             + f"\n   link: {link}"
+            + (f"\n   {dates[hit.item_id].text()}" if hit.item_id in dates else "")
             + f"\n   {' '.join(snippet.split())}"
             + "".join(f"\n   {line}" for line in _disagreements_lines(hit.disagreements))
             + "".join(f"\n   {line}" for line in _summary_lines(hit.summary, names))
@@ -1679,9 +1682,11 @@ async def read_memory_item(
     }
     used_in = await _pages_using_file(call, item)
     signals = (await _shown_summaries(call, [item.id])).get(item.id)
+    dates = await dating.dates(call.session, [item.id])
     data = {
         "item": {
             **summary,
+            "dated_at": dates[item.id].latest if item.id in dates else None,
             **_summary_data(signals, names),
             "summary": item.summary,
             "body": item.body,
@@ -1715,6 +1720,7 @@ async def read_memory_item(
         f"Source: {item.source_type}"
         + (f", link {item.url}" if item.url else "")
         + (f", written through {written}" if written else ""),
+        *(found.text() for found in dates.values()),
     ]
     if used_in is not None:
         data["used_in"] = [{"id": page.id, "title": page.title} for page in used_in]
@@ -2936,6 +2942,7 @@ async def ask(call: Call, args: Ask) -> Outcome:
         {source.passage.item_id for source in shown if source.passage.page_id},
     )
     summaries = await _shown_summaries(call, [source.passage.item_id for source in shown])
+    dates = await dating.dates(call.session, {source.passage.item_id for source in shown})
     sources, lines = [], []
     for source in shown:
         item = depended[source.passage.item_id]
@@ -2966,12 +2973,15 @@ async def ask(call: Call, args: Ask) -> Outcome:
                 "link": link,
                 "excerpt": passage.text,
                 "verification_state": trust.value,
+                "dated_at": dates[item.id].latest if item.id in dates else None,
                 **_summary_data(signals, names),
                 "untrusted": True,
             }
         )
         label = passage.kind.value if passage.kind is not MemoryKind.SOURCE else passage.item_type
         line = f"[{source.number}] {passage.title or '(untitled)'} ({label}) {link} ({trust_label})"
+        if item.id in dates:
+            line += f" {dates[item.id].text()}"
         line += "".join(f"\n    {entry}" for entry in _summary_lines(signals, names, flags=False))
         if outcome == "no_model":
             line += f"\n    {' '.join(passage.text.split())}"

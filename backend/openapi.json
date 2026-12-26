@@ -4011,6 +4011,19 @@
             "description": "Agent mode: set when the source is a conversation a tool read: open it.",
             "title": "Conversation Id"
           },
+          "dated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was written or last changed where it comes from. Null when that is not known: `occurred_at` is then when it was added.",
+            "title": "Dated At"
+          },
           "derived_from": {
             "description": "The sources it was written from that the caller reads.",
             "items": {
@@ -4247,6 +4260,7 @@
           "verified",
           "verification_state",
           "occurred_at",
+          "dated_at",
           "excerpt"
         ],
         "title": "AskSourceOut",

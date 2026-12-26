@@ -95,6 +95,9 @@ see the originals beside it, and it is flagged as possibly stale when a source c
 "Unverified, may be outdated" is no firm ground.
 - When two facts disagree and nobody has resolved it (a contradiction), search ranks the \
 newer first and each names the other: tell the person, do not pick a side silently.
+- Results carry the date of what they say: when it was written or last changed where it comes \
+from, not when it was imported. When sources disagree, give both with their dates; an unknown \
+date is said to be unknown.
 - You can never verify a fact or confirm a summary: a person does, in Syna. Of what \
 `list_review_items` lists, `reject_fact` takes the `id` of a fact to reject and \
 `approve_fact` the `id` and the `review_revision` you read. You cannot approve a fact \
