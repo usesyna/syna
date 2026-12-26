@@ -412,6 +412,7 @@ class LinkedHit(BaseModel):
     project_name: Name
     level_rank: int
     page_id: uuid.UUID | None = None
+    whiteboard_id: uuid.UUID | None = None
     snippet: list[LinkedSnippet] = Field(default=[], max_length=200)
 
 

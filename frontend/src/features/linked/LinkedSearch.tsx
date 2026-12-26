@@ -10,7 +10,7 @@ import { usePageTitle } from '@/features/shell/WorkspaceContext'
 import { useLinkedSearch } from './api'
 import { useServer } from './context'
 import { LinkedTrouble } from './LinkedTrouble'
-import { linkedPaths, there } from './paths'
+import { linkedPaths, resultThere } from './paths'
 
 /** Search inside one linked server. The words go to it when they are sent, not at every key. */
 export function LinkedSearch() {
@@ -77,7 +77,7 @@ export function LinkedSearch() {
                     </Link>
                   ) : (
                     <a
-                      href={there(server)}
+                      href={resultThere(server, hit)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 font-semibold hover:underline"

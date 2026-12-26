@@ -23363,6 +23363,8 @@ export interface components {
       snippet: components['schemas']['LinkedSnippet'][]
       /** Title */
       title: string | null
+      /** Whiteboard Id */
+      whiteboard_id: string | null
       /** Workspace Name */
       workspace_name: string
     }

@@ -24778,6 +24778,18 @@
             ],
             "title": "Title"
           },
+          "whiteboard_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whiteboard Id"
+          },
           "workspace_name": {
             "title": "Workspace Name",
             "type": "string"
@@ -24792,6 +24804,7 @@
           "project_name",
           "level_rank",
           "page_id",
+          "whiteboard_id",
           "snippet"
         ],
         "title": "LinkedHit",

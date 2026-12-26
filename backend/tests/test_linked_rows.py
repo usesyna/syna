@@ -15,6 +15,16 @@ ROW = {
 USERS = [{"id": str(ANN), "name": "Ann"}, {"id": str(uuid.uuid4()), "name": "Bob"}]
 
 
+def test_a_result_says_which_whiteboard_it_opens() -> None:
+    board = str(uuid.uuid4())
+    hit = {
+        "item_id": str(uuid.uuid4()), "item_type": "document", "workspace_name": "Community",
+        "project_name": "General", "level_rank": 0, "whiteboard_id": board,
+    }  # fmt: skip
+    found = schemas.read(schemas.LinkedSearch, {"hits": [hit]})
+    assert str(found.hits[0].whiteboard_id) == board
+
+
 def test_a_text_that_reads_like_the_id_of_a_person_stays_that_text() -> None:
     row = schemas.row_out(ROW | {"values": {"note": str(ANN)}, "users": USERS})
     assert row.cells["note"].text == str(ANN)

@@ -39,3 +39,21 @@ it('writes in the field the words whose results it shows', async () => {
   expect(await screen.findByText('About beans')).toBeInTheDocument()
   expect(screen.getByRole('searchbox')).toHaveValue('beans')
 })
+
+it('opens each result where it is', async () => {
+  showLinked('search?q=water', {
+    [SEARCH]: {
+      hits: [
+        hit({}),
+        hit({ item_id: 'm2', title: 'Map', whiteboard_id: 'b2' }),
+        hit({ item_id: 'm3', title: 'Gardens', page_id: 'g3' }),
+      ],
+      next_cursor: null,
+    },
+  })
+  const href = async (name: string) =>
+    (await screen.findByRole('link', { name })).getAttribute('href')
+  expect(await href('Water')).toBe('https://syna.example.org/memory/m1')
+  expect(await href('Map')).toBe('https://syna.example.org/whiteboards/b2')
+  expect(await href('Gardens')).toBe('/servers/s1/pages/g3')
+})

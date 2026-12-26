@@ -19,6 +19,16 @@ export const linkedPaths = {
 /** An address of the other server itself. Its origin was checked when it was linked. */
 export const there = (server: LinkedServer, path = '/') => server.origin + path
 
+/**
+ * Where the other server opens a search result that is not a page: by its id alone, which it
+ * follows to the workspace and the project.
+ */
+export const resultThere = (
+  server: LinkedServer,
+  hit: { item_id: string; whiteboard_id: string | null },
+) =>
+  there(server, hit.whiteboard_id ? `/whiteboards/${hit.whiteboard_id}` : `/memory/${hit.item_id}`)
+
 /** Where the other server opens a page; its start while its names are not known. */
 export function useAddressThere(
   server: LinkedServer,
