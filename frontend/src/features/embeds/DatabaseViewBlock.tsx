@@ -704,73 +704,78 @@ export function EmbeddedView({
             data-undo-scope={databaseUndoScope(database.id)}
             className="group/embed grid min-w-0 grid-cols-[minmax(0,1fr)]"
           >
-            <div className="flex min-h-8 items-center gap-2">
-              <PageIcon kind="database" icon={database.icon} className="text-fg-subtle" />
-              {/* The block's own view is named here; one of the database's views is named beside
+            <div className="@container/title">
+              <div className="relative flex min-h-8 items-center gap-2">
+                <PageIcon kind="database" icon={database.icon} className="text-fg-subtle" />
+                {/* The block's own view is named here; one of the database's views is named beside
                   the title of the database, or in its tab when the block has tabs. */}
-              {own && canManageView ? (
-                <EmbedTitle
-                  key={view.id}
-                  name={view.name}
-                  onSave={(name) => void actions.updateView(view.id, { name })}
-                />
-              ) : (
-                <Link
-                  to={href}
-                  className="min-w-0 truncate rounded-xs text-lg font-semibold text-fg decoration-border-strong underline-offset-4 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
-                >
-                  {own ? view.name : title}
-                </Link>
-              )}
-              {pinned && !own ? (
-                <span className="min-w-0 truncate text-sm text-fg-subtle">{view.name}</span>
-              ) : null}
-              {/* A block without tabs has no view menu: its own view and its lock are here. */}
-              {pinned && mayOwnView && view.layout !== 'form' ? (
-                <IconButton
-                  size="xs"
-                  label={own ? tDb('view.useDatabaseViews') : tDb('view.forThisPage')}
-                  icon={
-                    own ? (
-                      <Layers aria-hidden className={iconSm} />
-                    ) : (
-                      <FileText aria-hidden className={iconSm} />
-                    )
-                  }
-                  onClick={() => (own ? selectView(views[0]!.id) : void newOwnView())}
-                  className="text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-focus-within/embed:opacity-100 group-hover/embed:opacity-100 pointer-coarse:opacity-100"
-                />
-              ) : null}
-              {pinned && canManageView && view.layout !== 'form' ? (
-                <IconButton
-                  size="xs"
-                  label={saved.locked ? tDb('view.unlock') : tDb('view.lock')}
-                  icon={
-                    saved.locked ? (
-                      <Lock aria-hidden className={iconSm} />
-                    ) : (
-                      <LockOpen aria-hidden className={iconSm} />
-                    )
-                  }
-                  onClick={() =>
-                    void actions.updateView(view.id, { config: { locked: !saved.locked } })
-                  }
-                  className={cn(
-                    'text-fg-subtle',
-                    !saved.locked &&
-                      'opacity-0 transition-opacity duration-(--duration-fast) group-focus-within/embed:opacity-100 group-hover/embed:opacity-100 pointer-coarse:opacity-100',
-                  )}
-                />
-              ) : null}
-              <span className="flex-1" />
-              <Link
-                to={href}
-                aria-label={t('database.openFull', { title })}
-                title={t('database.openFullShort')}
-                className="grid size-6 place-items-center rounded-xs text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-focus-within/embed:opacity-100 group-hover/embed:opacity-100 hover:bg-muted hover:text-fg focus-visible:shadow-focus focus-visible:outline-none pointer-coarse:opacity-100"
-              >
-                <ArrowUpRight aria-hidden className={iconSm} />
-              </Link>
+                {own && canManageView ? (
+                  <EmbedTitle
+                    key={view.id}
+                    name={view.name}
+                    onSave={(name) => void actions.updateView(view.id, { name })}
+                  />
+                ) : (
+                  <Link
+                    to={href}
+                    className="min-w-0 truncate rounded-xs text-lg font-semibold text-fg decoration-border-strong underline-offset-4 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+                  >
+                    {own ? view.name : title}
+                  </Link>
+                )}
+                {pinned && !own ? (
+                  <span className="min-w-0 truncate text-sm text-fg-subtle">{view.name}</span>
+                ) : null}
+                {/* Where the column is too narrow for both, the buttons cover the end of the title while
+                  they show, instead of taking its room. */}
+                <span className="ml-auto flex shrink-0 items-center gap-2 rounded-xs @max-[16rem]/title:absolute @max-[16rem]/title:right-0 @max-[16rem]/title:gap-1 @max-[16rem]/title:pl-1 @max-[16rem]/title:group-focus-within/embed:bg-surface @max-[16rem]/title:group-hover/embed:bg-surface">
+                  {/* A block without tabs has no view menu: its own view and its lock are here. */}
+                  {pinned && mayOwnView && view.layout !== 'form' ? (
+                    <IconButton
+                      size="xs"
+                      label={own ? tDb('view.useDatabaseViews') : tDb('view.forThisPage')}
+                      icon={
+                        own ? (
+                          <Layers aria-hidden className={iconSm} />
+                        ) : (
+                          <FileText aria-hidden className={iconSm} />
+                        )
+                      }
+                      onClick={() => (own ? selectView(views[0]!.id) : void newOwnView())}
+                      className="text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-focus-within/embed:opacity-100 group-hover/embed:opacity-100 pointer-coarse:opacity-100"
+                    />
+                  ) : null}
+                  {pinned && canManageView && view.layout !== 'form' ? (
+                    <IconButton
+                      size="xs"
+                      label={saved.locked ? tDb('view.unlock') : tDb('view.lock')}
+                      icon={
+                        saved.locked ? (
+                          <Lock aria-hidden className={iconSm} />
+                        ) : (
+                          <LockOpen aria-hidden className={iconSm} />
+                        )
+                      }
+                      onClick={() =>
+                        void actions.updateView(view.id, { config: { locked: !saved.locked } })
+                      }
+                      className={cn(
+                        'text-fg-subtle',
+                        !saved.locked &&
+                          'opacity-0 transition-opacity duration-(--duration-fast) group-focus-within/embed:opacity-100 group-hover/embed:opacity-100 pointer-coarse:opacity-100',
+                      )}
+                    />
+                  ) : null}
+                  <Link
+                    to={href}
+                    aria-label={t('database.openFull', { title })}
+                    title={t('database.openFullShort')}
+                    className="grid size-6 place-items-center rounded-xs text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-focus-within/embed:opacity-100 group-hover/embed:opacity-100 hover:bg-muted hover:text-fg focus-visible:shadow-focus focus-visible:outline-none pointer-coarse:opacity-100"
+                  >
+                    <ArrowUpRight aria-hidden className={iconSm} />
+                  </Link>
+                </span>
+              </div>
             </div>
             {pinned ? null : (
               <ViewTabs
@@ -879,7 +884,7 @@ function EmbedTitle({ name, onSave }: { name: string; onSave: (name: string) => 
           event.currentTarget.blur()
         }
       }}
-      className="field-sizing-content min-w-24 max-w-full truncate rounded-xs bg-transparent text-lg font-semibold text-fg outline-none placeholder:text-fg-subtle focus-visible:shadow-focus"
+      className="field-sizing-content min-w-12 max-w-full truncate rounded-xs bg-transparent text-lg font-semibold text-fg outline-none placeholder:text-fg-subtle focus-visible:shadow-focus"
     />
   )
 }
