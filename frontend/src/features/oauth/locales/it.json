@@ -50,13 +50,13 @@
       "conversations": "Leggere alcuna conversazione, compreso ciò che i canali pubblici contribuiscono alla memoria.",
       "postConversations": "Pubblicare, reagire o modificare qualcosa nelle conversazioni.",
       "otherWorkspaces": "Raggiungere i tuoi altri spazi di lavoro.",
-      "linkPass": "Conoscere la tua password, o far vedere ad altre persone di quel server ciò che passa dal tuo collegamento.",
+      "linkPass": "Conoscere la tua password. Il collegamento appartiene solo al tuo account su quel server.",
       "linkRest": "Modificare il testo delle pagine, creare o eliminare qualcosa, o cambiare chi può vederlo."
     }
   },
   "link": {
     "title": "Permetti a {{client}} di lavorare qui al posto tuo",
-    "lead": "Hai chiesto di usare questo server da un altro Syna. Sarà quel server a fare le richieste per te.",
+    "lead": "Hai chiesto di usare questo server da un altro Syna. È quel server a fare le richieste per te, e ciò che apri passa da lì: chi lo gestisce potrebbe leggerlo. Continua solo se ti fidi.",
     "readHelp": "Da lì leggi ciò che puoi leggere qui.",
     "writeHelp": "Da lì modifichi anche le righe dei database, dove puoi scrivere.",
     "stays": "Resta collegato finché lo usi e si interrompe dopo 30 giorni senza uso. Puoi rimuoverlo in qualsiasi momento in Impostazioni, Agenti e app."

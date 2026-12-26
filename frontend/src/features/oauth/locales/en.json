@@ -50,13 +50,13 @@
       "conversations": "Read any conversation, including what public channels contribute to memory.",
       "postConversations": "Post, react or change anything in conversations.",
       "otherWorkspaces": "Reach your other workspaces.",
-      "linkPass": "Know your password, or let other people of that server see through your link.",
+      "linkPass": "Know your password. The link belongs to your account there alone.",
       "linkRest": "Change page text, create or delete anything, or change who can see it."
     }
   },
   "link": {
     "title": "Let {{client}} work here as you",
-    "lead": "You asked to use this server from another Syna. That server will make the requests for you.",
+    "lead": "You asked to use this server from another Syna. That server makes the requests for you, and what you open passes through it: whoever runs it could read it. Continue only if you trust it.",
     "readHelp": "From there you read what you can read here.",
     "writeHelp": "From there you also change the rows of databases, where you can write.",
     "stays": "It stays linked while in use, and stops after 30 days without use. Remove it at any time in Settings, Agents and apps."

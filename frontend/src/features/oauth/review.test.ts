@@ -70,6 +70,13 @@ describe('conversationsNote', () => {
 })
 
 describe('linkReview', () => {
+  it('says that whoever runs the other server could read what passes through it', () => {
+    expect(en.link.lead).toMatch(/whoever runs it could read/)
+    expect(it_.link.lead).toMatch(/chi lo gestisce potrebbe leggerlo/)
+    expect(en.review.cannot.linkPass).not.toMatch(/other people|see through/)
+    expect(it_.review.cannot.linkPass).not.toMatch(/altre persone/)
+  })
+
   it('never offers conversations to another server, and has every line in both languages', () => {
     for (const readOnly of [true, false]) {
       for (const workspace of [null, 'Acme']) {
