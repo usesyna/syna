@@ -200,7 +200,7 @@ async def sync_people(session: AsyncSession, database_id: uuid.UUID) -> None:
     if not placed:
         await _place(session, [database_id], audience_id)
         await _align_files(session, {database_id: audience_id}, database_id)
-    await sync(session, database_id)
+    await sync(session, database_id, files=not placed)
     if old is None:
         await _announce(session, page, [database_id], private=True)
     elif current - wanted:
@@ -304,8 +304,12 @@ async def sync(
     session: AsyncSession,
     database_id: uuid.UUID,
     row_ids: Iterable[uuid.UUID] | None = None,
+    *,
+    files: bool = True,
 ) -> None:
-    """Give the rows (all of them without ``row_ids``) the readers they have now."""
+    """Give the rows (all of them without ``row_ids``) the readers they have now. Without
+    ``files``, for a change of people only, those of a row that has its audience already are
+    not looked for."""
     await session.flush()
     restricted_by = await session.scalar(
         select(Database.restricted_by).where(Database.id == database_id)
@@ -348,7 +352,7 @@ async def sync(
     narrowed: list[uuid.UUID] = []
     for batch in itertools.batched(ids, _BATCH):
         fewer, touched = await _restrict(
-            session, database, batch, restricted_by, admins, limit_id, limit
+            session, database, batch, restricted_by, admins, limit_id, limit, files=files
         )
         narrowed += fewer
         people = None if people is None or touched is None else people | touched
@@ -375,6 +379,8 @@ async def _restrict(
     admins: set[uuid.UUID],
     limit_id: uuid.UUID | None,
     limit: set[uuid.UUID] | None,
+    *,
+    files: bool,
 ) -> tuple[list[uuid.UUID], set[uuid.UUID] | None]:
     """Returns the pages fewer people read, and who reads other rows than before: ``None`` for
     everyone in the project."""
@@ -445,7 +451,9 @@ async def _restrict(
         inside = await _inside(session, {row_id: audience_of[row_id] for row_id in new})
         await _carry(session, inside)
         narrowed += inside
-    await _align_files(session, await _inside(session, audience_of), database.id, limit_id)
+    aligned = audience_of if files else {row_id: audience_of[row_id] for row_id in new}
+    if aligned:
+        await _align_files(session, await _inside(session, aligned), database.id, limit_id)
     return narrowed, None if new else touched
 
 
@@ -733,6 +741,7 @@ async def _on_content(session: AsyncSession, event: events.Event) -> None:
 
 
 async def _on_people(session: AsyncSession, event: events.Event) -> None:
+    # Who reads changes, not what the rows hold: their files stay where they are.
     for database_id, limited in (
         await session.execute(
             select(Database.id, Database.restricted_to.is_not(None))
@@ -744,7 +753,10 @@ async def _on_people(session: AsyncSession, event: events.Event) -> None:
             .order_by(Database.id)
         )
     ).all():
-        await (sync_people if limited else sync)(session, database_id)
+        if limited:
+            await sync_people(session, database_id)
+        else:
+            await sync(session, database_id, files=False)
 
 
 events.subscribe(

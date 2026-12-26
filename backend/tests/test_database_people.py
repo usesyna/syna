@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, realtime
 from syna.audiences.models import Audience
 from syna.config import get_settings
+from syna.databases import row_access
 from syna.memory.models import MemoryItem
 from syna.pages import mirror
 from syna.pages.models import Page
@@ -314,12 +315,21 @@ async def test_many_rows_change_readers_as_one(
         return await emit(session, action, **fields)
 
     monkeypatch.setattr(events, "emit", listen)
+    looked: list[int] = []
+    align = row_access._align_files
 
-    async def told(change) -> int:
+    async def look(session: AsyncSession, audience_of: dict, *args) -> None:
+        looked.append(len(audience_of))
+        await align(session, audience_of, *args)
+
+    monkeypatch.setattr(row_access, "_align_files", look)
+
+    async def told(change) -> tuple[int, int]:
         said.clear()
+        looked.clear()
         response = await change
         assert isinstance(response, dict) or response.is_success
-        return len(said)
+        return len(said), sum(looked)
 
     async def mirrors() -> set[uuid.UUID | None]:
         ids = [row["id"] for row in rows]
@@ -328,12 +338,17 @@ async def test_many_rows_change_readers_as_one(
 
     url = f"/databases/{deals['id']}"
     # The rows, then the database with them.
-    assert await told(keep(world.owner, deals, [world.editor, rival])) <= 2
+    assert (await told(keep(world.owner, deals, [world.editor, rival])))[0] <= 2
     assert None not in await mirrors()
     await db.commit()
-    assert await told(keep(world.owner, deals, [world.editor])) == 1
+    assert await told(keep(world.owner, deals, [world.editor])) == (1, 0)
     by = {"restricted_by": [who["id"]]}
-    assert await told(world.owner.client.patch(url, json=by)) == 1
+    assert (await told(world.owner.client.patch(url, json=by)))[0] == 1
+    # Who reads the rows changes, the files in them do not: they are not looked for again.
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    guest = {"role": "viewer"}
+    assert (await told(world.owner.client.patch(member, json=guest)))[1] == 0
+    assert (await told(world.owner.client.delete(member)))[1] == 0
     await told(world.owner.client.patch(url, json={"restricted_by": None}))
     await told(keep(world.owner, deals, None))
     assert await mirrors() == {None}
