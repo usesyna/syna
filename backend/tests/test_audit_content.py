@@ -361,6 +361,8 @@ async def test_entries_naming_a_page_purged_since_say_nothing_to_who_could_not_r
 NAMES_NO_CONTENT = {
     # Taken out before the event is written: they only tell what an assistant added.
     "derived", "derived_within",
+    # The scanned pages of a file are still being read.
+    "incomplete",
     # The address of a server a person linked, and that a session is one of a link.
     "linked", "server",
     # Who was given a page or is let into a database, never what is in it.
