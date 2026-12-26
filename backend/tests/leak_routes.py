@@ -82,7 +82,8 @@ IDS = {
     "revision_id": "hub_first private_first row_first deal_first",
     "rule_id": "private_rule row_rule hub_rule deal_rule deals_rule",
     "connection_id": "connection",
-    "contradiction_id": "contradiction private_contradiction row_contradiction deal_contradiction",
+    "contradiction_id": "contradiction private_contradiction row_contradiction deal_contradiction "
+    "page_contradiction",
     "skill_id": "skill level_skill",
     "version_id": "skill_version level_skill_version",
     "block_id": "block private_block",
@@ -629,6 +630,7 @@ WRITES = """
 /me/inbox/publications/{publication_id}/approve
 /me/inbox/publications/{publication_id}/reject
 /me/memory
+/memory/contradictions/{contradiction_id}/reopen
 /memory/contradictions/{contradiction_id}/resolve
 /memory/items
 /memory/items/{item_id}/action-items

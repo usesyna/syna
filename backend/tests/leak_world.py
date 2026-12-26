@@ -621,6 +621,10 @@ async def build_tools(world: LeakWorld, db: AsyncSession) -> None:
     at["private_contradiction"] = await disagree(db, at["fact"], at["private_fact"])
     at["deal_contradiction"] = await disagree(db, at["fact"], at["deal_fact"])
     at["row_contradiction"] = await disagree(db, at["fact"], at["row_fact"])
+    # A fact against a page, with what the page says word for word, as an answer keeps it.
+    at["page_contradiction"] = await disagree(
+        db, at["fact"], at["private_mirror"], says=hidden.word("passage", own)
+    )
     at["note"] = (
         await send(
             owner,
@@ -1140,8 +1144,9 @@ async def fact_of(actor: Actor, project_id: str, body: str, evidence: list[str])
     )["id"]
 
 
-async def disagree(db: AsyncSession, *fact_ids: str) -> str:
-    """Record that two facts were compared and disagree, as the model would."""
+async def disagree(db: AsyncSession, *fact_ids: str, says: str | None = None) -> str:
+    """Record that two facts were compared and disagree, as the model would, or that two
+    other sources do, as an answer would: ``says`` is what they say."""
     ids = sorted(uuid.UUID(fact_id) for fact_id in fact_ids)
     first, second = [
         await db.scalar(select(text_revision()).where(MemoryItem.id == fact_id)) for fact_id in ids
@@ -1152,7 +1157,7 @@ async def disagree(db: AsyncSession, *fact_ids: str) -> str:
         first_revision=first,
         second_revision=second,
         relation=Relation.CONTRADICT,
-        reason="They name different hours",
+        reason=f"{says}\n{says}" if says else "They name different hours",
     )
     db.add(pair)
     await db.commit()
