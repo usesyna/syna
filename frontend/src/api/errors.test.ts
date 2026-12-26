@@ -44,6 +44,14 @@ describe('unwrap', () => {
 })
 
 describe('errorMessage', () => {
+  it('says which page keeps two projects apart and what to do', () => {
+    const error = (title: string) =>
+      new ApiError(409, { code: 'project.merge_too_large', params: { limit: 3000, title } })
+    const en = i18n.getFixedT('en')
+    expect(errorMessage(error('Handbook'), en)).toMatch(/“Handbook”.*3000.*top level/)
+    expect(errorMessage(error(''), en)).toContain('“Untitled”')
+  })
+
   const t = i18n.getFixedT('en')
 
   it('recognises known codes, whatever the wording', () => {

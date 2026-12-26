@@ -1618,6 +1618,27 @@ async def sibling_before(
     raise _not_found("The page to place this one before not found in this project")
 
 
+def _too_large_to_move(page: Page, *, merging: bool) -> ApiError:
+    limit = MAX_PAGES_TO_ANOTHER_PROJECT
+    stays = "A database with more rows than that stays in its project"
+    if merging:
+        return ApiError(
+            409,
+            "project.merge_too_large",
+            f"“{page.title or 'Untitled'}” holds more than {limit} pages and rows, the most that "
+            "change project together. Move some of the pages in it to the top level of the "
+            f"project, then merge again. {stays}",
+            params={"limit": limit, "title": page.title or ""},
+        )
+    return ApiError(
+        409,
+        "page.move_too_large",
+        f"At most {limit} pages change project together, the rows of the databases included. "
+        f"Move the pages in it on their own, a few at a time. {stays}",
+        params={"limit": limit},
+    )
+
+
 async def move_page(
     session: AsyncSession,
     principal: Principal,
@@ -1726,13 +1747,7 @@ async def move_page(
         moving, moving_boards = await _editable_branch(session, found)
         # What was allowed to go can always come back.
         if receipt is None and len(moving) > MAX_PAGES_TO_ANOTHER_PROJECT:
-            raise ApiError(
-                409,
-                "page.move_too_large",
-                f"At most {MAX_PAGES_TO_ANOTHER_PROJECT} pages change project together, the rows "
-                "of the databases included. Move them in smaller parts",
-                params={"limit": MAX_PAGES_TO_ANOTHER_PROJECT},
-            )
+            raise _too_large_to_move(page, merging=whole_tree)
         if (whole_tree or receipt is not None) and await _has_outside_children(
             session, moving, moving_boards
         ):

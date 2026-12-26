@@ -268,6 +268,29 @@ async def test_preview_counts_people_by_effective_clearance(world: World, db: As
     assert (await db.get_one(Project, uuid.UUID(world.secret))).trashed_at is None
 
 
+async def test_a_project_with_a_branch_too_large_says_which_and_merges_once_it_is_split(
+    world: World, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("syna.pages.service.MAX_PAGES_TO_ANOTHER_PROJECT", 2)
+    source = await api.create_project(world.owner, world.acme, "Source")
+    root = await create_page(world.owner, source["id"], "Handbook")
+    await create_page(world.owner, source["id"], "First", parent_id=root["id"])
+    second = await create_page(world.owner, source["id"], "Second", parent_id=root["id"])
+    merge = {"target_project_id": world.general, "confirm_name": source["name"]}
+
+    refused = await world.owner.client.post(route(source["id"]), json=merge)
+    assert refused.status_code == 409, refused.text
+    assert (refused.json()["code"], refused.json()["params"]) == (
+        "project.merge_too_large",
+        {"limit": 2, "title": "Handbook"},
+    )
+
+    split = await world.owner.client.post(f"/pages/{second['id']}/move", json={"parent_id": None})
+    assert split.is_success, split.text
+    merged = await world.owner.client.post(route(source["id"]), json=merge)
+    assert merged.is_success, merged.text
+
+
 async def test_merge_requires_a_browser_session(world: World, api: Api) -> None:
     client, _ = await api.token(world.owner)
     params = {"target_project_id": world.general}
