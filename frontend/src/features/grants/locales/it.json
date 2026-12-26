@@ -1,0 +1,82 @@
+{
+  "untitled": "Senza titolo",
+  "close": "Chiudi",
+  "cancel": "Annulla",
+  "save": "Salva",
+  "change": "Modifica",
+  "changeNamed": "Modifica quello che può fare {{name}}",
+  "remove": "Rimuovi",
+  "removeNamed": "Smetti di condividere con {{name}}",
+  "removed": "{{name}} non può più aprirla",
+  "external": "Esterno",
+  "via": "Tramite",
+  "inside": "Anche le pagine all'interno",
+  "insideRows": "Anche le pagine dentro le righe",
+  "until": "Fino al {{date}}",
+  "expired": "Finito il {{date}}",
+  "access": {
+    "read": "Può leggere",
+    "comment": "Può leggere e commentare"
+  },
+  "reason": {
+    "workspace_admin": "Amministra lo spazio di lavoro",
+    "project": "Fa parte del progetto",
+    "workspace": "Il progetto è aperto allo spazio di lavoro",
+    "chosen": "È tra le persone a cui la pagina è riservata"
+  },
+  "people": {
+    "lead": "Chi può vedere questa pagina, e perché.",
+    "loading": "Carico chi può vedere questa pagina",
+    "title_one": "Può vederla {{count}} persona",
+    "title_other": "Possono vederla {{count}} persone"
+  },
+  "add": {
+    "label": "Condividi con una persona",
+    "help": "Gli ospiti esterni. Le persone dello spazio di lavoro si aggiungono al progetto.",
+    "helpDatabase": "Gli ospiti esterni e le persone dello spazio di lavoro che non hanno questo progetto.",
+    "choose": "Scegli chi",
+    "guests": "Ospiti, esterni",
+    "members": "Persone dello spazio di lavoro",
+    "notCleared": "{{name}} (non può leggere questo livello)",
+    "noGuests": "Non c'è nessun altro con cui condividerla singolarmente. Per aggiungere una persona esterna, prima invitala come ospite da un canale.",
+    "nobody": "Tutte le persone dello spazio di lavoro a cui potresti darlo lo vedono già.",
+    "submit": "Condividi con {{name}}",
+    "done": "Condivisa con {{name}}"
+  },
+  "form": {
+    "access": "Cosa può fare",
+    "expiry": "Per quanto tempo",
+    "never": "Finché non la rimuovi",
+    "date": "Ultimo giorno in cui può aprirla",
+    "inside": "Anche le pagine all'interno",
+    "insideRows": "Anche le pagine dentro le righe",
+    "insideHelp": "Comprese quelle aggiunte dopo, fino al livello che può leggere. Le pagine private restano chiuse.",
+    "guestSees": "Legge solo questa. I link ad altre pagine, i nomi delle persone e le righe riservate ad alcuni restano nascosti.",
+    "memberSees": "Legge solo questo database, e solo le righe che la sua regola gli permette di vedere. Il resto del progetto resta chiuso."
+  },
+  "sidebar": {
+    "title": "Condivise con te"
+  },
+  "page": {
+    "loading": "Carico la pagina",
+    "canRead": "Condivisa con te in lettura.",
+    "canComment": "Condivisa con te: puoi leggere e commentare.",
+    "until": "Puoi aprirla fino al {{date}}.",
+    "truncated": "Qui c'è più di quanto si possa mostrare: alcune righe o pagine non compaiono."
+  },
+  "gone": {
+    "title": "Non disponibile",
+    "heading": "Questa pagina non è condivisa con te",
+    "body": "Forse è stata tolta, o è finito il tempo che avevi per leggerla. Chiedi a chi l'ha condivisa con te."
+  },
+  "comments": {
+    "title": "I tuoi commenti",
+    "lead": "Li legge chi lavora su questa pagina. Qui vedi solo le discussioni che hai aperto tu.",
+    "new": "Scrivi un commento",
+    "send": "Commenta",
+    "answer": "Rispondi",
+    "you": "Tu",
+    "someone": "Qualcuno",
+    "resolved": "Risolta"
+  }
+}

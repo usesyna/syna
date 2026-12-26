@@ -44,6 +44,7 @@ import { canEdit as roleCanEdit } from '@/features/pages/roles'
 import { MoveDialog } from '@/features/pages/tree/MoveDialog'
 import { usePageActions } from '@/features/pages/usePageActions'
 import { useMembers } from '@/features/people/api'
+import { ShareControl } from '@/features/sharing/ShareControl'
 import { TopBarSlot } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
@@ -558,6 +559,7 @@ function DatabaseView({
               </TopBarSlot>
             )}
             <TopBarSlot slot="actions">
+              {trashed ? null : <ShareControl workspace={workspace} page={page} />}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild ref={menuTrigger}>
                   <IconButton label={t('database.actions')} icon={<Ellipsis aria-hidden />} />

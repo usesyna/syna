@@ -40,6 +40,8 @@ import {
 import { iconSm } from '@/components/ui/icon'
 import { Input, Select } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs'
+import { PeopleWithAccess } from '@/features/grants/PeopleWithAccess'
 import { usePage, usePageChildren } from '@/features/pages/api'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { pagePaths } from '@/features/pages/paths'
@@ -65,14 +67,19 @@ interface SharedPage {
   id: string
   title: string
   level_rank: number
+  kind: string
 }
 
-/** "Share" in the top bar of a page: its public state, and the way to publish it or stop. */
+const tabPanel = 'min-h-0 flex-col pt-0 data-[state=active]:flex'
+
+/** "Share" in the top bar of a page: who can see it and why, and its public link. */
 export function ShareControl({ workspace, page }: { workspace: Workspace; page: SharedPage }) {
   const { t } = useTranslation('sharing')
   const state = usePublicLink(page.id)
   const [open, setOpen] = useState(false)
   const published = state.data?.published ?? false
+  // A database goes on the web with the page it is in.
+  const web = page.kind !== 'database' || published
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <Button
@@ -93,26 +100,37 @@ export function ShareControl({ workspace, page }: { workspace: Workspace; page: 
       </Button>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col">
         <DialogHeader title={t('dialog.title')} />
-        {open ? (
-          state.isPending ? (
-            <DialogBody aria-busy>
-              <span className="sr-only">{t('dialog.loading')}</span>
-              <Skeleton className="w-3/4" />
-              <Skeleton className="h-24 w-full" />
-            </DialogBody>
-          ) : state.isError ? (
-            <DialogBody>
-              <FormAlert>{errorMessage(state.error)}</FormAlert>
-            </DialogBody>
-          ) : (
-            <ShareBody
-              workspace={workspace}
-              page={page}
-              state={state.data}
-              onClose={() => setOpen(false)}
-            />
-          )
-        ) : null}
+        <Tabs defaultValue={published ? 'web' : 'people'} className="flex min-h-0 flex-1 flex-col">
+          <TabsList className="shrink-0 px-5">
+            <TabsTrigger value="people">{t('dialog.people')}</TabsTrigger>
+            {web ? <TabsTrigger value="web">{t('dialog.web')}</TabsTrigger> : null}
+          </TabsList>
+          <TabsContent value="people" className={tabPanel}>
+            <PeopleWithAccess page={page} />
+          </TabsContent>
+          <TabsContent value="web" className={tabPanel}>
+            {open ? (
+              state.isPending ? (
+                <DialogBody aria-busy>
+                  <span className="sr-only">{t('dialog.loading')}</span>
+                  <Skeleton className="w-3/4" />
+                  <Skeleton className="h-24 w-full" />
+                </DialogBody>
+              ) : state.isError ? (
+                <DialogBody>
+                  <FormAlert>{errorMessage(state.error)}</FormAlert>
+                </DialogBody>
+              ) : (
+                <ShareBody
+                  workspace={workspace}
+                  page={page}
+                  state={state.data}
+                  onClose={() => setOpen(false)}
+                />
+              )
+            ) : null}
+          </TabsContent>
+        </Tabs>
       </DialogContent>
     </Dialog>
   )

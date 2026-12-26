@@ -7,8 +7,10 @@
     "public": "Pubblica"
   },
   "dialog": {
-    "title": "Condividi sul web",
-    "loading": "Caricamento dello stato di condivisione"
+    "title": "Condividi",
+    "loading": "Caricamento dello stato di condivisione",
+    "people": "Persone",
+    "web": "Sul web"
   },
   "options": {
     "subpages": "Includi le sottopagine",

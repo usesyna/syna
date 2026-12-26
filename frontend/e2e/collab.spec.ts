@@ -451,7 +451,8 @@ test('share a page with its preview, read it without signing in, then stop shari
   await waitSaved(page)
 
   await page.getByRole('button', { name: 'Share', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Share on the web' })
+  const dialog = page.getByRole('dialog', { name: 'Share', exact: true })
+  await dialog.getByRole('tab', { name: 'On the web' }).click()
   await expect(
     dialog.getByText('Anyone with the link can read this page without signing in.'),
   ).toBeVisible()
@@ -586,7 +587,8 @@ test('with the setting off, Share explains who can turn it on', async ({ browser
   const editorPage = await graceContext.newPage()
   await editorPage.goto(pageUrl)
   await editorPage.getByRole('button', { name: 'Share', exact: true }).click()
-  const dialog = editorPage.getByRole('dialog', { name: 'Share on the web' })
+  const dialog = editorPage.getByRole('dialog', { name: 'Share', exact: true })
+  await dialog.getByRole('tab', { name: 'On the web' }).click()
   await expect(dialog).toContainText("You can't share this page on the web")
   await expect(dialog).toContainText('A workspace admin can turn them on')
   await expect(dialog.getByRole('button', { name: 'Publish' })).toHaveCount(0)
@@ -626,7 +628,8 @@ test('a link whose publisher can no longer publish is taken over by someone who 
   // Ada sees who confirmed it and why it is off, and takes it over after the preview.
   await page.goto(`${pageUrl.replace(pageId, subpageId)}`)
   await page.getByRole('button', { name: 'Share', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Share on the web' })
+  const dialog = page.getByRole('dialog', { name: 'Share', exact: true })
+  await dialog.getByRole('tab', { name: 'On the web' }).click()
   await expect(dialog).toContainText(`${grace.name} confirmed this link and can no longer publish`)
   await expect(dialog.getByText('Taking over publishes this')).toBeVisible()
   await dialog.getByRole('button', { name: 'Take over this link' }).click()

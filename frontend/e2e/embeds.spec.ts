@@ -299,7 +299,8 @@ test('the page lists what it shows, and sharing it says what is left out', async
   await expect(shown.getByRole('link')).toHaveCount(2)
 
   await page.getByRole('button', { name: 'Share', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Share on the web' })
+  const dialog = page.getByRole('dialog', { name: 'Share', exact: true })
+  await dialog.getByRole('tab', { name: 'On the web' }).click()
   await expect(dialog).toContainText('Left out of the public page')
   await expect(dialog).toContainText('1 whiteboard shown in the page')
   await expect(dialog).toContainText('1 database view shown in the page')

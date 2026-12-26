@@ -18,6 +18,16 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.private_clearance': 'levelAboveClearance',
   'page.private': 'pagePrivate',
   'page.private_files': 'pagePrivateFiles',
+  'page_grant.private_page': 'grantPrivatePage',
+  'page_grant.unsupported_kind': 'grantUnsupportedKind',
+  'page_grant.source_audience': 'grantSourceAudience',
+  'page_grant.not_allowed': 'grantNotAllowed',
+  'page_grant.unknown_person': 'grantUnknownPerson',
+  'page_grant.guests_only': 'grantGuestsOnly',
+  'page_grant.already_reads': 'grantAlreadyReads',
+  'page_grant.clearance': 'grantClearance',
+  'page_grant.expiry_past': 'grantExpiryPast',
+  'page_grant.not_found': 'grantGone',
   'page.cover_unsupported': 'pageCoverUnsupported',
   'page.locked': 'pageLocked',
   'page.writing_no_model': 'writingNoModel',
@@ -194,6 +204,16 @@ type ErrorKey =
   | 'pagePrivateAuthor'
   | 'pagePrivateOwner'
   | 'pagePrivateFiles'
+  | 'grantPrivatePage'
+  | 'grantUnsupportedKind'
+  | 'grantSourceAudience'
+  | 'grantNotAllowed'
+  | 'grantUnknownPerson'
+  | 'grantGuestsOnly'
+  | 'grantAlreadyReads'
+  | 'grantClearance'
+  | 'grantExpiryPast'
+  | 'grantGone'
   | 'pageCoverUnsupported'
   | 'pageLocked'
   | 'mentionGroupInvalidName'

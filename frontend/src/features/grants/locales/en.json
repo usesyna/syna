@@ -1,0 +1,82 @@
+{
+  "untitled": "Untitled",
+  "close": "Close",
+  "cancel": "Cancel",
+  "save": "Save",
+  "change": "Change",
+  "changeNamed": "Change what {{name}} can do",
+  "remove": "Remove",
+  "removeNamed": "Stop sharing with {{name}}",
+  "removed": "{{name}} can no longer open it",
+  "external": "External",
+  "via": "Through",
+  "inside": "Pages inside too",
+  "insideRows": "Pages inside its rows too",
+  "until": "Until {{date}}",
+  "expired": "Ended on {{date}}",
+  "access": {
+    "read": "Can read",
+    "comment": "Can read and comment"
+  },
+  "reason": {
+    "workspace_admin": "Manages the workspace",
+    "project": "Added to the project",
+    "workspace": "The project is open to the workspace",
+    "chosen": "One of the people the page is kept for"
+  },
+  "people": {
+    "lead": "Who can see this page, and why.",
+    "loading": "Loading who can see this page",
+    "title_one": "{{count}} person can see this",
+    "title_other": "{{count}} people can see this"
+  },
+  "add": {
+    "label": "Share with one person",
+    "help": "Guests from outside. For the people of the workspace, add them to the project.",
+    "helpDatabase": "Guests from outside, and people of the workspace who don't have this project.",
+    "choose": "Choose who",
+    "guests": "Guests, external",
+    "members": "People of the workspace",
+    "notCleared": "{{name}} (cannot read this level)",
+    "noGuests": "There is nobody else to share this with one by one. To add someone from outside, first invite them as a guest from a channel.",
+    "nobody": "Everyone in the workspace who could be given this already sees it.",
+    "submit": "Share with {{name}}",
+    "done": "Shared with {{name}}"
+  },
+  "form": {
+    "access": "What they can do",
+    "expiry": "For how long",
+    "never": "Until you remove it",
+    "date": "Last day they can open it",
+    "inside": "Pages inside this one too",
+    "insideRows": "Pages inside its rows too",
+    "insideHelp": "Also the ones added later, up to the level they can read. Private pages stay closed.",
+    "guestSees": "They read only this. Links to other pages, names of people and rows limited to some people stay hidden.",
+    "memberSees": "They read only this database, and only the rows its rule lets them see. The rest of the project stays closed."
+  },
+  "sidebar": {
+    "title": "Shared with you"
+  },
+  "page": {
+    "loading": "Loading the page",
+    "canRead": "Shared with you to read.",
+    "canComment": "Shared with you to read and comment.",
+    "until": "You can open it until {{date}}.",
+    "truncated": "There is more here than can be shown: some rows or pages are left out."
+  },
+  "gone": {
+    "title": "Not available",
+    "heading": "This page isn't shared with you",
+    "body": "It may have been removed, or the time you had to read it is over. Ask whoever shared it with you."
+  },
+  "comments": {
+    "title": "Your comments",
+    "lead": "The team that works on this page reads them. Here you see only the discussions you started.",
+    "new": "Write a comment",
+    "send": "Comment",
+    "answer": "Answer",
+    "you": "You",
+    "someone": "Someone",
+    "resolved": "Resolved"
+  }
+}

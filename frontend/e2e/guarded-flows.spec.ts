@@ -118,7 +118,8 @@ test('publishing after the page changed shows the fresh list and asks again', as
   const kit = (await created.json()) as { id: string }
   await page.goto(`/w/${slug}/p/${openProject.slug}/pages/${kit.id}`)
   await page.getByRole('button', { name: 'Share', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Share on the web' })
+  const dialog = page.getByRole('dialog', { name: 'Share', exact: true })
+  await dialog.getByRole('tab', { name: 'On the web' }).click()
   await expect(dialog).toContainText('Press kit')
   await expect(dialog).toContainText('Internal')
   // Somebody raises the page while the dialog is open: the preview no longer matches.

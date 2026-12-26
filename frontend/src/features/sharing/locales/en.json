@@ -7,8 +7,10 @@
     "public": "Public"
   },
   "dialog": {
-    "title": "Share on the web",
-    "loading": "Loading the sharing state"
+    "title": "Share",
+    "loading": "Loading the sharing state",
+    "people": "People",
+    "web": "On the web"
   },
   "options": {
     "subpages": "Include sub-pages",
