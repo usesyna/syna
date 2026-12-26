@@ -84,6 +84,7 @@ from syna.contradictions.service import (
     told,
     told_by_fact,
 )
+from syna.db import local_setting
 from syna.errors import DatabaseBusy
 from syna.extensions import registry
 from syna.llm import settings as llm_settings
@@ -793,12 +794,8 @@ async def _any_word_candidates(
         return []
     # The planner takes matching a text vector for a comparison of two numbers, and would read
     # and unpack those of the whole table for a word that is not rare.
-    await session.execute(text("SET LOCAL cpu_operator_cost = 1"))
-    try:
+    async with local_setting(session, "cpu_operator_cost", "1"):
         return await _best_covering(session, base, question, queries)
-    finally:
-        if session.is_active:
-            await session.execute(text("SET LOCAL cpu_operator_cost = DEFAULT"))
 
 
 async def _best_covering(

@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.search import service as search_service
@@ -333,6 +334,25 @@ async def test_words_side_by_side_bring_a_note_among_the_ones_kept(
     )
     assert [passage.item_id for passage in passages] == [together.id]
     assert scattered.id != together.id
+
+
+async def test_a_search_that_fails_says_why_and_leaves_the_settings_it_found(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await note(db, world.owner, world.general, *NOTES["wifi"])
+    await run_jobs()
+
+    await db.execute(text("SET LOCAL cpu_operator_cost = 0.5"))
+    await search_service.retrieve(db, world.owner.principal, "Where is the password?")
+    assert await db.scalar(text("SHOW cpu_operator_cost")) == "0.5"
+
+    async def fails(session: AsyncSession, *_: object) -> list:
+        return list(await session.execute(text("SELECT 1 / 0")))
+
+    monkeypatch.setattr(search_service, "_best_covering", fails)
+    with pytest.raises(DBAPIError, match="division by zero"):
+        await search_service.retrieve(db, world.owner.principal, "Where is the password?")
+    await db.rollback()
 
 
 async def test_the_search_box_keeps_every_word(db: AsyncSession, world: World) -> None:

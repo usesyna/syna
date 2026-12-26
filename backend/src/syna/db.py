@@ -204,16 +204,20 @@ def string_enum(enum_cls: type[enum.StrEnum], name: str, length: int = 16) -> En
 
 
 @asynccontextmanager
-async def lock_timeout(session: AsyncSession, duration: str) -> AsyncIterator[None]:
-    previous = await session.scalar(text("SHOW lock_timeout"))
-    await session.execute(
-        text("SELECT set_config('lock_timeout', :duration, true)"), {"duration": duration}
-    )
+async def local_setting(session: AsyncSession, name: str, value: str) -> AsyncIterator[None]:
+    """A setting of PostgreSQL for the statements inside, then what it was before."""
+    previous = await session.scalar(text("SELECT current_setting(:name)"), {"name": name})
+    change = text("SELECT set_config(:name, :value, true)")
+    await session.execute(change, {"name": name, "value": value})
     yield
     # On failure, rolling back the transaction or savepoint restores the local setting.
-    await session.execute(
-        text("SELECT set_config('lock_timeout', :previous, true)"), {"previous": previous}
-    )
+    await session.execute(change, {"name": name, "value": previous})
+
+
+@asynccontextmanager
+async def lock_timeout(session: AsyncSession, duration: str) -> AsyncIterator[None]:
+    async with local_setting(session, "lock_timeout", duration):
+        yield
 
 
 _AFTER_COMMIT = "syna_after_outer_commit"
