@@ -142,7 +142,8 @@
     "confirm_one": "Importa {{formatted}} messaggio",
     "confirm_other": "Importa {{formatted}} messaggi",
     "choose": "Scegli almeno un canale",
-    "cancel": "Scarta"
+    "cancel": "Scarta",
+    "old": "Questo spazio di lavoro elimina i messaggi più vecchi di {{period}}: quelli più vecchi che porti dentro vanno via la notte dopo. Se li vuoi tenere, cambia prima per quanto si tengono i messaggi."
   },
   "reasons": {
     "not_an_export": "Questo zip non è un'esportazione di Slack: manca channels.json o users.json.",

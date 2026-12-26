@@ -142,7 +142,8 @@
     "confirm_one": "Import {{formatted}} message",
     "confirm_other": "Import {{formatted}} messages",
     "choose": "Choose at least one channel",
-    "cancel": "Discard"
+    "cancel": "Discard",
+    "old": "This workspace deletes messages older than {{period}}: the older ones you bring in go again in the next night. Change how long messages are kept first, if you want them."
   },
   "reasons": {
     "not_an_export": "This zip is not an export of Slack: channels.json or users.json is missing.",

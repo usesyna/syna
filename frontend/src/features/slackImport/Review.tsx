@@ -2,6 +2,8 @@ import { Hash, Lock, MessagesSquare } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useWorkspaceRetention } from '@/features/retention/api'
+import { periodText } from '@/features/retention/words'
 import { useLevels, useProjects } from '@/api/hooks'
 import type { Level, Project, Workspace } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
@@ -75,6 +77,7 @@ export function Review({ row, analysis, workspace }: ReviewProps) {
       <div className="grid gap-3 border-t border-border-strong pt-5">
         {problem ? <FormAlert>{slackErrorMessage(problem)}</FormAlert> : null}
         <p className="max-w-(--measure) text-sm text-fg-muted">{t('review.quiet')}</p>
+        <OldOnes workspaceId={workspace.id} />
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="primary"
@@ -433,5 +436,19 @@ function LeftOut({ analysis }: { analysis: SlackAnalysis }) {
         }))}
       />
     </section>
+  )
+}
+
+/** Old messages brought into a workspace that deletes them would go in the next night. */
+function OldOnes({ workspaceId }: { workspaceId: string }) {
+  const { t } = useTranslation('slackImport')
+  const { t: tRetention } = useTranslation('retention')
+  const days = useWorkspaceRetention(workspaceId).data?.days
+  if (!days) return null
+  const period = periodText(tRetention, days).toLowerCase()
+  return (
+    <p className="max-w-(--measure) text-sm font-semibold text-warning-text">
+      {t('review.old', { period })}
+    </p>
   )
 }
