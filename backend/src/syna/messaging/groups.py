@@ -1,8 +1,8 @@
 """Groups of people mentioned together, such as ``@design``.
 
 The admins of a workspace keep them, every member mentions them with ``[[group:<id>]]``.
-A group gives access to nothing: a mention of it notifies each of its people as a mention
-by name would, so only those who can read the conversation.
+A mention of it gives access to nothing: it notifies each of its people as a mention by name
+would, so only those who can read the conversation.
 """
 
 import re
@@ -12,12 +12,13 @@ from typing import Annotated, Any
 
 from fastapi import status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.errors import ApiError, raise_on_unique
-from syna.messaging.models import MentionGroup
+from syna.workspaces import access
+from syna.workspaces.models import Group, GroupMember
 
 MAX_GROUPS = 100
 MAX_PEOPLE = 200
@@ -80,17 +81,35 @@ async def _people(
     return list(dict.fromkeys(user_ids))
 
 
-async def out(session: AsyncSession, groups: Iterable[MentionGroup]) -> list[MentionGroupOut]:
+async def _in_groups(
+    session: AsyncSession, group_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, list[uuid.UUID]]:
+    """The people of each group, in the order they were put in it."""
+    found: dict[uuid.UUID, list[uuid.UUID]] = {group_id: [] for group_id in group_ids}
+    for group_id, user_id in await session.execute(
+        select(GroupMember.group_id, GroupMember.user_id)
+        .where(
+            GroupMember.group_id.in_(group_ids),
+            or_(GroupMember.ends_at.is_(None), GroupMember.ends_at > func.now()),
+        )
+        .order_by(GroupMember.position, GroupMember.id)
+    ):
+        found[group_id].append(user_id)
+    return found
+
+
+async def out(session: AsyncSession, groups: Iterable[Group]) -> list[MentionGroupOut]:
     groups = list(groups)
     if not groups:
         return []
-    everyone = {user_id for group in groups for user_id in group.member_ids}
+    people = await _in_groups(session, [group.id for group in groups])
+    everyone = {user_id for user_ids in people.values() for user_id in user_ids}
     members = await permissions.members_with_access(session, groups[0].workspace_id, everyone)
     return [
         MentionGroupOut(
             id=group.id,
             name=group.name,
-            member_ids=[user_id for user_id in group.member_ids if user_id in members],
+            member_ids=[user_id for user_id in people[group.id] if user_id in members],
         )
         for group in groups
     ]
@@ -100,17 +119,15 @@ async def list_groups(session: AsyncSession, workspace_id: uuid.UUID) -> list[Me
     return await out(
         session,
         await session.scalars(
-            select(MentionGroup)
-            .where(MentionGroup.workspace_id == workspace_id)
-            .order_by(MentionGroup.name)
+            select(Group).where(Group.workspace_id == workspace_id).order_by(Group.name)
         ),
     )
 
 
-async def get(session: AsyncSession, workspace_id: uuid.UUID, group_id: uuid.UUID) -> MentionGroup:
+async def get(session: AsyncSession, workspace_id: uuid.UUID, group_id: uuid.UUID) -> Group:
     group = await session.scalar(
-        select(MentionGroup)
-        .where(MentionGroup.id == group_id, MentionGroup.workspace_id == workspace_id)
+        select(Group)
+        .where(Group.id == group_id, Group.workspace_id == workspace_id)
         .with_for_update()
     )
     if group is None:
@@ -118,23 +135,19 @@ async def get(session: AsyncSession, workspace_id: uuid.UUID, group_id: uuid.UUI
     return group
 
 
-async def _emit(session: AsyncSession, group: MentionGroup, action: str) -> None:
+async def _emit(session: AsyncSession, group: Group, action: str, count: int) -> None:
     await events.emit(
         session,
         f"mention_group.{action}",
         workspace_id=group.workspace_id,
         target_type="mention_group",
         target_id=group.id,
-        metadata={"name": group.name, "count": len(group.member_ids)},
+        metadata={"name": group.name, "count": count},
     )
 
 
-async def create(
-    session: AsyncSession, workspace_id: uuid.UUID, payload: MentionGroupIn
-) -> MentionGroup:
-    count = await session.scalar(
-        select(func.count()).where(MentionGroup.workspace_id == workspace_id)
-    )
+async def create(session: AsyncSession, workspace_id: uuid.UUID, payload: MentionGroupIn) -> Group:
+    count = await session.scalar(select(func.count()).where(Group.workspace_id == workspace_id))
     if (count or 0) >= MAX_GROUPS:
         raise ApiError(
             status.HTTP_409_CONFLICT,
@@ -142,27 +155,25 @@ async def create(
             f"A workspace has at most {MAX_GROUPS} groups",
             params={"max": MAX_GROUPS},
         )
-    group = MentionGroup(
-        workspace_id=workspace_id,
-        name=_name(payload.name),
-        member_ids=await _people(session, workspace_id, payload.member_ids),
-    )
+    group = Group(workspace_id=workspace_id, name=_name(payload.name))
+    people = await _people(session, workspace_id, payload.member_ids)
     session.add(group)
-    with raise_on_unique({"uq_mention_groups_workspace_id_name": _name_taken}):
+    with raise_on_unique({"uq_groups_workspace_id_name": _name_taken}):
         await session.flush()
-    await _emit(session, group, "create")
+    await access.set_group_people(session, group, people)
+    await _emit(session, group, "create", len(people))
     return group
 
 
 async def update(
     session: AsyncSession,
-    group: MentionGroup,
+    group: Group,
     payload: MentionGroupIn,
     *,
     before: MentionGroupIn | None = None,
 ) -> None:
     # Who left the workspace meanwhile is dropped, not refused.
-    known = set(group.member_ids)
+    known = set((await _in_groups(session, [group.id]))[group.id])
     current = await permissions.members_with_access(session, group.workspace_id, known)
     gone = known - set(current)
     if before is not None and (
@@ -174,21 +185,22 @@ async def update(
             "The group has changed meanwhile: look again",
         )
     group.name = _name(payload.name)
-    group.member_ids = await _people(
+    people = await _people(
         session,
         group.workspace_id,
         [user_id for user_id in payload.member_ids if user_id not in gone],
     )
-    with raise_on_unique({"uq_mention_groups_workspace_id_name": _name_taken}):
+    with raise_on_unique({"uq_groups_workspace_id_name": _name_taken}):
         await session.flush()
-    await _emit(session, group, "update")
+    await access.set_group_people(session, group, people)
+    await _emit(session, group, "update", len(people))
 
 
-async def remove(session: AsyncSession, group: MentionGroup) -> None:
+async def remove(session: AsyncSession, group: Group) -> None:
     """Messages that mention it keep the mention, which reaches nobody from now on."""
-    await session.delete(group)
-    await session.flush()
-    await _emit(session, group, "delete")
+    count = len((await _in_groups(session, [group.id]))[group.id])
+    await access.remove_group(session, group)
+    await _emit(session, group, "delete", count)
 
 
 # --- Mentions ---------------------------------------------------------------
@@ -200,15 +212,13 @@ def _ids(mentions: Iterable[dict[str, Any]]) -> set[uuid.UUID]:
 
 async def _mentioned(
     session: AsyncSession, workspace_id: uuid.UUID, mentions: Iterable[dict[str, Any]]
-) -> list[MentionGroup]:
+) -> list[Group]:
     ids = _ids(mentions)
     if not ids:
         return []
     return list(
         await session.scalars(
-            select(MentionGroup).where(
-                MentionGroup.id.in_(ids), MentionGroup.workspace_id == workspace_id
-            )
+            select(Group).where(Group.id.in_(ids), Group.workspace_id == workspace_id)
         )
     )
 
@@ -224,9 +234,10 @@ async def people(
     session: AsyncSession, workspace_id: uuid.UUID, mentions: Iterable[dict[str, Any]]
 ) -> set[uuid.UUID]:
     """The members of the workspace in the groups mentioned."""
-    found = {
-        user_id
-        for group in await _mentioned(session, workspace_id, mentions)
-        for user_id in group.member_ids
-    }
-    return set(await permissions.members_with_access(session, workspace_id, found))
+    groups = await _mentioned(session, workspace_id, mentions)
+    found = await _in_groups(session, [group.id for group in groups])
+    return set(
+        await permissions.members_with_access(
+            session, workspace_id, {user_id for user_ids in found.values() for user_id in user_ids}
+        )
+    )
