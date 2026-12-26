@@ -711,11 +711,14 @@ class DatabaseQueryResult(BaseModel):
     rows: list[DatabaseRowOut]
     users: list[DatabaseUser]
     total: int = Field(
-        description="Matching rows the caller can read. For an oversized chart-only query, "
-        "the number of matches found before the chart row limit stopped the scan."
+        description="Matching rows the caller can read, counted for the first page: the pages "
+        "after a cursor repeat it. For an oversized chart-only query, the number of matches "
+        "found before the chart row limit stopped the scan."
     )
     next_cursor: str | None
-    groups: list[DatabaseGroup] | None
+    groups: list[DatabaseGroup] | None = Field(
+        description="The groups of a grouped query, with the first page only."
+    )
     chart: ChartResult | None = None
     filter_revision: int | None = None
 

@@ -18375,7 +18375,10 @@ export interface components {
       chart: components['schemas']['ChartResult'] | null
       /** Filter Revision */
       filter_revision: number | null
-      /** Groups */
+      /**
+       * Groups
+       * @description The groups of a grouped query, with the first page only.
+       */
       groups: components['schemas']['DatabaseGroup'][] | null
       /** Next Cursor */
       next_cursor: string | null
@@ -18383,7 +18386,7 @@ export interface components {
       rows: components['schemas']['DatabaseRowOut'][]
       /**
        * Total
-       * @description Matching rows the caller can read. For an oversized chart-only query, the number of matches found before the chart row limit stopped the scan.
+       * @description Matching rows the caller can read, counted for the first page: the pages after a cursor repeat it. For an oversized chart-only query, the number of matches found before the chart row limit stopped the scan.
        */
       total: number
       /** Users */

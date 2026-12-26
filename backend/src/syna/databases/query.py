@@ -1130,7 +1130,10 @@ def _expanded(keys: Sequence[_Key]) -> list[_Key]:
     return expanded
 
 
-def _encode(values: Sequence[Any]) -> str:
+def _encode(values: Sequence[Any], total: int | None = None) -> str:
+    """The key of the last row of a page, and the total the first page counted, which the next
+    ones repeat instead of counting again."""
+    values = [*values, total]
     encoded = []
     for value in values:
         if value is None:
@@ -1170,7 +1173,8 @@ def _decode(cursor: str, count: int) -> tuple[list[Any], int | None]:
                     "s": str,
                 }[tag](value)
             )
-        return decoded
+        total = decoded.pop()
+        return decoded, total if type(total) is int else None
     except (ValueError, KeyError, TypeError) as error:
         raise invalid(
             "This cursor does not belong to this query: start from the first page"
@@ -1809,7 +1813,8 @@ async def query(
 
     Returns one page of rows with their cells (formulas and rollups computed),
     the number of matching rows, the group counts when the rows are grouped,
-    and the names of the people the cells show. ``used`` receives the rows all of it
+    and the names of the people the cells show. Only the first page counts: the ones after a
+    cursor repeat its total and carry no groups. ``used`` receives the rows all of it
     was made from: those counted, shown, related, rolled up or filtered on.
     """
     compiled = await plan(session, principal, found, spec, now=now, track=used is not None)
@@ -1817,8 +1822,9 @@ async def query(
     if used is not None and not spec.chart_only:
         await used.count(session, matching)
     groups = None
+    counted = None
     if compiled.group_prop is not None:
-        if not spec.chart_only and spec.chart_bucket is None:
+        if not spec.chart_only and spec.chart_bucket is None and not spec.cursor:
             groups = await groups_of(
                 session,
                 computer,
@@ -1829,6 +1835,7 @@ async def query(
             )
         if spec.group is not None:
             key = spec.group.get("key")
+            counted = next((group["count"] for group in groups or [] if group["key"] == key), None)
             matching = matching.where(
                 _group_condition(
                     compiled.group_prop,
@@ -1861,19 +1868,22 @@ async def query(
         if spec.chart_bucket is not None:
             matching = matching.where(Page.id.in_(run.members))
             compiled.matching = matching
-    total = await session.scalar(select(func.count()).select_from(matching.subquery()))
-
-    limit = max(1, min(spec.limit, MAX_LIMIT))
     keys = compiled.keys
     page = compiled.ordered()
+    total = counted
     if spec.cursor:
-        page = page.where(_after(keys, _decode(spec.cursor, len(keys))))
+        last_key, total = _decode(spec.cursor, len(keys))
+        page = page.where(_after(keys, last_key))
+    if total is None:
+        total = await session.scalar(select(func.count()).select_from(matching.subquery())) or 0
+
+    limit = max(1, min(spec.limit, MAX_LIMIT))
     records = (await session.execute(page.limit(limit + 1))).all()
     next_cursor = None
     if len(records) > limit:
         records = records[:limit]
         last = records[-1]
-        next_cursor = _encode([getattr(last, f"k{i}") for i in range(len(keys))])
+        next_cursor = _encode([getattr(last, f"k{i}") for i in range(len(keys))], total)
 
     rows = [row_from(record) for record in records]
     computer.remember(rows)
@@ -1888,7 +1898,7 @@ async def query(
     return QueryResult(
         rows=output,
         users={str(user): name for user, name in computer.users.items()},
-        total=total or 0,
+        total=total,
         next_cursor=next_cursor,
         groups=groups,
         files=computer.files_read(),

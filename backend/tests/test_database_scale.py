@@ -82,6 +82,30 @@ async def test_the_migration_fills_the_rows_already_there(world: World, db: Asyn
     assert await titles(world.editor, database) == ["One"]
 
 
+async def test_only_the_first_page_counts(world: World) -> None:
+    database = await create_database(world.editor, world.general, "Pages")
+    stage = await add_property(
+        world.editor, database, "Stage", "select", options=[{"name": "A"}, {"name": "B"}]
+    )
+    a, b = option_id(stage, "A"), option_id(stage, "B")
+    for index in range(5):
+        await create_row(world.editor, database, f"R{index}", values={stage["id"]: a})
+    await create_row(world.editor, database, "Other", values={stage["id"]: b})
+
+    first = await run_query(world.editor, database, group_by=stage["id"], limit=2)
+    assert {group["key"]: group["count"] for group in first["groups"]} == {None: 0, a: 5, b: 1}
+    second = await run_query(
+        world.editor, database, group_by=stage["id"], limit=2, cursor=first["next_cursor"]
+    )
+    assert (second["total"], second["groups"]) == (6, None)
+
+    column = await run_query(world.editor, database, group_by=stage["id"], group={"key": a})
+    assert (column["total"], len(column["rows"])) == (5, 5)
+    # A key no option has any more.
+    gone = await run_query(world.editor, database, group_by=stage["id"], group={"key": "gone"})
+    assert (gone["total"], gone["rows"]) == (0, [])
+
+
 @pytest.mark.parametrize("policies", [False, True])
 async def test_the_access_read_once_is_the_access_of_every_row(
     world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, policies: bool

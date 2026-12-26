@@ -197,6 +197,8 @@ Views are the tabs above the rows; **Add a view** starts another view of the sam
 
 A filter has up to 50 conditions in groups nested up to 3 levels, and a view has up to 10 sorts. Date conditions can look at a period: this, last or next week, month or year, or the past or next number of days, today included. Filtering or sorting on a formula or rollup works on databases with up to 2,000 rows you can read.
 
+A database can hold a hundred thousand rows and still open, filter and sort without a wait you notice. Rows arrive a page at a time, and the total and the counts of the groups are those of the moment you opened the view.
+
 You can group by a select, multi-select, status, person, relation, checkbox, number, text, date, created time or last edited time property. Dates are grouped by day, week, month or year (**Dates by**). You can reorder and hide groups, and leave out empty ones. A board shows a count in each column, and so does a grouped table in each group.
 
 ### Table
