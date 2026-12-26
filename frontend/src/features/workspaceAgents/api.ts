@@ -84,14 +84,22 @@ export function useAgent(agentId: string) {
 }
 
 export function useAgentRuns(agentId: string, limit: number) {
+  const queryClient = useQueryClient()
+  const queryKey = [...agentKeys.runs(agentId), limit]
   return useQuery({
-    queryKey: [...agentKeys.runs(agentId), limit],
-    queryFn: () =>
-      unwrap(
+    queryKey,
+    queryFn: async () => {
+      const before = queryClient.getQueryData<{ runs: AgentRun[] }>(queryKey)
+      const now = await unwrap(
         api.GET('/api/v1/agents/{agent_id}/runs', {
           params: { path: { agent_id: agentId }, query: { limit } },
         }),
-      ),
+      )
+      // A run that ended changed what the agent spent, and may have paused it.
+      if (before?.runs.some(isActive) && !now.runs.some(isActive))
+        void queryClient.invalidateQueries({ queryKey: agentKeys.agent(agentId) })
+      return now
+    },
     placeholderData: (previous) => previous,
     refetchInterval: ({ state }) => (state.data?.runs.some(isActive) ? FOLLOW_MS : false),
   })
