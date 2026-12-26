@@ -166,6 +166,11 @@ class RowPullRequest(Base):
     named: Mapped[bool] = mapped_column(server_default=text("true"), default=True)
     # Open, draft, merged or closed, as last acted on: null before the first time.
     state: Mapped[str | None] = mapped_column(String(8))
+    # When what last moved the row happened, by the property it moved: what happened before
+    # that, read later, moves it no more.
+    moved: Mapped[dict[str, str]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb"), default=dict
+    )
 
 
 class DatabaseViewLayout(enum.StrEnum):

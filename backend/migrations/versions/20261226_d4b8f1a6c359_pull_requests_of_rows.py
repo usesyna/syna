@@ -8,6 +8,7 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 revision: str = "d4b8f1a6c359"
 down_revision: str | Sequence[str] | None = "f5c7d2e91a40"
@@ -24,6 +25,12 @@ def upgrade() -> None:
         sa.Column("by_branch", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column("named", sa.Boolean(), server_default=sa.text("true"), nullable=False),
         sa.Column("state", sa.String(length=8), nullable=True),
+        sa.Column(
+            "moved",
+            postgresql.JSONB(astext_type=sa.Text()),
+            server_default=sa.text("'{}'::jsonb"),
+            nullable=False,
+        ),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),

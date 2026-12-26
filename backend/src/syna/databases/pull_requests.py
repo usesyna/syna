@@ -268,6 +268,14 @@ events.subscribe(
 )
 
 
+async def _one_at_a_time(session: AsyncSession, database_id: uuid.UUID) -> None:
+    """Until the transaction ends, no other job links or moves the rows of this database: an
+    older reading never undoes a newer one."""
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"{LINK}:{database_id}", 0)))
+    )
+
+
 async def link(
     session: AsyncSession, database_id: uuid.UUID, item_id: uuid.UUID | None = None
 ) -> None:
@@ -275,10 +283,7 @@ async def link(
     changed), or to one of them, then make the moves they ask for. Commits as it goes."""
     from syna.databases import rows
 
-    # One at a time: an older reading never undoes a newer one.
-    await session.execute(
-        select(func.pg_advisory_xact_lock(func.hashtextextended(f"{LINK}:{database_id}", 0)))
-    )
+    await _one_at_a_time(session, database_id)
     database = await session.get(Database, database_id)
     page = await session.get(Page, database_id)
     if database is None or page is None or page.trashed_at is not None:
@@ -422,7 +427,9 @@ async def _settle(
     session: AsyncSession, database_id: uuid.UUID, row_id: uuid.UUID, item_id: uuid.UUID
 ) -> None:
     """Keep the state of a pull request with its link and, when it just opened or merged,
-    move the row: both or neither, once."""
+    move the row: both or neither, once. The jobs of the pull requests of a row run in any
+    order: what happened before the last move of the row leaves it where it is."""
+    await _one_at_a_time(session, database_id)
     item = await session.get(MemoryItem, item_id, populate_existing=True)
     if item is None:
         return
@@ -442,13 +449,16 @@ async def _settle(
     happened = merged_at(item.meta or {}) if state == "merged" else item.source_created_at
     # A draft made ready opened once already; one closed and opened again opens again.
     new = state == "merged" or (state != "closed" and before in (None, "closed"))
-    if new and happened is not None:
+    # Opened again, it happened at its last change: only the first opening has its own time.
+    again = state != "merged" and before == "closed"
+    when = (item.source_updated_at if again else None) or happened
+    if new and happened is not None and when is not None:
         properties = await session.scalar(
             select(Database.properties).where(Database.id == database_id)
         )
         schema = Schema(properties or [])
         for prop in shown_in(schema):
-            await _move(session, schema, prop, moment, happened, row_id, item)
+            await _move(session, schema, prop, moment, happened, when, entry, item)
     await session.commit()
 
 
@@ -458,7 +468,8 @@ async def _move(
     prop: Property,
     moment: str,
     happened: datetime,
-    row_id: uuid.UUID,
+    when: datetime,
+    entry: RowPullRequest,
     item: MemoryItem,
 ) -> None:
     from syna.databases import rows
@@ -474,14 +485,23 @@ async def _move(
         or happened < datetime.fromisoformat(config["since"])
     ):
         return
+    others = await session.scalars(
+        select(RowPullRequest.moved[target.id].astext).where(
+            RowPullRequest.row_id == entry.row_id,
+            RowPullRequest.item_id != entry.item_id,
+            RowPullRequest.moved.has_key(target.id),
+        )
+    )
+    if any(datetime.fromisoformat(moved) > when for moved in others):
+        return
     try:
         principal = await principal_of_user(session, uuid.UUID(config["actor_id"]))
-        found = await get_row(session, principal, row_id, Role.EDITOR)
+        found = await get_row(session, principal, entry.row_id, Role.EDITOR)
         if not await _open_to_readers(session, principal, found.page, item):
             return
-        if found.row is not None and found.row.values.get(target.id) == option_id:
-            return
-        await rows.update_row(session, principal, found, values={target.id: option_id})
+        if found.row is None or found.row.values.get(target.id) != option_id:
+            await rows.update_row(session, principal, found, values={target.id: option_id})
+        entry.moved = {**entry.moved, target.id: when.isoformat()}
     except ApiError as error:
         # The row, its status or the access of who set it up went away: nothing to move.
         if error.status_code >= 500 or error.code == "database.conflict":

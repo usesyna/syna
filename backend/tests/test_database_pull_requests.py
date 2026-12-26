@@ -44,7 +44,14 @@ async def _tasks(world: World, *, level_rank: int = 10, **moves: Any) -> tuple[d
 
 
 async def _pull(
-    db: AsyncSession, world: World, connection: str, number: int, title: str, **fields: Any
+    db: AsyncSession,
+    world: World,
+    connection: str,
+    number: int,
+    title: str,
+    *,
+    follow: bool = True,
+    **fields: Any,
 ) -> uuid.UUID:
     """A pull request as a sync brings it, and what follows a sync."""
     now = datetime.now(UTC)
@@ -64,7 +71,8 @@ async def _pull(
             "metadata": {**meta, **fields.get("metadata", {})},
         },
     )
-    await run_jobs()
+    if follow:
+        await run_jobs()
     return item_id
 
 
@@ -340,3 +348,30 @@ async def test_an_import_reconciles_only_what_it_changed(
     assert settled == [third]
     shown = (await get_row(world.editor, row))["values"][pulls["id"]]
     assert [pull["number"] for pull in shown] == [9]
+
+
+async def test_an_older_opening_read_late_does_not_undo_a_newer_merge(
+    db: AsyncSession, world: World
+) -> None:
+    moves = {"opened_option_id": "In progress", "merged_option_id": "Done"}
+    database, status, _ = await _tasks(world, **moves)
+    row = await create_row(world.editor, database, "Task 1")
+    connection = await _connection(db, world)
+    now = datetime.now(UTC)
+    merged = {"state": "closed", "merged": True}
+    merged |= {"merged_at": (now + timedelta(minutes=2)).isoformat()}
+    opened = {"created_at": now + timedelta(minutes=1), "follow": False}
+    older = await _pull(db, world, connection, 7, "TASK-1 tests", **opened)
+    newer = await _pull(db, world, connection, 8, "TASK-1 page", metadata=merged, **opened)
+
+    # Their jobs may run in any order.
+    for item_id in (newer, older):
+        await pull_requests.link_item(db, item_id)
+        assert await _status(world, status, row) == "Done"
+    await run_jobs()
+    assert await _status(world, status, row) == "Done"
+
+    # One that opens after the merge starts the work again.
+    later = now + timedelta(minutes=3)
+    await _pull(db, world, connection, 9, "TASK-1 fix", created_at=later)
+    assert await _status(world, status, row) == "In progress"
