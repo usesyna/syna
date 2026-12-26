@@ -30,7 +30,21 @@ from collections.abc import Awaitable, Callable, Collection
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import String, and_, cast, delete, exists, func, or_, select, update
+from sqlalchemy import (
+    ARRAY,
+    String,
+    Uuid,
+    and_,
+    any_,
+    cast,
+    delete,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -255,7 +269,8 @@ async def mark_for_sync(
     now = func.statement_timestamp()
     marked = await session.execute(
         update(Page)
-        .where(Page.id.in_(page_ids))
+        # One array for the ids: a statement takes at most 65,535 parameters.
+        .where(Page.id == any_(literal(list(page_ids), ARRAY(Uuid))))
         .values(
             memory_sync_requested_at=(
                 func.coalesce(Page.memory_sync_requested_at, now) if same_text else now
