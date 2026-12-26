@@ -189,6 +189,18 @@ async def test_the_values_of_a_row_are_changed_there(home: World, there: There) 
     changed = _ok(await editor.patch(f"{base}/rows/{there.row}", json=change))
     assert changed["title"] == "Plot one"
     assert changed["cells"][state["id"]]["text"] == state["options"][2]["id"]
+    # There it is the person's own change, made through this server: no agent wrote it.
+    admin = there.server.admin
+    assert admin is not None
+    [token] = _ok(await ada.get("/auth/tokens"))
+    written = _ok(await admin.get(f"/database-rows/{there.row}"))
+    assert written["updated_by_agent"] == {"agent": "link", "client_name": token["name"]}
+    [(kept,)] = there.server.sql("SELECT updated_by_agent FROM pages WHERE id = %s", there.row)
+    assert kept["token_id"] == token["id"]
+    assert there.server.sql(
+        "SELECT DISTINCT updated_by_is_agent FROM memory_items WHERE updated_by_user_id = %s",
+        kept["user_id"],
+    ) in ([], [(False,)])
     # The same change again: the row is newer than what was read.
     again = await editor.patch(f"{base}/rows/{there.row}", json=change)
     assert again.status_code == 409

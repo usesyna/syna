@@ -8,7 +8,7 @@ from syna.databases.charts import ChartBucketKey, ChartResult
 from syna.databases.models import DatabaseViewLayout, RowPageLayout
 from syna.databases.properties import MAX_LIST, MAX_OPTIONS, PropertyType
 from syna.errors import ErrorResponse
-from syna.pages.models import PageRevisionAgent
+from syna.pages.models import ChangeWriter
 from syna.pages.schemas import PageBreadcrumb, PageCover, PageLayoutDefault
 from syna.workspaces.models import Role
 
@@ -355,9 +355,9 @@ class DatabaseUser(BaseModel):
 
 
 class DatabaseRowAgent(BaseModel):
-    """The agent a person wrote through."""
+    """What a person wrote through: an agent, the assistant, or another server they linked."""
 
-    agent: PageRevisionAgent
+    agent: ChangeWriter
     client_name: str | None = Field(
         description="What to call the agent: the name its client gave, else the name of its "
         "token, else its user agent without the version. Null when none says anything."

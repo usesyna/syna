@@ -13418,10 +13418,10 @@ export interface components {
     }
     /**
      * ActivityWriter
-     * @description The agent that made the last change of a page for a person.
+     * @description What the last change of a page went through: an agent, or a server the person linked.
      */
     ActivityWriter: {
-      agent: components['schemas']['PageRevisionAgent']
+      agent: components['schemas']['ChangeWriter']
       /** Client Name */
       client_name: string | null
       /** Token Id */
@@ -16326,6 +16326,12 @@ export interface components {
        */
       since: string
     }
+    /**
+     * ChangeWriter
+     * @description What a change went through (``Page.updated_by_agent``), when not the screens of Syna.
+     * @enum {string}
+     */
+    ChangeWriter: 'mcp' | 'assistant' | 'link'
     /** ChannelCreate */
     ChannelCreate: {
       /** Description */
@@ -18817,10 +18823,10 @@ export interface components {
     }
     /**
      * DatabaseRowAgent
-     * @description The agent a person wrote through.
+     * @description What a person wrote through: an agent, the assistant, or another server they linked.
      */
     DatabaseRowAgent: {
-      agent: components['schemas']['PageRevisionAgent']
+      agent: components['schemas']['ChangeWriter']
       /**
        * Client Name
        * @description What to call the agent: the name its client gave, else the name of its token, else its user agent without the version. Null when none says anything.

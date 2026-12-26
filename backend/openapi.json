@@ -561,10 +561,10 @@
         "type": "object"
       },
       "ActivityWriter": {
-        "description": "The agent that made the last change of a page for a person.",
+        "description": "What the last change of a page went through: an agent, or a server the person linked.",
         "properties": {
           "agent": {
-            "$ref": "#/components/schemas/PageRevisionAgent"
+            "$ref": "#/components/schemas/ChangeWriter"
           },
           "client_name": {
             "anyOf": [
@@ -7745,6 +7745,16 @@
         "title": "CatchUpRequest",
         "type": "object"
       },
+      "ChangeWriter": {
+        "description": "What a change went through (``Page.updated_by_agent``), when not the screens of Syna.",
+        "enum": [
+          "mcp",
+          "assistant",
+          "link"
+        ],
+        "title": "ChangeWriter",
+        "type": "string"
+      },
       "ChannelCreate": {
         "properties": {
           "description": {
@@ -13846,10 +13856,10 @@
         "type": "object"
       },
       "DatabaseRowAgent": {
-        "description": "The agent a person wrote through.",
+        "description": "What a person wrote through: an agent, the assistant, or another server they linked.",
         "properties": {
           "agent": {
-            "$ref": "#/components/schemas/PageRevisionAgent"
+            "$ref": "#/components/schemas/ChangeWriter"
           },
           "client_name": {
             "anyOf": [

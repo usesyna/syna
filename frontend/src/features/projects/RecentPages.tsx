@@ -31,7 +31,7 @@ export function RecentPages({ workspace, project }: { workspace: Workspace; proj
     <ul className="border-y border-border">
       {recent.data.items.map((item) => {
         const author =
-          item.writer?.client_name ??
+          (item.writer?.agent === 'link' ? null : item.writer?.client_name) ??
           members.data?.find((member) => member.user_id === item.updated_by_id)?.name
         return (
           <li key={item.id} className="border-b border-border last:border-b-0">

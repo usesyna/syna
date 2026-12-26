@@ -188,12 +188,15 @@ function ActivityItems({
             <GroupedWrites<ActivityItem>
               items={details.data.items}
               writerOf={({ writer }) =>
-                writer && {
-                  userId: writer.user_id,
-                  tokenId: writer.token_id,
-                  name: writer.client_name,
-                  assistant: writer.agent === 'assistant',
-                }
+                // From another server they linked, the person wrote it.
+                writer && writer.agent !== 'link'
+                  ? {
+                      userId: writer.user_id,
+                      tokenId: writer.token_id,
+                      name: writer.client_name,
+                      assistant: writer.agent === 'assistant',
+                    }
+                  : null
               }
               summary={() => kind}
               // A page stands for its latest change: another one is another write.

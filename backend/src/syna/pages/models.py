@@ -99,6 +99,16 @@ class PageRevisionAgent(enum.StrEnum):
     ASSISTANT = "assistant"
 
 
+class ChangeWriter(enum.StrEnum):
+    """What a change went through (``Page.updated_by_agent``), when not the screens of Syna."""
+
+    MCP = PageRevisionAgent.MCP.value
+    ASSISTANT = PageRevisionAgent.ASSISTANT.value
+    # The person themselves, from another Syna server they linked to this one. Its revisions
+    # have no agent.
+    LINK = "link"
+
+
 class Page(ChangeSequence, Base):
     """A node of the page tree.
 

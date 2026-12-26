@@ -69,6 +69,7 @@ from syna.pages import dependencies, display, document, locking, verification
 from syna.pages.models import (
     COVER_KINDS,
     PRIVATE_PAGE_KINDS,
+    ChangeWriter,
     Page,
     PageContributor,
     PageKind,
@@ -2365,25 +2366,28 @@ class AgentRevision:
     client_name: str | None = None
     # Written through the API with an access token rather than through MCP.
     through_api: bool = False
+    # Written by the person from another server they linked: no agent, but its token is kept.
+    linked: bool = False
 
     @classmethod
     def for_token(cls, principal: Principal) -> "AgentRevision | None":
         if principal.token_id is None:
             return None
         return cls(
-            PageRevisionAgent.MCP,
+            None if principal.is_linked else PageRevisionAgent.MCP,
             None,
             token_id=principal.token_id,
             client_name=principal.token_name,
             through_api=True,
+            linked=principal.is_linked,
         )
 
     def writer(self, user_id: uuid.UUID | None, level_rank: int) -> dict[str, Any] | None:
         """What ``Page.updated_by_agent`` keeps of the change the agent makes."""
-        if self.agent is None:
+        if self.agent is None and not self.linked:
             return None
         return {
-            "agent": self.agent.value,
+            "agent": ChangeWriter.LINK.value if self.linked else self.agent.value,
             "token_id": str(self.token_id) if self.token_id else None,
             "client_name": self.client_name,
             "user_id": str(user_id) if user_id else None,
@@ -2401,6 +2405,8 @@ def memory_writer(
     agent = session.info.get(AgentRevision)
     if user_id is not None and agent and agent.agent is not None:
         return Provenance(user_id, agent.token_id, agent.client_name, is_agent=True)
+    if agent and agent.linked:
+        return Provenance(user_id)
     return Provenance(user_id, token_id)
 
 

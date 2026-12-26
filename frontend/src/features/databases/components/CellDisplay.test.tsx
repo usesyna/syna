@@ -177,6 +177,18 @@ describe('author cells', () => {
     await i18n.changeLanguage('en')
   })
 
+  it('say the person did it from another server they linked', async () => {
+    await i18n.changeLanguage('en')
+    const agent = { agent: 'link', client_name: null } as const
+    const { rerender } = render(
+      <CellDisplay prop={prop('last_edited_by')} value="u1" ctx={people} agent={agent} />,
+    )
+    expect(screen.getByText('via another server')).toBeInTheDocument()
+    const named = { ...agent, client_name: 'Syna at home.example' }
+    rerender(<CellDisplay prop={prop('last_edited_by')} value="u1" ctx={people} agent={named} />)
+    expect(screen.getByText('via Syna at home.example')).toBeInTheDocument()
+  })
+
   it('say the assistant did it', async () => {
     await i18n.changeLanguage('en')
     render(

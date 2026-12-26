@@ -643,6 +643,7 @@
     "someone": "Someone",
     "viaAgent": "via {{name}}",
     "viaAgentNameless": "via an agent",
+    "viaLinkNameless": "via another server",
     "viaAssistant": "via the assistant",
     "formulaError": "Can't compute",
     "notANumber": "That isn't a number. Try 12, 3.5 or -4.",

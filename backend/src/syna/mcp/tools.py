@@ -97,7 +97,14 @@ from syna.pages.markdown import (
     mark_inserted_answer,
     take_inserted_answer,
 )
-from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevisionAgent, written_by
+from syna.pages.models import (
+    DOCUMENT_KINDS,
+    ChangeWriter,
+    Page,
+    PageKind,
+    PageRevisionAgent,
+    written_by,
+)
 from syna.pages.realtime import (
     DocumentTooLarge,
     DraftChange,
@@ -2395,7 +2402,8 @@ def _change_writer(entry: ChangeEntry) -> tuple[uuid.UUID | None, bool, str | No
     if entry.updated_by_agent:
         writer = entry.updated_by_agent
         user_id = uuid.UUID(writer["user_id"]) if writer.get("user_id") else entry.updated_by_id
-        return user_id, True, writer.get("client_name")
+        by_agent = writer["agent"] != ChangeWriter.LINK
+        return user_id, by_agent, writer.get("client_name")
     return entry.updated_by_id, False, None
 
 

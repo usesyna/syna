@@ -14,7 +14,7 @@ from syna.auth.principal import Principal
 from syna.feed_pagination import FeedCursor
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind
-from syna.pages.models import Page, PageKind, PageRevisionAgent
+from syna.pages.models import ChangeWriter, Page, PageKind
 
 ActivityKind = Literal["pages", "facts"]
 WINDOW = timedelta(days=7)
@@ -27,9 +27,9 @@ class ProjectActivity(BaseModel):
 
 
 class ActivityWriter(BaseModel):
-    """The agent that made the last change of a page for a person."""
+    """What the last change of a page went through: an agent, or a server the person linked."""
 
-    agent: PageRevisionAgent
+    agent: ChangeWriter
     token_id: uuid.UUID | None
     client_name: str | None
     user_id: uuid.UUID | None

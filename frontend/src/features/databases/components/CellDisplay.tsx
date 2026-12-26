@@ -43,12 +43,11 @@ interface CellDisplayProps {
   className?: string
 }
 
-/** How a person's agent reads next to their name: "via Claude Code". */
+/** What a person wrote through, as it reads next to their name: "via Claude Code". */
 function agentLabel(agent: RowAgent, t: TFunction<'databases'>): string {
   if (agent.agent === 'assistant') return t('cell.viaAssistant')
-  return agent.client_name
-    ? t('cell.viaAgent', { name: agent.client_name })
-    : t('cell.viaAgentNameless')
+  if (agent.client_name) return t('cell.viaAgent', { name: agent.client_name })
+  return t(agent.agent === 'link' ? 'cell.viaLinkNameless' : 'cell.viaAgentNameless')
 }
 
 function isDateValue(value: unknown): value is DateValue {
