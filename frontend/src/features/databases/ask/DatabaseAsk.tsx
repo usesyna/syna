@@ -27,7 +27,7 @@ import { paths } from '@/lib/paths'
 import { cachedRow } from '../api'
 import { useDatabaseContext } from '../context'
 import { GROUPABLE_TYPES } from '../model/types'
-import type { Adhoc, unsavedView } from '../model/viewState'
+import type { unsavedView } from '../model/viewState'
 
 /**
  * Ask beside a database: questions in plain words about its rows. The answer cites the rows
@@ -36,19 +36,17 @@ import type { Adhoc, unsavedView } from '../model/viewState'
  */
 export function DatabaseAsk({
   viewId,
-  adhoc,
   unsaved,
   selected,
   onShow,
   onClose,
 }: {
   viewId: string
-  /** What is changed in the view on this screen and not saved, and as a question takes it. */
-  adhoc: Adhoc
+  /** What is changed in the view on this screen and not saved, as a question takes it. */
   unsaved: ReturnType<typeof unsavedView>
   /** The rows selected in the table: they go with the question. */
   selected: string[]
-  onShow: (view: ShownRows, draft?: Adhoc) => void
+  onShow: (view: ShownRows) => void
   onClose: () => void
 }) {
   const { t } = useTranslation('databases')
@@ -89,11 +87,10 @@ export function DatabaseAsk({
     setConversationId(turn.conversation_id)
     setAnnouncement(tAsk('live.answered'))
   }
-  const askedWith = useRef<Adhoc>({})
   const live = useLiveAnswer({
     onResult,
     onRestore: setDraft,
-    onView: (view) => onShow(view, askedWith.current),
+    onView: onShow,
   })
 
   const ask = (text: string) => {
@@ -101,7 +98,6 @@ export function DatabaseAsk({
     if (!question || live.busy) return
     setDraft('')
     setAnnouncement(tAsk('live.asking'))
-    askedWith.current = adhoc
     void live.ask({
       question,
       database: {
@@ -160,7 +156,7 @@ export function DatabaseAsk({
     },
     onWiden: () => {},
     onOpenSource: openSource,
-    onShowRows: (view) => onShow(view),
+    onShowRows: onShow,
   }
 
   const groupable = database.properties.find((prop) => GROUPABLE_TYPES.has(prop.type))

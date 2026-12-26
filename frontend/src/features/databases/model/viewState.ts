@@ -1,4 +1,4 @@
-import type { AskRequest } from '@/features/ask/api'
+import type { AskRequest, ShownRows } from '@/features/ask/api'
 import {
   countLeaves,
   filterNeedsRepair,
@@ -291,6 +291,20 @@ export function unsavedView(
     ...(adhoc.sorts !== undefined ? { sorts: spec.sorts?.map((sort) => ({ ...sort })) } : {}),
     ...(adhoc.group_by !== undefined ? { group_by: spec.group_by } : {}),
   }
+}
+
+/**
+ * The unsaved changes that put the rows an answer showed in the table: those the question was
+ * asked with, under what the answer changed.
+ */
+export function shownView(shown: ShownRows): Adhoc {
+  const unsaved = (shown.unsaved ?? {}) as Pick<Adhoc, 'filter' | 'sorts' | 'group_by'>
+  const patch: Adhoc = { ...unsaved }
+  if (shown.changes.includes('filter')) patch.filter = (shown.filter ?? null) as FilterNode | null
+  if (shown.changes.includes('sorts')) patch.sorts = shown.sorts as unknown as Sort[]
+  if (shown.changes.includes('group_by')) patch.group_by = shown.group_by ?? null
+  if (patch.filter && 'property' in patch.filter) patch.filter = { and: [patch.filter] }
+  return patch
 }
 
 /** The groups in the order of the view, with those it hides marked. */

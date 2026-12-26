@@ -67,6 +67,7 @@ import type { PasteContext } from './model/values'
 import {
   decodeAdhoc,
   effectiveConfig,
+  shownView,
   unsavedView,
   updateAdhoc,
   normalizeAdhoc,
@@ -527,27 +528,15 @@ function DatabaseView({
   const [selectedRows, setSelectedRows] = useState<string[]>([])
   const askOpen = asking && asks.data?.agent === true
   /**
-   * Puts what an answer showed in the table, as unsaved changes; Back returns to before. When
-   * another view is open by then, the changes the question was asked with (`draft`) come too.
+   * Puts what an answer showed in the table, as unsaved changes in place of any other; Back
+   * returns to before.
    */
-  const showRows = (shown: ShownRows, draft: Adhoc = {}) => {
+  const showRows = (shown: ShownRows) => {
     const target = views.find((item) => item.id === shown.view_id) ?? view
-    const filter = shown.filter as FilterNode | null | undefined
-    const patch: Adhoc = {
-      ...(target.id !== view.id ? draft : {}),
-      ...(shown.changes.includes('filter')
-        ? { filter: filter && 'property' in filter ? { and: [filter] } : (filter ?? null) }
-        : {}),
-      ...(shown.changes.includes('sorts') ? { sorts: shown.sorts as unknown as Sort[] } : {}),
-      ...(shown.changes.includes('group_by') ? { group_by: shown.group_by ?? null } : {}),
-    }
     updateParams((next) => {
-      if (target.id !== view.id) {
-        next.set('v', target.id)
-        next.delete('a')
-      }
+      if (target.id !== view.id) next.set('v', target.id)
       next.delete('q')
-      const encoded = updateAdhoc(viewConfig(target), next.get('a'), patch, {
+      const encoded = updateAdhoc(viewConfig(target), null, shownView(shown), {
         ...draftContext,
         filterRevision: target.filter_revision,
       })
@@ -799,7 +788,6 @@ function DatabaseView({
               <Suspense fallback={null}>
                 <DatabaseAsk
                   viewId={view.id}
-                  adhoc={adhoc}
                   unsaved={unsavedView(adhoc, spec)}
                   selected={selectedRows}
                   onShow={showRows}

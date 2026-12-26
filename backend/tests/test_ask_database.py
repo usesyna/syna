@@ -132,6 +132,10 @@ async def test_rows_are_read_as_the_screen_shows_them(
     assert "Rossi" in tool_results(agent.requests[3])[-1]
     # Reading what is there shows nothing new.
     assert [shown["changes"] for shown in _events(events, "view")] == [["sorts"], ["filter"]]
+    # Each keeps what it was asked with, to be put back as it was, also from a saved answer.
+    assert [shown["unsaved"] for shown in _events(events, "view")] == [unsaved, unsaved]
+    kept = [step["view"] for step in _result(events)["steps"] if step.get("view")]
+    assert [shown["unsaved"] for shown in kept] == [unsaved, unsaved]
 
 
 async def test_a_view_grouped_on_screen_stays_so_until_it_is_cleared(

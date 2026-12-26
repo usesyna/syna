@@ -74,6 +74,11 @@ class AskShownRows(BaseModel):
     filter: dict[str, Any] | None = None
     sorts: list[dict[str, str]] = Field(default_factory=list)
     group_by: str | None = None
+    unsaved: dict[str, Any] = Field(
+        default_factory=dict,
+        description="What was unsaved in the view when it was asked, as in `AskUnsavedView`: the "
+        "rows shown are those of the view with this, then `changes`.",
+    )
 
 
 class AskAvailability(BaseModel):

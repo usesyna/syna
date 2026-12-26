@@ -2164,6 +2164,12 @@
             "title": "Sorts",
             "type": "array"
           },
+          "unsaved": {
+            "additionalProperties": true,
+            "description": "What was unsaved in the view when it was asked, as in `AskUnsavedView`: the rows shown are those of the view with this, then `changes`.",
+            "title": "Unsaved",
+            "type": "object"
+          },
           "view_id": {
             "anyOf": [
               {
@@ -2183,7 +2189,8 @@
           "changes",
           "filter",
           "sorts",
-          "group_by"
+          "group_by",
+          "unsaved"
         ],
         "title": "AskShownRows",
         "type": "object"

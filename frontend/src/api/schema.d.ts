@@ -13474,6 +13474,13 @@ export interface components {
       sorts: {
         [key: string]: string
       }[]
+      /**
+       * Unsaved
+       * @description What was unsaved in the view when it was asked, as in `AskUnsavedView`: the rows shown are those of the view with this, then `changes`.
+       */
+      unsaved: {
+        [key: string]: unknown
+      }
       /** View Id */
       view_id: string | null
     }

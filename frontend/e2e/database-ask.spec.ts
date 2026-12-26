@@ -108,6 +108,22 @@ test('a database is asked beside its table', async ({ page }) => {
   await panel.getByRole('button', { name: 'Show in the table' }).click()
   await expect(table.getByText('Bianchi Legno')).toHaveCount(0)
 
+  // Asked about a filter nobody saved: the answer brings it back with its own order.
+  fake.agent = {
+    calls: [{ name: 'show_rows', arguments: { sorts: [{ property: 'City' }] } }],
+    answer: 'Sorted by city.',
+  }
+  await question.fill('Sort them by city')
+  // The answer before is saved: until then Enter asks nothing.
+  await expect(panel.getByRole('button', { name: 'Send' })).toBeEnabled({ timeout: 30_000 })
+  await question.press('Enter')
+  await expect(panel.getByText('Sorted by city.')).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Reset' }).click()
+  await expect(table.getByText('Bianchi Legno')).toBeVisible()
+  await panel.getByRole('button', { name: 'Show in the table' }).last().click()
+  await expect(table.getByText('Verdi Carta')).toBeVisible()
+  await expect(table.getByText('Bianchi Legno')).toHaveCount(0)
+
   fake.agent = {
     calls: [
       {
@@ -120,6 +136,7 @@ test('a database is asked beside its table', async ({ page }) => {
     answer: 'I proposed to mark both as on time.',
   }
   await question.fill('Mark them as on time')
+  await expect(panel.getByRole('button', { name: 'Send' })).toBeEnabled({ timeout: 30_000 })
   await question.press('Enter')
   const card = panel.getByRole('group', { name: /Edit rows in/ })
   await expect(card).toBeVisible({ timeout: 30_000 })

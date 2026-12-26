@@ -147,7 +147,12 @@ async def shown_rows(
     given = args.model_fields_set
     found = await get_database(session, principal, asked.id)
     schema = Schema(found.database.properties)
-    shown = AskShownRows(database_id=asked.id, view_id=asked.view_id, changes=sorted(given))
+    shown = AskShownRows(
+        database_id=asked.id,
+        view_id=asked.view_id,
+        changes=sorted(given),
+        unsaved=dict(asked.unsaved),
+    )
     if args.filter:
         shown.filter = clean_filter(databases._filter(args.filter, schema), schema)
     if args.sorts:

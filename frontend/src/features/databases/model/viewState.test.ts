@@ -10,6 +10,7 @@ import {
   orderGroups,
   querySpec,
   adhocPatch,
+  shownView,
   unsavedView,
   updateAdhoc,
   visibleProperties,
@@ -35,6 +36,25 @@ describe('unsaved view changes', () => {
     expect(asked({ filter: { and: [leaf, { property: 'gone', operator: 'is_empty' }] } })).toEqual({
       filter: { and: [leaf] },
     })
+  })
+
+  it('come back with the answer they were asked about, under what it changed', () => {
+    const leaf = { property: 'c', operator: 'is_empty' }
+    const shown = {
+      database_id: 'd',
+      view_id: null,
+      changes: ['sorts' as const],
+      filter: null,
+      sorts: [{ property: 'c', direction: 'ascending' }],
+      group_by: null,
+      unsaved: { filter: leaf, sorts: [], group_by: null },
+    }
+    expect(shownView(shown)).toEqual({
+      filter: { and: [leaf] },
+      sorts: shown.sorts,
+      group_by: null,
+    })
+    expect(shownView({ ...shown, unsaved: {} })).toEqual({ sorts: shown.sorts })
   })
 
   it('round-trip through the link, Unicode included', () => {
