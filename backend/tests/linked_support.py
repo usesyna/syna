@@ -86,6 +86,15 @@ class OtherServer:
         assert changed.status_code == 200, changed.text
 
 
+# Every test links it from one address: more often than it lets one address register.
+_SERVE = """
+import sys, uvicorn
+from syna.oauth import endpoints
+endpoints.registrations.limit = 10_000
+uvicorn.run("syna.main:app", port=int(sys.argv[1]), log_level="warning")
+"""
+
+
 def run_other_server() -> Iterator[OtherServer]:
     require_test_database(OTHER_DATABASE, "the other server")
     with psycopg.connect(_dsn("postgres"), autocommit=True) as conn:
@@ -111,8 +120,7 @@ def run_other_server() -> Iterator[OtherServer]:
         cwd=BACKEND_DIR, env=env, check=True, capture_output=True,
     )  # fmt: skip
     process = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "syna.main:app", "--port", str(port),
-         "--log-level", "warning"],
+        [sys.executable, "-c", _SERVE, str(port)],
         cwd=BACKEND_DIR, env=env,
     )  # fmt: skip
     try:
