@@ -3,6 +3,8 @@ import { TOUCH, useMediaQuery } from './useMediaQuery'
 
 // More than the bars a browser hides while scrolling, less than any keyboard.
 const KEYBOARD_HEIGHT = 140
+// A phone that turns reports its new size in steps.
+const TURN_MS = 500
 
 const NO_KEYBOARD = /^(button|checkbox|color|file|image|radio|range|reset|submit)$/
 
@@ -29,13 +31,30 @@ export function useKeyboardOpen(): boolean {
     const height = () => (viewport ? viewport.height * viewport.scale : window.innerHeight)
     let width = window.innerWidth
     let tallest = height()
+    let turnedAt = -Infinity
+    let isOpen = false
+    // Turned with the keyboard open, its height is unknown: the shortest seen since then.
+    let shortest: number | null = null
     const update = () => {
+      const now = height()
+      const typing = takesText(document.activeElement)
       if (window.innerWidth !== width) {
         width = window.innerWidth
-        tallest = 0
+        turnedAt = performance.now()
+        shortest = isOpen ? now : null
       }
-      tallest = Math.max(tallest, height())
-      setOpen(takesText(document.activeElement) && tallest - height() > KEYBOARD_HEIGHT)
+      if (performance.now() - turnedAt < TURN_MS) {
+        tallest = now
+        if (shortest !== null) shortest = now
+      }
+      tallest = Math.max(tallest, now)
+      if (shortest !== null) {
+        shortest = Math.min(shortest, now)
+        // The field was left, or the keyboard went away under it.
+        if (!typing || now - shortest > KEYBOARD_HEIGHT) shortest = null
+      }
+      isOpen = typing && (shortest !== null || tallest - now > KEYBOARD_HEIGHT)
+      setOpen(isOpen)
     }
     // Focus moves in two steps: read it once it has landed.
     const later = () => requestAnimationFrame(update)
