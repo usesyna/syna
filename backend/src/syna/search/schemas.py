@@ -100,6 +100,10 @@ class SearchHitOut(SummarySignals):
         default=None,
         description="The emoji of the page or whiteboard the item mirrors, when it has one.",
     )
+    from_scan: bool = Field(
+        default=False,
+        description="The text was read from a scan or a photo: letters and digits may be wrong.",
+    )
     contradictions: list[SearchHitContradiction] = Field(
         default_factory=list,
         description="Facts only: open contradictions with a fact the caller can read. "

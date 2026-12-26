@@ -36,6 +36,7 @@ type RelatedItem = PageCitation['item']
 const NO_ITEM: Omit<RelatedItem, 'state'> = {
   changed: null,
   excerpt: null,
+  from_scan: null,
   id: null,
   item_type: null,
   kind: null,

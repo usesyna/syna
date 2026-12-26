@@ -39,6 +39,7 @@ import {
   useSourceName,
   useTypeName,
 } from '@/features/memories/marks'
+import { ScanMark } from '@/features/memories/summary'
 import { ShortcutsDialog } from '@/features/memories/ShortcutsDialog'
 import { UndoToast } from '@/features/memories/UndoToast'
 import type { UndoMessage } from '@/features/memories/UndoToast'
@@ -753,6 +754,7 @@ export function Evidence({ evidence, words }: { evidence: RelatedItem; words: st
           )}
         </p>
       ) : null}
+      {evidence.from_scan ? <ScanMark className="mt-2" /> : null}
       {evidence.changed ? (
         <p className="mt-2 flex items-center gap-1 text-xs font-medium text-warning-text">
           <TriangleAlert aria-hidden className={iconXs} />

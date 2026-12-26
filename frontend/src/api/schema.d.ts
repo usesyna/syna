@@ -9447,7 +9447,8 @@ export interface paths {
      *
      *     Every file becomes a memory item at the chosen level (within the caller's
      *     clearance). Files of any type are stored and findable by name; text is
-     *     extracted from PDF, Word, Markdown, plain text, HTML and CSV.
+     *     extracted from PDF, Word, Markdown, plain text, HTML and CSV, and read from scans and
+     *     photos of documents.
      */
     post: operations['upload_memory_files']
     delete?: never
@@ -15351,6 +15352,12 @@ export interface components {
        * @description The passage the answer used.
        */
       excerpt: string | null
+      /**
+       * From Scan
+       * @description The text was read from a scan or a photo: letters and digits may be wrong.
+       * @default false
+       */
+      from_scan: boolean
       /** Item Id */
       item_id: string | null
       kind: components['schemas']['MemoryKind'] | null
@@ -21263,7 +21270,8 @@ export interface components {
      * ExtractionState
      * @enum {string}
      */
-    ExtractionState: 'queued' | 'done' | 'no_text' | 'unsupported' | 'too_large' | 'failed'
+    ExtractionState:
+      'queued' | 'scanning' | 'done' | 'no_text' | 'unsupported' | 'too_large' | 'failed'
     /** FacetOut */
     FacetOut: {
       /** Count */
@@ -21648,7 +21656,7 @@ export interface components {
     FileExtraction: {
       /**
        * Detail
-       * @description Why there is no text, in plain language.
+       * @description Why there is no text, or which pages are missing, in plain language.
        */
       detail: string | null
       /** Finished At */
@@ -21660,7 +21668,12 @@ export interface components {
        * Format: date-time
        */
       requested_at: string
-      /** @description queued, done, no_text (a scan or an empty file), unsupported, too_large or failed. */
+      /**
+       * Scanned Pages
+       * @description Pages whose text was read from a scan or a photo, where letters and digits may be wrong. Null when scans were not looked for.
+       */
+      scanned_pages: number | null
+      /** @description queued, scanning (the scanned pages are being read; the written text is there already), done, no_text (nothing to read, or a scan not read), unsupported, too_large or failed. */
       state: components['schemas']['ExtractionState']
       /**
        * Truncated
@@ -30092,6 +30105,11 @@ export interface components {
       changed: boolean | null
       /** Excerpt */
       excerpt: string | null
+      /**
+       * From Scan
+       * @description Evidence only: its text was read from a scan or a photo, where letters and digits may be wrong.
+       */
+      from_scan: boolean | null
       /** Id */
       id: string | null
       /** Item Type */
@@ -32443,6 +32461,12 @@ export interface components {
        * @description The sources it was written from that the caller reads.
        */
       derived_from: components['schemas']['DerivedSource'][]
+      /**
+       * From Scan
+       * @description The text was read from a scan or a photo: letters and digits may be wrong.
+       * @default false
+       */
+      from_scan: boolean
       /**
        * Icon
        * @description The emoji of the page or whiteboard the item mirrors, when it has one.

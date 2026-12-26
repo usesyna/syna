@@ -406,5 +406,9 @@
       "loading": "Caricamento delle fonti…"
     },
     "changed": "È cambiato mentre lo stavi guardando: controllalo di nuovo."
+  },
+  "scan": {
+    "label": "Letto da una scansione",
+    "help": "Qualche lettera o cifra può essere sbagliata: controlla sull'originale."
   }
 }

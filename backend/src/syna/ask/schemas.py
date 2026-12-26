@@ -163,6 +163,10 @@ class AskSourceOut(SummarySignals):
         description="When it was written or last changed where it comes from. Null when that is "
         "not known: `occurred_at` is then when it was added.",
     )
+    from_scan: bool = Field(
+        default=False,
+        description="The text was read from a scan or a photo: letters and digits may be wrong.",
+    )
     excerpt: str | None = Field(default=None, description="The passage the answer used.")
 
     @classmethod

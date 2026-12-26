@@ -11,7 +11,7 @@ import { ItemIcon, useSourceName } from '@/features/memories/marks'
 import { cn } from '@/lib/cn'
 import { originalOf, sourceTitle } from './answer'
 import { VerificationMark } from '@/features/pages/VerificationMark'
-import { DerivedFrom, OutdatedMark, isOutdated } from '@/features/memories/summary'
+import { DerivedFrom, OutdatedMark, ScanMark, isOutdated } from '@/features/memories/summary'
 import type { AskSource } from './api'
 import { useLeavingRows } from './leaving'
 import { useSourceDate, useSourceTargets } from './sourceLinks'
@@ -241,6 +241,7 @@ function SourceRow({
           ) : (
             <VerificationMark state={source.verification_state ?? 'unverified'} />
           )}
+          {source.from_scan ? <ScanMark className="ml-2 first:ml-0" /> : null}
           <DerivedFrom
             sources={source.derived_from ?? []}
             link={(derived, derivedTitle) => {

@@ -647,7 +647,8 @@ def _with_summary(
     now."""
     item_id = source.item_id or (mirrors.get(source.page_id) if source.page_id else None)
     if item_id in dates:
-        source = source.model_copy(update={"dated_at": dates[item_id].latest})
+        known = dates[item_id]
+        source = source.model_copy(update={"dated_at": known.latest, "from_scan": known.from_scan})
     found = summaries.get(item_id) if item_id else None
     if found is None:
         return source

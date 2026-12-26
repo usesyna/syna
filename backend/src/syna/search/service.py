@@ -253,6 +253,8 @@ class SearchHit:
     disagreements: tuple[Disagreement, ...] = ()
     # A fact or a page as a summary: its readable sources and whether it may no longer hold.
     summary: derivations.Shown | None = None
+    # The text was read from a scan or a photo.
+    from_scan: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1188,6 +1190,8 @@ async def search(
         recheck=True,
     )
     hits = [_with_summary(hit, summaries.get(hit.item_id)) for hit in hits]
+    scans = await access.read_from_scans(session, [hit.item_id for hit in hits])
+    hits = [dataclasses.replace(hit, from_scan=hit.item_id in scans) for hit in hits]
     # The flags were read after the filters: a redo asked or done meanwhile moved a hit in
     # or out of what was asked for, and the totals and the cursor counted it as it was.
     if (filters.verified_only and any(not hit.verified for hit in hits)) or (

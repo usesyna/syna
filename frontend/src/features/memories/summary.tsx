@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { History, X } from 'lucide-react'
+import { History, ScanText, X } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -83,6 +83,24 @@ export function OutdatedMark({
       <History aria-hidden className={cn(iconXs, 'shrink-0')} />
       {unverified ? t('summary.unverifiedOutdated') : t('summary.outdated')}
       <span className="sr-only">: {reasons(item)}</span>
+    </span>
+  )
+}
+
+/** The text comes from a scan or a photo: a letter or a digit may have been misread. */
+export function ScanMark({ className }: { className?: string }) {
+  const { t } = useTranslation('memories')
+  return (
+    <span
+      title={t('scan.help')}
+      className={cn(
+        'inline-flex items-center gap-1 text-xs whitespace-nowrap text-fg-subtle',
+        className,
+      )}
+    >
+      <ScanText aria-hidden className={cn(iconXs, 'shrink-0')} />
+      {t('scan.label')}
+      <span className="sr-only">: {t('scan.help')}</span>
     </span>
   )
 }

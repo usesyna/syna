@@ -406,5 +406,9 @@
       "loading": "Loading the sources…"
     },
     "changed": "It changed while you were looking at it: check it again."
+  },
+  "scan": {
+    "label": "Read from a scan",
+    "help": "A letter or a digit may be wrong: check the original."
   }
 }

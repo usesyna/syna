@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/Popover'
 import { sourceInfo, sourceVars } from '@/features/memories/describe'
 import { ItemIcon, ItemLevel, useSourceName } from '@/features/memories/marks'
-import { DerivedFrom, OutdatedMark, isOutdated } from '@/features/memories/summary'
+import { DerivedFrom, OutdatedMark, ScanMark, isOutdated } from '@/features/memories/summary'
 import { cn } from '@/lib/cn'
 import { originalOf, sourceTitle } from './answer'
 import type { AskSource } from './api'
@@ -285,9 +285,10 @@ function SourcePreview({
         }}
         icon={<ItemIcon item={source} className={cn(iconSm, 'shrink-0')} />}
         notice={
-          isOutdated(source) || source.derived_from?.length ? (
+          isOutdated(source) || source.derived_from?.length || source.from_scan ? (
             <>
               <OutdatedMark item={source} unverified />
+              {source.from_scan ? <ScanMark /> : null}
               <DerivedFrom
                 sources={source.derived_from}
                 link={(derived, title) => {

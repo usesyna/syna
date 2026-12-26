@@ -60,7 +60,7 @@ export function isPendingFact(entry: ReviewEntry): boolean {
   return entry.item.kind === 'fact' && entry.item.review_status === 'pending'
 }
 
-/** Safe to approve without reading: every source is readable and unchanged. */
+/** Safe to approve without reading: every source is readable, unchanged and not a scan. */
 export function isSafeToBulkApprove(entry: ReviewEntry): boolean {
   return (
     isPendingFact(entry) &&
@@ -68,7 +68,9 @@ export function isSafeToBulkApprove(entry: ReviewEntry): boolean {
     !entry.item.evidence_lost &&
     entry.reports.length === 0 &&
     entry.evidence.length > 0 &&
-    entry.evidence.every((evidence) => evidence.state === 'available' && !evidence.changed)
+    entry.evidence.every(
+      (evidence) => evidence.state === 'available' && !evidence.changed && !evidence.from_scan,
+    )
   )
 }
 

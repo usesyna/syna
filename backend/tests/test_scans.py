@@ -1,0 +1,463 @@
+"""Scans and photos of documents: which pages are read, by whom, and what is said when they
+are not. A scripted program stands in for Tesseract; the last test uses the real one if any."""
+
+import io
+import json
+import shutil
+import stat
+import struct
+import sys
+import uuid
+import zlib
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageDraw, ImageFont
+from pypdf import PdfReader, PdfWriter
+from sqlalchemy import select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.config import get_settings
+from syna.db import SessionLocal
+from syna.files import scan, service, tasks
+from syna.files.extract import ExtractionState, FileType
+from syna.files.models import MemoryFile
+from syna.files.reader import DocumentReader
+from syna.memory import dating
+from syna.memory import service as memory
+from syna.memory.models import FactOrigin, MemoryItem
+
+from .automation_support import default_rule, install_model, only_defaults, waiting_jobs
+from .conftest import World
+from .documents import make_pdf
+from .test_files import _extract, extract_all, file_of, storage_dir, upload_one  # noqa: F401
+
+LINES = ["Rental contract", "The rent is 850 euro", "It ends on 31 May 2026"]
+
+# Says how many times it was started, then does what the test asks for each page.
+FAKE = """#!{python}
+import pathlib, sys, time
+here = pathlib.Path(__file__).parent
+if "--list-langs" in sys.argv:
+    print("List of available languages (2):\\nita\\neng")
+    raise SystemExit
+sys.stdin.buffer.read()
+count = here / "count"
+number = len(count.read_text()) if count.exists() else 0
+count.write_text("x" * (number + 1))
+said = {said!r}[number]
+if said is None:
+    time.sleep(60)
+rows = ["level\\tpage\\tblock\\tpar\\tline\\tword\\tx\\ty\\tw\\th\\tconf\\ttext"]
+for word in said.split():
+    rows.append("\\t".join(["5", *"11111", *"0099", "{confidence}", word]))
+print("\\n".join(rows))
+"""
+
+
+@pytest.fixture
+def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Install a Tesseract that says these texts, one per page read (None: it hangs)."""
+
+    def install(*said: str | None, confidence: int = 95) -> None:
+        home = tmp_path / f"engine-{uuid.uuid4()}"
+        home.mkdir()
+        program = home / "tesseract"
+        program.write_text(
+            FAKE.format(python=sys.executable, said=list(said), confidence=confidence)
+        )
+        program.chmod(program.stat().st_mode | stat.S_IEXEC)
+        monkeypatch.setattr(scan, "_found", None)
+        monkeypatch.setattr(scan.shutil, "which", lambda name: str(program))
+
+    return install
+
+
+@pytest.fixture
+def no_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scan, "_found", None)
+    monkeypatch.setattr(scan.shutil, "which", lambda name: None)
+
+
+def photo(lines: list[str] = LINES, kind: str = "PNG") -> bytes:
+    page = Image.new("L", (1240, 900), "white")
+    draw = ImageDraw.Draw(page)
+    for number, line in enumerate(lines):
+        draw.text((90, 90 + number * 120), line, fill=0, font=ImageFont.load_default(size=52))
+    out = io.BytesIO()
+    page.save(out, kind)
+    return out.getvalue()
+
+
+def join(*documents: bytes) -> bytes:
+    writer = PdfWriter()
+    for document in documents:
+        for page in PdfReader(io.BytesIO(document)).pages:
+            writer.add_page(page)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def mixed() -> bytes:
+    """A written page, a scanned one and another written one."""
+    first, last = make_pdf(["First page, written with care"]), make_pdf(["Last page, also written"])
+    return join(first, photo(kind="PDF"), last)
+
+
+def png(width: int, height: int, data: bytes = b"") -> bytes:
+    def chunk(name: bytes, content: bytes) -> bytes:
+        end = struct.pack(">I", zlib.crc32(name + content))
+        return struct.pack(">I", len(content)) + name + content + end
+
+    head = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", data) + chunk(b"IEND", b"")
+
+
+async def read_scans(db: AsyncSession) -> None:
+    """Run the job of every file whose scans wait, as the worker would."""
+    waiting = await db.scalars(
+        select(MemoryFile.id).where(MemoryFile.extraction_state == ExtractionState.SCANNING)
+    )
+    for file_id in list(waiting):
+        await db.rollback()
+        await tasks.read_scan.func(file_id=str(file_id))
+
+
+async def body_of(actor, item_id: str) -> str:
+    return (await actor.client.get(f"/memory/items/{item_id}")).json()["body"]
+
+
+# --- Which pages are scans --------------------------------------------------------------------
+
+
+def test_only_the_pages_without_text_are_scans() -> None:
+    found = _extract(mixed())
+    assert (found.state, found.scans) == (ExtractionState.DONE, (1,))
+    assert "First page" in found.text
+    assert "Last page" in found.text
+
+    whole = _extract(photo(kind="PDF"))
+    assert (whole.state, whole.scans) == (ExtractionState.NO_TEXT, (0,))
+    image = _extract(photo())
+    assert (image.file_type, image.scans) == (FileType.IMAGE, (0,))
+    # A page with nothing on it is not worth reading.
+    assert _extract(make_pdf(["", ""])).scans == ()
+
+
+def test_huge_and_broken_images_are_refused_without_opening_them() -> None:
+    for sides in ((60_000, 60_000), (12_000, 12_000)):
+        huge = _extract(png(*sides))
+        assert huge.state is ExtractionState.TOO_LARGE
+        assert huge.detail == "The image is too large: the limit is 100 million pixels"
+    broken = _extract(b"II*\0" + b"nothing of a TIFF")
+    assert broken.state is ExtractionState.FAILED
+
+
+# --- Reading ----------------------------------------------------------------------------------
+
+
+async def test_a_mixed_pdf_keeps_its_written_text_and_gains_the_scanned_page_in_order(
+    world: World, db: AsyncSession, engine
+) -> None:
+    engine("The rent is 850 euro")
+    created = await upload_one(world.editor, world.general, "contract.pdf", mixed())
+    item_id = created["item"]["id"]
+    await extract_all(db)
+
+    waiting = await file_of(world.editor, item_id)
+    assert waiting["extraction"]["state"] == "scanning"
+    assert waiting["extraction"]["finished_at"] is None
+    assert "First page" in await body_of(world.editor, item_id)
+    retry = await world.editor.client.post(f"/memory/items/{item_id}/file/extraction")
+    assert retry.status_code == 409
+
+    await read_scans(db)
+    done = (await file_of(world.editor, item_id))["extraction"]
+    assert (done["state"], done["scanned_pages"], done["detail"]) == ("done", 1, None)
+    body = await body_of(world.editor, item_id)
+    assert body.index("First page") < body.index("850 euro") < body.index("Last page")
+    # The text follows the level of the file.
+    assert (await world.viewer.client.get(f"/memory/items/{item_id}")).status_code in (403, 404)
+    # A job that runs twice changes nothing.
+    assert await service.run_scan(await db.scalar(select(MemoryFile.id))) is None
+
+
+async def test_the_scans_wait_their_turn_and_the_rules_wait_for_the_whole_text(
+    world: World, db: AsyncSession, engine, monkeypatch
+) -> None:
+    install_model(monkeypatch)
+    await default_rule(world.admin, world.acme, "summarise_long_items")
+    await only_defaults(world.acme, "summarise_long_items")
+    long = " ".join(["The office moves to Lyon in May, as the board decided."] * 40)
+    engine(long)
+    await upload_one(world.editor, world.general, "long.pdf", join(make_pdf([long]), mixed()))
+    await db.execute(text("DELETE FROM procrastinate_jobs"))
+    await db.commit()
+    await extract_all(db)
+    assert await waiting_jobs() == []
+    [job] = (
+        await db.execute(
+            text("SELECT lock, priority FROM procrastinate_jobs WHERE task_name=:name"),
+            {"name": service.SCAN_TASK},
+        )
+    ).all()
+    assert (job.lock, job.priority) == (service.SCAN_TASK, 0)
+    await db.rollback()
+
+    await read_scans(db)
+    assert len(await waiting_jobs()) == 1
+
+
+async def test_a_photo_is_read_and_a_picture_says_it_holds_no_text(
+    world: World, db: AsyncSession, engine
+) -> None:
+    engine("Receipt 8,50 euro")
+    receipt = await upload_one(world.editor, world.general, "receipt.png", photo())
+    await extract_all(db)
+    await read_scans(db)
+    assert await body_of(world.editor, receipt["item"]["id"]) == "Receipt 8,50 euro"
+
+    # Shapes taken for letters: a low confidence is not text.
+    engine("Il ~ aa", confidence=20)
+    picture = await upload_one(world.editor, world.general, "logo.png", photo())
+    await extract_all(db)
+    await read_scans(db)
+    found = (await file_of(world.editor, picture["item"]["id"]))["extraction"]
+    assert (found["state"], found["scanned_pages"]) == ("no_text", 0)
+
+
+async def test_a_page_that_takes_too_long_is_left_out_and_said(
+    world: World, db: AsyncSession, engine, monkeypatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "scan_page_seconds", 2)
+    engine(None, "Second page")
+    pages = join(photo(kind="PDF"), photo(kind="PDF"))
+    created = await upload_one(world.editor, world.general, "two.pdf", pages)
+    item_id = created["item"]["id"]
+    await extract_all(db)
+    await read_scans(db)
+    found = (await file_of(world.editor, item_id))["extraction"]
+    assert (found["state"], found["scanned_pages"]) == ("done", 1)
+    assert found["detail"] == "1 of 2 scanned pages could not be read"
+    assert await body_of(world.editor, item_id) == "Second page"
+
+    # It can be tried again; the text stays meanwhile.
+    engine("First page", "Second page")
+    retry = await world.editor.client.post(f"/memory/items/{item_id}/file/extraction")
+    assert retry.status_code == 200, retry.text
+    await extract_all(db)
+    assert await body_of(world.editor, item_id) == "Second page"
+    await read_scans(db)
+    assert await body_of(world.editor, item_id) == "First page\n\nSecond page"
+
+
+async def test_a_file_with_more_scans_than_the_limit_says_so(
+    world: World, db: AsyncSession, engine, monkeypatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "scan_max_pages", 1)
+    engine("First page")
+    pages = join(photo(kind="PDF"), photo(kind="PDF"))
+    created = await upload_one(world.editor, world.general, "two.pdf", pages)
+    await extract_all(db)
+    await read_scans(db)
+    found = (await file_of(world.editor, created["item"]["id"]))["extraction"]
+    assert found["detail"] == "The file has 2 scanned pages: only the first 1 were read"
+
+
+async def test_a_reader_that_dies_gives_up_the_page_and_the_time_of_a_file_is_bounded(
+    engine, monkeypatch
+) -> None:
+    engine(None, None)
+    pages = join(photo(kind="PDF"), photo(kind="PDF"))
+    limits = {"file_type": FileType.PDF, "page_seconds": 60, "memory_bytes": 2**30}
+    started = datetime.now(UTC)
+    found = await scan.read_scan(pages, [0, 1], total_seconds=3, **limits)
+    assert (found.texts, sorted(found.unread)) == ({}, [0, 1])
+    assert datetime.now(UTC) - started < timedelta(seconds=15)
+
+    # Not a PDF at all: the child fails at once, and so does the reading.
+    found = await scan.read_scan(b"%PDF-1.7 no", [0, 1], total_seconds=30, **limits)
+    assert (found.texts, sorted(found.unread)) == ({}, [0, 1])
+
+
+# --- Without Tesseract, and later -------------------------------------------------------------
+
+
+async def test_without_tesseract_files_say_so_and_are_read_once_it_is_there(
+    world: World, db: AsyncSession, no_engine, engine
+) -> None:
+    whole = await upload_one(world.editor, world.general, "photo.png", photo())
+    part = await upload_one(world.editor, world.general, "mixed.pdf", mixed())
+    await extract_all(db)
+    found = (await file_of(world.editor, whole["item"]["id"]))["extraction"]
+    assert (found["state"], found["scanned_pages"]) == ("no_text", None)
+    assert found["detail"].startswith("Scans and photos are not read here: Tesseract")
+    found = (await file_of(world.editor, part["item"]["id"]))["extraction"]
+    assert found["state"] == "done"
+    assert found["detail"].startswith("1 scanned pages were not read")
+    tonight = datetime.now(UTC) + timedelta(hours=5)
+    assert await service.queue_rereads(db, until=tonight) == 0
+    await db.rollback()
+
+    engine("The rent is 850 euro", "The rent is 850 euro")
+    assert await service.queue_rereads(db, until=tonight) == 2
+    await db.commit()
+    jobs = (
+        await db.execute(
+            text("SELECT args, priority FROM procrastinate_jobs WHERE task_name=:name"),
+            {"name": service.SCAN_TASK},
+        )
+    ).all()
+    await db.rollback()
+    assert {job.priority for job in jobs} == {-10}
+    for job in jobs:
+        # Once the night is over the rest waits for the next one.
+        late = {**job.args, "until": (datetime.now(UTC) - timedelta(minutes=1)).isoformat()}
+        await tasks.read_scan.func(**late)
+        assert "850" not in await body_of(world.editor, whole["item"]["id"])
+        break
+    for job in jobs:
+        await tasks.read_scan.func(**job.args)
+    for created in (whole, part):
+        assert "850 euro" in await body_of(world.editor, created["item"]["id"])
+        found = (await file_of(world.editor, created["item"]["id"]))["extraction"]
+        assert (found["state"], found["detail"], found["scanned_pages"]) == ("done", None, 1)
+    assert await service.queue_rereads(db, until=tonight) == 0
+
+
+async def test_a_scan_forgotten_by_the_queue_is_queued_again_and_one_asked_again_is_dropped(
+    world: World, db: AsyncSession, engine, monkeypatch
+) -> None:
+    engine("Text")
+    await upload_one(world.editor, world.general, "photo.png", photo())
+    await extract_all(db)
+    await db.execute(text("DELETE FROM procrastinate_jobs"))
+    await db.execute(
+        update(MemoryFile).values(extraction_requested_at=datetime.now(UTC) - timedelta(hours=9))
+    )
+    await db.commit()
+    await tasks.sweep_extractions.func()
+    names = (await db.execute(text("SELECT task_name FROM procrastinate_jobs"))).scalars().all()
+    assert names == [service.SCAN_TASK]
+    file_id = await db.scalar(select(MemoryFile.id))
+    await db.rollback()
+
+    real = scan.read_scan
+
+    async def asked_meanwhile(*args, **kwargs):
+        async with SessionLocal() as other:
+            await other.execute(
+                update(MemoryFile).values(extraction_requested_at=datetime.now(UTC))
+            )
+            await other.commit()
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(scan, "read_scan", asked_meanwhile)
+    assert await service.run_scan(file_id) is None
+
+
+async def test_an_unexpected_error_is_said_on_the_file_which_keeps_its_written_text(
+    world: World, db: AsyncSession, engine, monkeypatch
+) -> None:
+    engine("Text")
+    created = await upload_one(world.editor, world.general, "mixed.pdf", mixed())
+    await extract_all(db)
+
+    async def breaks(*args, **kwargs):
+        raise OSError("no space left")
+
+    monkeypatch.setattr(scan, "read_scan", breaks)
+    await read_scans(db)
+    found = (await file_of(world.editor, created["item"]["id"]))["extraction"]
+    assert found["state"] == "failed"
+    assert "First page" in await body_of(world.editor, created["item"]["id"])
+
+
+async def test_a_file_in_the_trash_keeps_its_scan_hidden(
+    world: World, db: AsyncSession, engine
+) -> None:
+    engine("The rent is 850 euro")
+    created = await upload_one(world.editor, world.general, "photo.png", photo())
+    item_id = created["item"]["id"]
+    await extract_all(db)
+    assert (await world.editor.client.delete(f"/memory/items/{item_id}")).status_code == 204
+    await read_scans(db)
+    assert (await world.editor.client.get(f"/memory/items/{item_id}/file")).status_code == 404
+    found = await world.editor.client.get("/search", params={"q": "850 euro rent"})
+    assert item_id not in found.text
+    assert (await world.editor.client.post(f"/memory/items/{item_id}/restore")).is_success
+    assert "850 euro" in await body_of(world.editor, item_id)
+
+
+# --- What is made of it -----------------------------------------------------------------------
+
+
+async def test_a_fact_from_a_scan_waits_for_a_person_where_the_others_do_not(
+    world: World, db: AsyncSession, engine
+) -> None:
+    engine("The rent is 850 euro")
+    scanned = await upload_one(world.editor, world.general, "photo.png", photo())
+    written = await upload_one(world.editor, world.general, "notes.txt", b"The rent is 900 euro")
+    await extract_all(db)
+    await read_scans(db)
+    facts = {}
+    for name, source in (("scan", scanned), ("text", written)):
+        fact = await memory.create_fact(
+            db,
+            None,
+            body=f"Rent from a {name}",
+            evidence_ids=[uuid.UUID(source["item"]["id"])],
+            origin=FactOrigin.AUTO,
+            source_type="automation",
+        )
+        facts[name] = fact.id
+    await db.commit()
+    states = dict(
+        (await db.execute(select(MemoryItem.id, MemoryItem.review_status))).tuples().all()
+    )
+    assert (states[facts["scan"]], states[facts["text"]]) == ("pending", "approved")
+
+    known = await dating.dates(db, facts.values())
+    assert "read from a scan" in known[facts["scan"]].text()
+    assert "scan" not in known[facts["text"]].text()
+    await db.rollback()
+
+    queue = await world.admin.client.get("/memory/review", params={"workspace_id": world.acme})
+    [entry] = queue.json()["items"]
+    assert entry["item"]["id"] == str(facts["scan"])
+    assert entry["evidence"][0]["from_scan"] is True
+    hits = (await world.editor.client.get("/search", params={"q": "850 euro"})).json()["hits"]
+    assert {hit["item_id"]: hit["from_scan"] for hit in hits}[scanned["item"]["id"]] is True
+
+
+async def test_a_connection_says_that_it_does_not_read_scans() -> None:
+    whole = await DocumentReader().read(photo(kind="PDF"), "scan.pdf")
+    assert whole.state == "no_text"
+    assert "upload the file to Syna" in whole.detail
+    part = await DocumentReader().read(mixed(), "mixed.pdf")
+    assert part.state == "done"
+    assert part.detail.startswith("1 of its pages are scans")
+
+
+# --- The real program -------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract is not installed")
+@pytest.mark.parametrize("turn", [0, 4, 90])
+async def test_the_real_program_reads_a_page_however_it_lies(turn: int) -> None:
+    page = Image.open(io.BytesIO(photo([*LINES, "Signed in Turin by both parties"])))
+    out = io.BytesIO()
+    page.rotate(turn, expand=True, fillcolor=255, resample=Image.Resampling.BICUBIC).save(
+        out, "PNG"
+    )
+    found = await scan.read_scan(
+        out.getvalue(),
+        [0],
+        file_type=FileType.IMAGE,
+        page_seconds=60,
+        total_seconds=60,
+        memory_bytes=2**30,
+    )
+    assert json.dumps(found.texts).count("850 euro") == 1

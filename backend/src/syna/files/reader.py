@@ -27,10 +27,20 @@ class DocumentReader:
             timeout_seconds=settings.extract_timeout_seconds,
             memory_bytes=settings.extract_memory_mb * 2**20,
         )
+        detail = read.detail
+        if read.scans:
+            # Reading them takes minutes: a sync would hold up the other jobs of the server.
+            detail = (
+                f"{len(read.scans)} of its pages are scans, which a connection does not read: "
+                "upload the file to Syna to have them read"
+                if read.text
+                else "It is a scan or a photo, which a connection does not read: upload the file "
+                "to Syna to have it read"
+            )
         return FileText(
             state=read.state.value,
             text=read.text,
             body_format=read.body_format,
-            detail=read.detail,
+            detail=detail,
             truncated=read.truncated,
         )

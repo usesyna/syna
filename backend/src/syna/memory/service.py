@@ -47,6 +47,7 @@ from syna.memory.access import (
     get_manageable,
     get_readable,
     reachable,
+    read_from_scans,
     readable_items,
 )
 from syna.memory.content import UNKNOWN_WRITER, Provenance, SourceItem, content_hash
@@ -1175,7 +1176,10 @@ async def update_item(
         principal.token_id is not None
         and item.review_status is ReviewStatus.APPROVED
         and not _FACT_TEXT_FIELDS.isdisjoint(changed)
-        and (await _project(session, item.project_id)).fact_review_mode is FactReviewMode.QUEUE
+        and (
+            (await _project(session, item.project_id)).fact_review_mode is FactReviewMode.QUEUE
+            or await _taken_from_scan(session, item.id)
+        )
     ):
         item.review_status = ReviewStatus.PENDING
         changed.append("review_status")
@@ -1262,6 +1266,11 @@ async def _load_evidence(
     return evidence
 
 
+async def _taken_from_scan(session: AsyncSession, fact_id: uuid.UUID) -> bool:
+    evidence = select(FactEvidence.source_id).where(FactEvidence.fact_id == fact_id)
+    return bool(await read_from_scans(session, await session.scalars(evidence)))
+
+
 async def create_fact(
     session: AsyncSession,
     principal: Principal | None,
@@ -1289,7 +1298,8 @@ async def create_fact(
       for the same audience only. Evidence of two different audiences is refused.
     * A manual fact from a browser session is saved approved. Token-authored
       facts and facts with ``origin=AUTO`` follow the project's review mode:
-      approved in ``auto``, pending in ``queue``.
+      approved in ``auto``, pending in ``queue``. Those taken from a scan are
+      always pending: a misread digit is seen only by a person.
 
     With a ``principal`` the caller must be an editor of the project, read all
     the evidence and stay within their clearance; the fact records their
@@ -1349,7 +1359,9 @@ async def create_fact(
     )
     if not written_by_hand:
         origin = FactOrigin.AUTO
-    if written_by_hand or project.fact_review_mode is FactReviewMode.AUTO:
+    if written_by_hand or (
+        project.fact_review_mode is FactReviewMode.AUTO and not await read_from_scans(session, ids)
+    ):
         review_status = ReviewStatus.APPROVED
     else:
         review_status = ReviewStatus.PENDING
@@ -1567,7 +1579,10 @@ async def set_evidence(
     if (
         principal.token_id is not None
         and fact.review_status is ReviewStatus.APPROVED
-        and project.fact_review_mode is FactReviewMode.QUEUE
+        and (
+            project.fact_review_mode is FactReviewMode.QUEUE
+            or await _taken_from_scan(session, fact.id)
+        )
     ):
         fact.review_status = ReviewStatus.PENDING
     _record_changer(fact, Provenance.of(principal))
@@ -1639,7 +1654,8 @@ async def review_fact(
                 status.HTTP_403_FORBIDDEN,
                 "fact.person_review_required",
                 "A person must approve this fact: an agent changed its evidence, a redo "
-                "was asked of it or its evidence changed since it was written.",
+                "was asked of it, its evidence changed since it was written or it was read "
+                "from a scan.",
             )
     if decision is ReviewDecision.APPROVE:
         # The inbox binds an approval to the version it listed instead.
@@ -1673,9 +1689,11 @@ async def review_fact(
 async def _needs_person(session: AsyncSession, fact: MemoryItem) -> bool:
     """Whether only a person may approve the fact: a token changed its evidence (whoever's),
     someone asked for a redo of it, or it is possibly stale (its evidence changed since it
-    was written). An agent never approves what an agent reworked, nor what may no longer
-    hold."""
+    was written), or it comes from a scan. An agent never approves what an agent reworked, nor
+    what may no longer hold or be misread."""
     if fact.evidence_changed or fact.evidence_needs_confirmation:
+        return True
+    if await _taken_from_scan(session, fact.id):
         return True
     if any(
         writer.startswith("evidence:") and "token_id" in author

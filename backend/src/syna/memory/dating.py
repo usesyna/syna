@@ -13,13 +13,14 @@ The model is given these dates with each source, and the sources of an answer sh
 import uuid
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.memory.access import read_from_scans
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind
 
 #: Written in Syna, by a person or an agent: Syna itself knows when.
@@ -34,6 +35,8 @@ class Dates:
     changed: datetime | None = None
     #: The date is the one of the item a fact was taken from.
     of_source: bool = False
+    #: The text, or that of a source of the fact, was read from a scan or a photo.
+    from_scan: bool = False
 
     @property
     def latest(self) -> datetime | None:
@@ -42,6 +45,11 @@ class Dates:
 
     def text(self) -> str:
         """For the model, in a few words."""
+        if self.from_scan:
+            return f"{self._when()}, read from a scan: letters and digits may be wrong"
+        return self._when()
+
+    def _when(self) -> str:
         if self.latest is None:
             return f"Date: unknown (added to Syna on {_day(self.added)})"
         if self.of_source:
@@ -65,7 +73,7 @@ async def dates(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> dict[
         return {}
     found, taken = await _own(session, item_ids)
     if not taken:
-        return found
+        return await _with_scans(session, found, {})
     evidence: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
     for fact_id, source_id in await session.execute(
         select(FactEvidence.fact_id, FactEvidence.source_id).where(FactEvidence.fact_id.in_(taken))
@@ -80,6 +88,20 @@ async def dates(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> dict[
         ]
         added = found[fact_id].added
         found[fact_id] = Dates(added, max(known), of_source=True) if known else Dates(added)
+    return await _with_scans(session, found, evidence)
+
+
+async def _with_scans(
+    session: AsyncSession,
+    found: dict[uuid.UUID, Dates],
+    evidence: Mapping[uuid.UUID, Collection[uuid.UUID]],
+) -> dict[uuid.UUID, Dates]:
+    scans = await read_from_scans(
+        session, set(found).union(source for ids in evidence.values() for source in ids)
+    )
+    for item_id in found if scans else ():
+        if item_id in scans or not scans.isdisjoint(evidence.get(item_id, ())):
+            found[item_id] = replace(found[item_id], from_scan=True)
     return found
 
 

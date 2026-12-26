@@ -4177,6 +4177,12 @@
             "description": "The passage the answer used.",
             "title": "Excerpt"
           },
+          "from_scan": {
+            "default": false,
+            "description": "The text was read from a scan or a photo: letters and digits may be wrong.",
+            "title": "From Scan",
+            "type": "boolean"
+          },
           "item_id": {
             "anyOf": [
               {
@@ -4394,6 +4400,7 @@
           "verification_state",
           "occurred_at",
           "dated_at",
+          "from_scan",
           "excerpt"
         ],
         "title": "AskSourceOut",
@@ -18756,6 +18763,7 @@
       "ExtractionState": {
         "enum": [
           "queued",
+          "scanning",
           "done",
           "no_text",
           "unsupported",
@@ -19744,7 +19752,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why there is no text, in plain language.",
+            "description": "Why there is no text, or which pages are missing, in plain language.",
             "title": "Detail"
           },
           "finished_at": {
@@ -19775,9 +19783,21 @@
             "title": "Requested At",
             "type": "string"
           },
+          "scanned_pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pages whose text was read from a scan or a photo, where letters and digits may be wrong. Null when scans were not looked for.",
+            "title": "Scanned Pages"
+          },
           "state": {
             "$ref": "#/components/schemas/ExtractionState",
-            "description": "queued, done, no_text (a scan or an empty file), unsupported, too_large or failed."
+            "description": "queued, scanning (the scanned pages are being read; the written text is there already), done, no_text (nothing to read, or a scan not read), unsupported, too_large or failed."
           },
           "truncated": {
             "description": "The text was cut at the character limit.",
@@ -19791,6 +19811,7 @@
           "requested_at",
           "finished_at",
           "page_count",
+          "scanned_pages",
           "truncated"
         ],
         "title": "FileExtraction",
@@ -39677,6 +39698,18 @@
             ],
             "title": "Excerpt"
           },
+          "from_scan": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Evidence only: its text was read from a scan or a photo, where letters and digits may be wrong.",
+            "title": "From Scan"
+          },
           "id": {
             "anyOf": [
               {
@@ -39804,7 +39837,8 @@
           "url",
           "origin",
           "verified",
-          "changed"
+          "changed",
+          "from_scan"
         ],
         "title": "RelatedItem",
         "type": "object"
@@ -44898,6 +44932,12 @@
             "title": "Derived From",
             "type": "array"
           },
+          "from_scan": {
+            "default": false,
+            "description": "The text was read from a scan or a photo: letters and digits may be wrong.",
+            "title": "From Scan",
+            "type": "boolean"
+          },
           "icon": {
             "anyOf": [
               {
@@ -45084,6 +45124,7 @@
           "snippet",
           "score",
           "icon",
+          "from_scan",
           "contradictions"
         ],
         "title": "SearchHitOut",
@@ -104159,7 +104200,7 @@
         ]
       },
       "post": {
-        "description": "Upload files into the memory of a project; their text is extracted in the background.\n\nEvery file becomes a memory item at the chosen level (within the caller's\nclearance). Files of any type are stored and findable by name; text is\nextracted from PDF, Word, Markdown, plain text, HTML and CSV.",
+        "description": "Upload files into the memory of a project; their text is extracted in the background.\n\nEvery file becomes a memory item at the chosen level (within the caller's\nclearance). Files of any type are stored and findable by name; text is\nextracted from PDF, Word, Markdown, plain text, HTML and CSV, and read from scans and\nphotos of documents.",
         "operationId": "upload_memory_files",
         "parameters": [
           {

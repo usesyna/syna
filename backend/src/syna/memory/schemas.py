@@ -362,9 +362,20 @@ class RelatedItem(BaseModel):
         default=None,
         description="Evidence only: its content changed since the fact was derived.",
     )
+    from_scan: bool | None = Field(
+        default=None,
+        description="Evidence only: its text was read from a scan or a photo, where letters and "
+        "digits may be wrong.",
+    )
 
     @classmethod
-    def of(cls, reference: Reference, *, changed: bool | None = None) -> Self:
+    def of(
+        cls,
+        reference: Reference,
+        *,
+        changed: bool | None = None,
+        from_scan: bool | None = None,
+    ) -> Self:
         item = reference.item
         if item is None:
             return cls(state=reference.state)
@@ -382,11 +393,12 @@ class RelatedItem(BaseModel):
             origin=item.origin,
             verified=item.verified if item.kind is MemoryKind.FACT else None,
             changed=changed,
+            from_scan=from_scan,
         )
 
     @classmethod
     def of_evidence(cls, evidence: EvidenceReference) -> Self:
-        return cls.of(evidence.reference, changed=evidence.changed)
+        return cls.of(evidence.reference, changed=evidence.changed, from_scan=evidence.from_scan)
 
 
 class ItemCan(BaseModel):

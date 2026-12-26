@@ -322,11 +322,28 @@ async def referable_ids(
     return found
 
 
+async def read_from_scans(session: AsyncSession, item_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+    """Which items are files whose text, or part of it, was read from a scan or a photo."""
+    from syna.files.models import MemoryFile  # the files import the memory
+
+    found: set[uuid.UUID] = set()
+    for batch in itertools.batched(set(item_ids), _BATCH):
+        found.update(
+            await session.scalars(
+                select(MemoryFile.item_id).where(
+                    MemoryFile.item_id.in_(batch), MemoryFile.scanned_pages > 0
+                )
+            )
+        )
+    return found
+
+
 @dataclass(frozen=True, slots=True)
 class EvidenceReference:
     reference: Reference
     # The evidence no longer has the content the fact was derived from.
     changed: bool = False
+    from_scan: bool = False
 
 
 def _collapse(references: Iterable[Reference]) -> list[Reference]:
@@ -350,6 +367,7 @@ async def evidence_of(
         )
     ).all()
     references = await resolve_references(session, principal, {link.source_id for link in links})
+    scans = await read_from_scans(session, references)
     pinned = {(link.fact_id, link.source_id): link.content_hash for link in links}
     evidence: dict[uuid.UUID, list[EvidenceReference]] = {}
     for fact_id in fact_ids:
@@ -361,6 +379,7 @@ async def evidence_of(
                 ref,
                 changed=ref.item is not None
                 and pinned[fact_id, ref.item.id] != ref.item.content_hash,
+                from_scan=ref.item is not None and ref.item.id in scans,
             )
             for ref in collapsed
         ]

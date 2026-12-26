@@ -14,7 +14,7 @@ import {
   useSourceName,
   useTypeName,
 } from '@/features/memories/marks'
-import { DerivedFrom, OutdatedMark } from '@/features/memories/summary'
+import { DerivedFrom, OutdatedMark, ScanMark } from '@/features/memories/summary'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { PageIcon } from '@/features/pages/PageIcon'
 import { VerificationMark } from '@/features/pages/VerificationMark'
@@ -227,6 +227,7 @@ function ResultRow({
               <TrustMark item={hit} />
             )}
             <OutdatedMark item={hit} />
+            {hit.from_scan ? <ScanMark /> : null}
           </p>
           <DerivedFrom
             className="mt-1"
