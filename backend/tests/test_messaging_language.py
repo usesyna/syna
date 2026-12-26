@@ -127,3 +127,37 @@ async def test_only_who_reads_the_message_asks_and_guests_never(
     monkeypatch.setattr(language._requests, "limit", 1)
     assert (await translate(world.owner, message))["text"] == "Ciao"
     await translate(world.owner, message, status=429)
+
+
+@pytest.mark.parametrize("change", ["deleted", "edited", "page", "left"])
+async def test_what_changed_while_the_model_wrote_is_not_shown(
+    world: World, model: FakeChat, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    channel = await create_channel(world.owner, world.general, "launch")
+    await add_member(world.owner, channel, world.editor)
+    page = await create_page(world.owner, world.general, "Plan")
+    message = await post(world.owner, channel, f"See [Roadmap](/pages/{page['id']}) now")
+    url = f"/messages/{message['id']}"
+    complete = language.llm.complete
+
+    async def slow(*args, **kwargs):
+        found = await complete(*args, **kwargs)
+        if change == "deleted":
+            done = await world.owner.client.delete(url)
+        elif change == "edited":
+            done = await world.owner.client.patch(url, json={"body": "Never mind"})
+        elif change == "page":
+            done = await world.owner.client.delete(f"/pages/{page['id']}")
+        else:
+            done = await world.owner.client.delete(
+                f"/workspaces/{world.acme}/members/{world.editor.id}"
+            )
+        assert done.is_success, done.text
+        return found
+
+    monkeypatch.setattr(language.llm, "complete", slow)
+    model.reply = "Vedi ⟦0⟧ ora"
+    if change == "left":
+        await translate(world.editor, message, status=404)
+    else:
+        assert await translate(world.editor, message) == {"state": "failed", "text": ""}

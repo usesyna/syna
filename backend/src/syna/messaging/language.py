@@ -159,17 +159,22 @@ async def translate(
     # Written from sources with readers and levels of their own.
     if message.author_kind == AuthorKind.ASSISTANT or "input_ids" in (message.integration or {}):
         return WrittenText(state="limited")
+    body = await without_unreadable(session, principal, message.body)
     result = await _write(
         session,
         principal,
         access.conversation,
-        await without_unreadable(session, principal, message.body),
+        body,
         f"Translate the text into {LANGUAGES[language]}, with the same tone. A text already in "
         "that language stays as it is.",
         "messaging.translate",
     )
-    # Writing takes a while: what the person can still read is checked again.
-    await require_message(session, principal, message_id)
+    # Writing takes a while: a message deleted, edited or less readable since is not shown.
+    message, _ = await require_message(session, principal, message_id)
+    if message.deleted_at is not None or not message.body:
+        return WrittenText(state="failed")
+    if await without_unreadable(session, principal, message.body) != body:
+        return WrittenText(state="failed")
     return result
 
 
