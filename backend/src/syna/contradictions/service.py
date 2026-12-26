@@ -16,15 +16,22 @@ ceiling again just before it leaves, and keeps them locked until it is answered
 duplicates are found. The text of the facts goes to the model as a JSON record
 of data, never as instructions.
 
-A pair is listed, and can be resolved, only by someone who can read both facts:
-nothing here tells that a hidden fact exists.
+An answer of Ask may also find that two of its sources disagree, facts or not
+(:func:`report`): that pair is kept here too, without another call to a model. The
+worker never compares it: when one of its sources changes, a decision on it no longer
+counts and is asked again (:func:`_reopened`).
+
+A pair is listed, and can be resolved, only by someone who can read both sources:
+nothing here tells that a hidden one exists.
 """
 
 import asyncio
+import contextlib
+import dataclasses
 import enum
 import json
 import uuid
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -40,6 +47,7 @@ from sqlalchemy import (
     cast,
     func,
     literal,
+    not_,
     or_,
     select,
     tuple_,
@@ -465,13 +473,18 @@ async def _judge(
     return relation, reason
 
 
+async def _lock_pair(session: AsyncSession, first_id: uuid.UUID, second_id: uuid.UUID) -> bool:
+    """Whether this transaction is the only one to write about the pair; it never waits."""
+    key = func.hashtextextended(f"{CHECK_TASK}:{first_id}:{second_id}", 0)
+    return bool(await session.scalar(select(func.pg_try_advisory_xact_lock(key))))
+
+
 async def _claim(session: AsyncSession, fact_id: uuid.UUID, other_id: uuid.UUID) -> bool:
     """Whether this transaction compares the two facts as they read now: not when they
     were compared already, nor while another check compares them (facts checked at
     the same time, once their vectors are written, find each other twice)."""
     first_id, second_id = sorted((fact_id, other_id))
-    key = func.hashtextextended(f"{CHECK_TASK}:{first_id}:{second_id}", 0)
-    if not await session.scalar(select(func.pg_try_advisory_xact_lock(key))):
+    if not await _lock_pair(session, first_id, second_id):
         return False
     first, second = aliased(MemoryItem), aliased(MemoryItem)
     compared = await session.scalar(
@@ -606,8 +619,101 @@ class Pair:
     first: MemoryItem
     second: MemoryItem
     can_resolve: bool
-    # Both facts read as they were compared: a decision on texts edited since is history.
+    # Both read as they were compared: a decision on texts edited since is history.
     current: bool
+    # The revision of each as it reads now (:func:`_revision`), by id.
+    revisions: Mapping[uuid.UUID, str]
+
+    @property
+    def compared(self) -> bool:
+        """Two facts of one project: what the worker compares again when one changes."""
+        return (
+            self.first.kind is MemoryKind.FACT
+            and self.second.kind is MemoryKind.FACT
+            and self.first.project_id == self.second.project_id
+        )
+
+    @property
+    def reopened(self) -> bool:
+        """The decision was taken on a source that changed since: see :func:`_reopened`."""
+        return (
+            self.contradiction.status is Status.RESOLVED and not self.current and not self.compared
+        )
+
+    @property
+    def is_open(self) -> bool:
+        return self.contradiction.status is Status.OPEN or self.reopened
+
+    @property
+    def resolutions(self) -> tuple[Resolution, ...]:
+        """What can be decided: only a fact can be set aside or written again."""
+        return tuple(Resolution) if self.compared else (Resolution.SUPERSEDE, Resolution.BOTH)
+
+    def passage(self, item: MemoryItem) -> str | None:
+        """What a source says about it, as an answer quoted it, while the source says it."""
+        lines = (self.contradiction.reason or "").split("\n")
+        if self.compared or len(lines) != 2:
+            return None
+        text = lines[0 if item is self.first else 1]
+        if text and (self.current or text in " ".join(item.body.split())):
+            return text
+        return None
+
+
+def _compared(first: type[MemoryItem], second: type[MemoryItem]) -> ColumnElement[bool]:
+    """:attr:`Pair.compared`, in SQL."""
+    return and_(
+        first.kind == MemoryKind.FACT,
+        second.kind == MemoryKind.FACT,
+        first.project_id == second.project_id,
+    )
+
+
+def _in_use(item: type[MemoryItem]) -> ColumnElement[bool]:
+    return or_(item.kind != MemoryKind.FACT, item.review_status == ReviewStatus.APPROVED)
+
+
+def _reopened(first: type[MemoryItem], second: type[MemoryItem]) -> ColumnElement[bool]:
+    """A decision on sources the worker does not compare, one of which changed since: it no
+    longer counts, and is listed to be taken again."""
+    return and_(
+        FactContradiction.status == Status.RESOLVED,
+        not_(_compared(first, second)),
+        not_(current(first, second)),
+        _in_use(first),
+        _in_use(second),
+    )
+
+
+def _revision(item: MemoryItem, text: str) -> str:
+    """What a decision is bound to: the review revision of a fact, the text of the others."""
+    return item.review_revision or text
+
+
+def _with_state(
+    stmt: Select, first: type[MemoryItem], second: type[MemoryItem], editor: ColumnElement[bool]
+) -> Select:
+    return stmt.add_columns(
+        editor.label("can_resolve"),
+        current(first, second).label("current"),
+        text_revision(first).label("first_text"),
+        text_revision(second).label("second_text"),
+    )
+
+
+def _pair(row: Any) -> Pair:
+    contradiction, first, second = row[0], row[1], row[2]
+    return Pair(
+        contradiction,
+        first,
+        second,
+        bool(row.can_resolve),
+        bool(row.current),
+        {
+            first.id: _revision(first, row.first_text),
+            second.id: _revision(second, row.second_text),
+        },
+    )
 
 
 def _visible(
@@ -616,16 +722,16 @@ def _visible(
     workspace_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
 ) -> tuple[Select, type[MemoryItem], type[MemoryItem], ColumnElement[bool]]:
-    """The pairs whose two facts the principal can read, and whether they edit the project.
+    """The pairs whose two sources the principal can read, and whether they edit the project
+    of both.
 
     Agreements are left out. A fact is read as :func:`access.get_readable` with
     ``review`` reads it: approved, or pending or rejected for the editors of its
     project only.
     """
-    scope = permissions.access_scope_cte(
-        principal, workspace_id=workspace_id, project_id=project_id
-    )
-    readable_facts = (
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
+    paired = select(FactContradiction.first_id).union(select(FactContradiction.second_id))
+    readable = (
         select(MemoryItem.id)
         .join(
             scope,
@@ -634,7 +740,8 @@ def _visible(
                 and_(access.manageable(principal, scope), MemoryItem.trashed_at.is_(None)),
             ),
         )
-        .where(MemoryItem.kind == MemoryKind.FACT)
+        # Never the whole memory: only what is in a pair.
+        .where(MemoryItem.id.in_(paired))
     )
     edited = select(scope.c.project_id).where(scope.c.role.in_(access.EDITOR_ROLES))
     first = aliased(MemoryItem, name="first_fact")
@@ -644,27 +751,26 @@ def _visible(
         .join(first, first.id == FactContradiction.first_id)
         .join(second, second.id == FactContradiction.second_id)
         .where(
-            first.id.in_(readable_facts),
-            second.id.in_(readable_facts),
-            first.project_id == second.project_id,
+            first.id.in_(readable),
+            second.id.in_(readable),
+            first.workspace_id == second.workspace_id,
             FactContradiction.relation.is_not(None),
         )
     )
-    return stmt, first, second, first.project_id.in_(edited)
+    if project_id is not None:
+        stmt = stmt.where(or_(first.project_id == project_id, second.project_id == project_id))
+    return stmt, first, second, and_(first.project_id.in_(edited), second.project_id.in_(edited))
 
 
 def _standing(first: type[MemoryItem], second: type[MemoryItem]) -> ColumnElement[bool]:
-    """A decision, or an open pair of two approved facts that read as they were
-    compared. An open pair of a fact edited since is not: the edited fact is compared
-    again; nor one of a fact rejected meanwhile, by another decision or a reviewer. A
-    decision stays in the history, whatever became of the texts it was taken on."""
+    """A decision, or an open pair of two sources in use that read as they were
+    compared. An open pair of a source edited since is not: an edited fact is compared
+    again, and the next answer tells whether other sources still disagree; nor one of a
+    fact rejected meanwhile, by another decision or a reviewer. A decision stays in the
+    history, whatever became of the texts it was taken on."""
     return or_(
         FactContradiction.status == Status.RESOLVED,
-        and_(
-            current(first, second),
-            first.review_status == ReviewStatus.APPROVED,
-            second.review_status == ReviewStatus.APPROVED,
-        ),
+        and_(current(first, second), _in_use(first), _in_use(second)),
     )
 
 
@@ -676,9 +782,11 @@ def _filtered(
 ) -> Select:
     stmt = stmt.where(_standing(first, second))
     if status is Status.OPEN:
-        stmt = stmt.where(FactContradiction.status == Status.OPEN)
+        stmt = stmt.where(or_(FactContradiction.status == Status.OPEN, _reopened(first, second)))
     elif status is Status.RESOLVED:
-        stmt = stmt.where(FactContradiction.status == Status.RESOLVED)
+        stmt = stmt.where(
+            FactContradiction.status == Status.RESOLVED, not_(_reopened(first, second))
+        )
     return stmt
 
 
@@ -700,9 +808,7 @@ async def list_pairs(
     stmt, first, second, editor = _visible(
         principal, workspace_id=workspace_id, project_id=project_id
     )
-    stmt = _filtered(stmt, first, second, status).add_columns(
-        editor.label("can_resolve"), current(first, second).label("current")
-    )
+    stmt = _with_state(_filtered(stmt, first, second, status), first, second, editor)
     if current_only:
         stmt = stmt.where(current(first, second))
     if item_id is not None:
@@ -719,7 +825,7 @@ async def list_pairs(
     rows = await session.execute(
         stmt.order_by(sort.desc(), FactContradiction.id.desc()).limit(limit)
     )
-    return [Pair(row[0], row[1], row[2], bool(row.can_resolve), bool(row.current)) for row in rows]
+    return [_pair(row) for row in rows]
 
 
 def sort_key(pair: Pair) -> tuple[datetime, uuid.UUID]:
@@ -757,14 +863,32 @@ async def get_pair(
         stmt = stmt.where(_standing(first, second))
     row = (
         await session.execute(
-            stmt.add_columns(
-                editor.label("can_resolve"), current(first, second).label("current")
-            ).where(FactContradiction.id == pair_id)
+            _with_state(stmt, first, second, editor).where(FactContradiction.id == pair_id)
         )
     ).one_or_none()
     if row is None:
         raise ApiError(404, "contradiction.not_found", "Contradiction not found")
-    return Pair(row[0], row[1], row[2], bool(row.can_resolve), bool(row.current))
+    return _pair(row)
+
+
+async def known(
+    session: AsyncSession, principal: Principal, pairs: Collection[tuple[uuid.UUID, uuid.UUID]]
+) -> dict[tuple[uuid.UUID, uuid.UUID], Pair]:
+    """What is kept of these pairs of sources (the smaller id first), open or decided, as
+    they read now: only of those the principal reads both."""
+    if not pairs:
+        return {}
+    stmt, first, second, editor = _visible(principal)
+    rows = await session.execute(
+        _with_state(stmt, first, second, editor)
+        .where(
+            tuple_(FactContradiction.first_id, FactContradiction.second_id).in_(list(pairs)),
+            _standing(first, second),
+            or_(current(first, second), _reopened(first, second)),
+        )
+        .order_by(FactContradiction.created_at, FactContradiction.id)
+    )
+    return {(row[1].id, row[2].id): _pair(row) for row in rows}
 
 
 async def _audited_pair(
@@ -791,6 +915,8 @@ class Decision:
     # When each fact holds, by id.
     contexts: dict[uuid.UUID, str | None] = field(default_factory=dict)
     merged_text: str | None = None
+    # Both: they do not contradict each other, so there is no context to give.
+    no_conflict: bool = False
 
 
 def _clean(value: str | None) -> str | None:
@@ -800,7 +926,7 @@ def _clean(value: str | None) -> str | None:
 
 def _changed() -> ApiError:
     return ApiError(
-        409, "contradiction.changed", "One of the facts changed. Read them again before deciding."
+        409, "contradiction.changed", "One of the two changed. Read them again before deciding."
     )
 
 
@@ -819,7 +945,7 @@ async def _evidence_ids(session: AsyncSession, fact_ids: Sequence[uuid.UUID]) ->
 async def resolve(
     session: AsyncSession, principal: Principal, pair_id: uuid.UUID, decision: Decision
 ) -> Pair:
-    """Record a reviewer's decision (editors of the project, in a browser session)."""
+    """Record a reviewer's decision (editors of the project of both, in a browser session)."""
     permissions.ensure_browser_session(principal)
     # An open pair of a fact edited since is refused below, as changed.
     pair = await get_pair(session, principal, pair_id, outdated=True)
@@ -833,34 +959,38 @@ async def resolve(
         raise ApiError(404, "contradiction.not_found", "Contradiction not found")
     first, _ = await access.get_manageable(session, principal, row.first_id)
     second, _ = await access.get_manageable(session, principal, row.second_id)
-    if row.status is not Status.OPEN:
-        raise ApiError(409, "contradiction.resolved", "This contradiction was already resolved.")
-    if not (_active(first) and _active(second)):
+    if any(item.kind is MemoryKind.FACT and not _active(item) for item in (first, second)):
+        if row.status is not Status.OPEN:
+            raise _resolved()
         raise _changed()
     # Both rows are locked: neither text changes before the decision is recorded.
+    texts = await _texts(session, first.id, second.id)
+    unchanged = (row.first_revision, row.second_revision) == texts
+    if row.status is not Status.OPEN and (unchanged or pair.compared):
+        raise _resolved()
     if decision.revisions != {
-        first.id: first.review_revision,
-        second.id: second.review_revision,
+        item.id: _revision(item, text) for item, text in zip((first, second), texts, strict=True)
     }:
         raise _changed()
-    compared = (row.first_revision, row.second_revision)
-    if compared != tuple(
-        [
-            await session.scalar(select(text_revision()).where(MemoryItem.id == fact.id))
-            for fact in (first, second)
-        ]
-    ):
+    if row.status is Status.OPEN and not unchanged:
         raise _changed()
     facts = {first.id: first, second.id: second}
     resolution = decision.resolution
+    if resolution not in pair.resolutions:
+        raise ApiError(
+            422, "contradiction.facts_only", "Only facts of one project can be set aside or merged."
+        )
     winner = facts.get(decision.winner_id) if decision.winner_id else None
     if resolution in (Resolution.KEEP, Resolution.SUPERSEDE) and winner is None:
-        raise ApiError(422, "contradiction.winner", "Choose one of the two facts.")
+        raise ApiError(422, "contradiction.winner", "Choose one of the two.")
     if resolution is Resolution.SUPERSEDE and decision.effective_on is None:
-        raise ApiError(422, "contradiction.date", "Say from when the chosen fact applies.")
-    contexts = [_clean(decision.contexts.get(fact.id)) for fact in (first, second)]
-    if resolution is Resolution.BOTH and not all(contexts):
-        raise ApiError(422, "contradiction.contexts", "Say when each of the two facts holds.")
+        raise ApiError(422, "contradiction.date", "Say from when the chosen one applies.")
+    contexts = [
+        None if decision.no_conflict else _clean(decision.contexts.get(fact.id))
+        for fact in (first, second)
+    ]
+    if resolution is Resolution.BOTH and not decision.no_conflict and not all(contexts):
+        raise ApiError(422, "contradiction.contexts", "Say when each of the two holds.")
     merged_text = (decision.merged_text or "").strip()
     if resolution is Resolution.MERGE and not merged_text:
         raise ApiError(422, "contradiction.merged_text", "Write the fact that replaces both.")
@@ -889,18 +1019,26 @@ async def resolve(
             await memory.review_fact(session, principal, fact.id, ReviewDecision.REJECT)
 
     row.status = Status.RESOLVED
+    row.first_revision, row.second_revision = texts
     row.resolution = resolution
     row.winner_id = winner.id if winner and resolution is not Resolution.MERGE else None
     row.effective_on = decision.effective_on if resolution is Resolution.SUPERSEDE else None
-    if resolution is Resolution.BOTH:
-        row.first_context, row.second_context = contexts
+    row.first_context, row.second_context = (
+        contexts if resolution is Resolution.BOTH else (None, None)
+    )
     row.merged_id = merged.id if merged else None
     row.decided_by_id = principal.user_id
     row.decided_at = datetime.now(UTC)
     await session.flush()
+    return await _decided(session, pair, "resolve", resolution)
+
+
+async def _decided(session: AsyncSession, pair: Pair, action: str, resolution: Resolution) -> Pair:
+    """Log a decision, or that it was undone, and read the pair as it is after it."""
+    row, first, second = pair.contradiction, pair.first, pair.second
     await events.emit(
         session,
-        "fact_contradiction.resolve",
+        f"fact_contradiction.{action}",
         workspace_id=first.workspace_id,
         target_type="fact_contradiction",
         target_id=row.id,
@@ -912,8 +1050,184 @@ async def resolve(
     )
     await session.refresh(first)
     await session.refresh(second)
-    # The decision was taken on the texts as they read now.
-    return Pair(row, first, second, pair.can_resolve, current=True)
+    # Taken on the texts as they read now.
+    texts = await _texts(session, first.id, second.id)
+    revisions = {
+        item.id: _revision(item, text) for item, text in zip((first, second), texts, strict=True)
+    }
+    return dataclasses.replace(pair, current=True, revisions=revisions)
+
+
+def _resolved() -> ApiError:
+    return ApiError(409, "contradiction.resolved", "This contradiction was already resolved.")
+
+
+async def _texts(
+    session: AsyncSession, first_id: uuid.UUID, second_id: uuid.UUID
+) -> tuple[str, str]:
+    """The text revision of two sources as they read now."""
+    rows = await session.execute(
+        select(MemoryItem.id, text_revision()).where(MemoryItem.id.in_([first_id, second_id]))
+    )
+    found = {row[0]: row[1] for row in rows}
+    return found[first_id], found[second_id]
+
+
+def _open_again(row: FactContradiction) -> None:
+    row.status = Status.OPEN
+    row.resolution = row.winner_id = row.effective_on = row.merged_id = None
+    row.first_context = row.second_context = None
+    row.decided_by_id = row.decided_at = None
+
+
+async def reopen(session: AsyncSession, principal: Principal, pair_id: uuid.UUID) -> Pair:
+    """Undo the last decision on a pair (who may decide it, in a browser session): it no
+    longer counts and the pair is open again. A fact it set aside is approved again, and
+    the fact written to replace both is rejected."""
+    permissions.ensure_browser_session(principal)
+    pair = await get_pair(session, principal, pair_id)
+    row = await session.scalar(
+        select(FactContradiction)
+        .where(FactContradiction.id == pair_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        raise ApiError(404, "contradiction.not_found", "Contradiction not found")
+    first, _ = await access.get_manageable(session, principal, row.first_id)
+    second, _ = await access.get_manageable(session, principal, row.second_id)
+    resolution = row.resolution
+    if resolution is None or pair.reopened:
+        raise ApiError(409, "contradiction.not_resolved", "There is no decision to undo.")
+    if (row.first_revision, row.second_revision) != await _texts(session, first.id, second.id):
+        raise _changed()
+    later = await session.scalar(
+        select(FactContradiction.id)
+        .where(
+            FactContradiction.first_id == first.id,
+            FactContradiction.second_id == second.id,
+            FactContradiction.id != row.id,
+            or_(
+                and_(
+                    FactContradiction.status == Status.OPEN,
+                    FactContradiction.first_revision == row.first_revision,
+                    FactContradiction.second_revision == row.second_revision,
+                ),
+                FactContradiction.decided_at > row.decided_at,
+            ),
+        )
+        .limit(1)
+    )
+    if later is not None:
+        raise ApiError(
+            409, "contradiction.decided_again", "Only the last decision on the two can be undone."
+        )
+    set_aside = {
+        Resolution.KEEP: [fact for fact in (first, second) if fact.id != row.winner_id],
+        Resolution.MERGE: [first, second],
+    }.get(resolution, [])
+    if row.merged_id is not None:
+        # Gone since: nothing to take back.
+        with contextlib.suppress(ItemNotFound):
+            await memory.review_fact(session, principal, row.merged_id, ReviewDecision.REJECT)
+    for fact in set_aside:
+        await memory.review_fact(
+            session,
+            principal,
+            fact.id,
+            ReviewDecision.APPROVE,
+            review_revision=fact.review_revision,
+        )
+    _open_again(row)
+    await session.flush()
+    return await _decided(session, pair, "reopen", resolution)
+
+
+# --- Found by an answer ---------------------------------------------------------
+
+
+async def report(
+    session: AsyncSession,
+    principal: Principal,
+    found: Sequence[Mapping[uuid.UUID, str | None]],
+) -> None:
+    """Keep the pairs of sources that an answer found to disagree, to be decided on.
+
+    Each is two memory items with what each says about it. Only for a person in the app,
+    who reads both, and never what Syna remembers about someone. A pair already open, or
+    decided on the texts as they read now, stays as it is. Nothing says who asked.
+    """
+    if principal.session_id is None or principal.token_id is not None or principal.is_bot:
+        return
+    ids = {item_id for passages in found for item_id in passages}
+    if not ids:
+        return
+    scope = permissions.access_scope_cte(principal)
+    items = {
+        item.id: item
+        for item in await session.scalars(
+            select(MemoryItem)
+            .join(scope, access.readable(principal, scope))
+            .where(MemoryItem.id.in_(ids), MemoryItem.source_type != access.PERSONAL_SOURCE_TYPE)
+        )
+    }
+    for passages in found:
+        if len(passages) == 2 and passages.keys() <= items.keys():
+            first, second = (items[item_id] for item_id in sorted(passages))
+            if first.workspace_id == second.workspace_id:
+                await _report(session, first, second, passages)
+
+
+async def _report(
+    session: AsyncSession,
+    first: MemoryItem,
+    second: MemoryItem,
+    passages: Mapping[uuid.UUID, str | None],
+) -> None:
+    if not await _lock_pair(session, first.id, second.id):
+        return
+    texts = await _texts(session, first.id, second.id)
+    row = await session.scalar(
+        select(FactContradiction)
+        .where(FactContradiction.first_id == first.id, FactContradiction.second_id == second.id)
+        .order_by(
+            and_(
+                FactContradiction.first_revision == texts[0],
+                FactContradiction.second_revision == texts[1],
+            ).desc(),
+            FactContradiction.created_at.desc(),
+        )
+        .limit(1)
+        .with_for_update()
+    )
+    compared = (
+        first.kind is second.kind is MemoryKind.FACT and first.project_id == second.project_id
+    )
+    said = [" ".join((passages[item.id] or "").split()) for item in (first, second)]
+    reason = "\n".join(said) if any(said) and not compared else None
+    unchanged = row is not None and (row.first_revision, row.second_revision) == texts
+    if row is None or (compared and not unchanged):
+        await session.execute(
+            insert(FactContradiction)
+            .values(
+                first_id=first.id,
+                second_id=second.id,
+                first_revision=texts[0],
+                second_revision=texts[1],
+                relation=Relation.CONTRADICT,
+                reason=reason,
+            )
+            .on_conflict_do_nothing(index_elements=_TEXTS, index_where=_OPEN)
+        )
+    elif not unchanged:
+        # The decision was taken on other texts: it is in the audit log.
+        _open_again(row)
+        row.first_revision, row.second_revision = texts
+        row.relation, row.reason = Relation.CONTRADICT, reason
+    elif row.relation is None:
+        # Found to agree when compared alone, to disagree about what was asked.
+        row.relation, row.reason = Relation.CONTRADICT, reason
+    await session.flush()
 
 
 # --- Answers ------------------------------------------------------------------
@@ -921,12 +1235,12 @@ async def resolve(
 
 @dataclass(frozen=True, slots=True)
 class Between:
-    """How two facts that are both among an answer's passages relate."""
+    """How two sources that are both among an answer's passages relate."""
 
     first_id: uuid.UUID
     second_id: uuid.UUID
     relation: Relation
-    # The fact written later: the one that may update the other.
+    # Written later: the one that may update the other.
     newer_id: uuid.UUID
     status: Status
     resolution: Resolution | None
@@ -937,10 +1251,10 @@ class Between:
 
 
 async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> list[Between]:
-    """Open contradictions and decisions that still keep both facts, among ``item_ids``.
+    """Open contradictions and decisions that still keep both sources, among ``item_ids``.
 
-    Both facts must be in ``item_ids``: what the caller already reads, so nothing
-    here reveals another fact.
+    Both must be in ``item_ids``: what the caller already reads, so nothing
+    here reveals another source.
     """
     ids = list(item_ids)
     if len(ids) < 2:
@@ -959,10 +1273,10 @@ async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> lis
         .where(
             FactContradiction.first_id.in_(ids),
             FactContradiction.second_id.in_(ids),
-            first.review_status == ReviewStatus.APPROVED,
-            second.review_status == ReviewStatus.APPROVED,
+            _in_use(first),
+            _in_use(second),
             FactContradiction.relation.is_not(None),
-            # A decision on texts edited since no longer says how the facts relate.
+            # A decision on texts edited since no longer says how the two relate.
             current(first, second),
             or_(
                 FactContradiction.status == Status.OPEN,
@@ -991,7 +1305,7 @@ async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> lis
 async def open_partners(
     session: AsyncSession, item_ids: Collection[uuid.UUID]
 ) -> dict[uuid.UUID, set[uuid.UUID]]:
-    """For each of ``item_ids`` with any, the other facts of its open contradictions and
+    """For each of ``item_ids`` with any, the other sources of its open contradictions and
     updates, readable or not: the caller tells of one only once its readers read it."""
     ids = list(item_ids)
     if not ids:
@@ -1006,7 +1320,7 @@ async def open_partners(
             or_(FactContradiction.first_id.in_(ids), FactContradiction.second_id.in_(ids)),
             FactContradiction.status == Status.OPEN,
             FactContradiction.relation.in_([Relation.CONTRADICT, Relation.UPDATE]),
-            first.project_id == second.project_id,
+            first.workspace_id == second.workspace_id,
             _standing(first, second),
         )
     )
@@ -1016,6 +1330,38 @@ async def open_partners(
         for fact_id, other_id in ((first_id, second_id), (second_id, first_id)):
             if fact_id in wanted:
                 found.setdefault(fact_id, set()).add(other_id)
+    return found
+
+
+async def replaced(
+    session: AsyncSession, item_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, dict[uuid.UUID, date]]:
+    """For each of ``item_ids`` that a decision replaced, the sources that apply instead and
+    since when, readable or not: the caller tells of one only once its readers read it."""
+    ids = list(item_ids)
+    if not ids:
+        return {}
+    first = aliased(MemoryItem)
+    second = aliased(MemoryItem)
+    rows = await session.execute(
+        select(FactContradiction)
+        .join(first, first.id == FactContradiction.first_id)
+        .join(second, second.id == FactContradiction.second_id)
+        .where(
+            or_(FactContradiction.first_id.in_(ids), FactContradiction.second_id.in_(ids)),
+            FactContradiction.resolution == Resolution.SUPERSEDE,
+            FactContradiction.effective_on <= datetime.now(UTC).date(),
+            first.workspace_id == second.workspace_id,
+            current(first, second),
+            _in_use(first),
+            _in_use(second),
+        )
+    )
+    found: dict[uuid.UUID, dict[uuid.UUID, date]] = {}
+    for [row] in rows:
+        old = row.second_id if row.winner_id == row.first_id else row.first_id
+        if old in ids and row.winner_id is not None and row.effective_on is not None:
+            found.setdefault(old, {})[row.winner_id] = row.effective_on
     return found
 
 
@@ -1041,10 +1387,12 @@ class Disagreement:
 def _open_disagreements(
     principal: Principal, max_level_rank: int | None
 ) -> tuple[Select, type[MemoryItem], type[MemoryItem]]:
-    """The pairs that tell of a contradiction or an update: open, and read by the principal."""
+    """The pairs of facts of one project that tell of a contradiction or an update: open,
+    and read by the principal."""
     stmt, first, second, _ = _visible(principal)
     stmt = _filtered(stmt, first, second, Status.OPEN).where(
-        FactContradiction.relation.in_([Relation.CONTRADICT, Relation.UPDATE])
+        FactContradiction.relation.in_([Relation.CONTRADICT, Relation.UPDATE]),
+        _compared(first, second),
     )
     if max_level_rank is not None:
         stmt = stmt.where(first.level_rank <= max_level_rank, second.level_rank <= max_level_rank)

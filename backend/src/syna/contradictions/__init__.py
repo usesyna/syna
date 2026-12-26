@@ -12,8 +12,12 @@ Public API (``syna.contradictions.service``)
   caller can read; ``can_resolve`` when they edit the project.
 * ``resolve(session, principal, pair_id, Decision(...))``: keep one, supersede
   with a date, keep both with their contexts, or merge into a new fact.
-* ``between(session, item_ids)``: how facts among an answer's passages relate,
-  so Ask names an open contradiction instead of choosing.
+  ``reopen(session, principal, pair_id)`` undoes it.
+* ``report(session, principal, found)``: keep two sources, facts or not, that an answer
+  found to disagree, so that somebody decides. No model is called.
+* ``between(session, item_ids)``: how the sources among an answer's passages relate,
+  so Ask names an open contradiction instead of choosing. ``open_partners`` and
+  ``replaced``: the same for a source whose other one is not among them.
 * ``disagreements(session, principal, item_ids)`` / ``newer_first(...)``: the open
   contradictions of facts that search results and MCP reads show, told only when the
   caller reads both facts; of two, the newer comes first.

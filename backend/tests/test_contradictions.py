@@ -452,7 +452,7 @@ async def test_ask_warns_of_a_contradiction_whose_other_fact_was_left_out(
     other = await fact(world.owner, world.general, SIXTY, level_rank=20)
     await run_jobs()
     assert len(await listed(world.owner)) == 1
-    disputed = "is contradicted or may be updated by another fact that is not among these sources"
+    disputed = "is contradicted or may be updated by another source that is not among these sources"
 
     # Who reads both is told that the one fact given is disputed, never by what.
     await ask(world.owner.client, "At how many days does Farmacie Riunite pay?")
@@ -628,7 +628,8 @@ async def test_ask_tells_a_duplicate_and_an_update_from_a_contradiction(
     question = "At how many days does Farmacie Riunite pay?"
     await pair(world, THIRTY, f"  {THIRTY.lower()} ", level_rank=0)
     await ask(world.viewer.client, question)
-    prompt = fake.prompts(CHAT_MODEL)[-1]
+    # The rules speak of disagreement in general: only the sources and what is said of them.
+    prompt = fake.calls(CHAT_MODEL)[-1]["messages"][-1]["content"]
     assert "say the same thing: count them once" in prompt
     assert "disagree" not in prompt
 
@@ -639,7 +640,7 @@ async def test_ask_tells_a_duplicate_and_an_update_from_a_contradiction(
     await fact(world.owner, world.general, SIXTY, level_rank=0)
     await run_jobs()
     await ask(world.viewer.client, question)
-    prompt = fake.prompts(CHAT_MODEL)[-1]
+    prompt = fake.calls(CHAT_MODEL)[-1]["messages"][-1]["content"]
     assert "disagree" not in prompt
     # The fact written later is named as the one that may update the other.
     updates = re.findall(r"Source \[(\d+)\], written later, may update source \[(\d+)\]", prompt)

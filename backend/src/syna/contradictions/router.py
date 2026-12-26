@@ -1,4 +1,4 @@
-"""Contradicting facts over REST: the review queue, its history and the decisions."""
+"""Sources that disagree over REST: the review queue, its history and the decisions."""
 
 import base64
 import uuid
@@ -19,7 +19,7 @@ from syna.contradictions.schemas import (
 )
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
-from syna.memory import access
+from syna.memory import access, dating
 from syna.permissions import Principal
 
 router = APIRouter(tags=["contradictions"])
@@ -29,10 +29,10 @@ class ContradictionFilters(BaseModel):
     status: Status = Status.OPEN
     workspace_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
-    item_id: uuid.UUID | None = Field(default=None, description="Only the pairs of this fact.")
+    item_id: uuid.UUID | None = Field(default=None, description="Only the pairs of this item.")
     resolvable: bool = Field(default=False, description="Only what the caller can resolve.")
     current_only: bool = Field(
-        default=False, description="Only pairs whose facts still read as they were compared."
+        default=False, description="Only pairs whose sources still read as they were compared."
     )
     cursor: str | None = None
     limit: int = Field(default=50, ge=1, le=100)
@@ -53,15 +53,16 @@ def _decode(cursor: str) -> tuple[datetime, uuid.UUID]:
 async def _out(session, principal: Principal, pairs: list[service.Pair]) -> list[ContradictionOut]:
     facts = [fact.id for pair in pairs for fact in (pair.first, pair.second)]
     evidence = await access.evidence_of(session, principal, facts) if facts else {}
-    return [ContradictionOut.of(pair, evidence) for pair in pairs]
+    dates = await dating.dates(session, facts)
+    return [ContradictionOut.of(pair, evidence, dates) for pair in pairs]
 
 
 @router.get("/memory/contradictions")
 async def list_contradictions(
     filters: Annotated[ContradictionFilters, Query()], principal: PrincipalDep, session: SessionDep
 ) -> ContradictionPage:
-    """Facts that disagree, when the caller can read both: open ones newest first, or the
-    decisions taken on them, newest first."""
+    """Facts and other sources that disagree, when the caller can read both: open ones newest
+    first, or the decisions taken on them, newest first."""
     pairs = await service.list_pairs(
         session,
         principal,
@@ -113,8 +114,10 @@ async def resolve_contradiction(
     principal: PrincipalDep,
     session: SessionDep,
 ) -> ContradictionOut:
-    """Keep one fact, supersede one by the other from a date, keep both with the context
-    in which each holds, or merge them into a new fact (editors, browser session).
+    """Supersede one by the other from a date, or keep both with the context in which each
+    holds or because they do not contradict each other. Two facts of one project: also keep
+    one of them, or merge them into a new fact. For who edits the project of both, in a
+    browser session.
 
     Revisions and contexts follow the order of ``facts`` as the API lists them."""
     pair = await service.get_pair(session, principal, contradiction_id, outdated=True)
@@ -126,9 +129,22 @@ async def resolve_contradiction(
         effective_on=payload.effective_on,
         contexts=dict(zip(order, (payload.first_context, payload.second_context), strict=True)),
         merged_text=payload.merged_text,
+        no_conflict=payload.no_conflict,
     )
     resolved = await service.resolve(session, principal, contradiction_id, decision)
     out = (await _out(session, principal, [resolved]))[0]
+    await session.commit()
+    return out
+
+
+@router.post("/memory/contradictions/{contradiction_id}/reopen", responses=responses(403, 404, 409))
+async def reopen_contradiction(
+    contradiction_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> ContradictionOut:
+    """Undo the last decision: the pair is open again, and a fact it set aside is approved
+    again (who may decide it, browser session)."""
+    reopened = await service.reopen(session, principal, contradiction_id)
+    out = (await _out(session, principal, [reopened]))[0]
     await session.commit()
     return out
 

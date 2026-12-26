@@ -1,4 +1,5 @@
-"""Pairs of approved facts that disagree, and how a reviewer resolved them."""
+"""Pairs of approved facts, or of other sources, that disagree, and how a reviewer resolved
+them."""
 
 import enum
 import uuid
@@ -58,6 +59,11 @@ class FactContradiction(UpdatedAtMixin, Base):
         are read from ``memory_items`` at query time, and a pair is shown only to
         someone who can read both facts. ``reason`` is written by the model
         from the text of both facts and has their highest level.
+
+    A pair may also be of two sources an answer of Ask found to disagree, at least one of
+    them not a fact of the same project (``service.report``). It has one row, opened again
+    when a source changed since the decision and they still disagree. Its ``reason`` holds
+    what each source says, word for word: two lines, that of ``first_id`` first.
     """
 
     __tablename__ = "memory_fact_contradictions"
