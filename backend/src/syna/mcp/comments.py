@@ -275,6 +275,8 @@ async def _written(
         target_id=target.id,
         thread_id=str(thread.id),
         comment_id=str(comment_id) if comment_id else None,
+        # What was read is an input of the comment alone, never of what it is on.
+        derived=[("comment", comment_id, None)] if comment_id else [],
     )
     result = {"thread_id": thread.id}
     if comment_id:

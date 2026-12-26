@@ -379,7 +379,8 @@ async def withdraw_derived(session: AsyncSession, event: events.Event) -> None:
 
 async def withdraw_records(session, records, derived):
     """Withdraw the content of consumed records, including during legacy reconciliation."""
-    for dep in records:
+    # The values of a row are locked before its page, as a write of them does.
+    for dep in sorted(records, key=lambda dep: dep.target_kind != dependencies.VALUES):
         if dep.target_kind == "living_block":
             from syna.automations.models import AutomationPageBlock
             from syna.automations.provenance import blank
@@ -402,9 +403,51 @@ async def withdraw_records(session, records, derived):
                 )
         elif dep.target_kind == "whiteboard":
             await _withdraw_board_write(session, dep)
-        elif dep.target_kind == "page_blocks":
+        elif dep.target_kind in (dependencies.BLOCKS, dependencies.PAST_BLOCKS):
             await _withdraw_page_blocks(session, dep)
+        elif dep.target_kind == dependencies.VALUES:
+            await _withdraw_values(session, dep)
+        elif dep.target_kind == dependencies.COMMENT:
+            from syna.comments import service as comments
+
+            await comments.withdraw(session, dep.target_id)
     await _close_saved_pages(session, derived)
+
+
+async def _withdraw_values(session: AsyncSession, dep: ContentDependency) -> None:
+    """Empty the title or the values a write gave to a page or a row, those still as it left
+    them: what someone wrote over them is theirs."""
+    from syna.databases import rows
+    from syna.databases.models import DatabaseRow
+    from syna.pages import mirror
+
+    marks = set(dep.element_ids or ())
+    row = await session.get(
+        DatabaseRow, dep.target_id, with_for_update=True, populate_existing=True
+    )
+    page = await session.get(Page, dep.target_id, with_for_update=True, populate_existing=True)
+    if page is None:
+        return
+    values = dict(row.values) if row is not None else {}
+    kept = {
+        key: value
+        for key, value in values.items()
+        if dependencies.value_mark(key, value) not in marks
+    }
+    title = dependencies.value_mark(dependencies.TITLE, page.title) in marks
+    if kept == values and not title:
+        return
+    if title:
+        page.title = ""
+    if row is not None:
+        row.values = kept
+        row.version += 1
+    page.updated_at = datetime.now(UTC)
+    await session.flush()
+    await memory.remove_page_mirror(session, page.id, purge=True, reason="source_withdrawn")
+    await mirror.request_sync(session, page.id)
+    if row is not None:
+        await rows.announce_automation_change(session, page.id)
 
 
 async def _withdraw_page_blocks(session: AsyncSession, dep: ContentDependency) -> None:

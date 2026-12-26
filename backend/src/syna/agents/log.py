@@ -41,6 +41,7 @@ from syna.ask.provenance import (
 )
 from syna.auth.models import User
 from syna.errors import ApiError
+from syna.pages import dependencies
 from syna.permissions import Principal, Role, WorkspaceAccess
 
 PAGE_SIZE = 20
@@ -291,6 +292,10 @@ async def undo(session: AsyncSession, principal: Principal, run_id: uuid.UUID, i
         )
         if marked is None:
             raise writing.gone()
+        # What came from its sources is no longer there to be withdrawn with them.
+        await dependencies.set_aside(
+            undoing, [uuid.UUID(value) for value in change.data.get("dependencies", ())]
+        )
         await events.emit(
             undoing,
             "agent.undo",

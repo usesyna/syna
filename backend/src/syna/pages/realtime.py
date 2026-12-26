@@ -69,7 +69,7 @@ from syna.cross_site import origin_allowed
 from syna.db import SessionLocal, after_outer_commit
 from syna.errors import ApiError
 from syna.events import Event
-from syna.pages import document, locking, reading, service
+from syna.pages import dependencies, document, locking, reading, service
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision, PageRevisionAgent
 from syna.workspaces.models import Role
 
@@ -1209,6 +1209,8 @@ class RoomManager:
                         await prepare(session, found)
                     draft = document.load(room.doc.get_update())
                     change(draft, source)
+                    if room.kind in DOCUMENT_KINDS:
+                        await dependencies.take_up(session, page_id, document.block_texts(draft))
                     return await self._store_draft(
                         room,
                         session,

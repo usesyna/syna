@@ -1285,6 +1285,18 @@ def _is_title(block: XmlElement) -> bool:
     )
 
 
+def block_texts(doc: Doc) -> dict[str, tuple[str, str, str]]:
+    """What each block of the page says, without the blocks nested in it: its kind, its text
+    and the address of what it shows. To tell the blocks a write made from those it kept."""
+    found = {}
+    for _, _, container in block_containers(_fragment(doc)):
+        body = next(iter(_elements_of(container)), None)
+        if body is not None:
+            url = str(body.attributes.get("url") or "")
+            found[str(container.attributes.get("id"))] = (body.tag, node_text(body), url)
+    return found
+
+
 def nested_block_ids(doc: Doc, container_ids: list[str]) -> set[str]:
     """The ids of the blocks ``container_ids`` of the page and of every block nested in them."""
     wanted = set(container_ids)

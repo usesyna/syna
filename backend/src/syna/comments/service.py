@@ -1121,6 +1121,29 @@ async def delete_comment(
         raise _forbidden(
             "comment.not_author", "Only the author or an admin of the project can delete it"
         )
+    await _remove(session, comment, thread, target, own=comment.author_id == principal.user_id)
+
+
+async def withdraw(session: AsyncSession, comment_id: uuid.UUID) -> None:
+    """Delete a comment whose text comes from something fewer people read now, for all."""
+    comment = await session.get(Comment, comment_id, with_for_update=True, populate_existing=True)
+    if comment is None or comment.deleted_at is not None:
+        return
+    thread = await session.get_one(CommentThread, comment.thread_id)
+    kind = targets.get_type(thread.target_type)
+    target = await kind.current(session, thread.target_id) if kind is not None else None
+    await _remove(session, comment, thread, target, own=False)
+
+
+async def _remove(
+    session: AsyncSession,
+    comment: Comment,
+    thread: CommentThread,
+    target: Target | None,
+    *,
+    own: bool,
+) -> None:
+    """``target`` None: what the comment is on is in the trash, nobody reads it now."""
     first = await session.scalar(
         select(Comment.id)
         .where(Comment.thread_id == thread.id)
@@ -1148,24 +1171,25 @@ async def delete_comment(
     await events.emit(
         session,
         "comment.delete",
-        workspace_id=target.workspace_id,
+        workspace_id=thread.workspace_id,
         target_type="comment",
         target_id=comment.id,
         metadata={
             "thread_id": thread.id,
-            "target_type": target.type,
-            "target_id": target.id,
-            "own": comment.author_id == principal.user_id,
+            "target_type": thread.target_type,
+            "target_id": thread.target_id,
+            "own": own,
             "thread_deleted": thread_deleted,
         },
     )
-    await _publish(
-        session,
-        "comment_thread.deleted" if thread_deleted else "comment.deleted",
-        target,
-        thread.id,
-        comment.id,
-    )
+    if target is not None:
+        await _publish(
+            session,
+            "comment_thread.deleted" if thread_deleted else "comment.deleted",
+            target,
+            thread.id,
+            comment.id,
+        )
 
 
 async def set_resolved(

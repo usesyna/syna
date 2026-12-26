@@ -461,7 +461,7 @@ async def _check_derived(session, principal, source, target) -> None:
     for model in (MemoryItem, Attachment):
         entries = await session.execute(
             select(model.id, model.level_rank).where(
-                model.project_id == source.id, dependencies.has_inputs(model.id)
+                model.project_id == source.id, dependencies.has_inputs_shown(model.id)
             )
         )
         for entry_id, level in entries:

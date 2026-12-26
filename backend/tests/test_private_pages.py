@@ -477,7 +477,9 @@ async def test_duplicate_saved_row_and_independent_child_follow_withdrawal(world
 
 
 @pytest.mark.usefixtures("tree_sharing_clearance")
-async def test_updates_and_uncited_inputs_close_with_the_source(world, db):
+async def test_what_was_added_from_a_source_goes_with_it_and_what_was_made_from_it_closes(
+    world, db
+):
     from .database_support import create_database, create_row
     from .test_ask_proposals import _apply, _conversation, _propose
 
@@ -503,8 +505,14 @@ async def test_updates_and_uncited_inputs_close_with_the_source(world, db):
         assert applied.status_code == 200, applied.text
     fact_id = applied.json()["result"]["item"]["id"]
     await change(actor, original, "author")
-    for url in (f"/pages/{page['id']}", f"/database-rows/{row['id']}", f"/memory/items/{fact_id}"):
-        assert (await world.owner.client.get(url)).status_code == 404
+    assert (await world.owner.client.get(f"/memory/items/{fact_id}")).status_code == 404
+    # The page and the row were there before: they stay, without what came from the source.
+    stays = await world.owner.client.get(f"/pages/{page['id']}")
+    assert stays.status_code == 200, stays.text
+    assert "Inserted detail" not in stays.text
+    stays = await world.owner.client.get(f"/database-rows/{row['id']}")
+    assert stays.status_code == 200, stays.text
+    assert "Derived task" not in stays.text
 
 
 async def test_saved_page_refuses_lowering_wider_move_and_publication(world, db):

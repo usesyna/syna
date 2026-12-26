@@ -63,7 +63,7 @@ from syna.messaging import messages
 from syna.messaging.references import without_broadcasts
 from syna.pages import revisions
 from syna.pages import service as pages
-from syna.pages.models import Page, PageRevision
+from syna.pages.models import ContentDependency, Page, PageRevision
 from syna.pages.realtime import DocumentTooLarge, PageGone, VersionConflict, rooms
 from syna.permissions import Principal, Role
 
@@ -536,6 +536,10 @@ class Record:
     title: str | None = None
     before: list[rows.RowBefore] = field(default_factory=list)
     kept: bool = False
+    dependencies: list[ContentDependency] = field(default_factory=list)
+
+    def depends(self, dependency: ContentDependency) -> None:
+        self.dependencies.append(dependency)
 
     async def locked(self, session: AsyncSession) -> None:
         if self.title is None:
@@ -551,6 +555,9 @@ class Record:
             # The row was so already.
             return
         self.data |= {"tool": self.tool, **await self._left(session, data)}
+        if self.dependencies:
+            await session.flush()
+            self.data["dependencies"] = [str(entry.id) for entry in self.dependencies]
         self.kept = True
         await keep(session, self.run_id, self.data, self.counted)
 

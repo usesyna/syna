@@ -47,6 +47,7 @@ from syna.databases import (
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
+    RowAccess,
     conflict,
     get_database,
     load_database,
@@ -66,6 +67,7 @@ from syna.databases.models import (
 from syna.databases.properties import (
     MAX_LIST,
     OPTION_TYPES,
+    REFERENCE_TYPES,
     ROLLUP_FUNCTIONS,
     Property,
     PropertyType,
@@ -105,7 +107,7 @@ from syna.mcp.tools import (
     depend_on,
     tool,
 )
-from syna.pages import display
+from syna.pages import dependencies, display
 from syna.pages import service as pages
 from syna.pages.markdown import take_inserted_answer
 from syna.pages.models import Page, PageKind
@@ -1679,6 +1681,26 @@ async def save_row_template(call: Call, args: SaveRowTemplate) -> Outcome:
 LAYOUTS = Literal["stacked", "panel", "tabs", "default"]
 
 
+async def _written_values(
+    call: Call, schema: Schema, before: Mapping[str, Any], found: RowAccess
+) -> list[str]:
+    """The values and the title a call changed, as a record of what they come from names them.
+    A reference says nothing of its own: who may not read what it names does not see it."""
+    values, title = (
+        await call.session.execute(
+            select(DatabaseRow.values, Page.title)
+            .join(Page, Page.id == DatabaseRow.id)
+            .where(DatabaseRow.id == found.id)
+        )
+    ).one()
+    return [
+        dependencies.value_mark(key, value)
+        for key, value in {**values, dependencies.TITLE: title}.items()
+        if before.get(key) != value
+        and not ((prop := schema.get(key)) is not None and prop.type in REFERENCE_TYPES)
+    ]
+
+
 class UpdateRow(Arguments):
     row_id: Id
     base_version: int | None = Field(
@@ -1721,6 +1743,7 @@ async def update_row(call: Call, args: UpdateRow) -> Outcome:
     schema = Schema((await load_database(call.session, found.database_id)).properties)
     _require_version_to_rename(schema, args.title, args.values, args.base_version)
     [values] = await _row_values(call, schema, found.page.workspace_id, [args.values])
+    before = {**found.row.values, dependencies.TITLE: found.page.title}
     related: dict[uuid.UUID, int] = {}
     if args.values or args.title is not None or args.page_layout is None:
         await rows.update_row(
@@ -1738,12 +1761,15 @@ async def update_row(call: Call, args: UpdateRow) -> Outcome:
             found.page_access,
             {"page_layout": None if args.page_layout == "default" else args.page_layout},
         )
+    written = await _written_values(call, schema, before, found)
     await _audit_write(
         call,
         workspace_id=found.page.workspace_id,
         target_type="database_row",
         target_id=found.id,
         property_ids=sorted(str(key) for key in values),
+        derived=[(dependencies.VALUES, found.id, written)],
+        derived_within=[found.database_id],
     )
     row = await _read_row(call, found.id)
     changed = await _related_rows(call, related, [found.id])

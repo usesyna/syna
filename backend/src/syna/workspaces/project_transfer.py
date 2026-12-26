@@ -488,6 +488,11 @@ def _ids(source_id):
     items = _project_rows(MemoryItem, source_id)
     messages = select(Message.id).where(Message.conversation_id.in_(channel_ids))
     bindings = select(AutomationPageBlock.id).where(AutomationPageBlock.page_id.in_(page_ids))
+    comments = (
+        select(Comment.id)
+        .join(CommentThread, CommentThread.id == Comment.thread_id)
+        .where(CommentThread.target_id.in_(union_all(page_ids, items)))
+    )
     channel_files = select(MessageAttachment.attachment_id).where(
         MessageAttachment.conversation_id.in_(channel_ids)
     )
@@ -498,6 +503,7 @@ def _ids(source_id):
         items,
         messages,
         bindings,
+        comments,
         channel_files,
         _project_rows(Attachment, source_id),
     )

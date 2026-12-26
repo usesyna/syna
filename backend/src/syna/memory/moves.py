@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import events, permissions
+from syna.comments.models import Comment, CommentThread
 from syna.connections.models import Connection, RestrictedItem
 from syna.db import matches_ids
 from syna.errors import ApiError
@@ -173,6 +174,12 @@ async def move_imported_items(
         select(
             exists().where(
                 ~matches_ids(ContentDependency.target_id, levels),
+                # A comment goes with the item it is on.
+                ContentDependency.target_id.not_in(
+                    select(Comment.id)
+                    .join(CommentThread, CommentThread.id == Comment.thread_id)
+                    .where(matches_ids(CommentThread.target_id, levels))
+                ),
                 ContentDependency.source_ids.overlap(moved_ids),
             )
             | exists().where(Page.source_ids.overlap(moved_ids))
@@ -193,7 +200,7 @@ async def move_imported_items(
         )
     for item_id in await session.scalars(
         select(MemoryItem.id).where(
-            matches_ids(MemoryItem.id, levels), dependencies.has_inputs(MemoryItem.id)
+            matches_ids(MemoryItem.id, levels), dependencies.has_inputs_shown(MemoryItem.id)
         )
     ):
         await dependencies.check_place(

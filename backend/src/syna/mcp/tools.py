@@ -88,7 +88,7 @@ from syna.memory import derivations, personal
 from syna.memory import service as memory
 from syna.memory.access import ReferenceState
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind, mirrored
-from syna.pages import document, locking, reading
+from syna.pages import dependencies, document, locking, reading
 from syna.pages import references as page_references
 from syna.pages import service as pages
 from syna.pages.markdown import (
@@ -100,6 +100,7 @@ from syna.pages.markdown import (
 from syna.pages.models import (
     DOCUMENT_KINDS,
     ChangeWriter,
+    ContentDependency,
     Page,
     PageKind,
     PageRevisionAgent,
@@ -155,6 +156,9 @@ class AgentRecord(Protocol):
 
     async def locked(self, session: AsyncSession) -> None:
         """The page is locked and not changed yet; what this raises leaves it as it is."""
+
+    def depends(self, dependency: ContentDependency) -> None:
+        """The write was made from what the run read: withdrawn with it."""
 
     async def written(self, session: AsyncSession, data: Json) -> None:
         """What the write left, before it commits."""
@@ -848,28 +852,42 @@ async def _audit_entry(
     **metadata: Any,
 ) -> None:
     elements = metadata.pop("derived_elements", None)
+    # What of the target was written, as ``(kind, id, elements)`` of a record of
+    # ``syna.pages.dependencies``. Left out when the call made all of it: a target that was
+    # there already must say, or it would be withdrawn as a whole with what was read.
+    derived: list[tuple[str, uuid.UUID, list[str] | None]] | None = metadata.pop("derived", None)
+    within = {target_id, *metadata.pop("derived_within", ())}
     if (
         isinstance(call.actor, AssistantActor)
         and call.actor.provenance
         and metadata.get("elements") != 0
     ):
-        from syna.pages import dependencies
-
         sources = [uuid.UUID(s["id"]) for s in call.actor.provenance]
         kind = {"database_row": "page", "database": "page", "conversation": "message"}.get(
             target_type, target_type
         )
-        targets = metadata.get("row_ids") or [metadata.get("message_id", target_id)]
-        for target in targets:
-            await dependencies.record(
+        if derived is None:
+            targets = metadata.get("row_ids") or [metadata.get("message_id", target_id)]
+            derived = [(kind, uuid.UUID(str(target)), elements) for target in targets]
+        for written_kind, target, parts in derived:
+            if parts == []:
+                continue
+            dependency = await dependencies.record(
                 session,
                 workspace_id,
-                kind,
-                uuid.UUID(str(target)),
+                written_kind,
+                target,
                 sources,
                 provenance=call.actor.provenance,
-                elements=elements,
+                elements=parts,
+                within=() if written_kind == "message" else within,
             )
+            if (
+                dependency is not None
+                and isinstance(call.actor, AgentActor)
+                and call.actor.record is not None
+            ):
+                call.actor.record.depends(dependency)
     # The person, whichever request or room transaction records it; an MCP write keeps the
     # caller of its request.
     actor_user_id = None
@@ -3409,7 +3427,27 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         else []
     )
 
+    made: list[str] = []
+    kept_from = await dependencies.block_ids(call.session, page_id)
+
     def write(doc: Doc) -> bool:
+        before = document.block_texts(doc)
+        change(doc)
+        # A page written again keeps who wrote each block that says the same, but those that
+        # came from a source: they still do.
+        there = (
+            {says for block_id, says in before.items() if block_id not in kept_from}
+            if args.mode == "replace"
+            else set()
+        )
+        made[:] = [
+            block_id
+            for block_id, says in document.block_texts(doc).items()
+            if block_id not in before and says not in there
+        ]
+        return True
+
+    def change(doc: Doc) -> None:
         match args.mode:
             case "append":
                 document.append_content(doc, page_content)
@@ -3421,7 +3459,6 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
                 document.insert_after_block(doc, str(args.block_id), page_content)
             case "delete_block":
                 document.delete_block(doc, str(args.block_id))
-        return True
 
     result: Outcome | None = None
 
@@ -3484,6 +3521,19 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             metadata=lambda: {
                 "mode": args.mode,
                 **({"block_id": args.block_id} if args.block_id is not None else {}),
+                "derived": [
+                    (dependencies.BLOCKS, page_id, list(made)),
+                    (
+                        dependencies.VALUES,
+                        page_id,
+                        [dependencies.value_mark(dependencies.TITLE, args.title)]
+                        if args.title is not None
+                        else [],
+                    ),
+                ],
+                "derived_within": [found.page.parent_id]
+                if found.page.kind is PageKind.ROW and found.page.parent_id
+                else [],
             },
             agent_revision=agent_revision(
                 call,
