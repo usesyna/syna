@@ -61,6 +61,7 @@ from syna.workspaces import people as known_people
 from syna.workspaces import service as workspaces
 from syna.workspaces import settings as workspace_settings
 from syna.workspaces.models import (
+    Action,
     Invite,
     Project,
     ProjectVisibility,
@@ -152,19 +153,31 @@ async def is_guest(session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid
     return await _role(session, workspace_id, user_id) is Role.GUEST
 
 
+async def may_bring_guests(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID, *, manages: bool
+) -> bool:
+    """``manages``: the channel or the page a guest is brought to; admins need not."""
+    role = await session.scalar(
+        select(WorkspaceMember.role).where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.user_id == user_id,
+            permissions.HAS_ACCESS,
+            permissions.may(Action.GUESTS, workspace_id, user_id, WorkspaceMember.role),
+        )
+    )
+    return role is not None and (manages or role.at_least(Role.ADMIN))
+
+
 async def _ensure_can_bring_guests(
     session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID, *, manages: bool
 ) -> None:
     """Refuse unless the workspace setting ``guests`` lets this person bring guests in."""
+    if await may_bring_guests(session, workspace_id, user_id, manages=manages):
+        return
     workspace = await session.get_one(Workspace, workspace_id)
     setting = workspace_settings.get_settings(workspace).guests
     if setting == "off":
         raise _forbidden("guest.not_allowed", "This workspace does not allow guests")
-    role = await _role(session, workspace_id, user_id)
-    if role is not None and role.at_least(Role.ADMIN):
-        return
-    if setting == "managers" and manages:
-        return
     raise _forbidden(
         "guest.not_allowed_for_you",
         "Only admins can bring guests in"
@@ -306,14 +319,12 @@ async def _still_granted(
     if invite.role is not Role.GUEST or invite.invited_by_id is None:
         return []
     workspace = await session.get(Workspace, invite.workspace_id, populate_existing=True)
-    setting = workspace_settings.get_settings(workspace).guests if workspace else "off"
-    role = await _role(session, invite.workspace_id, invite.invited_by_id)
-    active = await session.scalar(select(User.is_active).where(User.id == invite.invited_by_id))
-    if setting == "off" or role is None or not active:
+    if workspace is None or not await may_bring_guests(
+        session, workspace.id, invite.invited_by_id, manages=True
+    ):
         return []
-    is_admin = role.at_least(Role.ADMIN)
-    if not is_admin and setting != "managers":
-        return []
+    role = await _role(session, workspace.id, invite.invited_by_id)
+    is_admin = role is not None and role.at_least(Role.ADMIN)
     inviter = await principal_of_user(session, invite.invited_by_id)
     private_when_invited = set(invite.private_conversation_ids)
     granted = []

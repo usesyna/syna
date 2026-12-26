@@ -47,17 +47,16 @@ from syna.grants.schemas import (
     SharedPage,
     WorkspaceGrant,
 )
+from syna.messaging.guests import may_bring_guests
 from syna.pages import dependencies
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.pages.service import PageAccess
 from syna.permissions import Principal, Role
 from syna.workspaces import people as people_of
-from syna.workspaces import settings as workspace_settings
 from syna.workspaces.models import (
     Project,
     ProjectVisibility,
-    Workspace,
     WorkspaceMember,
 )
 
@@ -204,14 +203,12 @@ async def can_share(session: AsyncSession, found: PageAccess) -> CanShare:
     page, principal = found.page, found.principal
     if principal.token_id is not None:
         return CanShare(False, False, False)
-    workspace = await session.get_one(Workspace, page.workspace_id)
-    mine = await permissions.get_workspace_access(session, principal, page.workspace_id)
-    setting = workspace_settings.get_settings(workspace).guests
     runs = found.access.role.at_least(Role.ADMIN) or (
         page.created_by_id == principal.user_id and found.access.role.at_least(Role.EDITOR)
     )
-    admin = mine is not None and mine.role.at_least(Role.ADMIN)
-    guests = (setting == "admins" and admin) or (setting == "managers" and (admin or runs))
+    guests = await may_bring_guests(
+        session, page.workspace_id, principal.user_id, manages=bool(runs)
+    )
     open_ = page.kind in SHAREABLE and page.audience_id is None and page.trashed_at is None
     members = runs and page.kind is PageKind.DATABASE
     return CanShare(
