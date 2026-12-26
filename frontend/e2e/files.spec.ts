@@ -24,7 +24,7 @@ const policy: Payload = {
   mimeType: 'application/pdf',
   buffer: pdf('Passwords rotate every 90 days. Contact the security team for exceptions.'),
 }
-const scan: Payload = { name: 'scanned-contract.pdf', mimeType: 'application/pdf', buffer: pdf('') }
+const blank: Payload = { name: 'blank.pdf', mimeType: 'application/pdf', buffer: pdf('') }
 const notes: Payload = {
   name: 'meeting-notes.txt',
   mimeType: 'text/plain',
@@ -100,7 +100,7 @@ test('upload from the dialog: level first, then progress, then the state of ever
   const chooser = page.waitForEvent('filechooser')
   await expect(dialog.getByRole('button', { name: /Drop files here/ })).toBeFocused()
   await page.keyboard.press('Enter')
-  await (await chooser).setFiles([policy, scan, notes, broken])
+  await (await chooser).setFiles([policy, blank, notes, broken])
 
   await expect(dialog.getByRole('list', { name: 'Chosen files' })).toContainText(
     'security-policy.pdf',
@@ -120,7 +120,7 @@ test('upload from the dialog: level first, then progress, then the state of ever
   await expect(dock().getByText('No text found', { exact: true })).toBeVisible()
   await expect(dock().getByText("Couldn't read the text", { exact: true })).toBeVisible()
   // The explanation says what happened and what to do next.
-  await expect(dock()).toContainText('may be a scan')
+  await expect(dock()).toContainText('The file has no text')
   await expect(dock().getByRole('button', { name: 'Read again' })).toBeVisible()
   await expect(page.getByRole('status').filter({ hasText: 'need a look' })).toBeVisible()
 
