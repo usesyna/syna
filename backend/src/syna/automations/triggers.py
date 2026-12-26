@@ -23,6 +23,7 @@ from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, jobs, permissions
+from syna.automations import gradual
 from syna.automations.defaults import ensure_defaults
 from syna.automations.engine import RUN_TASK, deferred_key_prefix, definition_of, enqueue_run
 from syna.automations.models import AutomationDeferredItem, AutomationRule
@@ -101,9 +102,13 @@ async def on_memory_event(session: AsyncSession, event: events.Event) -> None:
     item = await session.get(MemoryItem, item_id)
     if item is not None and await imported_echo(session, item):
         return
+    large_import = gradual.large_import()
     for rule in rules:
         trigger = RuleMemoryTrigger.model_validate(rule.trigger)
         if happened not in trigger.events or not _may_match(rule, metadata):
+            continue
+        if large_import is not None and gradual.spreads(rule):
+            await gradual.enqueue(session, rule, item_id, large_import)
             continue
         await enqueue_run(
             session,

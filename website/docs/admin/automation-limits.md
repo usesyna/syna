@@ -20,6 +20,17 @@ The day of the model budget is the calendar day in UTC: it starts again at midni
 
 A run that was put back keeps its place: nothing is lost, it simply happens later. A run skipped for the budget is recorded with the reason and is not tried again by itself.
 
+## Large imports
+
+Connecting a source can bring in thousands of files at once. Rules that call the model for each new item, such as summaries, facts and labels, would spend the budget of the day on them in minutes, and the items after that would be skipped for good. So Syna spreads them:
+
+- **The first import of a connection, or a full one:** each rule works on 100 imported items a day, spread over the day, until it has seen them all.
+- **A later sync that brings many items:** each rule works on the first 50 at once and on the others at 100 a day.
+- **Rules that rewrite a page** when something arrives do it at most once an hour while a large import goes on.
+- **Agents** that start when an item is added do not start for the items of a large import.
+
+What is imported can be searched and used by Ask straight away. Only the summaries, facts and labels come later. Ten thousand files take about a hundred days: turn a rule off, or narrow it to a project, if you do not need it on everything.
+
 ## What counts as a model call
 
 Every call a rule makes to the automations model counts once against the daily budget: one summary, one fact extraction, one classification, one digest written by the model, one refresh of a living block. A rule that acts on twenty items in one run makes up to twenty calls.

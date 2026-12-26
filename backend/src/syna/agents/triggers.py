@@ -26,6 +26,7 @@ from syna.agents import credential
 from syna.agents.models import Agent, AgentRun
 from syna.agents.runner import TIME_LIMIT, _close, _say, unavailable
 from syna.agents.schemas import AgentSchedule
+from syna.automations.gradual import large_import
 from syna.automations.origin import imported_echo, written_by_rule
 from syna.comments.models import Comment
 from syna.memory.models import MemoryItem
@@ -397,6 +398,8 @@ async def on_item(session: AsyncSession, event: events.Event) -> None:
         or metadata.get("kind") in ("page", "message", "conversation")
         or metadata.get("source_type") in ("automation", "mcp", "ask", conversations.SOURCE_TYPE)
         or conversations.writing_no_news()
+        # Hundreds of old files are not news either.
+        or large_import() is not None
     ):
         return
     assert event.workspace_id is not None

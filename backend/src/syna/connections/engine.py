@@ -48,6 +48,7 @@ from syna import crypto, events, jobs, net, permissions
 from syna.audiences.service import delete_audience
 from syna.auth.models import User
 from syna.auth.principal import principal_of_user
+from syna.automations import gradual
 from syna.config import get_settings
 from syna.connections import registry
 from syna.connections.errors import (
@@ -298,7 +299,9 @@ class Writer:
     either imported or waiting, never both.
     """
 
-    def __init__(self, connection: Connection, top_rank: int, seen_at: datetime) -> None:
+    def __init__(
+        self, connection: Connection, top_rank: int, seen_at: datetime, *, first: bool = False
+    ) -> None:
         self.connection = connection
         self.connection_id = connection.id
         self.workspace_id = connection.workspace_id
@@ -309,13 +312,28 @@ class Writer:
         self.seen_at = seen_at
         self.routes: Routes | None = None
         self.counts = Counts()
+        #: Part of a first or full import: none of its items starts the rules at once.
+        self.first = first
+        self._import = gradual.Import()
         self._prepared = False
         self._has_restrictions: bool | None = None
 
     @classmethod
-    async def of(cls, session: AsyncSession, connection: Connection, seen_at: datetime) -> "Writer":
+    async def of(
+        cls,
+        session: AsyncSession,
+        connection: Connection,
+        seen_at: datetime,
+        *,
+        first: bool = False,
+    ) -> "Writer":
         top_rank = await top_level_rank(session, connection.workspace_id)
-        return cls(connection, top_rank, seen_at)
+        return cls(connection, top_rank, seen_at, first=first)
+
+    def large_import(self) -> gradual.Import | None:
+        """The large import the next item belongs to, if the run has become one."""
+        written = self.counts.created + self.counts.updated
+        return self._import if self.first or written >= gradual.AT_ONCE else None
 
     def release(self) -> None:
         """The transaction ended: the next write loads the rules and checks them again."""
@@ -334,26 +352,33 @@ class Writer:
 
     async def apply(self, session: AsyncSession, event: ItemEvent) -> None:
         self.counts.seen += 1
-        external_id = event.item.external_id if isinstance(event, ItemUpsert) else None
+        external_id = None
+        if isinstance(event, ItemUpsert):
+            external_id = event.item.external_id
+        elif isinstance(event, ItemDelete):
+            external_id = event.external_id
         try:
             await self.prepare(session)
-            async with session.begin_nested():
-                if isinstance(event, ItemUpsert):
-                    try:
-                        source = storable(event.item)
-                    except ValidationError as exc:
-                        self.counts.fail(external_id, _invalid_item(exc))
-                        await self._invalid(session, event.item)
-                    else:
-                        await self._upsert(session, event.item, source)
-                elif isinstance(event, ItemDelete):
-                    external_id = event.external_id
-                    await self._delete(session, event.external_id, prefix=event.prefix)
-                else:
-                    raise TypeError(f"not an item event: {type(event).__name__}")
+            with gradual.importing(self.large_import()):
+                async with session.begin_nested():
+                    await self._apply(session, event)
         except Exception as exc:
             logger.exception("Could not store an item of connection %s", self.connection_id)
             raise NotStored(external_id) from exc
+
+    async def _apply(self, session: AsyncSession, event: ItemEvent) -> None:
+        if isinstance(event, ItemUpsert):
+            try:
+                source = storable(event.item)
+            except ValidationError as exc:
+                self.counts.fail(event.item.external_id, _invalid_item(exc))
+                await self._invalid(session, event.item)
+            else:
+                await self._upsert(session, event.item, source)
+        elif isinstance(event, ItemDelete):
+            await self._delete(session, event.external_id, prefix=event.prefix)
+        else:
+            raise TypeError(f"not an item event: {type(event).__name__}")
 
     async def _lock_item(self, session: AsyncSession, external_id: str) -> None:
         """Take turns with the other writers of this item until the transaction ends."""
@@ -1270,7 +1295,7 @@ async def run_sync(
         return None
     committed = Counts()
     async with SessionLocal() as session:
-        writer = await Writer.of(session, run.connection, run.started_at)
+        writer = await Writer.of(session, run.connection, run.started_at, first=run.full)
         await session.commit()
         cursor = run.cursor
         outcome: Problem | _Stop | None = None
@@ -1942,11 +1967,12 @@ async def file_waiting(
                 waiting.order_by(UnroutedItem.created_at, UnroutedItem.id).limit(FILE_BATCH + 1)
             )
         ).all()
-        writer = await Writer.of(session, connection, _now())
+        writer = await Writer.of(session, connection, _now(), first=after is not None)
         filed = 0
         for row in batch[:FILE_BATCH]:
-            async with session.begin_nested():
-                filed += await writer.file_waiting(session, row.external_id)
+            with gradual.importing(writer.large_import()):
+                async with session.begin_nested():
+                    filed += await writer.file_waiting(session, row.external_id)
         await session.commit()
         if len(batch) <= FILE_BATCH:
             return filed, None
