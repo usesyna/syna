@@ -68,6 +68,22 @@ async def bodies(actor: Actor, conversation: dict) -> list[str | None]:
     return [item["body"] for item in (await history(actor, conversation))["items"]]
 
 
+async def schedule(actor: Actor, conversation: dict, body: str, **fields) -> dict:
+    at = (datetime.now(UTC) + timedelta(days=2)).isoformat()
+    response = await actor.client.post(
+        f"/conversations/{conversation['id']}/scheduled-messages",
+        json={"body": body, "send_at": at, **fields},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def waiting(actor: Actor, conversation: dict) -> list[dict]:
+    response = await actor.client.get(f"/conversations/{conversation['id']}/scheduled-messages")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 async def nightly() -> None:
     await tasks.nightly.func()
     await run_jobs()
@@ -351,6 +367,28 @@ async def test_an_old_question_stays_as_a_placeholder_until_its_last_reply_goes(
         )
         == 0
     )
+
+
+async def test_a_reply_that_waits_to_be_sent_survives_its_thread(
+    world: World, db: AsyncSession, room: dict
+) -> None:
+    await turn_on(world, db)
+    old = await post(world.owner, room, "question")
+    later = await schedule(world.editor, room, "my long answer", thread_root_id=old["id"])
+    await age(db, old)
+    await nightly()
+    assert await bodies(world.viewer, room) == []
+    assert "question" not in set(await db.scalars(select(Message.body)))
+    [kept] = await waiting(world.editor, room)
+    assert (kept["id"], kept["body"], kept["thread_root_id"]) == (
+        later["id"],
+        "my long answer",
+        old["id"],
+    )
+    # Once nothing waits, what was left of the thread goes too.
+    await world.editor.client.delete(f"/scheduled-messages/{later['id']}")
+    await nightly()
+    assert await db.scalar(select(func.count()).select_from(Message)) == 0
 
 
 async def test_other_workspaces_are_left_alone(world: World, db: AsyncSession, room: dict) -> None:

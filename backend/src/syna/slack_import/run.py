@@ -45,6 +45,8 @@ from syna.messaging.expunge import (
     count_replies,
     delete_conversation,
     expunge,
+    removable,
+    unsent,
 )
 from syna.messaging.messages import MAX_PINS
 from syna.messaging.models import (
@@ -55,6 +57,7 @@ from syna.messaging.models import (
     Message,
     MessageAttachment,
     MessageReaction,
+    ScheduledMessage,
 )
 from syna.messaging.previews import internal_references
 from syna.messaging.references import parse_mentions
@@ -981,7 +984,7 @@ async def _remove_from(row: SlackImport, target: dict[str, Any]) -> Expunged:
                         Message.conversation_id == conversation_id,
                         Message.import_id == import_id,
                         # A placeholder the replies of others hang from is left.
-                        or_(Message.deleted_at.is_(None), Message.reply_count == 0),
+                        removable(),
                     )
                     .order_by(Message.seq.desc())
                     .limit(REMOVE_BATCH)
@@ -1001,9 +1004,12 @@ async def _remove_from(row: SlackImport, target: dict[str, Any]) -> Expunged:
 async def _close(session: AsyncSession, conversation: Conversation) -> None:
     written = await session.scalar(
         select(
-            exists().where(
-                Message.conversation_id == conversation.id,
-                or_(Message.author_kind != AuthorKind.SYSTEM, Message.import_id.is_not(None)),
+            or_(
+                exists().where(
+                    Message.conversation_id == conversation.id,
+                    or_(Message.author_kind != AuthorKind.SYSTEM, Message.import_id.is_not(None)),
+                ),
+                exists().where(ScheduledMessage.conversation_id == conversation.id, unsent()),
             )
         )
     )

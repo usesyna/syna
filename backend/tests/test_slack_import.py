@@ -52,6 +52,7 @@ from .slack_support import (
     ts,
     upload,
 )
+from .test_retention import schedule, waiting
 
 LIMITS = Limits(max_files=1000, max_unpacked_bytes=10 * 2**20)
 
@@ -599,6 +600,21 @@ async def test_removing_takes_everything_and_keeps_what_people_wrote(world, db):
     assert "secretissimo" not in bodies
     [removed] = await audit(world, "slack_import.removed")
     assert removed["metadata"] == {"messages": 8, "files": 0}
+
+
+async def test_removing_keeps_what_somebody_wrote_to_send_later(world, db):
+    found = await bring_in(world.owner, world.acme, export())
+    general, random = (channel(found, id)["conversation_id"] for id in (GENERAL, RANDOM))
+    root = (await history(world.editor, {"id": general}))["items"][0]
+    later = await schedule(world.editor, {"id": general}, "to say", thread_root_id=root["id"])
+    await act(world.owner, found, "remove")
+    await run_jobs()
+    assert (await read(world.owner, found))["state"] == "removed"
+    [kept] = await waiting(world.editor, {"id": general})
+    assert (kept["id"], kept["body"]) == (later["id"], "to say")
+    left = set(await db.scalars(select(Conversation.id)))
+    assert (uuid.UUID(general) in left, uuid.UUID(random) in left) == (True, False)
+    assert set(await db.scalars(select(Message.body))) == {""}
 
 
 async def test_removing_leaves_what_moved_to_another_workspace(world, db):

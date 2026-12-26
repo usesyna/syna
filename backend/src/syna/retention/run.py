@@ -9,12 +9,12 @@ import asyncio
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import or_, select, tuple_
+from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.db import SessionLocal
-from syna.messaging.expunge import announce, expunge
+from syna.messaging.expunge import announce, expunge, removable
 from syna.messaging.models import Conversation, Message
 from syna.retention import service
 from syna.retention.models import MessageRetention
@@ -90,7 +90,7 @@ async def _batch(
         Message.conversation_id == conversation_id,
         service.expired(rule, now),
         # A placeholder the replies of others hang from goes with the last of them.
-        or_(Message.deleted_at.is_(None), Message.reply_count == 0),
+        removable(),
     )
     if after is not None:
         stmt = stmt.where(tuple_(Message.created_at, Message.id) > tuple_(*after))

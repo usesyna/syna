@@ -7,8 +7,8 @@ in the memory with the facts nobody verified, the answers kept from it. The rows
 somebody made from it are theirs and stay.
 
 The row itself is deleted. It stays as a placeholder without content only while something
-hangs from it: the replies of its thread that are not going, or the answer of the assistant
-to it. The placeholder goes with the last of them.
+hangs from it: the replies of its thread that are not going, one somebody wrote to be sent
+later, or the answer of the assistant to it. The placeholder goes with the last of them.
 
 One event (``message.expunge``) says it to the other domains; the caller tells the clients.
 """
@@ -44,6 +44,8 @@ from syna.messaging.models import (
     Notification,
     NotificationKind,
     SavedMessage,
+    ScheduledMessage,
+    ScheduledState,
 )
 from syna.storage import service as storage
 from syna.storage.models import Attachment
@@ -91,6 +93,13 @@ async def expunge(
             )
         )
     )
+    placeholders |= set(
+        await session.scalars(
+            select(ScheduledMessage.thread_root_id).where(
+                ScheduledMessage.thread_root_id.in_(ids), unsent()
+            )
+        )
+    )
     if placeholders:
         await _blank(session, placeholders)
     await session.execute(
@@ -110,6 +119,28 @@ async def expunge(
         audit=False,
     )
     return Expunged(sum(row.deleted_at is None for row in going.values()), files)
+
+
+def unsent():
+    """The messages somebody wrote and that are not posted yet: they are theirs."""
+    return ScheduledMessage.state != ScheduledState.SENT
+
+
+def _needed():
+    """Whether something hangs from a message that is only a placeholder."""
+    reply = aliased(Message)
+    return or_(
+        exists().where(reply.thread_root_id == Message.id, reply.deleted_at.is_(None)),
+        exists().where(
+            AssistantRequest.message_id == Message.id, AssistantRequest.reply_id.is_not(None)
+        ),
+        exists().where(ScheduledMessage.thread_root_id == Message.id, unsent()),
+    )
+
+
+def removable():
+    """The condition of what :func:`expunge` has something to do for."""
+    return or_(Message.deleted_at.is_(None), ~_needed())
 
 
 async def announce(session: AsyncSession, conversation: Conversation) -> None:
@@ -203,17 +234,9 @@ async def _count_replies(session: AsyncSession, root_ids: set[uuid.UUID]) -> Non
     nothing hangs from any more."""
     await session.flush()
     await count_replies(session, Message.id.in_(root_ids))
-    reply = aliased(Message)
     await session.execute(
         delete(Message)
-        .where(
-            Message.id.in_(root_ids),
-            Message.deleted_at.is_not(None),
-            ~exists().where(reply.thread_root_id == Message.id, reply.deleted_at.is_(None)),
-            ~exists().where(
-                AssistantRequest.message_id == Message.id, AssistantRequest.reply_id.is_not(None)
-            ),
-        )
+        .where(Message.id.in_(root_ids), Message.deleted_at.is_not(None), ~_needed())
         .execution_options(synchronize_session=False)
     )
 
