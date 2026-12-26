@@ -5,7 +5,10 @@ interface MarkProps {
   className?: string
 }
 
-/** The Syna mark: three memories joined at one live node. */
+/**
+ * The Syna mark: three memories pressed against one live node, like the atoms of a
+ * space-filling model. The gaps are one pixel wide at the default size.
+ */
 export function Mark({ size = 16, className }: MarkProps) {
   return (
     <svg
@@ -16,17 +19,18 @@ export function Mark({ size = 16, className }: MarkProps) {
       className={cn('shrink-0 [&_.pine]:fill-secondary-text', className)}
     >
       <path
-        d="M5.5 6.5 12 12l7-5M12 12l-1.8 7.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.8}
-        strokeLinecap="round"
-        opacity={0.55}
+        d="M9.35 8.02A4.64 4.64 0 1 0 8.9 15.96A6.11 6.11 0 0 1 9.35 8.02Z"
+        fill="currentColor"
       />
-      <circle cx="5" cy="6" r="2.6" fill="currentColor" />
-      <circle cx="19.5" cy="6.5" r="2.6" fill="currentColor" />
-      <circle className="pine" cx="10" cy="20" r="2.6" />
-      <circle className="fill-accent" cx="12" cy="12" r="3.8" />
+      <path
+        d="M17.99 7.85A3.51 3.51 0 1 0 13.12 6.18A6.11 6.11 0 0 1 17.99 7.85Z"
+        fill="currentColor"
+      />
+      <path
+        className="pine"
+        d="M12.98 18.31A3.96 3.96 0 1 0 18.7 15.82A6.11 6.11 0 0 1 12.98 18.31Z"
+      />
+      <circle className="fill-accent" cx="13.75" cy="12.25" r="4.75" />
     </svg>
   )
 }
