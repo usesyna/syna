@@ -223,6 +223,14 @@ export function useLiveRows(databaseId: string) {
     markIndexing(databaseId)
     refresher.current?.all()
   })
+  // Many rows at once, or people who joined: the names of the people changed too.
+  useRealtime<{ database_id: string }>('database_rows.changed', (event) => {
+    if (event.database_id !== databaseId) return
+    refresher.current?.all()
+    void queryClient.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey[0] === 'workspaces' && queryKey[2] === 'members',
+    })
+  })
   // After a gap the stream could not replay, anything may have changed.
   useRealtime(RESYNC, () => refresher.current?.all())
 }
