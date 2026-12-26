@@ -10,6 +10,7 @@ import { useLevels, useProjects, useWorkspaces } from '@/api/hooks'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
+import { useRetentionText } from '@/features/retention/ConversationRetention'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useFileDrag } from '@/features/files/FileDrop'
 import { useSetRead } from '@/features/notifications/api'
@@ -822,6 +823,7 @@ function Intro({
   )
   const creator = people.name(conversation.created_by_id)
   const others = othersOf(conversation, people.me)
+  const retention = useRetentionText(conversation.id)
   const memory = conversation.exclude_from_memory
     ? t('intro.memoryOff')
     : conversation.kind === 'channel'
@@ -869,7 +871,7 @@ function Intro({
         {conversation.description || null}
       </p>
       <p className="mt-3 text-sm text-fg-subtle">
-        {audience}. {memory}
+        {[`${audience}.`, memory, retention].filter(Boolean).join(' ')}
       </p>
     </div>
   )

@@ -54,6 +54,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'button.answered': 'buttonAnswered',
   'button.bot_gone': 'buttonBotGone',
   'conversation.managers_post': 'conversationManagersPost',
+  'workspace.held': 'workspaceHeld',
+  'retention.confirm': 'retentionConfirm',
+  'retention.admins_only': 'retentionAdminsOnly',
   'page.private_owner': 'pagePrivateOwner',
   'page.private_author': 'pagePrivateAuthor',
   'page.private_parent': 'pagePrivateParent',
@@ -353,6 +356,9 @@ type ErrorKey =
   | 'databaseConflict'
   | 'factRevisionConflict'
   | 'withDetail'
+  | 'workspaceHeld'
+  | 'retentionConfirm'
+  | 'retentionAdminsOnly'
 
 function keyForStatus(status: number): ErrorKey {
   if (status === 0) return 'network'

@@ -417,6 +417,19 @@ export const LINES = [
     keywords: 'registro database tabella riunioni database meetings',
   },
   {
+    id: 'ws.retention',
+    page: 'calls',
+    company: true,
+    keywords:
+      'conservazione durata eliminare cancellare vecchi messaggi scadenza retention expire delete old messages',
+  },
+  {
+    id: 'ws.legalHold',
+    page: 'calls',
+    company: true,
+    keywords: 'blocco legale conservazione contenzioso eliminare legal hold litigation delete',
+  },
+  {
     id: 'ws.slack',
     page: 'calls',
     company: true,

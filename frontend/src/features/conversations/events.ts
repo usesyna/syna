@@ -8,6 +8,7 @@ import { followsQuerySnapshot, followsSnapshot } from '@/api/realtimeSnapshot'
 import { refreshMyStatus, statusKeys } from '@/features/account/status/api'
 import type { MyStatus } from '@/features/account/status/api'
 import type { Contact } from '@/features/guests/api'
+import { retentionKeys } from '@/features/retention/api'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { globalKeys } from './global/api'
 import type { GlobalConversationPage, GlobalThread } from './global/api'
@@ -473,6 +474,26 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     )
     refreshDeletedCounts(queryClient, data.conversation_id, frame)
     void queryClient.invalidateQueries({ queryKey: conversationKeys.pins(data.conversation_id) })
+  })
+
+  // Many at once: they expired, or the import that brought them was removed.
+  useRealtime<{ conversation_id: string }>('messages.removed', ({ conversation_id: id }, frame) => {
+    refreshGlobalList(frame)
+    refreshGlobalThreads(frame, id)
+    for (const queryKey of [
+      ['messaging', 'thread'],
+      conversationKeys.timeline(id),
+      conversationKeys.pins(id),
+      conversationKeys.files(id),
+      conversationKeys.list(workspaceId),
+      globalKeys.timelines,
+      ['global-messages', 'pins'],
+    ]) {
+      void queryClient.invalidateQueries({ queryKey })
+    }
+  })
+  useRealtime('retention.updated', () => {
+    void queryClient.invalidateQueries({ queryKey: retentionKeys.all })
   })
 
   useRealtime<ThreadSummary & { conversation_id: string }>('thread.updated', (summary, frame) => {

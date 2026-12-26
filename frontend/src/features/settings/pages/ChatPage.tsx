@@ -17,6 +17,7 @@ import { EmojiLine } from './chat/EmojiLine'
 import { GroupsLine } from './chat/GroupsLine'
 import { useChangeSettings } from './chat/settings'
 import type { ChatSettings } from './chat/settings'
+import { LegalHoldLine, RetentionLine } from './chat/RetentionLines'
 import { SlackLine } from './chat/SlackLine'
 import { LineFailed } from './pieces'
 
@@ -91,6 +92,8 @@ function ChatLines() {
         )}
       </Section>
       <Section title={t('wsChat.sections.history')}>
+        <RetentionLine />
+        {failed ? null : <LegalHoldLine settings={settings} />}
         <SlackLine />
       </Section>
       <Advanced>

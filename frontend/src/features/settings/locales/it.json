@@ -580,7 +580,9 @@
       "publicName": "Nome dello spazio sulle pagine",
       "stale": "Quando una pagina è vecchia",
       "agents": "Agenti",
-      "slack": "Storia di Slack"
+      "slack": "Storia di Slack",
+      "retention": "Per quanto si tengono i messaggi",
+      "legalHold": "Conservazione legale"
     },
     "server": {
       "accounts": "Account",
@@ -1248,6 +1250,11 @@
       "last": "{{state}}, {{date}}",
       "import": "Importa",
       "open": "Apri"
+    },
+    "legalHold": {
+      "on": "Attiva: niente si elimina per sempre",
+      "off": "Spenta",
+      "why": "Quando è attiva i messaggi non scadono, il cestino non si svuota e nessuno elimina un messaggio per sempre."
     }
   },
   "wsPeople": {

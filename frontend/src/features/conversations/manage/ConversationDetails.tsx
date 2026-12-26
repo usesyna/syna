@@ -27,6 +27,7 @@ import { GuestTag } from '@/features/guests/GuestTag'
 import { InviteGuests } from '@/features/guests/InviteGuests'
 import { isAdminRole } from '@/api/hooks'
 import { ChannelIntegrations } from '@/features/bots/ChannelIntegrations'
+import { RetentionSection } from '@/features/retention/ConversationRetention'
 import { ConversationFiles } from './ConversationFiles'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
@@ -166,6 +167,7 @@ function About({
 }) {
   const { t, i18n } = useTranslation('conversations')
   const notify = useToast()
+  const workspace = useCurrentWorkspace()
   const update = useUpdateConversation(conversation.id)
   const archive = useConversationAction(conversation.id, 'archive')
   const unarchive = useConversationAction(conversation.id, 'unarchive')
@@ -284,6 +286,12 @@ function About({
           ? t('details.createdBy', { name: people.name(conversation.created_by_id), date: created })
           : t('details.created', { date: created })}
       </p>
+
+      <RetentionSection
+        conversationId={conversation.id}
+        workspaceId={conversation.workspace_id}
+        admin={conversation.workspace_id === workspace.id && isAdminRole(workspace.role)}
+      />
 
       {manage ? (
         <section className="grid gap-2 border-t border-glass-divider pt-4">

@@ -36,6 +36,7 @@ import type { PeopleDirectory } from '../people'
 import { othersOf } from '../names'
 import { PresenceDot } from '../presence/PresenceDot'
 import { StatusEmoji, untilText } from '@/features/account/status/PersonStatus'
+import { RetentionChip } from '@/features/retention/ConversationRetention'
 import { CallIconButton, StartCallMenuItem, useStartCall } from '@/features/calls/StartCall'
 
 interface HeaderProps {
@@ -106,6 +107,7 @@ export function ConversationHeader({
             {conversation.is_private ? (
               <Badge icon={<Lock aria-hidden className={iconXs} />}>{t('header.private')}</Badge>
             ) : null}
+            <RetentionChip conversationId={conversation.id} />
           </button>
         </Tooltip>
         {conversation.topic ? (

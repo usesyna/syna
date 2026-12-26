@@ -1,0 +1,58 @@
+{
+  "period": {
+    "forever": "Forever",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "years_one": "{{count}} year",
+    "years_other": "{{count}} years"
+  },
+  "label": "How long messages are kept",
+  "value": "{{period}}, then deleted",
+  "starts": "The first ones go in the night after {{date}}.",
+  "heldWhy": "On hold: nothing is deleted.",
+  "exceptions_one": "{{count}} conversation has its own rule: {{names}}",
+  "exceptions_other": "{{count}} conversations have their own rule: {{names}}",
+  "form": {
+    "keep": "Keep anyway",
+    "pinned": "Pinned messages",
+    "saved": "Messages somebody saved",
+    "used": "Messages turned into a row or a page",
+    "help": "Older messages are deleted every night, in every conversation, private and direct ones too.",
+    "helpOne": "Older messages of this conversation are deleted every night.",
+    "review": "See what goes",
+    "save": "Save",
+    "usedHelp": "Pages saved from answers that quote these messages close for everybody."
+  },
+  "confirm": {
+    "title": "Delete messages older than {{period}}?",
+    "count_one": "Today it would be {{count}} message",
+    "count_other": "Today it would be {{count}} messages",
+    "files_one": "and {{count}} file.",
+    "files_other": "and {{count}} files.",
+    "noFiles": "and no files.",
+    "none": "Today no message is that old.",
+    "from": "From where",
+    "more_one": "and {{count}} other conversation",
+    "more_other": "and {{count}} other conversations",
+    "direct": "Direct conversation",
+    "hidden": "The private conversations you are not in follow the same rule. They are not counted here.",
+    "wait": "The first ones go 24 hours from now. Until then you can stop it here.",
+    "forGood": "They cannot be brought back. Backups keep them until they rotate.",
+    "type": "Type {{name}} to confirm",
+    "do": "Delete old messages"
+  },
+  "here": {
+    "expires": "Messages here are deleted after {{period}}.",
+    "soon": "From {{date}}, messages here are deleted after {{period}}.",
+    "held": "Messages here would be deleted after {{period}}, but the workspace is on hold.",
+    "forever": "Messages here are kept.",
+    "kept": "Kept anyway: {{what}}.",
+    "pinned": "pinned messages",
+    "saved": "saved messages",
+    "used": "messages turned into a row or a page",
+    "chipLabel": "Messages are deleted after {{period}}",
+    "change": "Change",
+    "workspace": "As the workspace ({{period}})",
+    "done": "Saved"
+  }
+}

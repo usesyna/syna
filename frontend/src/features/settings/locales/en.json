@@ -580,7 +580,9 @@
       "publicName": "Name of the workspace on the pages",
       "stale": "When a page is old",
       "agents": "Agents",
-      "slack": "History of Slack"
+      "slack": "History of Slack",
+      "retention": "How long messages are kept",
+      "legalHold": "Legal hold"
     },
     "server": {
       "accounts": "Accounts",
@@ -1248,6 +1250,11 @@
       "last": "{{state}}, {{date}}",
       "import": "Import",
       "open": "Open"
+    },
+    "legalHold": {
+      "on": "On: nothing can be deleted for good",
+      "off": "Off",
+      "why": "While it is on messages do not expire, the trash is not emptied and nobody deletes a message for good."
     }
   },
   "wsPeople": {

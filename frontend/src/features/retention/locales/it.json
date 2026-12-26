@@ -1,0 +1,58 @@
+{
+  "period": {
+    "forever": "Per sempre",
+    "days_one": "{{count}} giorno",
+    "days_other": "{{count}} giorni",
+    "years_one": "{{count}} anno",
+    "years_other": "{{count}} anni"
+  },
+  "label": "Per quanto si tengono i messaggi",
+  "value": "{{period}}, poi si eliminano",
+  "starts": "I primi vanno via la notte dopo il {{date}}.",
+  "heldWhy": "Conservazione attiva: non si elimina niente.",
+  "exceptions_one": "{{count}} conversazione ha una regola sua: {{names}}",
+  "exceptions_other": "{{count}} conversazioni hanno una regola loro: {{names}}",
+  "form": {
+    "keep": "Tieni comunque",
+    "pinned": "I messaggi fissati",
+    "saved": "I messaggi che qualcuno ha salvato",
+    "used": "I messaggi diventati una riga o una pagina",
+    "help": "I messaggi più vecchi si eliminano ogni notte, in tutte le conversazioni, anche private e dirette.",
+    "helpOne": "I messaggi più vecchi di questa conversazione si eliminano ogni notte.",
+    "review": "Guarda cosa va via",
+    "save": "Salva",
+    "usedHelp": "Le pagine salvate dalle risposte che citano questi messaggi si chiudono per tutti."
+  },
+  "confirm": {
+    "title": "Eliminare i messaggi più vecchi di {{period}}?",
+    "count_one": "Oggi sarebbe {{count}} messaggio",
+    "count_other": "Oggi sarebbero {{count}} messaggi",
+    "files_one": "e {{count}} file.",
+    "files_other": "e {{count}} file.",
+    "noFiles": "e nessun file.",
+    "none": "Oggi nessun messaggio è così vecchio.",
+    "from": "Da dove",
+    "more_one": "e {{count}} altra conversazione",
+    "more_other": "e altre {{count}} conversazioni",
+    "direct": "Conversazione diretta",
+    "hidden": "Le conversazioni private in cui non sei seguono la stessa regola. Qui non sono contate.",
+    "wait": "I primi vanno via tra 24 ore. Fino ad allora puoi fermare tutto da qui.",
+    "forGood": "Non si possono recuperare. Le copie di sicurezza li tengono finché non vengono sostituite.",
+    "type": "Scrivi {{name}} per confermare",
+    "do": "Elimina i vecchi messaggi"
+  },
+  "here": {
+    "expires": "Qui i messaggi si eliminano dopo {{period}}.",
+    "soon": "Dal {{date}} qui i messaggi si eliminano dopo {{period}}.",
+    "held": "Qui i messaggi si eliminerebbero dopo {{period}}, ma lo spazio di lavoro è in conservazione.",
+    "forever": "Qui i messaggi si tengono.",
+    "kept": "Si tengono comunque: {{what}}.",
+    "pinned": "i messaggi fissati",
+    "saved": "i messaggi salvati",
+    "used": "i messaggi diventati una riga o una pagina",
+    "chipLabel": "I messaggi si eliminano dopo {{period}}",
+    "change": "Cambia",
+    "workspace": "Come lo spazio di lavoro ({{period}})",
+    "done": "Salvato"
+  }
+}
