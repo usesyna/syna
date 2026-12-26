@@ -365,8 +365,10 @@ async def _notice(
         else:
             title, body = text["trashed"], text["trashed_body" if who else "trashed_by_nobody"]
             link = f"{base}/settings/trash"
+            # The last whole day: it is deleted at some hour of the next one.
             until = mail.format_date(
-                (workspace.trashed_at or datetime.now(UTC)) + RETENTION, language
+                (workspace.trashed_at or datetime.now(UTC)) + RETENTION - timedelta(days=1),
+                language,
             )
             info = (text["until"].format(date=until), text["after"])
         await mail.enqueue(
