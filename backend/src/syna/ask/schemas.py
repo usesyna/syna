@@ -168,6 +168,11 @@ class AskSourceOut(SummarySignals):
         default=False,
         description="The text was read from a scan or a photo: letters and digits may be wrong.",
     )
+    changed_since: bool = Field(
+        default=False,
+        description="Its text changed after the answer: `excerpt` and `dated_at` are of the "
+        "version the answer used, and the date is null when it is not known.",
+    )
     excerpt: str | None = Field(default=None, description="The passage the answer used.")
 
     @classmethod

@@ -25,6 +25,7 @@ const release: AskSource = {
   level_rank: null,
   occurred_at: '2026-05-12T12:00:00Z',
   dated_at: '2026-06-03T12:00:00Z',
+  changed_since: false,
   from_scan: false,
   origin: null,
   page_id: null,

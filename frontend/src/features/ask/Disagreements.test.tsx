@@ -59,6 +59,17 @@ const open: AskDisagreement = {
   can_decide: true,
 }
 
+it('says that a source changed after the answer, next to the date of the words shown', () => {
+  const changed = new Map(sources)
+  changed.set(1, { ...sources.get(1)!, changed_since: true })
+  changed.set(2, { ...sources.get(2)!, changed_since: true })
+  show(open, changed)
+  const [contract, mail] = within(screen.getByRole('list')).getAllByRole('listitem')
+  expect(contract).toHaveTextContent('changed after this answer')
+  expect(contract).not.toHaveTextContent('date not known')
+  expect(mail).toHaveTextContent(/2026, changed after this answer/)
+})
+
 function show(entry: AskDisagreement, known = sources) {
   const onOpen = vi.fn()
   render(

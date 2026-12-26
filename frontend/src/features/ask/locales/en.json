@@ -334,6 +334,7 @@
     "fact": "Fact",
     "page": "Page",
     "added": "in Syna since {{date}}",
+    "changed": "changed after this answer",
     "openOriginal": "Open in {{source}}",
     "more": "Show more",
     "less": "Show less",

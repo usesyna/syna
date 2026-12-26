@@ -288,6 +288,8 @@ async def record(
     sources = []
     for source in result.sources:
         stored = _stored_source(source)
+        if version := read.get(items.get(source.number)):
+            stored["read"] = version.dump()
         upstream = inputs.setdefault(source.passage.item_id, set())
         upstream.update(source.passage.input_ids)
         if upstream:
@@ -346,13 +348,11 @@ async def _found_to_disagree(
             for pair in pairs
             if items.keys() >= set(pair)
         ],
+        {item_id: read.revision for item_id, read in result.versions.items() if read.revision},
     )
     return pairs
-        {item_id: read.revision for item_id, read in result.versions.items() if read.revision},
 
 
-async def _memory_items(
-    session: AsyncSession, sources: Mapping[int, tuple[uuid.UUID, str]]
 async def _items_of(session: AsyncSession, result: AskResult) -> dict[int, uuid.UUID]:
     """The memory item of each source of an answer."""
     return await _memory_items(
@@ -384,6 +384,8 @@ async def _versions(
     return {**result.versions, **await read_versions(session, given)}
 
 
+async def _memory_items(
+    session: AsyncSession, sources: Mapping[int, tuple[uuid.UUID, str]]
 ) -> dict[int, uuid.UUID]:
     """The memory item of each source (its id and kind): of a page, its mirror. The others
     have none."""
@@ -664,6 +666,27 @@ def _sources(
     return shown, len(shown) < len(turn.sources)
 
 
+def _as_quoted(
+    turn: AskTurn,
+    item_id: uuid.UUID | None,
+    saved: Mapping[str, Any],
+    dates: Mapping[uuid.UUID, dating.Dates],
+    now: Mapping[uuid.UUID, str],
+) -> tuple[Version | None, bool]:
+    """The version of a source its saved words are of, and whether it changed since."""
+    if item_id is None:
+        return None, False
+    if "read" in saved:
+        version = Version.load(saved["read"])
+        return version, version.revision != now.get(item_id, version.revision)
+    known = dates.get(item_id)
+    if known is None:
+        return None, False
+    # Saved before the versions were: a date after the answer is not that of its words.
+    changed = known.latest is not None and known.latest > turn.created_at
+    return Version(None, None if changed else known.latest, known.from_scan), changed
+
+
 def _with_summary(
     source: AskSourceOut,
     summaries: Mapping[uuid.UUID, derivations.Shown],
@@ -777,8 +800,21 @@ async def turns_out(
         }
         | set(mirrors.values()),
     )
+    now = await revisions(session, set(references.items) | set(mirrors.values()))
+    # Of each source, the version its words are of and whether it changed since.
+    quoted = {
+        (turn.id, source["number"]): _as_quoted(
+            turn,
+            mirrors.get(uuid.UUID(source["item_id"]), uuid.UUID(source["item_id"])),
+            source,
+            dates,
+            now,
+        )
+        for turn in turns
+        for source in turn.sources
+    }
     shown = []
-    disagreeing = await _disagreements(session, principal, turns, references, dates)
+    disagreeing = await _disagreements(session, principal, turns, references, quoted)
     for turn in turns:
         readable = _readable(turn, references)
         withheld = turn.outcome == "answered" and not readable
@@ -786,6 +822,16 @@ async def turns_out(
         shows_processing = readable and turn.model and clearance is not None
         sources, sources_unavailable = _sources(turn, references, turn_readable=readable)
         sources = [_with_summary(source, summaries, mirrors, dates) for source in sources]
+        for number, source in enumerate(sources):
+            version, changed = quoted.get((turn.id, source.number), (None, False))
+            if version is not None:
+                sources[number] = source.model_copy(
+                    update={
+                        "dated_at": version.dated_at,
+                        "from_scan": version.from_scan,
+                        "changed_since": changed,
+                    }
+                )
         sources_unavailable = sources_unavailable or not readable
         answer = None if withheld else turn.answer
         query = turn.query
@@ -848,7 +894,7 @@ async def _disagreements(
     principal: Principal,
     turns: Sequence[AskTurn],
     references: _References,
-    dates: Mapping[uuid.UUID, dating.Dates],
+    quoted: Mapping[tuple[uuid.UUID, int], tuple[Version | None, bool]],
 ) -> dict[uuid.UUID, list[AskDisagreement]]:
     """The disagreements of the turns the asker reads in full, by turn, with what was decided
     about each since. ``turns_out`` shows them only with their answer."""
@@ -897,7 +943,7 @@ async def _disagreements(
             ids = {number: items[turn.id].get(number) for number in pair}
             kept = known.get(tuple(sorted(filter(None, ids.values()))))
             found.setdefault(turn.id, []).append(
-                _disagreement(turn, [sources[n] for n in pair], ids, kept, references, dates)
+                _disagreement(turn, [sources[n] for n in pair], ids, kept, references, quoted)
             )
     if principal.session_id is None:
         # Decided only in the app.
@@ -912,7 +958,7 @@ def _disagreement(
     ids: Mapping[int, uuid.UUID | None],
     kept: contradictions.Pair | None,
     references: _References,
-    dates: Mapping[uuid.UUID, dating.Dates],
+    quoted: Mapping[tuple[uuid.UUID, int], tuple[Version | None, bool]],
 ) -> AskDisagreement:
     decided = kept is not None and not kept.is_open
     row = kept.contradiction if kept is not None else None
@@ -936,8 +982,8 @@ def _disagreement(
         )
 
     def age(source: Mapping[str, Any]) -> tuple[bool, datetime]:
-        known = dates.get(item_id) if (item_id := ids[source["number"]]) else None
-        latest = known.latest if known is not None else None
+        version, _ = quoted.get((turn.id, source["number"]), (None, False))
+        latest = version.dated_at if version is not None else None
         return latest is not None, latest or datetime.min.replace(tzinfo=UTC)
 
     return AskDisagreement(

@@ -1,12 +1,13 @@
 """The date of each source: given to the model and shown with the answer."""
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.ask.models import AskTurn
 from syna.ask.service import SYSTEM_PROMPT
 from syna.memory import dating
 from syna.memory import service as memory
@@ -72,6 +73,61 @@ async def test_the_model_and_the_reader_get_the_date_at_the_source(
     assert saved.status_code == 200, saved.text
     again = {s["title"]: s["dated_at"] for s in saved.json()["turns"][0]["sources"]}
     assert again == dated
+
+
+async def test_a_saved_answer_keeps_its_words_with_their_date(
+    db: AsyncSession, world: World, fake: FakeChat
+) -> None:
+    source = await imported(
+        db,
+        world.general,
+        "Travel policy",
+        "The travel allowance is 50 euros a day.",
+        external_id="policy",
+        connection_id=(connection := uuid.uuid4()),
+        created_at=JANUARY,
+    )
+    await run_jobs()
+    turn = await ask(
+        world.viewer.client, "How much is the travel allowance?", workspace_id=world.acme
+    )
+    [shown] = turn["sources"]
+    assert (shown["dated_at"][:10], shown["changed_since"]) == ("2026-01-10", False)
+
+    async def again() -> dict:
+        saved = await world.viewer.client.get(f"/ask/conversations/{turn['conversation_id']}")
+        assert saved.status_code == 200, saved.text
+        [found] = saved.json()["turns"][0]["sources"]
+        return found
+
+    assert await again() == shown
+    # Only its labels: it still says the same.
+    await db.execute(update(MemoryItem).where(MemoryItem.id == source.id).values(labels=["x"]))
+    await db.commit()
+    assert (await again())["changed_since"] is False
+
+    later = datetime.now(UTC) + timedelta(hours=1)
+    await imported(
+        db,
+        world.general,
+        "Travel policy",
+        "The travel allowance is 70 euros a day.",
+        external_id="policy",
+        connection_id=connection,
+        created_at=JANUARY,
+        updated_at=later,
+    )
+    await run_jobs()
+    found = await again()
+    assert "50 euros" in found["excerpt"]
+    assert (found["dated_at"][:10], found["changed_since"]) == ("2026-01-10", True)
+
+    # An answer saved before the dates were: the date of today is not that of its words.
+    row = await db.scalar(select(AskTurn))
+    row.sources = [{k: v for k, v in entry.items() if k != "read"} for entry in row.sources]
+    await db.commit()
+    found = await again()
+    assert (found["dated_at"], found["changed_since"]) == (None, True)
 
 
 async def test_a_fact_has_the_date_of_its_source(db: AsyncSession, world: World) -> None:

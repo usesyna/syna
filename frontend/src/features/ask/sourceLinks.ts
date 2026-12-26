@@ -23,14 +23,19 @@ export type SourceTarget =
 
 /**
  * The date to show with a source: when it was written or last changed where it comes from.
- * When that is not known, when it was added to Syna, said as such.
+ * When that is not known, when it was added to Syna, said as such. When the source changed after
+ * the answer, that too: the words and the date shown are those the answer used.
  */
 export function useSourceDate() {
   const { t, i18n } = useTranslation('ask')
-  return (source: Pick<AskSource, 'dated_at' | 'occurred_at'>): string | null => {
-    if (source.dated_at) return formatDate(source.dated_at, i18n.language)
-    if (!source.occurred_at) return null
-    return t('sources.added', { date: formatDate(source.occurred_at, i18n.language) })
+  return (source: Pick<AskSource, 'dated_at' | 'occurred_at' | 'changed_since'>): string | null => {
+    const date = source.dated_at
+      ? formatDate(source.dated_at, i18n.language)
+      : source.occurred_at
+        ? t('sources.added', { date: formatDate(source.occurred_at, i18n.language) })
+        : null
+    const changed = source.changed_since ? t('sources.changed') : null
+    return [date, changed].filter(Boolean).join(', ') || null
   }
 }
 

@@ -38,7 +38,7 @@ Every sentence that states something must cite a source. An answer without a val
 
 ### Dates, and sources that disagree
 
-Next to each source is the date it was written or last changed where it comes from, not the date it was imported. When the source does not say, you see since when it is in Syna, as "in Syna since".
+Next to each source is the date it was written or last changed where it comes from, not the date it was imported. When the source does not say, you see since when it is in Syna, as "in Syna since". A saved answer keeps the sentences and dates it was written from: if a source changed later, its date is followed by "changed after this answer".
 
 The model gets the same dates. When two sources disagree, the answer should give both versions with their dates instead of choosing one without telling you. The more recent one is not always the right one: open the sources and check.
 
