@@ -1,5 +1,6 @@
 """Snippets: personal ones stay with their person, those of the workspace with its admins."""
 
+import asyncio
 import uuid
 
 import pytest
@@ -166,3 +167,26 @@ async def test_a_token_limited_to_a_workspace_reaches_the_snippets_kept_there(
     client, _ = await api.token(world.editor, workspace_id=world.acme)
     listed = await client.get(f"/workspaces/{world.acme}/snippets")
     assert [snippet["name"] for snippet in listed.json()] == ["Signature"]
+
+
+@pytest.mark.parametrize("scope", ["personal", "workspace"])
+async def test_the_cap_holds_for_snippets_added_together(
+    world: World, monkeypatch: pytest.MonkeyPatch, scope: str
+) -> None:
+    monkeypatch.setattr(service, "MAX_SNIPPETS", 1)
+    emit = service._emit
+
+    async def slow(*args) -> None:
+        await emit(*args)
+        await asyncio.sleep(0.5)
+
+    monkeypatch.setattr(service, "_emit", slow)
+    url = f"/workspaces/{world.acme}/snippets"
+    answers = await asyncio.gather(
+        *(
+            world.owner.client.post(url, json={"name": name, "body": "x", "scope": scope})
+            for name in ("One", "Two", "Three")
+        )
+    )
+    assert sorted(answer.status_code for answer in answers) == [201, 409, 409]
+    assert len(await names(world.owner, world)) == 1

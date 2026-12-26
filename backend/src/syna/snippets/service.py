@@ -138,6 +138,9 @@ async def create(
             "permission.token_limited",
             "A token limited to projects cannot keep personal snippets",
         )
+    # Those added at the same time count one after the other.
+    key = f"snippets:{access.workspace_id}:{owner_id or 'workspace'}"
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
     kept = await session.scalar(
         select(func.count()).where(
             Snippet.workspace_id == access.workspace_id,
