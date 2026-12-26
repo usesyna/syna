@@ -35,7 +35,10 @@ async def _legacy_rule_audit(
     # can be shown when its rule still identifies a database the reader can open.
     scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
     readable = select(cast(Page.id, Text)).join(
-        scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+        scope,
+        permissions.content_visible(
+            principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+        ),
     )
     database_id = func.coalesce(
         AutomationRule.action["database_id"].astext,
