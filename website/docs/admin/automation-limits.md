@@ -18,18 +18,26 @@ Rules and living blocks run on their own, so Syna puts fixed limits around them.
 
 The day of the model budget is the calendar day in UTC: it starts again at midnight UTC, whatever the workspace's time zone. The hour and minute limits count the last hour or minute, as a sliding window for runs and in fixed windows for dry runs.
 
-A run that was put back keeps its place: nothing is lost, it simply happens later. A run skipped for the budget is recorded with the reason and is not tried again by itself.
+A run that was put back keeps its place: nothing is lost, it simply happens later. A run skipped for the budget is recorded with the reason, and its item waits like those of a large import (below): the rule says so, and you can have it done later.
 
 ## Large imports
 
-Connecting a source can bring in thousands of files at once. Rules that call the model for each new item, such as summaries, facts and labels, would spend the budget of the day on them in minutes, and the items after that would be skipped for good. So Syna spreads them:
+Connecting a source can bring in thousands of old files at once. Rules that call the model for each item (summaries, facts and labels) would make thousands of calls that nobody asked for, so they do not start on them by themselves. The items **wait**, and nothing is spent until a person decides:
 
-- **The first import of a connection, or a full one:** each rule works on 100 imported items a day, spread over the day, until it has seen them all.
-- **A later sync that brings many items:** each rule works on the first 50 at once and on the others at 100 a day.
+- **The first import of a connection, or a full one:** all its items wait.
+- **A later sync that brings many items:** the rules work on the first 50 at once, the others wait.
+- **Old scans** that Syna reads again at night wait too.
 - **Rules that rewrite a page** when something arrives do it at most once an hour while a large import goes on.
 - **Agents** that start when an item is added do not start for the items of a large import.
 
-What is imported can be searched and used by Ask straight away. Only the summaries, facts and labels come later. Ten thousand files take about a hundred days: turn a rule off, or narrow it to a project, if you do not need it on everything.
+What is imported can be searched and used by Ask straight away. Only the summaries, facts and labels are missing.
+
+The list of rules and the page of each rule say how many items wait. Whoever can change the rule chooses there:
+
+- **Run on these too.** Choose the latest 100, the latest 1,000 or all of them. Before you confirm, Syna says how many model calls it takes (one for each item) and about how many days. The rule then works on one item a minute, the latest first. All rules together use up to 800 of the 1,000 calls of the day on this, so that new things are still worked on. Ten thousand files for one rule take about 13 days. **Stop** puts back what is not done yet.
+- **Leave them.** They no longer wait, and the rule works on one of them only if it changes.
+
+An item that changes in its source is new as always: the rules work on it at once and it waits no more. **Run now** and the schedule of a rule leave the waiting items alone. The count covers only the items you can read.
 
 ## What counts as a model call
 
