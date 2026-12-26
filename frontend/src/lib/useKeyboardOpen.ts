@@ -35,6 +35,9 @@ export function useKeyboardOpen(): boolean {
     let isOpen = false
     // Turned with the keyboard open, its height is unknown: the shortest seen since then.
     let shortest: number | null = null
+    // Most browsers lay the keyboard over the page: what it covers then says it all, also while
+    // the phone turns. The others shorten the page itself, and only its past heights tell.
+    let covers = false
     const update = () => {
       const now = height()
       const typing = takesText(document.activeElement)
@@ -53,7 +56,9 @@ export function useKeyboardOpen(): boolean {
         // The field was left, or the keyboard went away under it.
         if (!typing || now - shortest > KEYBOARD_HEIGHT) shortest = null
       }
-      isOpen = typing && (shortest !== null || tallest - now > KEYBOARD_HEIGHT)
+      const covered = window.innerHeight - now > KEYBOARD_HEIGHT
+      covers ||= typing && covered
+      isOpen = typing && (covers ? covered : shortest !== null || tallest - now > KEYBOARD_HEIGHT)
       setOpen(isOpen)
     }
     // Focus moves in two steps: read it once it has landed.

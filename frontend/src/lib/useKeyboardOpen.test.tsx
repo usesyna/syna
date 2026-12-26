@@ -14,10 +14,12 @@ function Field() {
 const viewport = Object.assign(new EventTarget(), { height: 740, scale: 1 })
 let now = 0
 
-function resize(width: number, height: number) {
-  now += 1000
+/** `page` is the height of the page itself, which a keyboard laid over it does not change. */
+function resize(width: number, height: number, page = height, later = 1000) {
+  now += later
   act(() => {
     window.innerWidth = width
+    window.innerHeight = page
     viewport.height = height
     viewport.dispatchEvent(new Event('resize'))
   })
@@ -29,6 +31,7 @@ beforeEach(() => {
   viewport.height = 740
   vi.spyOn(performance, 'now').mockImplementation(() => now)
   vi.stubGlobal('innerWidth', 360)
+  vi.stubGlobal('innerHeight', 740)
   vi.stubGlobal('visualViewport', viewport)
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
@@ -67,4 +70,17 @@ test('a phone that turns without a keyboard has none', () => {
   act(() => screen.getByRole('textbox').focus())
   resize(740, 360)
   expect(keyboard()).toBe('closed')
+})
+
+test('a keyboard over the page is followed also while the phone turns', () => {
+  act(() => screen.getByRole('textbox').focus())
+  resize(360, 440, 740)
+  expect(keyboard()).toBe('open')
+  resize(740, 180, 360)
+  expect(keyboard()).toBe('open')
+  resize(740, 360, 360, 100)
+  expect(keyboard()).toBe('closed')
+  resize(360, 740, 740)
+  resize(360, 440, 740, 100)
+  expect(keyboard()).toBe('open')
 })
