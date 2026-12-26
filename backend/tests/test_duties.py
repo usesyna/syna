@@ -208,6 +208,25 @@ async def test_the_list_of_invitations_names_no_project_they_do_not_open(
     assert gone.status_code == 403
 
 
+async def test_who_looks_after_people_withdraws_but_passes_nothing_on(
+    world: World, keeper: Actor
+) -> None:
+    base = f"/workspaces/{world.acme}/invites"
+    made = (await invited(world, world.owner, role="editor")).json()["id"]
+    assert (await keeper.client.get(f"{base}/{made}/assignments")).json() == {"count": 0}
+    passed = {"reassign_to": str(world.editor.id)}
+    refused = await keeper.client.delete(f"{base}/{made}", params=passed)
+    assert (refused.status_code, refused.json()["code"]) == (403, "duty.needs_admin")
+    assert (await keeper.client.delete(f"{base}/{made}")).status_code == 204
+
+
+async def test_inviting_again_takes_no_place_of_an_admin(world: World, keeper: Actor) -> None:
+    admin = (await invited(world, world.owner, role="admin")).json()["id"]
+    assert (await invited(world, keeper)).json()["id"] != admin
+    taken = (await invited(world, world.owner, "other@example.com", role="editor")).json()["id"]
+    assert (await invited(world, keeper, "other@example.com")).json()["id"] == taken
+
+
 async def test_an_invitation_with_groups_says_no_more_than_they_open(
     api: Api, world: World, keeper: Actor, db: AsyncSession
 ) -> None:

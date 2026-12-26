@@ -1495,6 +1495,7 @@
       "leave": "Lascia senza nessuno",
       "pass": "Passa a",
       "everywhere": "La scelta vale per tutti i database dello spazio di lavoro, anche quelli che non puoi aprire. I modelli e le automazioni smettono di dare cose a questa persona, e non le passano a nessun altro.",
+      "passAdmin": "Passarle a qualcuno è di chi amministra.",
       "unassigned": "Quello che è assegnato a questa persona nei database dello spazio di lavoro, anche quelli che non puoi aprire, resta senza nessuno.",
       "confirm": "Ritira",
       "withdrawn": "Invito ritirato.",

@@ -3,7 +3,7 @@ import { Mail } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, isApiError, unwrap } from '@/api/client'
-import { useLevels } from '@/api/hooks'
+import { isAdminRole, useLevels } from '@/api/hooks'
 import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
 import { Select } from '@/components/ui/Input'
@@ -204,6 +204,8 @@ function Withdraw({ invite, onClose }: { invite: Invite | null; onClose: () => v
   const queryClient = useQueryClient()
   const notify = useToast()
   const { setOpen } = usePageState()
+  // Whom a row is assigned to may open it, also where who looks after the people does not.
+  const passes = isAdminRole(workspace.role)
   const members = useMembers(workspace.id, invite !== null).data ?? []
   const [choice, setChoice] = useState('')
   const path = { workspace_id: workspace.id, invite_id: invite?.id ?? '' }
@@ -279,23 +281,26 @@ function Withdraw({ invite, onClose }: { invite: Invite | null; onClose: () => v
                 {t('wsPeople.invites.choose')}
               </option>
               <option value={LEAVE}>{t('wsPeople.invites.leave')}</option>
-              <optgroup label={t('wsPeople.invites.pass')}>
-                {members
-                  .filter(
-                    (member) =>
-                      member.status === 'active' &&
-                      member.account_active &&
-                      member.role !== 'guest',
-                  )
-                  .map((member) => (
-                    <option key={member.user_id} value={member.user_id}>
-                      {memberLabel(member, members)}
-                    </option>
-                  ))}
-              </optgroup>
+              {passes ? (
+                <optgroup label={t('wsPeople.invites.pass')}>
+                  {members
+                    .filter(
+                      (member) =>
+                        member.status === 'active' &&
+                        member.account_active &&
+                        member.role !== 'guest',
+                    )
+                    .map((member) => (
+                      <option key={member.user_id} value={member.user_id}>
+                        {memberLabel(member, members)}
+                      </option>
+                    ))}
+                </optgroup>
+              ) : null}
             </Select>
           </FormField>
           <p>{t('wsPeople.invites.everywhere')}</p>
+          {passes ? null : <p>{t('wsPeople.invites.passAdmin')}</p>}
         </>
       ) : count === 0 ? (
         <p>{t('wsPeople.invites.unassigned')}</p>

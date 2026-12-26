@@ -123,6 +123,7 @@ function show({
   ending = false,
   refuse,
   assigned,
+  duties = [],
 }: {
   role?: Workspace['role']
   path?: string
@@ -138,6 +139,7 @@ function show({
   refuse?: string
   /** Someone invited, with this many rows assigned. */
   assigned?: number
+  duties?: Workspace['duties']
 } = {}) {
   const sent: Sent[] = []
   const asked: string[] = []
@@ -228,7 +230,7 @@ function show({
       ? Response.json({ code: refuse, detail: refuse }, { status: 409 })
       : Response.json(body)
   })
-  const current = { ...workspace, role }
+  const current = { ...workspace, role, duties }
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
@@ -460,7 +462,6 @@ it('shows who manages nothing only names, and their own projects', async () => {
 it('asks what becomes of what is assigned to somebody before withdrawing the invite', async () => {
   const user = userEvent.setup()
   const { sent } = show({ assigned: 12 })
-  await user.click(await screen.findByRole('button', { name: /invit/i, expanded: false }))
   const line = await screen.findByRole('button', { name: /luca@partner.example/ })
   expect(line).toHaveTextContent('scaduto')
   await user.click(line)
@@ -487,7 +488,6 @@ it('asks what becomes of what is assigned to somebody before withdrawing the inv
 it('withdraws at once an invite nothing is assigned to', async () => {
   const user = userEvent.setup()
   const { sent } = show({ assigned: 0 })
-  await user.click(await screen.findByRole('button', { name: /invit/i, expanded: false }))
   await user.click(await screen.findByRole('button', { name: /luca@partner.example/ }))
   await user.click(await screen.findByRole('button', { name: "Ritira l'invito" }))
   const dialog = await screen.findByRole('dialog', { name: "Ritirare l'invito?" })
@@ -497,6 +497,17 @@ it('withdraws at once an invite nothing is assigned to', async () => {
   await user.click(confirm)
   await waitFor(() => expect(sent).toHaveLength(1))
   expect(sent[0]?.search).toBeUndefined()
+})
+
+it('lets who only looks after the people withdraw an invite, not pass things on', async () => {
+  const user = userEvent.setup()
+  show({ role: 'editor', duties: ['people'], assigned: 12 })
+  await user.click(await screen.findByRole('button', { name: /luca@partner.example/ }))
+  await user.click(await screen.findByRole('button', { name: "Ritira l'invito" }))
+  const dialog = await screen.findByRole('dialog', { name: "Ritirare l'invito?" })
+  await within(dialog).findByRole('combobox', { name: /assegnate 12 cose/ })
+  expect(within(dialog).queryByRole('option', { name: /Cy Verdi/ })).toBeNull()
+  expect(dialog).toHaveTextContent('Passarle a qualcuno è di chi amministra.')
 })
 
 it('says what a group will open before saving it, and sends back what was shown', async () => {
