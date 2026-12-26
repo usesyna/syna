@@ -283,7 +283,6 @@ export function MentionLine({ agent, setup }: SetupProps) {
       why={t(agent.on_mention && !reads ? 'mention.needs' : 'mention.help')}
       end={
         <Switch
-          className="min-h-8 max-[760px]:min-h-11"
           aria-label={t('mention.switch')}
           checked={agent.on_mention}
           disabled={saving}
