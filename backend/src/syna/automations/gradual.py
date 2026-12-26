@@ -90,13 +90,14 @@ async def refresh_later(session: AsyncSession, rule: AutomationRule, item_id: uu
     await jobs.enqueue(
         session,
         RUN_TASK,
-        idempotency_key=f"automation:{rule.id}:later:refresh",
+        idempotency_key=f"automation:{rule.id}:later:{rule.definition_revision}",
         delay=REFRESH_DELAY,
         rule_id=rule.id,
         trigger="memory_item",
         item_id=item_id,
         key=REFRESH,
-        # No revision: a rule edited in the meantime runs as it is then.
+        # Edited in the meantime, it may do something else, on every item one by one.
+        revision=rule.definition_revision,
     )
 
 

@@ -26,7 +26,7 @@ from .automation_support import (
 from .conftest import World
 from .connection_fakes import install, item, items_of
 from .documents import encrypt_pdf, make_docx, make_pdf
-from .search_support import run_jobs
+from .search_support import imported, run_jobs
 from .test_connections_engine import connect, sync
 
 LONG = "The office moves to Lyon in May, as the board decided. " * 40
@@ -429,6 +429,24 @@ async def test_a_digest_started_by_items_is_written_once_for_a_large_import(
     [job] = await waiting_jobs()
     assert job["args"]["rule_id"] == rule["id"]
     assert job["scheduled_at"] > datetime.now(UTC) + timedelta(minutes=50)
+
+
+async def test_a_refresh_that_waits_is_only_for_the_rule_as_it_was(
+    db: AsyncSession, world: World, monkeypatch, summaries
+) -> None:
+    model, _ = summaries
+    await imported(db, world.general, "Old", "It was there before.")
+    rule = await page_rule(world, {"type": "digest", "title": "What is new"})
+    scenario = install(monkeypatch)
+    scenario.pages = [files(0, 2)]
+    await sync(await connect(db, world))
+    changed = await world.admin.client.patch(
+        f"/automation-rules/{rule['id']}", json={"action": {"type": "summarise", "min_chars": 0}}
+    )
+    assert changed.status_code == 200, changed.text
+    await due_now()
+    await run_jobs()
+    assert model.bodies == []
 
 
 async def test_only_who_can_change_the_rule_decides_and_only_on_what_they_read(
