@@ -14,6 +14,7 @@ from syna.automations.schemas import (
     AutomationDryRunRequest,
     AutomationLivingBlockCreate,
     AutomationLivingBlockOut,
+    AutomationLivingBlockShape,
     AutomationMatches,
     AutomationOverview,
     AutomationRuleCreate,
@@ -168,6 +169,22 @@ async def update_automation_rule(
 ) -> AutomationRuleOut:
     """Change a rule. Changing what it does makes it run with the caller's access."""
     await service.update_rule(session, principal, rule_id, payload)
+    await session.commit()
+    return await _out(session, principal, rule_id)
+
+
+@router.put("/automation-rules/{rule_id}/shape", responses=errors.responses(403, 404, 422))
+async def set_living_block_shape(
+    rule_id: uuid.UUID,
+    payload: AutomationLivingBlockShape,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> AutomationRuleOut:
+    """Change only the shape of a living block: the rest of its rule stays as it is stored.
+
+    The block takes the shape at its next refresh.
+    """
+    await service.set_block_shape(session, principal, rule_id, payload.shape)
     await session.commit()
     return await _out(session, principal, rule_id)
 

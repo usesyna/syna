@@ -345,15 +345,8 @@ export function useSetBlockShape() {
       run: boolean
     }) => {
       const params = { path: { rule_id: ruleId } }
-      // The rest of what the rule does stays as it is now.
-      const rule = await unwrap(api.GET('/api/v1/automation-rules/{rule_id}', { params }))
-      if (rule.action.type !== 'living_block') return
-      await unwrap(
-        api.PATCH('/api/v1/automation-rules/{rule_id}', {
-          params,
-          body: { action: { ...rule.action, shape } } as unknown as Schemas['AutomationRuleUpdate'],
-        }),
-      )
+      // The shape alone: the rest of what the rule does stays as the server has it.
+      await unwrap(api.PUT('/api/v1/automation-rules/{rule_id}/shape', { params, body: { shape } }))
       if (run) await unwrap(api.POST('/api/v1/automation-rules/{rule_id}/run', { params }))
     },
     // Kept pending until the block's own data says the new shape.

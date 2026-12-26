@@ -63,6 +63,7 @@ from syna.automations.schemas import (
     AutomationRuleDraft,
     AutomationRuleOut,
     AutomationRuleUpdate,
+    BlockShape,
     RuleConditions,
     RuleDefinition,
     RuleLivingBlockAction,
@@ -1141,6 +1142,30 @@ async def update_rule(
         previous_owner_id=previous_owner if rule.owner_id != previous_owner else None,
     )
     return rule
+
+
+async def set_block_shape(
+    session: AsyncSession, principal: Principal, rule_id: uuid.UUID, shape: BlockShape
+) -> AutomationRule:
+    """Change only the shape of a living block, on the rule as it is stored now: what
+    someone else changed since the caller read it stays."""
+    await get_rule(session, principal, rule_id, edit=True)
+    # A change under way ends first; the rule is then read again.
+    await session.execute(
+        select(AutomationRule.id)
+        .where(AutomationRule.id == rule_id)
+        .with_for_update(key_share=True)
+    )
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    action = engine.definition_of(rule).action
+    if action.type != "living_block":
+        raise _invalid("living_block_shape", "Only a living block has a shape")
+    return await update_rule(
+        session,
+        principal,
+        rule_id,
+        AutomationRuleUpdate(action=action.model_copy(update={"shape": shape})),
+    )
 
 
 async def delete_rule(

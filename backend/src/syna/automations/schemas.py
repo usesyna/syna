@@ -960,6 +960,10 @@ class AutomationLivingBlockCreate(BaseModel):
         return self
 
 
+class AutomationLivingBlockShape(BaseModel):
+    shape: BlockShape = Field(description=_BLOCK_SHAPE)
+
+
 class AutomationBlockSource(BaseModel):
     """A cited item as the reader may see it: no title when restricted or removed."""
 

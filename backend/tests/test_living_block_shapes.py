@@ -1,5 +1,6 @@
 """The shapes of a living block: chosen or fixed, built from the page's own blocks only."""
 
+import asyncio
 import json
 import uuid
 
@@ -12,8 +13,15 @@ from syna.db import SessionLocal
 from syna.pages import document
 from syna.pages.markdown import page_content, page_content_to_markdown
 
-from .automation_support import FakeModel, install_model, only_defaults, run_due, runs_of
-from .conftest import World
+from .automation_support import (
+    FakeModel,
+    create_rule,
+    install_model,
+    only_defaults,
+    run_due,
+    runs_of,
+)
+from .conftest import World, wait_for_waiters
 from .search_support import note
 from .test_automations_living import INSTRUCTION, add_block, citations, content, living_blocks
 from .test_pages import create
@@ -310,6 +318,57 @@ async def test_a_block_takes_the_shape_the_model_chose_then_the_one_a_person_fix
     assert "table" not in body
     [listed] = (await world.editor.client.get(f"/pages/{page['id']}/living-blocks")).json()
     assert listed["shape"] == "todos"
+
+
+async def test_changing_the_shape_keeps_what_someone_else_changes_meanwhile(
+    world: World, model: FakeModel
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Vendors")
+    rule = await add_block(world.editor, page)
+    address = f"/automation-rules/{rule['id']}"
+
+    # Another person's change is on its way when the shape is asked for.
+    async with SessionLocal() as session:
+        stored = await session.get_one(AutomationRule, uuid.UUID(rule["id"]), with_for_update=True)
+        stored.action = {**stored.action, "instruction": "late vendors", "max_statements": 3}
+        await session.flush()
+        asked = asyncio.create_task(
+            world.editor.client.put(f"{address}/shape", json={"shape": "table"})
+        )
+        await wait_for_waiters(1)
+        await session.commit()
+    changed = await asyncio.wait_for(asked, timeout=20)
+
+    assert changed.status_code == 200, changed.text
+    action = (await world.editor.client.get(address)).json()["action"]
+    assert action == {
+        **rule["action"], "instruction": "late vendors", "max_statements": 3, "shape": "table"
+    }  # fmt: skip
+
+
+async def test_only_who_can_change_a_living_block_changes_its_shape(
+    world: World, model: FakeModel
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Vendors", level_rank=0)
+    block = f"/automation-rules/{(await add_block(world.editor, page))['id']}/shape"
+    other = await create_rule(
+        world.owner,
+        world.acme,
+        name="Summaries",
+        trigger={"type": "manual"},
+        action={"type": "summarise"},
+    )
+
+    refused = await world.viewer.client.put(block, json={"shape": "table"})
+    assert refused.status_code == 403
+    assert (await world.editor.client.put(block, json={"shape": "iframe"})).status_code == 422
+    wrong = await world.owner.client.put(
+        f"/automation-rules/{other['id']}/shape", json={"shape": "table"}
+    )
+    assert wrong.status_code == 422
+    assert wrong.json()["code"] == "automation_rule.living_block_shape"
 
 
 async def test_a_shape_that_does_not_exist_is_refused(world: World) -> None:
