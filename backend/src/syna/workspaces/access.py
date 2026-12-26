@@ -12,7 +12,8 @@ Nothing else writes these tables. The rules:
   its projects to its people also when they are private, or when the person is limited to some.
 * What has an end counts until then. When the end of something that counted comes, the
   membership it was in gives nothing until it is worked out again (``valid_until``), which a
-  job does within minutes: a job that stands still closes, and never leaves open.
+  job does within a minute: a job that stands still closes, and never leaves open. For who is
+  limited to some projects, the end of one closes the workspace until then.
 
 A change locks the memberships it touches first, in the order of their ids, as
 ``permissions.lock_readers`` does. Whoever joins holds the lock of the workspace instead.

@@ -232,6 +232,33 @@ async def test_text_from_a_project_goes_when_a_group_lets_a_reader_in(
 # --- Ends ---------------------------------------------------------------------
 
 
+async def test_the_end_of_a_project_closes_what_was_written_from_it_at_once(
+    api: Api,
+    world: World,
+    writing_model,  # noqa: F811
+    db: AsyncSession,
+) -> None:
+    place = await _place(api, world, db)
+    editor = world.editor
+    await group_of(
+        world,
+        "g",
+        editor,
+        projects={place.beta: Role.VIEWER},
+        ends_at=datetime.now(UTC) + SOON,
+    )
+    await limit(world, editor, place.alpha)
+    assert await place.reads(editor) == (True, True, True)
+    await in_the_past(ProjectMember, ProjectMember.user_id == editor.id)
+    await in_the_past(GroupMember, GroupMember.user_id == editor.id)
+    assert await reach(world, editor) == {}
+    page = await editor.client.get(f"/pages/{place.page['id']}")
+    assert page.status_code == 404
+    await tasks.end_access.func()
+    assert set(await reach(world, editor)) == {place.alpha}
+    assert await place.reads(editor) == (False, False, False)
+
+
 async def test_an_end_counts_when_reading_and_what_is_left_comes_back_after(world: World) -> None:
     editor = world.editor
     before = await reach(world, editor)

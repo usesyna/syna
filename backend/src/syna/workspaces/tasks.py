@@ -26,7 +26,7 @@ async def sweep_trash(session: AsyncSession) -> int:
     return await trash.sweep(session)
 
 
-@jobs.periodic("workspaces.end_access", cron="*/5 * * * *")
+@jobs.periodic("workspaces.end_access", cron="* * * * *")
 async def end_access() -> None:
     """What came to its end gives nothing already: here what is left is worked out."""
     async with SessionLocal() as session:

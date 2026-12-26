@@ -59,6 +59,13 @@ async def _reached(session: AsyncSession, workspace_id, active: set, now) -> set
             continue
         if end is not None and end <= now:
             continue
+        ended = any(
+            own_end is not None and own_end <= now
+            for (person, _), (_, own_end) in there.items()
+            if person == user_id
+        )
+        if ended and not everything and role not in ("owner", "admin"):
+            continue
         for project_id, visibility, trashed_at in projects:
             if trashed_at is not None:
                 continue

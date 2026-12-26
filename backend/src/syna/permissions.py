@@ -294,10 +294,27 @@ def _counts(valid_until: ColumnElement[datetime | None]) -> ColumnElement[bool]:
     return or_(valid_until.is_(None), valid_until > func.statement_timestamp())
 
 
+_ended = aliased(ProjectMember)
+# Someone limited to some projects, one of which came to its end, may still find in the others
+# what was written from it: they reach nothing until that is worked out
+# (``access.end_expired``). Who reaches every open project finds nothing of the kind.
+_WORKED_OUT = or_(
+    WorkspaceMember.all_projects,
+    _IS_MANAGER,
+    ~exists()
+    .where(
+        _ended.workspace_id == WorkspaceMember.workspace_id,
+        _ended.user_id == WorkspaceMember.user_id,
+        _ended.valid_until <= func.statement_timestamp(),
+    )
+    .correlate(WorkspaceMember),
+)
+
 # A membership gives access only while it is active, its account is active and it counts.
 _HAS_ACCESS = and_(
     WorkspaceMember.status == MembershipStatus.ACTIVE,
     _counts(WorkspaceMember.valid_until),
+    _WORKED_OUT,
     WorkspaceMember.user_id.in_(select(User.id).where(User.is_active)),
 )
 _NOT_GUEST = WorkspaceMember.role != Role.GUEST
