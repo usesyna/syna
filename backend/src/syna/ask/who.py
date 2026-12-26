@@ -28,9 +28,10 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import exists, func, literal, or_, select
+from sqlalchemy import exists, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna import permissions
 from syna.ask.intent import words
@@ -464,11 +465,14 @@ async def _of_pages(session: AsyncSession, items: Mapping[uuid.UUID, Any]):
         if page.verified_by_id is not None and state_of(page) is VerificationState.VERIFIED:
             yield page.verified_by_id, item_id, Did.VERIFIED
     # Who wrote in it, not who made it: a page may be made empty or by a rule. Who brought in
-    # pages written elsewhere is not their author.
+    # pages written elsewhere is not their author: an import makes all of them in one
+    # transaction, so they were made at the very moment of its first page.
+    first = aliased(Page)
     imported = exists().where(
         Import.created_by_id == PageContributor.user_id,
         Page.created_by_id == PageContributor.user_id,
-        Page.created_at.between(Import.created_at, func.coalesce(Import.finished_at, func.now())),
+        first.id == Import.root_page_id,
+        first.created_at == Page.created_at,
     )
     writers = await session.execute(
         select(PageContributor.page_id, PageContributor.user_id)

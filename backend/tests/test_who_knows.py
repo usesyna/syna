@@ -3,7 +3,7 @@ others."""
 
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select, update
@@ -223,29 +223,48 @@ async def test_deciding_comes_before_writing_and_nothing_is_counted(
     assert len(found[world.editor.id]) == who.MAX_REASONS
 
 
+def archive(world: World, **fields) -> Import:
+    return Import(
+        **{
+            "workspace_id": uuid.UUID(world.acme),
+            "project_id": uuid.UUID(world.general),
+            "created_by_id": world.editor.id,
+            "format": "notion",
+            "file_name": "old.zip",
+            "size_bytes": 1,
+            "sha256": "0" * 64,
+            "level_rank": 0,
+            "state": "done",
+            "analysis": {},
+            **fields,
+        }
+    )
+
+
 async def test_who_imported_pages_is_not_their_author(world: World, db: AsyncSession) -> None:
     await turn_on(world)
     page = await written(world.editor, world.general)
     await run_jobs()
-    created = await db.scalar(select(Page.created_at).where(Page.id == uuid.UUID(page["id"])))
-    db.add(
-        Import(
-            workspace_id=uuid.UUID(world.acme),
-            project_id=uuid.UUID(world.general),
-            created_by_id=world.editor.id,
-            format="notion",
-            file_name="old.zip",
-            size_bytes=1,
-            sha256="0" * 64,
-            level_rank=0,
-            state="done",
-            analysis={},
-            created_at=created,
-            finished_at=datetime.now(UTC),
-        )
-    )
+    db.add(archive(world, root_page_id=uuid.UUID(page["id"]), finished_at=datetime.now(UTC)))
     await db.commit()
     assert await suggested(world.viewer, world) == {}
+
+
+async def test_an_import_takes_nothing_from_what_its_person_wrote_themselves(
+    world: World, db: AsyncSession
+) -> None:
+    await turn_on(world)
+    before = datetime.now(UTC) - timedelta(days=1)
+    # One cancelled, one that failed, and one that ended after the page was written by hand.
+    db.add(archive(world, state="cancelled", created_at=before))
+    db.add(archive(world, state="failed", created_at=before))
+    other = await create(world.editor, world.general, "Imported", level_rank=0)
+    await written(world.editor, world.general)
+    await run_jobs()
+    done = {"root_page_id": uuid.UUID(other["id"]), "finished_at": datetime.now(UTC)}
+    db.add(archive(world, created_at=before, **done))
+    await db.commit()
+    assert (await suggested(world.viewer, world)).keys() == {world.editor.id}
 
 
 # --- What is never told --------------------------------------------------------------
