@@ -66,6 +66,19 @@ describe('systemSentence', () => {
     )
   })
 
+  it('says for how long the messages of the channel are kept from now on', () => {
+    const change = { event: 'conversation.retention_changed', user_id: null } as const
+    expect(sentence(event({ ...change, from: null, to: 90 }))).toBe(
+      'Ada Lovelace set messages here to be deleted after 90 days',
+    )
+    expect(sentence(event({ ...change, from: 90, to: null }))).toBe(
+      'Ada Lovelace set messages here to be kept',
+    )
+    expect(sentence(event({ ...change, from: null, to: 90 }), 'it')).toBe(
+      'Ada Lovelace ha deciso che qui i messaggi si eliminano dopo 90 giorni',
+    )
+  })
+
   it('names someone missing from the directory as a former member, and nobody as someone', () => {
     expect(sentence(event({ event: 'member.left', user_id: 'gone' }))).toBe('Former member left')
     expect(sentence(event({ event: 'conversation.renamed', actor_id: null }))).toBe(

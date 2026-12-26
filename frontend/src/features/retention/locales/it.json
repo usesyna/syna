@@ -10,8 +10,9 @@
   "value": "{{period}}, poi si eliminano",
   "starts": "I primi vanno via la notte dopo il {{date}}.",
   "heldWhy": "Conservazione attiva: non si elimina niente.",
-  "exceptions_one": "{{count}} conversazione ha una regola sua: {{names}}",
-  "exceptions_other": "{{count}} conversazioni hanno una regola loro: {{names}}",
+  "exceptions_one": "{{count}} canale ha una regola sua: {{names}}",
+  "exceptions_other": "{{count}} canali hanno una regola loro: {{names}}",
+  "privateChannel": "un canale privato in cui non ci sei",
   "form": {
     "keep": "Tieni comunque",
     "pinned": "I messaggi fissati",

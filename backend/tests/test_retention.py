@@ -440,6 +440,77 @@ async def test_a_conversation_has_a_rule_of_its_own(
     assert await bodies(world.viewer, room) == []
 
 
+async def test_direct_and_group_conversations_follow_the_workspace(
+    world: World, db: AsyncSession
+) -> None:
+    direct = await open_direct(world.owner, world.acme, world.editor)
+    group = await open_direct(world.owner, world.acme, world.editor, world.viewer)
+    await age(db, await post(world.editor, direct, "theirs"), days=40)
+    for conversation in (direct, group):
+        path = f"/conversations/{conversation['id']}/retention"
+        for rule in ({"days": 30}, {"days": None}):
+            refused = await put(world.owner, path, {"rule": rule, "confirm": "Acme"}, expect=409)
+            assert refused["code"] == "retention.as_workspace"
+            preview = await world.owner.client.post(f"{path}/preview", json={"rule": rule})
+            assert (preview.status_code, preview.json()["code"]) == (409, "retention.as_workspace")
+        shown = (await world.owner.client.get(path)).json()
+        assert (shown["own"], shown["days"]) == (False, None)
+    await turn_on(world, db, days=30)
+    assert (await world.editor.client.get(path)).json()["days"] == 30
+    await nightly()
+    assert await bodies(world.editor, direct) == []
+
+
+async def test_a_rule_of_a_private_channel_is_seen_by_every_admin_without_its_name(
+    world: World, db: AsyncSession, room: dict
+) -> None:
+    hidden = await create_channel(
+        world.owner, world.general, "layoffs", level_rank=0, is_private=True
+    )
+    await add_member(world.owner, hidden, world.viewer)
+    other = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"role": "admin"}
+    )
+    assert other.status_code == 200, other.text
+    base, path = f"/workspaces/{world.acme}/retention", f"/conversations/{hidden['id']}/retention"
+    await turn_on(world, db)
+    await put(world.owner, path, {"rule": {"days": None}})
+    await put(world.owner, f"/conversations/{room['id']}/retention", {"rule": {"days": None}})
+
+    mine = (await world.owner.client.get(base)).json()["exceptions"]
+    assert {item["name"] for item in mine} == {"layoffs", "room"}
+    answer = await world.editor.client.get(base)
+    theirs = {item["name"]: item for item in answer.json()["exceptions"]}
+    assert set(theirs) == {"room", None}
+    assert (theirs[None]["conversation_id"], theirs[None]["days"]) == (None, None)
+    log = await world.editor.client.get(f"/workspaces/{world.acme}/audit")
+    changes = [
+        item
+        for item in log.json()["items"]
+        if item["action"] == "retention.change" and item["metadata"].get("private_channel")
+    ]
+    assert [item["target_id"] for item in changes] == [world.acme]
+    for text in (answer.text, log.text):
+        assert "layoffs" not in text
+        assert hidden["id"] not in text
+
+    # Who is in it reads what changed, and who did it.
+    items = (await history(world.viewer, hidden, system=True))["items"]
+    told = [item["system"] for item in items if item["system"]][-1]
+    assert (told["event"], told["actor_id"], told["to"]) == (
+        "conversation.retention_changed",
+        str(world.owner.id),
+        None,
+    )
+    typed = (await world.owner.client.post(f"{path}/preview", json={"rule": None})).json()
+    await put(world.owner, path, {"rule": None, "confirm": typed["confirmation"]})
+    items = (await history(world.viewer, hidden, system=True))["items"]
+    assert [item["system"]["to"] for item in items if item["system"]][-1] == DAYS
+    # Saying the same again tells nobody.
+    await put(world.owner, path, {"rule": None})
+    assert len((await history(world.viewer, hidden, system=True))["items"]) == len(items)
+
+
 async def test_only_admins_choose_and_the_preview_names_only_what_they_read(
     world: World, db: AsyncSession, room: dict
 ) -> None:

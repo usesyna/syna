@@ -551,7 +551,10 @@
     "level": "{{actor}} changed the level from {{from}} to {{to}}",
     "levelChanged": "{{actor}} changed the level",
     "private": "{{actor}} made the channel private",
-    "public": "{{actor}} made the channel public"
+    "public": "{{actor}} made the channel public",
+    "kept": "{{actor}} set messages here to be kept",
+    "expires_one": "{{actor}} set messages here to be deleted after {{count}} day",
+    "expires_other": "{{actor}} set messages here to be deleted after {{count}} days"
   },
   "previews": {
     "remove": "Remove preview",

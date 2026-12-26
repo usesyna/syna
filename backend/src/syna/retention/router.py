@@ -79,14 +79,16 @@ class RetentionOut(BaseModel):
 
 
 class RetentionException(RetentionOut):
-    conversation_id: uuid.UUID
+    conversation_id: uuid.UUID | None = Field(
+        description="Null, like the name, for a private channel the caller is not in."
+    )
     name: str | None
 
 
 class WorkspaceRetentionOut(RetentionOut):
     held: bool = Field(description="On legal hold: nothing is deleted, whatever the rule says.")
     exceptions: list[RetentionException] = Field(
-        description="The conversations with a rule of their own, of those the caller reads."
+        description="The channels with a rule of their own."
     )
 
 
@@ -146,8 +148,8 @@ async def get_workspace_retention(
         exceptions=[
             RetentionException(
                 **RetentionOut.of(own).model_dump(),
-                conversation_id=conversation.id,
-                name=conversation.name,
+                conversation_id=conversation and conversation.id,
+                name=conversation and conversation.name,
             )
             for conversation, own in exceptions
         ],
@@ -194,7 +196,9 @@ async def get_conversation_retention(
     )
 
 
-@router.post("/conversations/{conversation_id}/retention/preview", responses=responses(403, 404))
+@router.post(
+    "/conversations/{conversation_id}/retention/preview", responses=responses(403, 404, 409)
+)
 async def preview_conversation_retention(
     payload: ConversationRetentionChange,
     access: ConversationDep,
@@ -204,6 +208,7 @@ async def preview_conversation_retention(
     """How many messages of the conversation a rule would delete today (admins)."""
     conversation = access.conversation
     await service.require_admin(session, principal, conversation.workspace_id)
+    service.ensure_own_rule(conversation)
     rule = (
         payload.rule.rule()
         if payload.rule
@@ -220,8 +225,8 @@ async def set_conversation_retention(
     principal: SessionPrincipalDep,
     session: SessionDep,
 ) -> ConversationRetentionOut:
-    """Give a conversation a rule of its own, or have it follow the workspace again. For the
-    admins of the workspace who read it."""
+    """Give a channel a rule of its own, or have it follow the workspace again. For the admins
+    of the workspace who read it; who is in it is told, in the channel."""
     await service.require_admin(session, principal, access.conversation.workspace_id)
     await service.set_conversation(
         session, access, payload.rule and payload.rule.rule(), confirm=payload.confirm

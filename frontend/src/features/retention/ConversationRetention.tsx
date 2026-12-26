@@ -43,7 +43,10 @@ export function RetentionChip({ conversationId }: { conversationId: string }) {
   )
 }
 
-/** In the details of a conversation: the rule for everybody, and how an admin changes it. */
+/**
+ * In the details of a conversation: the rule for everybody, and how an admin changes the one
+ * of a channel. Direct and group conversations follow the workspace.
+ */
 export function RetentionSection({
   conversationId,
   workspaceId,

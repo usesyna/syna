@@ -3548,8 +3548,8 @@ export interface paths {
     get: operations['get_conversation_retention']
     /**
      * Set Conversation Retention
-     * @description Give a conversation a rule of its own, or have it follow the workspace again. For the
-     *     admins of the workspace who read it.
+     * @description Give a channel a rule of its own, or have it follow the workspace again. For the admins
+     *     of the workspace who read it; who is in it is told, in the channel.
      */
     put: operations['set_conversation_retention']
     post?: never
@@ -29923,9 +29923,9 @@ export interface components {
     RetentionException: {
       /**
        * Conversation Id
-       * Format: uuid
+       * @description Null, like the name, for a private channel the caller is not in.
        */
-      conversation_id: string
+      conversation_id: string | null
       /** Days */
       days: number | null
       /** Keep Pinned */
@@ -34968,14 +34968,15 @@ export interface components {
         | 'conversation.renamed'
         | 'conversation.level_changed'
         | 'conversation.visibility_changed'
+        | 'conversation.retention_changed'
       /**
        * From
-       * @description The level rank, or `public` or `private`, before the change.
+       * @description The level rank, `public` or `private`, or the days messages are kept (null: forever), before the change.
        */
       from: string | number | null
       /**
        * To
-       * @description The level rank, or `public` or `private`, after it.
+       * @description The same, after it.
        */
       to: string | number | null
       /**
@@ -36636,7 +36637,7 @@ export interface components {
       days: number | null
       /**
        * Exceptions
-       * @description The conversations with a rule of their own, of those the caller reads.
+       * @description The channels with a rule of their own.
        */
       exceptions: components['schemas']['RetentionException'][]
       /**
@@ -48634,6 +48635,15 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

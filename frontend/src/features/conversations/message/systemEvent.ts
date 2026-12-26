@@ -44,6 +44,10 @@ export function systemSentence(
     }
     case 'conversation.visibility_changed':
       return event.to === 'private' ? t('system.private', { actor }) : t('system.public', { actor })
+    case 'conversation.retention_changed':
+      return event.to === null
+        ? t('system.kept', { actor })
+        : t('system.expires', { actor, count: Number(event.to) })
     default:
       return t('author.systemHelp')
   }

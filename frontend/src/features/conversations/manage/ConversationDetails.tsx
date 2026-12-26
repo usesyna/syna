@@ -290,7 +290,11 @@ function About({
       <RetentionSection
         conversationId={conversation.id}
         workspaceId={conversation.workspace_id}
-        admin={conversation.workspace_id === workspace.id && isAdminRole(workspace.role)}
+        admin={
+          conversation.kind === 'channel' &&
+          conversation.workspace_id === workspace.id &&
+          isAdminRole(workspace.role)
+        }
       />
 
       {manage ? (

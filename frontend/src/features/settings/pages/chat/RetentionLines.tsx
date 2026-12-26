@@ -32,7 +32,7 @@ function Retention() {
   const others = rule?.exceptions ?? []
   const names = others
     .slice(0, SHOWN)
-    .map((item) => (item.name ? `#${item.name}` : t('confirm.direct')))
+    .map((item) => (item.name ? `#${item.name}` : t('privateChannel')))
   const why = [
     rule?.held
       ? t('heldWhy')

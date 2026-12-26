@@ -16,9 +16,10 @@ from syna.auth.principal import Principal
 from syna.errors import ApiError
 from syna.memory.models import MemoryItem
 from syna.messaging.access import ConversationAccess, readable_conversations
-from syna.messaging.conversations import recipients
+from syna.messaging.conversations import publish_system, recipients, record_system
 from syna.messaging.models import (
     Conversation,
+    ConversationKind,
     Message,
     MessageAttachment,
     MessageRow,
@@ -251,16 +252,38 @@ async def own_row(session: AsyncSession, conversation_id: uuid.UUID) -> MessageR
 
 async def exceptions(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
-) -> Sequence[tuple[Conversation, Rule]]:
-    """The conversations with a rule of their own that the caller reads."""
+) -> Sequence[tuple[Conversation | None, Rule]]:
+    """The conversations with a rule of their own. None in place of one the caller does not
+    read: no admin takes messages out of the rule of the workspace unseen by the others."""
     readable = readable_conversations(principal, workspace_id=workspace_id).subquery()
     rows = await session.execute(
         select(Conversation, MessageRetention)
-        .join(MessageRetention, MessageRetention.conversation_id == Conversation.id)
-        .where(Conversation.id.in_(select(readable.c.id)), ~MessageRetention.follows_workspace)
-        .order_by(Conversation.name, Conversation.id)
+        .select_from(MessageRetention)
+        .outerjoin(
+            Conversation,
+            and_(
+                Conversation.id == MessageRetention.conversation_id,
+                Conversation.id.in_(select(readable.c.id)),
+            ),
+        )
+        .where(
+            MessageRetention.workspace_id == workspace_id,
+            MessageRetention.conversation_id.is_not(None),
+            ~MessageRetention.follows_workspace,
+        )
+        .order_by(Conversation.name.nulls_last(), MessageRetention.days, Conversation.id)
     )
     return [(conversation, Rule.of(row)) for conversation, row in rows]
+
+
+def ensure_own_rule(conversation: Conversation) -> None:
+    """A direct or group conversation is as much of the others as of the admin in it."""
+    if conversation.kind is not ConversationKind.CHANNEL:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "retention.as_workspace",
+            "Direct and group conversations follow the rule of the workspace",
+        )
 
 
 async def confirmation(session: AsyncSession, workspace_id: uuid.UUID) -> str:
@@ -324,12 +347,14 @@ async def set_conversation(
 ) -> None:
     """Give a conversation a rule of its own, or None to follow the workspace again."""
     conversation = access.conversation
+    ensure_own_rule(conversation)
     workspace_id = conversation.workspace_id
     await _lock(session, workspace_id)
     before = await rule_of(session, conversation.id)
     after = rule or await workspace_rule(session, workspace_id)
     starts_at = await _start(session, workspace_id, before, after, confirm)
     row = await own_row(session, conversation.id)
+    followed = row is None or row.follows_workspace
     if row is None:
         row = MessageRetention(workspace_id=workspace_id, conversation_id=conversation.id)
         session.add(row)
@@ -337,6 +362,21 @@ async def set_conversation(
     _write(row, rule or FOREVER, starts_at)
     await session.flush()
     await _emit(session, workspace_id, "conversation", conversation.id, before, after)
+    if conversation.is_private:
+        # The one above is only for who is in it: every admin sees that a rule changed.
+        await _emit(
+            session, workspace_id, "workspace", workspace_id, before, after, private_channel=True
+        )
+    if followed != (rule is None) or before != replace(after, starts_at=before.starts_at):
+        await record_system(
+            session,
+            conversation,
+            "conversation.retention_changed",
+            actor_id=access.user_id,
+            before=before.days,
+            after=after.days,
+        )
+        await publish_system(session, conversation)
     await realtime.publish(
         session,
         "retention.updated",
@@ -352,6 +392,7 @@ async def _emit(
     target_id: uuid.UUID,
     before: Rule,
     after: Rule,
+    **more: bool,
 ) -> None:
     await events.emit(
         session,
@@ -365,6 +406,7 @@ async def _emit(
             "keep_pinned": after.keep_pinned,
             "keep_saved": after.keep_saved,
             "keep_used": after.keep_used,
+            **more,
         },
     )
 

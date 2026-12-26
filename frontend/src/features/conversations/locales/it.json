@@ -551,7 +551,10 @@
     "level": "{{actor}} ha cambiato il livello da {{from}} a {{to}}",
     "levelChanged": "{{actor}} ha cambiato il livello del canale",
     "private": "{{actor}} ha reso privato il canale",
-    "public": "{{actor}} ha reso pubblico il canale"
+    "public": "{{actor}} ha reso pubblico il canale",
+    "kept": "{{actor}} ha deciso che qui i messaggi si tengono",
+    "expires_one": "{{actor}} ha deciso che qui i messaggi si eliminano dopo {{count}} giorno",
+    "expires_other": "{{actor}} ha deciso che qui i messaggi si eliminano dopo {{count}} giorni"
   },
   "previews": {
     "remove": "Rimuovi anteprima",

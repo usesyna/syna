@@ -39502,9 +39502,17 @@
       "RetentionException": {
         "properties": {
           "conversation_id": {
-            "format": "uuid",
-            "title": "Conversation Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null, like the name, for a private channel the caller is not in.",
+            "title": "Conversation Id"
           },
           "days": {
             "anyOf": [
@@ -51320,7 +51328,8 @@
               "member.removed",
               "conversation.renamed",
               "conversation.level_changed",
-              "conversation.visibility_changed"
+              "conversation.visibility_changed",
+              "conversation.retention_changed"
             ],
             "title": "Event",
             "type": "string"
@@ -51337,7 +51346,7 @@
                 "type": "null"
               }
             ],
-            "description": "The level rank, or `public` or `private`, before the change.",
+            "description": "The level rank, `public` or `private`, or the days messages are kept (null: forever), before the change.",
             "title": "From"
           },
           "to": {
@@ -51352,7 +51361,7 @@
                 "type": "null"
               }
             ],
-            "description": "The level rank, or `public` or `private`, after it.",
+            "description": "The same, after it.",
             "title": "To"
           },
           "user_id": {
@@ -54999,7 +55008,7 @@
             "title": "Days"
           },
           "exceptions": {
-            "description": "The conversations with a rule of their own, of those the caller reads.",
+            "description": "The channels with a rule of their own.",
             "items": {
               "$ref": "#/components/schemas/RetentionException"
             },
@@ -72578,7 +72587,7 @@
         ]
       },
       "put": {
-        "description": "Give a conversation a rule of its own, or have it follow the workspace again. For the\nadmins of the workspace who read it.",
+        "description": "Give a channel a rule of its own, or have it follow the workspace again. For the admins\nof the workspace who read it; who is in it is told, in the channel.",
         "operationId": "set_conversation_retention",
         "parameters": [
           {
@@ -72744,6 +72753,16 @@
               }
             },
             "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {

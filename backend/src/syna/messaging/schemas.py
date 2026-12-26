@@ -266,6 +266,7 @@ class SystemEventOut(BaseModel):
         "conversation.renamed",
         "conversation.level_changed",
         "conversation.visibility_changed",
+        "conversation.retention_changed",
     ]
     actor_id: uuid.UUID | None = Field(
         description="Who did it: the person who joined or left, who added or removed someone, "
@@ -275,9 +276,11 @@ class SystemEventOut(BaseModel):
         description="The person who joined, left, was added or removed."
     )
     from_: str | int | None = Field(
-        alias="from", description="The level rank, or `public` or `private`, before the change."
+        alias="from",
+        description="The level rank, `public` or `private`, or the days messages are kept (null: "
+        "forever), before the change.",
     )
-    to: str | int | None = Field(description="The level rank, or `public` or `private`, after it.")
+    to: str | int | None = Field(description="The same, after it.")
 
     model_config = ConfigDict(populate_by_name=True)
 

@@ -1,10 +1,10 @@
 ---
 title: How long messages are kept
 nav: Keeping messages
-description: Delete old messages automatically, for a workspace or a single conversation, and stop every deletion with a legal hold.
+description: Delete old messages automatically, for a workspace or a single channel, and stop every deletion with a legal hold.
 ---
 
-Messages are kept forever unless an admin decides otherwise. An owner or an admin can have old messages deleted every night, in the whole workspace or in one conversation, and can stop all deletions with a legal hold.
+Messages are kept forever unless an admin decides otherwise. An owner or an admin can have old messages deleted every night, in the whole workspace or in one channel, and can stop all deletions with a legal hold.
 
 ## Choose how long
 
@@ -20,9 +20,13 @@ All three are kept unless you clear them. The rule never deletes a row or a page
 
 The first messages go in the first night after 24 hours. Until then nothing is deleted, and choosing **Forever** stops it. A change that deletes more than before, such as a shorter period, is confirmed and waits again in the same way. A change that keeps more applies at once.
 
-## One conversation
+## One channel
 
-In a conversation, open **Details** and select **Change** under **How long messages are kept**. Its rule takes the place of the one of the workspace, in either direction: a channel can be kept forever while the rest expires, or the other way round. Only an admin of the workspace who can read the conversation can do it. The settings list the conversations with a rule of their own, among those you can read.
+In a channel, open **Details** and select **Change** under **How long messages are kept**. Its rule takes the place of the one of the workspace, in either direction: a channel can be kept forever while the rest expires, or the other way round. Only an admin of the workspace who can read the channel can do it, and a line in the channel tells everybody in it who changed the rule and how.
+
+The settings list the channels with a rule of their own. A private channel you are not in is listed too, without its name, so that no admin takes messages out of the rule of the workspace unseen by the others.
+
+Direct and group conversations always follow the rule of the workspace: nobody in one decides for the others.
 
 ## What people see
 

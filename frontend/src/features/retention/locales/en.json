@@ -10,8 +10,9 @@
   "value": "{{period}}, then deleted",
   "starts": "The first ones go in the night after {{date}}.",
   "heldWhy": "On hold: nothing is deleted.",
-  "exceptions_one": "{{count}} conversation has its own rule: {{names}}",
-  "exceptions_other": "{{count}} conversations have their own rule: {{names}}",
+  "exceptions_one": "{{count}} channel has its own rule: {{names}}",
+  "exceptions_other": "{{count}} channels have their own rule: {{names}}",
+  "privateChannel": "a private channel you are not in",
   "form": {
     "keep": "Keep anyway",
     "pinned": "Pinned messages",
