@@ -27,7 +27,13 @@ vi.mock('@/features/shell/WorkspaceContext', async (original) => ({
 }))
 
 const date = '2026-12-01T09:00:00Z'
-const workspace = { id: 'workspace', slug: 'workspace', kind: 'personal' } as Workspace
+const workspace = {
+  id: 'workspace',
+  slug: 'workspace',
+  kind: 'personal',
+  role: 'owner',
+  role_needed: { export: 'guest' },
+} as unknown as Workspace
 const project = { id: 'project', slug: 'project', name: 'Project' } as Project
 const database: Database = {
   id: 'db',

@@ -44,7 +44,11 @@ function connection(
   } satisfies Connection
 }
 
-const company = (role: Role) => ({ kind: 'company' as const, role })
+const company = (role: Role) => ({
+  kind: 'company' as const,
+  role,
+  role_needed: { personal_sources: 'editor' as const },
+})
 const support = { id: 'p1', slug: 'support', role: 'editor' as Role }
 const sales = { id: 'p2', slug: 'sales', role: 'viewer' as Role }
 

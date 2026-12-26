@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import { useLevels, useMe, useProjects, useWorkspaces } from '@/api/hooks'
+import { mayDo, useLevels, useMe, useProjects, useWorkspaces } from '@/api/hooks'
 import { ChoiceList } from '@/components/ChoiceList'
 import { FormAlert } from '@/components/FormAlert'
 import { LevelTag, levelName } from '@/components/LevelTag'
@@ -242,8 +242,9 @@ export function TokenForm({
         <Select value={chosenWorkspace} onChange={(event) => chooseWorkspace(event.target.value)}>
           <option value={ALL}>{t('create.allWorkspaces')}</option>
           {workspaces.map((item) => (
-            <option key={item.id} value={item.id}>
+            <option key={item.id} value={item.id} disabled={!mayDo(item, 'connect_apps')}>
               {label(item)}
+              {mayDo(item, 'connect_apps') ? null : ` (${t('create.notAllowed')})`}
             </option>
           ))}
         </Select>

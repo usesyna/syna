@@ -325,6 +325,7 @@
     "workspace": "Workspace",
     "workspaceHelp": "Which of your workspaces the token can reach.",
     "allWorkspaces": "All my workspaces",
+    "notAllowed": "not allowed",
     "access": "What it can do",
     "readOnly": "Read only",
     "readOnlyHelp": "Search, read and ask. It can't change anything.",

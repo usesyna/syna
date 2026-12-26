@@ -10,7 +10,13 @@ import { createWorkspaces } from './CreateDestination'
 import { sidebarThreads, useSidebarContents } from './navigation'
 
 const space = (id: string, role: Workspace['role'] = 'editor') =>
-  ({ id, role, clearance_rank: 10, kind: 'company' }) as Workspace
+  ({
+    id,
+    role,
+    clearance_rank: 10,
+    kind: 'company',
+    role_needed: { create_projects: 'admin' },
+  }) as unknown as Workspace
 const now = Date.parse('2026-11-21T12:00:00Z')
 const direct = (
   id: string,

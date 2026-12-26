@@ -145,3 +145,28 @@ export function useLevels(workspaceId: string | undefined) {
 export function isAdminRole(role: Role | undefined): boolean {
   return role === 'owner' || role === 'admin'
 }
+
+export type Duty = Schemas['Duty']
+export type Action = Schemas['Action']
+
+/** Whether this person looks after a part of the workspace; who manages it does all of them. */
+export function hasDuty(
+  workspace: Pick<Workspace, 'role'> & Partial<Pick<Workspace, 'duties'>>,
+  duty: Duty,
+): boolean {
+  return isAdminRole(workspace.role) || Boolean(workspace.duties?.includes(duty))
+}
+
+const ROLES: Role[] = ['guest', 'viewer', 'editor', 'admin', 'owner']
+
+/** Whether the workspace lets this person do something, with `role` where they would do it. */
+export function mayDo(
+  workspace: Pick<Workspace, 'role' | 'role_needed'>,
+  action: Action,
+  role: Role = workspace.role,
+): boolean {
+  const needed = workspace.role_needed[action]
+  // Who manages the workspace manages every project too.
+  const most = Math.max(ROLES.indexOf(role), ROLES.indexOf(workspace.role))
+  return Boolean(needed) && most >= ROLES.indexOf(needed!)
+}

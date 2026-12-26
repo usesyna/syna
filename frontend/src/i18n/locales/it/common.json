@@ -211,6 +211,16 @@
     "clearanceAboveOwn": "Non puoi dare a qualcuno un livello di accesso superiore al tuo.",
     "ownerOnly": "Solo un proprietario può rendere proprietario qualcuno, oppure modificare o rimuovere un altro proprietario.",
     "fileReadTooOften": "Il testo è già stato riletto molte volte nell'ultima ora. Riprova più tardi.",
+    "dutyRequired": "Questa parte è di chi amministra o di chi ha quel compito.",
+    "modelNotApproved": "Puoi scegliere solo tra i modelli già approvati. Uno nuovo lo aggiunge chi amministra.",
+    "dutyMoreThanOwn": "Non puoi dare più di quello che hai tu. Chiedi a chi amministra.",
+    "dutyPeopleRole": "Puoi solo passare una persona da Legge a Scrive e viceversa.",
+    "dutyProtected": "Chi amministra o ha un compito lo cambia solo chi amministra.",
+    "dutyPeopleOnly": "Questo lo cambia solo chi amministra.",
+    "dutyGroupOwner": "Questo gruppo dà più di quello che hai tu. Chiedi a un proprietario di permetterti di aggiungere persone.",
+    "dutyNeedsAdmin": "Questo passo è di chi amministra.",
+    "memberExternalDuty": "Una persona esterna non può avere un compito. Prima togli il compito.",
+    "memberDutyRole": "I compiti si danno a chi legge o scrive. Chi amministra li ha già tutti.",
     "statusTooOften": "Hai cambiato stato molte volte in poco tempo. Riprova tra un minuto.",
     "claudeHttpsRequired": "Apri Syna tramite HTTPS per configurare Claude Code.",
     "claudeInstallUnavailable": "Questo link è scaduto, è già stato usato o appartiene a un’altra sessione del browser. Genera un nuovo link per riprovare.",
@@ -401,5 +411,22 @@
     "thesePages": "questa pagina e le sue sottopagine",
     "thisBoard": "questa lavagna",
     "confirmMove": "Sposta e condividi"
+  },
+  "notAllowed": {
+    "off": "In questo spazio nessuno può {{what}}.",
+    "admins": "In questo spazio solo chi amministra può {{what}}.",
+    "managers": "In questo spazio possono {{what}} chi amministra e chi gestisce un canale, nel suo canale.",
+    "editors": "In questo spazio può {{what}} solo chi scrive.",
+    "everyone": "Il tuo ruolo non basta per {{what}}.",
+    "groups": "In questo spazio può {{what}} solo chi è nei gruppi scelti da chi amministra.",
+    "what": {
+      "create_projects": "creare progetti",
+      "public_links": "pubblicare sul web",
+      "export": "esportare",
+      "guests": "invitare ospiti",
+      "personal_sources": "collegare le proprie fonti",
+      "connect_apps": "collegare app AI",
+      "create_agents": "creare agenti"
+    }
   }
 }

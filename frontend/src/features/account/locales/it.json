@@ -326,6 +326,7 @@
     "workspace": "Spazio di lavoro",
     "workspaceHelp": "Lo spazio di lavoro che il token può raggiungere.",
     "allWorkspaces": "Tutti i miei spazi di lavoro",
+    "notAllowed": "non permesso",
     "access": "Cosa può fare",
     "readOnly": "Sola lettura",
     "readOnlyHelp": "Cerca, legge e fa domande. Non può modificare nulla.",

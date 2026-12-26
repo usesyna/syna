@@ -8,7 +8,6 @@
   "empty": {
     "title": "Bring in what your team already writes",
     "body": "A source connects a tool like GitHub, Jira or Slack to Syna and keeps what it holds up to date, so answers can cite it. You choose what comes in, where it goes and who can read it.",
-    "askAdmin": "Sources are connected by workspace admins and editors. Ask one of them to connect the tools your team uses.",
     "titleProject": "Nothing feeds {{name}} yet"
   },
   "overview": {
@@ -116,8 +115,7 @@
     "realtime": "Real-time updates",
     "pushOnly": "Receives events",
     "actions": "Can act in the tool",
-    "noAccessTitle": "Only admins and editors connect sources",
-    "noAccessBody": "Your role in this workspace lets you read what sources import. Ask an admin to connect the tool you need."
+    "noAccessTitle": "You cannot connect sources here"
   },
   "connectors": {
     "github": {

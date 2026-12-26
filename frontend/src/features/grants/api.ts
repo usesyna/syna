@@ -93,8 +93,9 @@ export function useKeepFor(databaseId: string) {
 }
 
 /** What was shared with single people in the workspace, for its admins. */
-export function useWorkspaceGrants(workspaceId: string) {
+export function useWorkspaceGrants(workspaceId: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: grantKeys.workspace(workspaceId),
     queryFn: () =>
       unwrap(

@@ -1,5 +1,5 @@
-import { isAdminRole } from '@/api/hooks'
-import type { Project, Role } from '@/api/hooks'
+import { isAdminRole, mayDo } from '@/api/hooks'
+import type { Project, Role, Workspace } from '@/api/hooks'
 import type { Connection, ConnectionScope } from './api'
 
 interface Viewer {
@@ -23,11 +23,11 @@ export function canManage(connection: Connection, viewer: Viewer): boolean {
 }
 
 /** The kinds of connection this person may create here, the first being the default. */
-export function creatableScopes(viewer: Pick<Viewer, 'role' | 'kind'>): ConnectionScope[] {
-  if (viewer.kind === 'personal') return ['personal']
-  if (isAdminRole(viewer.role)) return ['shared', 'personal']
-  if (viewer.role === 'viewer') return []
-  return ['personal']
+export function creatableScopes(
+  viewer: Pick<Workspace, 'role' | 'kind' | 'role_needed'>,
+): ConnectionScope[] {
+  const personal: ConnectionScope[] = mayDo(viewer, 'personal_sources') ? ['personal'] : []
+  return viewer.kind !== 'personal' && isAdminRole(viewer.role) ? ['shared', ...personal] : personal
 }
 
 /** Projects a connection may import into: those the person edits. */

@@ -20,6 +20,7 @@ import {
   TopBarSlot,
   useCurrentWorkspace,
 } from '@/features/shell/WorkspaceContext'
+import { WhoMay } from '@/features/settings/WhoMay'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
@@ -283,6 +284,7 @@ function RowsLoading() {
 
 /** No connection yet: what a source is, and the catalogue right there. */
 function EmptySources({ canCreate, project }: { canCreate: boolean; project: Project | null }) {
+  const workspace = useCurrentWorkspace()
   const { t } = useTranslation('sources')
   return (
     <div className={cn(gutter, 'grid gap-8')}>
@@ -291,7 +293,13 @@ function EmptySources({ canCreate, project }: { canCreate: boolean; project: Pro
           {project ? t('empty.titleProject', { name: project.name }) : t('empty.title')}
         </h3>
         <p className="mt-1 text-fg-muted">{t('empty.body')}</p>
-        {canCreate ? null : <p className="mt-3 text-sm text-fg-subtle">{t('empty.askAdmin')}</p>}
+        {canCreate ? null : (
+          <WhoMay
+            workspace={workspace}
+            action="personal_sources"
+            className="mt-3 text-sm text-fg-subtle"
+          />
+        )}
       </div>
       {canCreate ? <Catalogue compact /> : null}
     </div>

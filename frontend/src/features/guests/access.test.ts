@@ -51,13 +51,15 @@ describe('workspace roles', () => {
 
 describe('mayInviteGuests', () => {
   it('follows the workspace setting', () => {
-    const admin = { role: 'admin' as const }
-    const editor = { role: 'editor' as const }
-    expect(mayInviteGuests({ ...admin, guests: 'off' }, true)).toBe(false)
-    expect(mayInviteGuests({ ...admin, guests: 'admins' }, true)).toBe(true)
-    expect(mayInviteGuests({ ...editor, guests: 'admins' }, true)).toBe(false)
-    expect(mayInviteGuests({ ...editor, guests: 'managers' }, true)).toBe(true)
-    expect(mayInviteGuests({ ...editor, guests: 'managers' }, false)).toBe(false)
-    expect(mayInviteGuests({ role: 'guest', guests: null }, true)).toBe(false)
+    const admin = { role: 'admin', guests: 'admins' } as const
+    const editor = { role: 'editor', guests: 'admins' } as const
+    // What the server says each needs: nobody, who manages the workspace, or the role they have.
+    const may = (needed: 'admin' | 'viewer' | null) => ({ role_needed: { guests: needed } })
+    expect(mayInviteGuests({ ...admin, ...may(null) }, true)).toBe(false)
+    expect(mayInviteGuests({ ...admin, ...may('admin') }, true)).toBe(true)
+    expect(mayInviteGuests({ ...editor, ...may('admin') }, true)).toBe(false)
+    expect(mayInviteGuests({ ...editor, ...may('viewer') }, true)).toBe(true)
+    expect(mayInviteGuests({ ...editor, ...may('viewer') }, false)).toBe(false)
+    expect(mayInviteGuests({ role: 'guest', guests: null, ...may(null) }, true)).toBe(false)
   })
 })

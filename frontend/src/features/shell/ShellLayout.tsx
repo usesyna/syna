@@ -25,7 +25,7 @@ import { useHalfCommands } from '@/features/beside/useHalfCommands'
 import { framed } from '@/lib/frame'
 import { useNavigationIntent } from '@/app/useNavigationIntent'
 import { errorMessage } from '@/api/errors'
-import { isAdminRole, useInstance, useMe, useProjects } from '@/api/hooks'
+import { isAdminRole, mayDo, useInstance, useMe, useProjects } from '@/api/hooks'
 import type { Me, Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
@@ -749,7 +749,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
                   projects={sidebarProjects}
                   onCreateProject={
                     solo
-                      ? isAdminRole(workspace.role)
+                      ? mayDo(workspace, 'create_projects')
                         ? () => setCreatingProject(true)
                         : undefined
                       : allowedKinds.includes('project')

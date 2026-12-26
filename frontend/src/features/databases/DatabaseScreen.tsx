@@ -19,7 +19,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { clickedBeside, useOpenBeside } from '@/features/beside/open'
 import { useHalf } from '@/features/beside/store'
 import { isApiError } from '@/api/client'
-import { isAdminRole, useMe } from '@/api/hooks'
+import { isAdminRole, mayDo, useMe } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -49,6 +49,7 @@ import { usePageActions } from '@/features/pages/usePageActions'
 import { useMembers } from '@/features/people/api'
 import { useInvitedPeople } from '@/features/people/invited'
 import { ShareControl } from '@/features/sharing/ShareControl'
+import { WhoMay } from '@/features/settings/WhoMay'
 import { TopBarSlot } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
@@ -661,11 +662,19 @@ function DatabaseView({
                   )}
                   <DropdownMenuItem
                     icon={<Download aria-hidden />}
+                    disabled={!mayDo(workspace, 'export', database.role)}
                     onSelect={() => {
                       window.location.href = `/api/v1/databases/${database.id}/export?view_id=${view.id}`
                     }}
                   >
-                    {t('csv.export')}
+                    <span className="grid">
+                      {t('csv.export')}
+                      <WhoMay
+                        workspace={workspace}
+                        action="export"
+                        className="max-w-56 text-xs text-fg-muted"
+                      />
+                    </span>
                   </DropdownMenuItem>
                   {canEdit ? (
                     <>

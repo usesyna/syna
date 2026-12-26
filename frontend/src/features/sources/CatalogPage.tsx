@@ -8,6 +8,7 @@ import { iconXs } from '@/components/ui/icon'
 import { SearchField } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useShortcuts } from '@/features/memories/keys'
+import { WhoMay } from '@/features/settings/WhoMay'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { hasCapability, useConnectors } from './api'
 import type { Connector } from './api'
@@ -35,7 +36,9 @@ export function CatalogPage() {
             icon={Lock}
             titleAs="h2"
             title={t('catalogue.noAccessTitle')}
-            description={t('catalogue.noAccessBody')}
+            description={
+              <WhoMay workspace={workspace} action="personal_sources" className="text-fg-muted" />
+            }
           />
         </div>
       </SourcesFrame>

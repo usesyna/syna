@@ -5,7 +5,7 @@ import { Link, useSearchParams } from 'react-router'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import { useMe, useWorkspaces } from '@/api/hooks'
+import { mayDo, useMe, useWorkspaces } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
@@ -150,8 +150,9 @@ function Consent({ requestId, request }: { requestId: string; request: OAuthRequ
             ) : null}
             <option value={ALL_WORKSPACES}>{tAccount('create.allWorkspaces')}</option>
             {workspaces.map((item) => (
-              <option key={item.id} value={item.id}>
+              <option key={item.id} value={item.id} disabled={!mayDo(item, 'connect_apps')}>
                 {label(item)}
+                {mayDo(item, 'connect_apps') ? null : ` (${tAccount('create.notAllowed')})`}
               </option>
             ))}
           </Select>

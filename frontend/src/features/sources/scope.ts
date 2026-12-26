@@ -96,7 +96,7 @@ export interface SourcesTab {
  * them; `waiting` counts what they could file, by connection (see `waitingIn`).
  */
 export function sourcesTab(
-  workspace: Pick<Workspace, 'role' | 'kind'>,
+  workspace: Pick<Workspace, 'role' | 'kind' | 'role_needed'>,
   connections: Connection[],
   projects: Pick<Project, 'id' | 'role'>[],
   project?: Pick<Project, 'id' | 'role'>,
@@ -123,7 +123,7 @@ export function sourcesTab(
 
 /** The Sources tab of `project`, or of "All projects", for the person signed in. */
 export function useSourcesTab(
-  workspace: Pick<Workspace, 'id' | 'role' | 'kind'>,
+  workspace: Pick<Workspace, 'id' | 'role' | 'kind' | 'role_needed'>,
   project?: Pick<Project, 'id' | 'role'>,
 ): SourcesTab {
   const connections = useConnections(workspace.id).data ?? []

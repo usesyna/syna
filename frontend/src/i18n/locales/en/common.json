@@ -211,6 +211,16 @@
     "clearanceAboveOwn": "You can't give someone a clearance above your own.",
     "ownerOnly": "Only an owner can make someone an owner, or change or remove another owner.",
     "fileReadTooOften": "This text was read again many times in the last hour. Try again later.",
+    "dutyRequired": "This part is for who manages the workspace or has that duty.",
+    "modelNotApproved": "You can choose only among the models already approved. Who manages the workspace adds new ones.",
+    "dutyMoreThanOwn": "You cannot give more than you have. Ask who manages the workspace.",
+    "dutyPeopleRole": "You can only move a person between reading and writing.",
+    "dutyProtected": "Only who manages the workspace changes somebody who manages it or has a duty.",
+    "dutyPeopleOnly": "Only who manages the workspace changes this.",
+    "dutyGroupOwner": "This group gives more than you have. Ask an owner to let you add people.",
+    "dutyNeedsAdmin": "This step is for who manages the workspace.",
+    "memberExternalDuty": "An external person cannot have a duty. Take the duty away first.",
+    "memberDutyRole": "Duties are for people who read or write. Who manages the workspace already has them all.",
     "statusTooOften": "You changed your status many times in a short while. Try again in a minute.",
     "claudeHttpsRequired": "Open Syna over HTTPS to set up Claude Code.",
     "claudeInstallUnavailable": "This link has expired, was used, or belongs to another browser session. Generate a new link to try again.",
@@ -401,5 +411,22 @@
     "thesePages": "this page and its sub-pages",
     "thisBoard": "this whiteboard",
     "confirmMove": "Move and share"
+  },
+  "notAllowed": {
+    "off": "Nobody can {{what}} in this workspace.",
+    "admins": "Only who manages this workspace can {{what}}.",
+    "managers": "In this workspace who manages it, and who manages a channel in that channel, can {{what}}.",
+    "editors": "Only people who can write in this workspace can {{what}}.",
+    "everyone": "Your role is not enough to {{what}}.",
+    "groups": "In this workspace only the groups chosen by who manages it can {{what}}.",
+    "what": {
+      "create_projects": "create projects",
+      "public_links": "publish on the web",
+      "export": "export",
+      "guests": "invite guests",
+      "personal_sources": "connect sources of their own",
+      "connect_apps": "connect AI apps",
+      "create_agents": "create agents"
+    }
   }
 }

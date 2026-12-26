@@ -109,10 +109,18 @@ describe('access', () => {
   })
 
   it('offers the kinds of connection a role may create', () => {
-    expect(creatableScopes({ role: 'owner', kind: 'company' })).toEqual(['shared', 'personal'])
-    expect(creatableScopes({ role: 'editor', kind: 'company' })).toEqual(['personal'])
-    expect(creatableScopes({ role: 'viewer', kind: 'company' })).toEqual([])
-    expect(creatableScopes({ role: 'owner', kind: 'personal' })).toEqual(['personal'])
+    const role_needed = { personal_sources: 'editor' as const }
+    expect(creatableScopes({ role: 'owner', kind: 'company', role_needed })).toEqual([
+      'shared',
+      'personal',
+    ])
+    expect(creatableScopes({ role: 'editor', kind: 'company', role_needed })).toEqual(['personal'])
+    expect(creatableScopes({ role: 'viewer', kind: 'company', role_needed })).toEqual([])
+    expect(creatableScopes({ role: 'owner', kind: 'personal', role_needed })).toEqual(['personal'])
+    // The workspace may keep it for some, or for nobody.
+    const off = { role_needed: { personal_sources: null } }
+    expect(creatableScopes({ role: 'owner', kind: 'company', ...off })).toEqual(['shared'])
+    expect(creatableScopes({ role: 'editor', kind: 'company', ...off })).toEqual([])
   })
 })
 

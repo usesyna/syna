@@ -19,6 +19,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { WhoMay } from '@/features/settings/WhoMay'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { hasCapability, useConnection, useConnectors } from './api'
@@ -94,7 +95,9 @@ export function SetupPage() {
             icon={Lock}
             titleAs="h2"
             title={t('catalogue.noAccessTitle')}
-            description={t('catalogue.noAccessBody')}
+            description={
+              <WhoMay workspace={workspace} action="personal_sources" className="text-fg-muted" />
+            }
           />
         </div>
       </SourcesFrame>

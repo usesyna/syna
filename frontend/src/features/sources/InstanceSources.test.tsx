@@ -18,14 +18,23 @@ import { SourcesPage } from './SourcesPage'
 beforeEach(() => i18n.changeLanguage('en'))
 afterEach(() => vi.unstubAllGlobals())
 
-const north = { id: 'n', slug: 'north', name: 'North', kind: 'company', role: 'admin' } as Workspace
+const role_needed = { personal_sources: 'editor' }
+const north = {
+  id: 'n',
+  slug: 'north',
+  name: 'North',
+  kind: 'company',
+  role: 'admin',
+  role_needed,
+} as unknown as Workspace
 const south = {
   id: 's',
   slug: 'south',
   name: 'South',
   kind: 'company',
   role: 'editor',
-} as Workspace
+  role_needed,
+} as unknown as Workspace
 
 function connection(id: string, scope: Connection['scope'], workspace = north): Connection {
   return {

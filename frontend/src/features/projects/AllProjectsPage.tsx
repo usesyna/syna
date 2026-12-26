@@ -4,7 +4,7 @@ import { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
-import { isAdminRole, useMe, useProjectNames } from '@/api/hooks'
+import { mayDo, useMe, useProjectNames } from '@/api/hooks'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
@@ -16,6 +16,7 @@ import {
   useCurrentWorkspace,
   usePageTitle,
 } from '@/features/shell/WorkspaceContext'
+import { WhoMay } from '@/features/settings/WhoMay'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { useRecordProgress } from '@/features/home/progress'
 import { CreateProjectDialog } from './CreateProjectDialog'
@@ -94,7 +95,8 @@ function ProjectDirectory({ all }: { all: boolean }) {
     const ws = byId.get(p.workspace_id)
     return ws ? [{ ...p, workspace: ws, workspaceName: label(ws) }] : []
   })
-  const canCreate = spaces.some((w) => isAdminRole(w.role))
+  const asked = all ? byId.get(workspaceFilter) : workspace
+  const canCreate = spaces.some((w) => mayDo(w, 'create_projects'))
   const lead = all
     ? t('directory.leadAll', { count: spaces.length })
     : t('directory.leadSolo', { name: label(workspace) })
@@ -126,6 +128,7 @@ function ProjectDirectory({ all }: { all: boolean }) {
           {t('all.create')}
         </Button>
       )}
+      {asked ? <WhoMay workspace={asked} action="create_projects" /> : null}
       <div className="flex w-full flex-wrap items-center gap-1.5">
         {filterOptions.map(([key, Icon]) => (
           <Button

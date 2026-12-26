@@ -1,6 +1,9 @@
 import type { TFunction } from 'i18next'
 import i18n from '@/i18n'
 import { ApiError } from './client'
+import type { Schemas } from './client'
+
+type Action = Schemas['Action']
 
 /*
  * Every API error carries a stable `code` such as `member.last_owner`. Known
@@ -138,6 +141,17 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'permission.level_above_clearance': 'levelAboveClearance',
   'permission.clearance_above_own': 'clearanceAboveOwn',
   'permission.owner_only': 'ownerOnly',
+  'permission.duty_required': 'dutyRequired',
+  'models.not_approved': 'modelNotApproved',
+  'duty.more_than_own': 'dutyMoreThanOwn',
+  'duty.people_role': 'dutyPeopleRole',
+  'duty.protected_person': 'dutyProtected',
+  'duty.people_only': 'dutyPeopleOnly',
+  'duty.group_needs_owner': 'dutyGroupOwner',
+  'duty.needs_admin': 'dutyNeedsAdmin',
+  'member.external_duty': 'memberExternalDuty',
+  'member.duty_role': 'memberDutyRole',
+  'permission.not_allowed_here': 'forbidden',
   'permission.role_required': 'forbidden',
   'permission.instance_admin_required': 'instanceAdminRequired',
   'token.expiry_in_past': 'expiryInPast',
@@ -312,6 +326,16 @@ type ErrorKey =
   | 'levelAboveClearance'
   | 'clearanceAboveOwn'
   | 'ownerOnly'
+  | 'dutyRequired'
+  | 'modelNotApproved'
+  | 'dutyMoreThanOwn'
+  | 'dutyPeopleRole'
+  | 'dutyProtected'
+  | 'dutyPeopleOnly'
+  | 'dutyGroupOwner'
+  | 'dutyNeedsAdmin'
+  | 'memberExternalDuty'
+  | 'memberDutyRole'
   | 'expiryInPast'
   | 'browserOnly'
   | 'crossSite'
@@ -420,11 +444,21 @@ export function errorKey(error: unknown): ErrorKey {
   return byStatus
 }
 
+type Who = 'off' | 'admins' | 'managers' | 'editors' | 'everyone' | 'groups'
+
+/** Who may do something in a workspace, for somebody who may not. */
+export function notAllowed(action: Action, who: Who, t: TFunction<'common'> = i18n.t): string {
+  return t(`notAllowed.${who}`, { what: t(`notAllowed.what.${action}`) })
+}
+
 /**
  * A plain-language sentence for an error: what happened and what to do next.
  * Uses the current language unless a translation function is given.
  */
 export function errorMessage(error: unknown, t: TFunction<'common'> = i18n.t): string {
+  if (error instanceof ApiError && error.code === 'permission.not_allowed_here') {
+    return notAllowed(error.params.action as Action, error.params.who as Who, t)
+  }
   const key = errorKey(error)
   if (key === 'throttled') {
     const seconds = error instanceof ApiError ? error.retryAfter : null

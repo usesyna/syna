@@ -2,10 +2,12 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
+import { mayDo, useWorkspaces } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { WhoMay } from '@/features/settings/WhoMay'
 import { formatBytes, formatDate, formatDateTime, formatNumber } from '@/lib/format'
 import { useToast } from '@/lib/toast'
 import { countParts, downloadUrl, isRunning, stageOf, useExports, useRequestExport } from './api'
@@ -25,6 +27,7 @@ export function ExportPanel({ workspaceId, project }: ExportPanelProps) {
   const { t } = useTranslation('settings')
   const { t: tExports } = useTranslation('exports')
   const notify = useToast()
+  const workspace = useWorkspaces().find((item) => item.id === workspaceId)
   const exports = useExports(workspaceId)
   const request = useRequestExport(workspaceId)
   const scope = project?.id ?? null
@@ -52,13 +55,14 @@ export function ExportPanel({ workspaceId, project }: ExportPanelProps) {
             <Button
               className="max-[760px]:h-11"
               loading={request.isPending}
-              disabled={exports.isPending}
+              disabled={exports.isPending || (workspace && !mayDo(workspace, 'export'))}
               onClick={() => request.mutate(scope)}
             >
               {t('wsSharing.export.prepare')}
             </Button>
           </div>
         )}
+        {workspace ? <WhoMay workspace={workspace} action="export" /> : null}
         {request.isError ? <FormAlert>{requestError(request.error, tExports)}</FormAlert> : null}
         <p className="max-w-(--measure) text-sm text-pretty text-fg-muted">
           {t('wsSharing.export.help')}

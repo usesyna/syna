@@ -8,7 +8,6 @@
   "empty": {
     "title": "Porta dentro quello che il tuo team già scrive",
     "body": "Una fonte collega a Syna uno strumento come GitHub, Jira o Slack e ne tiene aggiornato il contenuto, così le risposte possono citarlo. Tu scegli cosa entra, dove va e chi può leggerlo.",
-    "askAdmin": "Le fonti vengono collegate dagli admin e dagli editor del workspace. Chiedi a uno di loro di collegare gli strumenti che usa il tuo team.",
     "titleProject": "Ancora nessuna fonte alimenta {{name}}"
   },
   "overview": {
@@ -116,8 +115,7 @@
     "realtime": "Aggiornamenti in tempo reale",
     "pushOnly": "Riceve eventi",
     "actions": "Può agire nello strumento",
-    "noAccessTitle": "Solo admin ed editor collegano le fonti",
-    "noAccessBody": "Il tuo ruolo in questo workspace ti permette di leggere ciò che le fonti importano. Chiedi a un admin di collegare lo strumento che ti serve."
+    "noAccessTitle": "Non puoi collegare fonti qui"
   },
   "connectors": {
     "github": {

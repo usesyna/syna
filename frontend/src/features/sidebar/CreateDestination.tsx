@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
-import { isAdminRole, useLevels } from '@/api/hooks'
+import { mayDo, useLevels } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { LevelTag } from '@/components/LevelTag'
+import { WhoMay } from '@/features/settings/WhoMay'
 import { Button } from '@/components/ui/Button'
 import {
   Dialog,
@@ -32,7 +33,7 @@ export function createWorkspaces(kind: CreateKind, workspaces: Workspace[], proj
     (w) =>
       w.role !== 'guest' &&
       (kind === 'project'
-        ? isAdminRole(w.role)
+        ? mayDo(w, 'create_projects')
         : (kind !== 'channel' || w.kind === 'company') &&
           projects.some(
             (p) =>
@@ -253,6 +254,13 @@ export function CreateDestination({
               ))}
               {!ordered.length && <p className="p-2 text-sm">{t('create.noDestinations')}</p>}
             </fieldset>
+            {kind === 'project'
+              ? workspaces
+                  .filter((w) => w.role !== 'guest' && !available.includes(w))
+                  .map((w) => (
+                    <WhoMay key={w.id} workspace={w} name={label(w)} action="create_projects" />
+                  ))
+              : null}
             {kind === 'page' && level && (
               <div className="flex items-center gap-2 text-sm text-fg-muted">
                 {t('create.level')} <LevelTag level={level} />

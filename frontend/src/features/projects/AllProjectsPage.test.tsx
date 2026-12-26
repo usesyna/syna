@@ -14,7 +14,8 @@ afterEach(() => {
 })
 
 const spaces = ['north', 'south'].map(
-  (id) => ({ id, slug: id, name: id, kind: 'company', role: 'viewer' }) as Workspace,
+  (id) =>
+    ({ id, slug: id, name: id, kind: 'company', role: 'viewer', role_needed: {} }) as Workspace,
 )
 
 function mount(directory: () => Response | Promise<Response>, all = false) {
