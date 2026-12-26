@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from syna.agents import runner, triggers, writing
-from syna.agents.models import Agent, AgentRun, AgentRunChange
+from syna.agents.models import Agent, AgentRun, AgentRunChange, AgentSpending
 from syna.agents.schemas import AgentSchedule
 from syna.ask.models import AskProposal
 from syna.audit.models import AuditEvent
@@ -576,9 +576,7 @@ async def test_it_never_spends_beyond_its_budget(
     run = await run_now(world.owner, created)
     # A model without a list price counts as the dearest: the first call may cost too much.
     assert (run["status"], run["reason"]) in {("limited", "budget"), ("limited", "rounds")}
-    await db.execute(
-        update(AgentRun).where(AgentRun.id == uuid.UUID(run["id"])).values(cost_usd="0.29")
-    )
+    await db.execute(update(AgentSpending).values(cost_usd="0.29"))
     await db.commit()
     before = len(model.requests)
     run = await run_now(world.owner, created)

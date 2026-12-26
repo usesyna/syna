@@ -22,16 +22,17 @@ import time
 import uuid
 from collections.abc import Coroutine, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, llm
 from syna.agents import credential, verify, writing
-from syna.agents.models import Agent, AgentRun, AgentRunChange
+from syna.agents.models import Agent, AgentRun, AgentRunChange, AgentSpending
 from syna.agents.schemas import BASE_TOOLS, TOOLS, WRITE_TOOLS, RunReason
 from syna.ask import conversations
 from syna.ask.agent import AgentTurn, _summary, _Withheld, label
@@ -130,22 +131,28 @@ class Halt(Exception):
         self.reason = reason
 
 
+@dataclass(frozen=True, slots=True)
+class Reserved:
+    amount: Decimal
+    month: date
+
+
 def price_of(model: str) -> tuple[Decimal, Decimal]:
     return PRICES.get(model, _DEAREST)
 
 
-def month_start(now: datetime | None = None) -> datetime:
-    return (now or datetime.now(UTC)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+def this_month() -> date:
+    return datetime.now(UTC).date().replace(day=1)
 
 
 async def spent_this_month(session: AsyncSession, agent_id: uuid.UUID) -> Decimal:
-    """What the runs of an agent cost since the month began (UTC), those going on included."""
+    """What an agent cost since the month began (UTC), the calls going on included."""
     total = await session.scalar(
-        select(func.coalesce(func.sum(AgentRun.cost_usd), 0)).where(
-            AgentRun.agent_id == agent_id, AgentRun.created_at >= month_start()
+        select(AgentSpending.cost_usd).where(
+            AgentSpending.agent_id == agent_id, AgentSpending.month == this_month()
         )
     )
-    return Decimal(total or 0)
+    return total or Decimal(0)
 
 
 @dataclass(kw_only=True)
@@ -159,7 +166,6 @@ class AgentWork(AgentTurn):
     asked_by_id: uuid.UUID | None
     instructions: str
     abilities: Sequence[str]
-    budget: Decimal
     max_actions: int
     # Where a person mentioned it: ``(reply tool, its arguments, conversation or thread)``.
     answering: tuple[str, dict[str, Any], uuid.UUID] | None = None
@@ -231,34 +237,22 @@ class AgentWork(AgentTurn):
 
     # --- Money -----------------------------------------------------------------------------
 
-    async def _charge(self, amount: Decimal, *, calls: int = 0) -> None:
-        async with SessionLocal() as session:
-            await session.execute(
-                update(AgentRun)
-                .where(AgentRun.id == self.run_id)
-                .values(
-                    cost_usd=AgentRun.cost_usd + amount,
-                    model_calls=AgentRun.model_calls + calls,
-                )
-            )
-            await session.commit()
-
     async def _reserve(
         self,
         messages: Sequence[llm.Message],
         system: str,
         tools: Sequence[llm.ToolDefinition],
         max_tokens: int,
-    ) -> Decimal:
+    ) -> Reserved:
         """Take the most the call can cost from the month; :class:`Halt` when it is not
-        there."""
+        there. One transaction, so that no two calls of an agent take the same money, and
+        only while the run goes on: who stops it waits for this, or stops it here."""
         workspace = await self.session.get_one(Workspace, self.workspace_id)
         try:
             model = await llm_settings.resolve(self.session, workspace, "chat")
         except llm.NotConfigured:
             raise Halt("failed", "no_model") from None
         self.model = model.model
-        spent = await spent_this_month(self.session, self.agent_id)
         await self.session.rollback()
         size = len(system.encode()) + sum(len(message.text().encode()) for message in messages)
         size += sum(
@@ -269,14 +263,56 @@ class AgentWork(AgentTurn):
         most = (
             Decimal(size // _BYTES_PER_TOKEN + 500) * price_in + Decimal(max_tokens) * price_out
         ) / Decimal(1_000_000)
-        if spent + most > self.budget:
-            raise Halt("limited", "budget")
-        await self._charge(most, calls=1)
-        return most
+        month = this_month()
+        async with SessionLocal() as session:
+            # The budget as it is now: an admin may have changed it. The agent before its
+            # run, as who starts, stops or changes it locks them.
+            budget = await session.scalar(
+                select(Agent.monthly_budget_usd)
+                .where(Agent.id == self.agent_id)
+                .with_for_update(read=True, key_share=True)
+            )
+            status = await session.scalar(
+                select(AgentRun.status)
+                .where(AgentRun.id == self.run_id)
+                .with_for_update(key_share=True)
+            )
+            if budget is None or status != "running":
+                raise Halt(None, None)
+            await session.execute(
+                insert(AgentSpending)
+                .values(agent_id=self.agent_id, month=month)
+                .on_conflict_do_nothing()
+            )
+            taken = await session.scalar(
+                update(AgentSpending)
+                .where(
+                    AgentSpending.agent_id == self.agent_id,
+                    AgentSpending.month == month,
+                    AgentSpending.cost_usd + most <= budget,
+                )
+                .values(cost_usd=AgentSpending.cost_usd + most)
+                .returning(AgentSpending.id)
+            )
+            if taken is None:
+                raise Halt("limited", "budget")
+            await self._count(session, most, calls=1)
+            await session.commit()
+        return Reserved(most, month)
 
-    async def _settle(self, reserved: Decimal, completion: llm.Completion | None) -> None:
-        """What the call cost in place of what was taken for it; a call that ended without
-        saying so keeps what was taken."""
+    async def _count(self, session: AsyncSession, amount: Decimal, *, calls: int = 0) -> None:
+        await session.execute(
+            update(AgentRun)
+            .where(AgentRun.id == self.run_id)
+            .values(
+                cost_usd=AgentRun.cost_usd + amount,
+                model_calls=AgentRun.model_calls + calls,
+            )
+        )
+
+    async def _settle(self, reserved: Reserved, completion: llm.Completion | None) -> None:
+        """What the call cost in place of what was taken for it, in the month it was taken
+        from; a call that ended without saying so keeps what was taken."""
         if completion is None:
             return
         cost = estimate_cost(completion.model, completion.input_tokens, completion.output_tokens)
@@ -285,7 +321,17 @@ class AgentWork(AgentTurn):
             cost = (
                 completion.input_tokens * price_in + completion.output_tokens * price_out
             ) / Decimal(1_000_000)
-        await self._charge(cost - reserved)
+        change = cost - reserved.amount
+        async with SessionLocal() as session:
+            await self._count(session, change)
+            await session.execute(
+                update(AgentSpending)
+                .where(
+                    AgentSpending.agent_id == self.agent_id, AgentSpending.month == reserved.month
+                )
+                .values(cost_usd=AgentSpending.cost_usd + change)
+            )
+            await session.commit()
 
     # --- The model ---------------------------------------------------------------------------
 
@@ -810,7 +856,6 @@ async def execute(run_id: uuid.UUID) -> None:
                     asked_by_id=run.asked_by_id,
                     instructions=agent.instructions,
                     abilities=agent.abilities,
-                    budget=agent.monthly_budget_usd,
                     max_actions=agent.max_actions,
                 )
                 start = await _start(session, principal, run, work.nonce)

@@ -161,6 +161,24 @@ def upgrade() -> None:
         postgresql_where=sa.text("status = 'running'"),
     )
     op.create_table(
+        "agent_spending",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("agent_id", sa.Uuid(), nullable=False),
+        sa.Column("month", sa.Date(), nullable=False),
+        sa.Column(
+            "cost_usd", sa.Numeric(precision=14, scale=8), server_default="0", nullable=False
+        ),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=now, nullable=False),
+        sa.ForeignKeyConstraint(
+            ["agent_id"],
+            ["agents.id"],
+            name=op.f("fk_agent_spending_agent_id_agents"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_agent_spending")),
+        sa.UniqueConstraint("agent_id", "month", name=op.f("uq_agent_spending_agent_id_month")),
+    )
+    op.create_table(
         "agent_run_changes",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("run_id", sa.Uuid(), nullable=False),
@@ -192,5 +210,6 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_column("bots", "was_agent")
     op.drop_table("agent_run_changes")
+    op.drop_table("agent_spending")
     op.drop_table("agent_runs")
     op.drop_table("agents")

@@ -1,13 +1,14 @@
 """Tables of the agents of a workspace and of their runs."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -143,6 +144,20 @@ class AgentRun(Base):
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 8), server_default="0")
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AgentSpending(Base):
+    """What the calls of an agent to the model cost in a month (UTC), those going on counted
+    at the most they can cost. A run may begin in one month and call in the next: each call
+    counts in its own."""
+
+    __tablename__ = "agent_spending"
+    __table_args__ = (UniqueConstraint("agent_id", "month"),)
+
+    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"))
+    # The first day of the month.
+    month: Mapped[date] = mapped_column(Date)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 8), server_default="0")
 
 
 class AgentRunChange(Base):

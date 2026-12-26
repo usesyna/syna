@@ -1,0 +1,127 @@
+"""The limits of an agent hold whatever happens at the same time."""
+
+import asyncio
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import llm
+from syna.agents import credential, runner, writing
+from syna.agents.models import Agent, AgentRun, AgentSpending
+from syna.agents.service import spent_this_month
+from syna.db import SessionLocal
+
+from .agents_support import create_agent, queue_run, run_detail, run_jobs
+from .conftest import World
+from .test_ask_agent import ScriptedAgent, agent  # noqa: F401
+from .test_workspace_agents import falcon, model  # noqa: F401
+
+
+async def working(session: AsyncSession, world: World, created: dict, run: dict):
+    """A run as its worker holds it, before its first call."""
+    await session.execute(
+        update(AgentRun).where(AgentRun.id == uuid.UUID(run["id"])).values(status="running")
+    )
+    await session.commit()
+    found = await session.get_one(Agent, uuid.UUID(created["id"]))
+    reach = await credential.reach_of(session, found, None)
+    session.expunge_all()
+    return runner.AgentWork(
+        session=session,
+        principal=world.owner.principal,
+        question="",
+        workspace_id=uuid.UUID(world.acme),
+        project_id=None,
+        conversation_id=uuid.uuid4(),
+        conversation_exists=False,
+        actor=writing.Actor(found.id, uuid.UUID(run["id"]), found.user_id, "Keeper"),
+        reach=reach,
+        agent_id=found.id,
+        run_id=uuid.UUID(run["id"]),
+        asked_by_id=None,
+        instructions=found.instructions,
+        abilities=found.abilities,
+        max_actions=found.max_actions,
+    )
+
+
+# --- Money ------------------------------------------------------------------------------------
+
+
+async def test_a_run_of_last_month_spends_from_the_month_it_calls_in(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+) -> None:
+    created = await create_agent(world.owner, world)
+    queued = await queue_run(world.owner, created)
+    await db.execute(update(AgentRun).values(created_at=datetime.now(UTC) - timedelta(days=40)))
+    await db.commit()
+    model.script = ["I did nothing [note]"]
+    await run_jobs()
+    run = await run_detail(world.owner, queued)
+    assert Decimal(run["cost_usd"]) > 0, run
+    assert await spent_this_month(db, uuid.UUID(created["id"])) == Decimal(run["cost_usd"])
+
+
+async def test_what_a_call_gives_back_goes_to_the_month_it_was_taken_from(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created = await create_agent(world.owner, world)
+    run = await queue_run(world.owner, created)
+    work = await working(db, world, created, run)
+    monkeypatch.setattr(runner, "this_month", lambda: date(2026, 12, 1))
+    reserved = await work._reserve([llm.Message("user", "hello")], "", [], 100)
+    monkeypatch.setattr(runner, "this_month", lambda: date(2027, 1, 1))
+    await work._settle(reserved, llm.Completion("hi", "chat-model", 10, 1, "end"))
+    spent = dict((await db.execute(select(AgentSpending.month, AgentSpending.cost_usd))).all())
+    assert list(spent) == [date(2026, 12, 1)]
+    assert 0 < spent[date(2026, 12, 1)] < reserved.amount
+
+
+async def test_two_calls_never_take_the_same_money(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+) -> None:
+    created = await create_agent(world.owner, world)
+    run = await queue_run(world.owner, created)
+    async with SessionLocal() as other:
+        works = [
+            await working(db, world, created, run),
+            await working(other, world, created, run),
+        ]
+        ask = [llm.Message("user", "hello")]
+        first = await works[0]._reserve(ask, "", [], 1000)
+        await db.execute(update(Agent).values(monthly_budget_usd=first.amount * Decimal("2.5")))
+        await db.commit()
+        taken = await asyncio.gather(
+            *(work._reserve(ask, "", [], 1000) for work in works), return_exceptions=True
+        )
+    [refused] = [found for found in taken if isinstance(found, runner.Halt)]
+    assert (refused.status, refused.reason) == ("limited", "budget")
+    assert await spent_this_month(db, uuid.UUID(created["id"])) == first.amount * 2
+
+
+async def test_a_stopped_run_takes_nothing_more(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+) -> None:
+    created = await create_agent(world.owner, world)
+    run = await queue_run(world.owner, created)
+    work = await working(db, world, created, run)
+    await db.execute(update(AgentRun).values(status="stopped"))
+    await db.commit()
+    with pytest.raises(runner.Halt) as stopped:
+        await work._reserve([llm.Message("user", "hello")], "", [], 1000)
+    assert stopped.value.status is None
+    assert await spent_this_month(db, uuid.UUID(created["id"])) == 0
