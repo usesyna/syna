@@ -347,7 +347,7 @@ function EditorSlashMenu({
   const { t } = useTranslation('pages')
   const writing = useWritingControls()
   const synced = useSyncedBlocksEnabled()
-  const findSnippets = useFindSnippets()
+  const findSnippets = useFindSnippets(editor)
   return (
     <SuggestionMenuController
       triggerCharacter="/"

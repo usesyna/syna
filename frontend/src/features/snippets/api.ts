@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { isGuest } from '@/features/guests/access'
@@ -26,19 +26,40 @@ export function useSnippets() {
   return useQuery({ ...snippetsQuery(workspace.id), enabled: !isGuest(workspace) })
 }
 
-// A slash menu opens without its snippets rather than late.
-const MENU_WAIT_MS = 800
+// A slash menu opens without its snippets rather than late: who types "/image" and Enter in one
+// go must find the menu, not a new line.
+const MENU_WAIT_MS = 150
 
-/** Reads the snippets once a slash menu asks for them: most pages are opened only to be read. */
-export function useFindSnippets(): () => Promise<Snippet[]> {
+/**
+ * Finds the snippets for a slash menu. They are read when somebody starts to write in the
+ * editor, since most pages are opened only to be read, so that the first menu has them.
+ */
+export function useFindSnippets(editor: { isFocused: () => boolean }): () => Promise<Snippet[]> {
   const workspace = useCurrentWorkspace()
   const queryClient = useQueryClient()
-  return useCallback(async () => {
-    if (isGuest(workspace)) return []
+  const read = useCallback(
+    async () =>
+      isGuest(workspace)
+        ? []
+        : queryClient.fetchQuery(snippetsQuery(workspace.id)).catch((): Snippet[] => []),
+    [workspace, queryClient],
+  )
+
+  useEffect(() => {
+    const begin = () => {
+      if (editor.isFocused()) void read()
+    }
+    // The editor knows it has the focus after the event that gives it.
+    const focused = () => void setTimeout(begin)
+    begin()
+    document.addEventListener('focusin', focused)
+    return () => document.removeEventListener('focusin', focused)
+  }, [editor, read])
+
+  return useCallback(() => {
     const late = new Promise<Snippet[]>((resolve) => setTimeout(resolve, MENU_WAIT_MS, []))
-    const found = queryClient.fetchQuery(snippetsQuery(workspace.id)).catch(() => [])
-    return Promise.race([found, late])
-  }, [workspace, queryClient])
+    return Promise.race([read(), late])
+  }, [read])
 }
 
 export function useSaveSnippet(snippetId: string | null) {

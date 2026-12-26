@@ -15,12 +15,16 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+let focused = false
+
 function find() {
+  focused = false
   const client = new QueryClient()
+  const editor = { isFocused: () => focused }
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   )
-  return renderHook(() => useFindSnippets(), { wrapper }).result.current
+  return renderHook(() => useFindSnippets(editor), { wrapper }).result.current
 }
 
 test('snippets are read when a menu asks for them, once', async () => {
@@ -38,6 +42,21 @@ test('a menu does not wait for a server that does not answer', async () => {
   vi.useFakeTimers()
   vi.spyOn(api, 'GET').mockReturnValue(new Promise(() => {}) as never)
   const found = find()()
-  await act(() => vi.advanceTimersByTimeAsync(800))
+  await act(() => vi.advanceTimersByTimeAsync(150))
   expect(await found).toEqual([])
+})
+
+test('snippets are read as soon as somebody starts to write, before any menu', async () => {
+  vi.useFakeTimers()
+  const get = vi
+    .spyOn(api, 'GET')
+    .mockResolvedValue({ data: [{ id: 's1' }], response: new Response() } as never)
+  find()
+  document.dispatchEvent(new FocusEvent('focusin'))
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  expect(get).not.toHaveBeenCalled()
+  focused = true
+  document.dispatchEvent(new FocusEvent('focusin'))
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  expect(get).toHaveBeenCalledOnce()
 })

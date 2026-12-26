@@ -394,7 +394,7 @@ export function ComposerMenus({
   )
 
   const { t: tSnippets } = useTranslation('snippets')
-  const findSnippets = useFindSnippets()
+  const findSnippets = useFindSnippets(editor)
   const getSnippets = useCallback(
     async (query: string): Promise<MenuItem[]> => {
       // Only at the start of a word: "and/or" is not looking for one.
