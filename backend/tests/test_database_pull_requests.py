@@ -375,3 +375,25 @@ async def test_an_older_opening_read_late_does_not_undo_a_newer_merge(
     later = now + timedelta(minutes=3)
     await _pull(db, world, connection, 9, "TASK-1 fix", created_at=later)
     assert await _status(world, status, row) == "In progress"
+
+
+async def test_a_branch_that_stopped_naming_a_row_leaves_nothing_behind(
+    db: AsyncSession, world: World
+) -> None:
+    database, _, pulls = await _tasks(world)
+    row = await create_row(world.editor, database, "Task 1")
+    connection = await _connection(db, world)
+
+    async def shown() -> int:
+        return len((await get_row(world.editor, row))["values"][pulls["id"]])
+
+    # Named by its branch, then by nothing: the branch is told, and is another one.
+    await _pull(db, world, connection, 7, "Login", metadata={"branch": "ada/task-1"})
+    assert await shown() == 1
+    await _pull(db, world, connection, 7, "Login", metadata={"branch": "ada/login"})
+    assert await shown() == 0
+    # Named by its text, then no more, read from a list that says nothing of the branch.
+    await _pull(db, world, connection, 7, "TASK-1 login")
+    assert await shown() == 1
+    await _pull(db, world, connection, 7, "Login")
+    assert await shown() == 0

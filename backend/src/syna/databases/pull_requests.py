@@ -350,6 +350,7 @@ async def link(
                 RowPullRequest.named,
                 RowPullRequest.state,
                 MemoryItem.meta.has_key("branch").label("branch_known"),
+                MemoryItem.trashed_at.is_not(None).label("trashed"),
             )
             .select_from(RowPullRequest)
             .join(Page, Page.id == RowPullRequest.row_id)
@@ -373,14 +374,15 @@ async def link(
         await session.execute(
             update(RowPullRequest).where(RowPullRequest.id.in_(back)).values(named=True)
         )
-    # What was told of the branch last: this time, or before when nothing is said of it.
+    # What was told of the branch last: this time, or before when nothing is said of it. Also of
+    # a link that no longer names the row, which its text alone may bring back.
     for told in (True, False):
         changed = [
             entry.id
             for key, entry in existing.items()
-            if key in wanted
-            and entry.branch_known
-            and wanted[key] is told
+            if entry.branch_known
+            and not entry.trashed
+            and wanted.get(key, False) is told
             and entry.by_branch is not told
         ]
         if changed:
