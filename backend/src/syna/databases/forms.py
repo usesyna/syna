@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import HTTPException
 from pydantic import HttpUrl, ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -50,7 +50,8 @@ from syna.permissions import Principal
 from syna.security import hash_token, new_token
 from syna.sharing import service as sharing
 from syna.workspaces import people as known_people
-from syna.workspaces.models import Role, WorkspaceMember
+from syna.workspaces.models import Role, Workspace, WorkspaceMember
+from syna.workspaces.switches import kept_people
 
 T = PropertyType
 PUBLIC_TYPES = frozenset(
@@ -485,7 +486,7 @@ async def _public_editor(
             != form.confirmed_digest
         ):
             return None
-        await sharing.ensure_can_publish(session, editor.page_access)
+        await sharing.ensure_can_publish(session, editor.page_access, kept=True)
         return editor
     except (ApiError, HTTPException):
         return None
@@ -704,6 +705,7 @@ async def _on_workspace_settings(session: AsyncSession, event: events.Event) -> 
     if change is None or change.get("to") != "off":
         return
     workspace_id = uuid.UUID(str(event.workspace_id))
+    kept = kept_people(await session.get_one(Workspace, workspace_id), permissions.Action.PUBLISH)
     form_ids = (
         select(DatabaseView.id)
         .join(Page, Page.id == DatabaseView.database_id)
@@ -711,7 +713,11 @@ async def _on_workspace_settings(session: AsyncSession, event: events.Event) -> 
     )
     await session.execute(
         update(DatabaseForm)
-        .where(DatabaseForm.id.in_(form_ids), DatabaseForm.confirmed_digest.is_not(None))
+        .where(
+            DatabaseForm.id.in_(form_ids),
+            DatabaseForm.confirmed_digest.is_not(None),
+            or_(DatabaseForm.confirmed_by_id.is_(None), DatabaseForm.confirmed_by_id.not_in(kept)),
+        )
         .values(confirmed_digest=None)
     )
 

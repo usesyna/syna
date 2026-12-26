@@ -68,7 +68,7 @@ from syna.pages.markdown import CALLOUT, callout_attrs
 from syna.pages.models import Page, PageKind
 from syna.sharing.models import PublicLink, PublicLinkStatus
 from syna.storage.models import Attachment
-from syna.workspaces.models import Project, Role, Workspace, WorkspaceKind
+from syna.workspaces.models import Action, Project, Workspace
 
 # A link never serves more pages than this.
 MAX_PAGES = 500
@@ -772,10 +772,6 @@ def publisher_eligible(link: PublicLink | None):
 def publishing_access(workspace_id, project_id, user_id, level_rank):
     """Current anonymous publishing eligibility of a project's confirmer."""
     scope = permissions.workspace_access_overview(workspace_id).subquery()
-    mode = func.coalesce(
-        Workspace.settings["public_links"].as_string(),
-        case((Workspace.kind == WorkspaceKind.PERSONAL, "editors"), else_="off"),
-    )
     return (
         select(scope.c.user_id)
         .join(User, User.id == scope.c.user_id)
@@ -790,10 +786,7 @@ def publishing_access(workspace_id, project_id, user_id, level_rank):
                 User.two_step_enabled_at.is_not(None),
                 User.password_hash.is_(None),
             ),
-            or_(
-                (mode.in_(("admins", "editors"))) & scope.c.role.in_((Role.OWNER, Role.ADMIN)),
-                (mode == "editors") & (scope.c.role == Role.EDITOR),
-            ),
+            permissions.may(Action.PUBLISH, workspace_id, scope.c.user_id, scope.c.role, kept=True),
         )
         .exists()
     )

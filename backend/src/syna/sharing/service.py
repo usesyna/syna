@@ -7,10 +7,10 @@ what was confirmed.
 
 Who may publish (and manage the link: see its token, change it, revoke it):
 public links allowed on the instance (``SYNA_PUBLIC_LINKS_ENABLED``) and by
-the workspace setting ``public_links`` for the caller's role in the project
-(``admins`` or ``editors``), with a clearance that covers the page. Workspace
-owners and admins can also list and revoke the links of the workspace on pages
-they can open.
+the workspace setting ``public_links`` for the caller and their role in the project
+(``permissions.ensure_may``), with a clearance that covers the page. Workspace
+owners and admins, and who looks after security, can also list and revoke the links of
+the workspace on pages they can open.
 
 A link stores what was confirmed: the shared page, the sub-pages and the files
 shown in the preview. What is served is decided at every view from the current
@@ -74,7 +74,7 @@ from syna.pages import dependencies, document
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.pages.service import PageAccess
-from syna.permissions import Principal, Role
+from syna.permissions import Action, Principal, ProjectAccess, Role
 from syna.security import hash_token
 from syna.sharing import content
 from syna.sharing.content import Publication
@@ -90,6 +90,7 @@ from syna.sharing.schemas import (
 from syna.workspaces import people as people_of
 from syna.workspaces import settings as workspace_settings
 from syna.workspaces.models import Project, Workspace
+from syna.workspaces.switches import kept_people
 
 TOKEN_BYTES = 32
 
@@ -117,25 +118,31 @@ def url_of(token: str) -> str:
 # --- Who may publish --------------------------------------------------------
 
 
-def publish_role(workspace: Workspace) -> Role | None:
-    """The role needed to publish in this workspace; None when nobody may."""
-    if not get_settings().public_links_enabled:
-        return None
-    mode = workspace_settings.get_settings(workspace).public_links
-    return {"admins": Role.ADMIN, "editors": Role.EDITOR}.get(mode)
+async def may_publish(session: AsyncSession, access: ProjectAccess, *, kept: bool = False) -> bool:
+    """Whether the server and the workspace let them publish something of the project."""
+    return get_settings().public_links_enabled and await permissions.is_allowed(
+        session, access, Action.PUBLISH, kept=kept
+    )
 
 
-def _refusal(found: PageAccess, workspace: Workspace) -> ApiError | None:
+async def _refusal(
+    session: AsyncSession, found: PageAccess, workspace: Workspace, *, kept: bool = False
+) -> ApiError | None:
     if found.page.audience_id is not None:
         return _forbidden("page.private", "Private pages cannot be published")
     if not get_settings().public_links_enabled:
         return _forbidden(
             "public_link.disabled_on_instance", "Public links are not allowed on this instance"
         )
-    role = publish_role(workspace)
-    if role is None:
-        return _forbidden("public_link.disabled", "Public links are turned off in this workspace")
-    if not found.access.role.at_least(role):
+    if not await may_publish(session, found.access, kept=kept):
+        who = workspace_settings.get_settings(workspace).public_links
+        if who == "off":
+            return _forbidden(
+                "public_link.disabled", "Public links are turned off in this workspace"
+            )
+        if who == "groups":
+            return await permissions.not_allowed(session, workspace.id, Action.PUBLISH)
+        role = Role.ADMIN if who == "admins" else Role.EDITOR
         return ApiError(
             status.HTTP_403_FORBIDDEN,
             "permission.role_required",
@@ -149,7 +156,10 @@ def _refusal(found: PageAccess, workspace: Workspace) -> ApiError | None:
     return None
 
 
-async def ensure_can_publish(session: AsyncSession, found: PageAccess) -> Workspace:
+async def ensure_can_publish(
+    session: AsyncSession, found: PageAccess, *, kept: bool = False
+) -> Workspace:
+    """``kept``: to serve what they published before the workspace stopped letting them."""
     workspace = await session.get_one(Workspace, found.page.workspace_id)
     # An inserted answer carries its sources too: it is refused as an answer first.
     if found.page.has_inserted_answer:
@@ -159,7 +169,7 @@ async def ensure_can_publish(session: AsyncSession, found: PageAccess) -> Worksp
             "public_link.source_audience",
             "This page contains content restricted to its source audience",
         )
-    refusal = _refusal(found, workspace)
+    refusal = await _refusal(session, found, workspace, kept=kept)
     if refusal is not None:
         raise refusal
     return workspace
@@ -167,7 +177,7 @@ async def ensure_can_publish(session: AsyncSession, found: PageAccess) -> Worksp
 
 async def can_manage(session: AsyncSession, found: PageAccess) -> bool:
     workspace = await session.get_one(Workspace, found.page.workspace_id)
-    return _refusal(found, workspace) is None
+    return await _refusal(session, found, workspace) is None
 
 
 async def _could_publish(session: AsyncSession, link: PublicLink | None) -> bool:
@@ -218,7 +228,7 @@ def _status(
     if link.expires_at is not None and link.expires_at <= _now():
         return "expired", None
     if (
-        publish_role(workspace) is None
+        not get_settings().public_links_enabled
         or page.trashed_at is not None
         or page.has_inserted_answers
         or page.project_id != link.project_id
@@ -1080,8 +1090,11 @@ async def _on_settings_change(session: AsyncSession, event: events.Event) -> Non
     change = (event.metadata.get("changes") or {}).get("public_links")
     if change is None or change.get("to") != "off":
         return
+    workspace = await session.get_one(Workspace, event.workspace_id)
+    kept = kept_people(workspace, Action.PUBLISH)
     for link in await _active_links(session, event.workspace_id, include_trash=True):
-        await _suspend(session, link, SuspendReason.SETTING_OFF)
+        if link.confirmed_by_id not in kept:
+            await _suspend(session, link, SuspendReason.SETTING_OFF)
 
 
 events.subscribe(

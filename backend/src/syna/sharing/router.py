@@ -23,7 +23,7 @@ from syna.memory import derivations
 from syna.pages import service as pages
 from syna.pages.models import PageKind
 from syna.pages.service import PageAccess
-from syna.permissions import Principal, Role, WorkspaceAccess, require_workspace_role
+from syna.permissions import Duty, Principal, Role, WorkspaceAccess, require_duty
 from syna.sharing import content, service
 from syna.sharing.limits import public_limiter
 from syna.sharing.models import PublicLink
@@ -192,12 +192,12 @@ async def revoke_public_link(
 
 # --- Administration ---------------------------------------------------------
 
-AsAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))]
+LooksAfterSecurity = Annotated[WorkspaceAccess, Depends(require_duty(Duty.SECURITY))]
 
 
 @router.get("/workspaces/{workspace_id}/public-links")
 async def list_workspace_public_links(
-    access: AsAdmin, principal: PrincipalDep, session: SessionDep
+    access: LooksAfterSecurity, principal: PrincipalDep, session: SessionDep
 ) -> list[WorkspacePublicLink]:
     """The links of the workspace that are not revoked, with who created it and when.
 
@@ -212,7 +212,7 @@ async def list_workspace_public_links(
     responses=responses(404),
 )
 async def revoke_workspace_public_link(
-    link_id: uuid.UUID, access: AsAdmin, principal: PrincipalDep, session: SessionDep
+    link_id: uuid.UUID, access: LooksAfterSecurity, principal: PrincipalDep, session: SessionDep
 ) -> None:
     """Revoke a link of the workspace listing: only of a page the caller can open."""
     link = await session.scalar(

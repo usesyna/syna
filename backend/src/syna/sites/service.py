@@ -6,7 +6,7 @@ import json
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import func, insert, literal, select, tuple_, update
+from sqlalchemy import func, insert, literal, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, weblinks
@@ -14,7 +14,7 @@ from syna.config import get_settings
 from syna.errors import ApiError, raise_on_unique
 from syna.pages.models import Page, PageKind, PageRevision, PageRevisionKind
 from syna.pages.service import visible_pages
-from syna.sharing.service import publish_role
+from syna.sharing.service import may_publish
 from syna.sites import databases, render, scope
 from syna.sites.models import PublicSite, site_slug_reservations
 from syna.sites.schemas import (
@@ -24,8 +24,10 @@ from syna.sites.schemas import (
     SiteSettings,
     SiteState,
 )
-from syna.workspaces.models import Project, ProjectVisibility, Role, Workspace
+from syna.workspaces.models import Action, Project, ProjectVisibility, Role, Workspace
 from syna.workspaces.service import ensure_level_exists
+from syna.workspaces.settings import get_settings as get_workspace_settings
+from syna.workspaces.switches import kept_people
 
 
 def _url(slug: str) -> str:
@@ -44,20 +46,26 @@ async def project_site(session: AsyncSession, project_id: uuid.UUID) -> PublicSi
     return await session.scalar(select(PublicSite).where(PublicSite.project_id == project_id))
 
 
-async def _role(session: AsyncSession, access: permissions.ProjectAccess) -> Role | None:
+async def _may_publish(session: AsyncSession, access: permissions.ProjectAccess) -> bool:
+    return await _is_open(session, access) and await may_publish(session, access)
+
+
+async def _is_open(session: AsyncSession, access: permissions.ProjectAccess) -> bool:
     visibility = await session.scalar(
         select(Project.visibility).where(Project.id == access.project_id)
     )
-    if visibility != ProjectVisibility.WORKSPACE:
-        return None
-    return publish_role(await session.get_one(Workspace, access.workspace_id))
+    return visibility == ProjectVisibility.WORKSPACE
+
+
+def _may_unpublish(site: PublicSite, access: permissions.ProjectAccess, may: bool) -> bool:
+    return may or access.role.at_least(Role.ADMIN) or access.user_id == site.confirmed_by_id
 
 
 async def state(session: AsyncSession, access: permissions.ProjectAccess) -> SiteState:
     site = await project_site(session, access.project_id)
     if site is not None and site.level_rank > access.clearance_rank:
         raise scope.not_found()
-    role = await _role(session, access)
+    may = await _may_publish(session, access)
     published_at = None
     if site and site.published_at is not None:
         try:
@@ -72,14 +80,8 @@ async def state(session: AsyncSession, access: permissions.ProjectAccess) -> Sit
         url=_url(site.slug) if site else None,
         published_at=published_at,
         visits=site.visits if site else 0,
-        can_publish=role is not None and access.role.at_least(role),
-        can_unpublish=bool(
-            site
-            and site.published_at
-            and (
-                role is None or access.role.at_least(role) or access.user_id == site.confirmed_by_id
-            )
-        ),
+        can_publish=may,
+        can_unpublish=bool(site and site.published_at and _may_unpublish(site, access, may)),
         clearance_rank=access.clearance_rank,
         base_url=weblinks.absolute("/s/"),
     )
@@ -91,10 +93,18 @@ async def _preview(
     access: permissions.ProjectAccess,
     settings: SiteSettings,
 ) -> tuple[SitePreview, dict]:
-    role = await _role(session, access)
-    if role is None:
+    workspace = await session.get_one(Workspace, access.workspace_id)
+    who = get_workspace_settings(workspace).public_links
+    if (
+        who == "off"
+        or not get_settings().public_links_enabled
+        or not await _is_open(session, access)
+    ):
         raise ApiError(403, "site.disabled", "Public publishing is disabled")
-    permissions.ensure_role(access, role)
+    if who == "groups":
+        await permissions.ensure_may(session, access, Action.PUBLISH)
+    else:
+        permissions.ensure_role(access, Role.ADMIN if who == "admins" else Role.EDITOR)
     permissions.ensure_can_assign_level(access, settings.level_rank)
     await ensure_level_exists(session, access.workspace_id, settings.level_rank)
     current = await project_site(session, access.project_id)
@@ -327,9 +337,8 @@ async def unpublish(
     site = await project_site(session, access.project_id)
     if site is None or site.level_rank > access.clearance_rank:
         raise scope.not_found()
-    role = await _role(session, access)
-    if role is not None and principal.user_id != site.confirmed_by_id:
-        permissions.ensure_role(access, role)
+    if not _may_unpublish(site, access, await _may_publish(session, access)):
+        permissions.ensure_role(access, Role.ADMIN)
     if site.published_at is not None:
         await _withdraw(session, site, access.workspace_id)
         await session.commit()
@@ -394,6 +403,10 @@ async def _on_policy_change(session: AsyncSession, event: events.Event) -> None:
         if change is None or change.get("to") != "off":
             return
         reason = "workspace_publishing_off"
+        kept = kept_people(await session.get_one(Workspace, event.workspace_id), Action.PUBLISH)
+        sites = sites.where(
+            or_(PublicSite.confirmed_by_id.is_(None), PublicSite.confirmed_by_id.not_in(kept))
+        )
     for site in await session.scalars(sites):
         await _withdraw(session, site, event.workspace_id, reason=reason)
 
