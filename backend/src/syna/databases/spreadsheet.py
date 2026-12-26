@@ -150,7 +150,8 @@ def _can_write(
         row = snapshot.row
         actual, expected = _value(row, prop.id), cell.expected_value
         if prop.type in REFERENCE_TYPES:
-            actual, expected = _reference_ids(actual), _reference_ids(expected)
+            # A column just added has no value yet in a table read before it: no links either way.
+            actual, expected = _reference_ids(actual) or [], _reference_ids(expected) or []
         if row.version != cell.expected_version or actual != expected:
             return False
         if (
