@@ -118,6 +118,10 @@ NOT_FOR_GUESTS = {
     ("GET", "/conversations/{conversation_id}/language"),
     ("POST", "/messages/{message_id}/translation"),
     ("POST", "/conversations/{conversation_id}/rewrite"),
+    # How long messages are kept is for who runs the workspace.
+    ("GET", "/conversations/{conversation_id}/retention"),
+    ("PUT", "/conversations/{conversation_id}/retention"),
+    ("POST", "/conversations/{conversation_id}/retention/preview"),
     # An approval is for the people of the workspace.
     ("POST", "/messages/{message_id}/button"),
 }
