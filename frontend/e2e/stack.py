@@ -62,6 +62,8 @@ def main() -> None:
         "SYNA_CONNECTOR_ALLOWED_HOSTS": "127.0.0.1",
         # The single sign-on tests point an identity provider at e2e/oidc-provider.ts.
         "SYNA_OIDC_ALLOWED_HOSTS": "127.0.0.1",
+        # e2e/linked-servers.spec.ts links a second stack on this machine.
+        "SYNA_LINKED_ALLOWED_HOSTS": "127.0.0.1",
     }
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], env=env, check=True)
     # The worker and the API live and die with this process, which Playwright stops.
