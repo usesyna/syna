@@ -114,7 +114,7 @@ export function RowDialog({
                 <div key={property.id} className="grid gap-1">
                   <span className="text-sm font-semibold text-fg">{property.name}</span>
                   <span className="min-h-5 text-md wrap-anywhere">
-                    <Cell property={property} cell={row.cells[property.id]} />
+                    <Cell property={property} row={row} />
                   </span>
                 </div>
               ),

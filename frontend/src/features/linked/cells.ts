@@ -9,6 +9,16 @@ export function optionsOf(property: LinkedProperty, cell: LinkedCell | undefined
 export const isChoice = (property: LinkedProperty) =>
   ['select', 'status', 'multi_select'].includes(property.type)
 
+export const isPerson = (property: LinkedProperty) =>
+  ['person', 'created_by', 'last_edited_by'].includes(property.type)
+
+/** The names of the people a cell holds; one that server does not name is left out. */
+export function peopleOf(property: LinkedProperty, row: LinkedRow): string[] {
+  const cell = row.cells[property.id]
+  const ids = cell?.names ?? (cell?.text ? [cell.text] : [])
+  return ids.flatMap((id) => row.people[id] ?? [])
+}
+
 /** What a field holds while it is edited: text, or whether it is ticked. */
 export type Draft = string | boolean
 

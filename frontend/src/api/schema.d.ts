@@ -23232,7 +23232,7 @@ export interface components {
     /**
      * LinkedCell
      * @description A value, reduced to what a cell shows. A choice is its option's id, in ``text`` or,
-     *     for several, in ``names``.
+     *     for several, in ``names``; a person is their id, named in ``people`` of the row.
      */
     LinkedCell: {
       /** Checked */
@@ -23635,6 +23635,14 @@ export interface components {
       id: string
       /** Level Rank */
       level_rank: number
+      /**
+       * People
+       * @description Names of the people its cells hold, by id.
+       * @default {}
+       */
+      people: {
+        [key: string]: string
+      }
       /** Title */
       title: string
       /** Version */

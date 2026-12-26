@@ -24470,7 +24470,7 @@
         "type": "object"
       },
       "LinkedCell": {
-        "description": "A value, reduced to what a cell shows. A choice is its option's id, in ``text`` or,\nfor several, in ``names``.",
+        "description": "A value, reduced to what a cell shows. A choice is its option's id, in ``text`` or,\nfor several, in ``names``; a person is their id, named in ``people`` of the row.",
         "properties": {
           "checked": {
             "anyOf": [
@@ -25354,6 +25354,15 @@
             "title": "Level Rank",
             "type": "integer"
           },
+          "people": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "Names of the people its cells hold, by id.",
+            "title": "People",
+            "type": "object"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -25370,7 +25379,8 @@
           "icon",
           "level_rank",
           "version",
-          "cells"
+          "cells",
+          "people"
         ],
         "title": "LinkedRow",
         "type": "object"

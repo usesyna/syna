@@ -20,8 +20,8 @@ import { useDebouncedValue } from '@/features/search/api'
 import { usePageTitle } from '@/features/shell/WorkspaceContext'
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format'
 import { useLinkedDatabase, useLinkedRows } from './api'
-import type { LinkedCell, LinkedProperty } from './api'
-import { isChoice, optionsOf } from './cells'
+import type { LinkedCell, LinkedProperty, LinkedRow } from './api'
+import { isChoice, isPerson, optionsOf, peopleOf } from './cells'
 import { useServer } from './context'
 import { LinkedTrouble, OpenThere } from './LinkedTrouble'
 import { linkedPaths, useAddressThere } from './paths'
@@ -130,7 +130,7 @@ export function LinkedDatabase() {
                         variant={property.type === 'number' ? 'num' : 'default'}
                       >
                         <span className="inline-block max-w-64 truncate align-middle">
-                          <Cell property={property} cell={row.cells[property.id]} />
+                          <Cell property={property} row={row} />
                         </span>
                       </TableCell>
                     ))}
@@ -174,14 +174,9 @@ export function LinkedDatabase() {
 type PillOption = ComponentProps<typeof OptionPill>['option']
 
 /** A value to read. An address is a link only when it is one of the web. */
-export function Cell({
-  property,
-  cell,
-}: {
-  property: LinkedProperty
-  cell: LinkedCell | undefined
-}) {
+export function Cell({ property, row }: { property: LinkedProperty; row: LinkedRow }) {
   const { t, i18n } = useTranslation('linked')
+  const cell = row.cells[property.id]
   if (!cell) return null
   if (isChoice(property))
     return (
@@ -195,6 +190,7 @@ export function Cell({
         ))}
       </span>
     )
+  if (isPerson(property)) return <>{peopleOf(property, row).join(', ')}</>
   if (cell.checked != null) return <>{t(cell.checked ? 'yes' : 'no')}</>
   if (cell.number != null) return <>{formatNumber(cell.number, i18n.language)}</>
   if (cell.start) return <>{dates(cell, i18n.language)}</>

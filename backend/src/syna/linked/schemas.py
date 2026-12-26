@@ -7,7 +7,6 @@ newer server may send more: it is left out.
 
 import re
 import uuid
-from collections.abc import Mapping
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -219,7 +218,7 @@ class LinkedDatabase(BaseModel):
 
 class LinkedCell(BaseModel):
     """A value, reduced to what a cell shows. A choice is its option's id, in ``text`` or,
-    for several, in ``names``."""
+    for several, in ``names``; a person is their id, named in ``people`` of the row."""
 
     text: str | None = None
     number: float | None = None
@@ -237,6 +236,9 @@ class LinkedRow(BaseModel):
     level_rank: int
     version: int
     cells: dict[str, LinkedCell]
+    people: dict[str, Name] = Field(
+        default={}, description="Names of the people its cells hold, by id."
+    )
 
 
 class LinkedRows(BaseModel):
@@ -337,19 +339,19 @@ def database_out(body: Any, *, read_only: bool) -> LinkedDatabase:
     )
 
 
-def _cell(value: Any, users: Mapping[str, str]) -> LinkedCell:
+def _cell(value: Any) -> LinkedCell:
     """A value by its own shape: the property says which one to expect, the answer decides."""
     if isinstance(value, bool):
         return LinkedCell(checked=value)
     if isinstance(value, int | float):
         return LinkedCell(number=value) if abs(value) < 1e300 else LinkedCell()
     if isinstance(value, str):
-        return LinkedCell(text=users.get(value, value)[:10_000])
+        return LinkedCell(text=value[:10_000])
     if isinstance(value, list):
         names = []
         for item in value[:100]:
             if isinstance(item, str):
-                names.append(users.get(item, item)[:500])
+                names.append(item[:500])
             elif isinstance(item, dict):
                 name = item.get("title", item.get("file_name"))
                 names.append(name[:500] if isinstance(name, str) else "")
@@ -363,15 +365,17 @@ def _cell(value: Any, users: Mapping[str, str]) -> LinkedCell:
         inner = value.get("value")
         # A formula or a rollup: its result, itself never one.
         if not isinstance(inner, dict) or "value" not in inner:
-            return _cell(inner, users)
+            return _cell(inner)
     return LinkedCell()
 
 
 def _row(wire: _WireRow, users: list[_WireUser]) -> LinkedRow:
-    names = {str(user.id): user.name for user in users}
+    cells = {key: _cell(value) for key, value in list(wire.values.items())[:1000]}
+    held = {name for cell in cells.values() for name in (cell.text, *(cell.names or ()))}
     return LinkedRow(
         **wire.model_dump(exclude={"values", "users"}),
-        cells={key: _cell(value, names) for key, value in list(wire.values.items())[:1000]},
+        cells=cells,
+        people={str(user.id): user.name for user in users if str(user.id) in held},
     )
 
 
