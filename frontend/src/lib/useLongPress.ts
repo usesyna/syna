@@ -4,6 +4,8 @@ import type { MouseEvent, PointerEvent } from 'react'
 const HOLD_MS = 450
 // A finger is never quite still.
 const SLACK = 10
+// No finger rests longer than this: whatever became of it, clicks count again.
+const LIFT_MS = 5000
 
 /**
  * Handlers for an element whose actions open when a finger rests on it. Links, buttons and
@@ -15,7 +17,14 @@ export function useLongPress(onLongPress: (() => void) | undefined) {
   const start = useRef({ x: 0, y: 0 })
   const held = useRef(false)
   const cancel = useCallback(() => clearTimeout(timer.current), [])
-  useEffect(() => cancel, [cancel])
+  const release = useRef<(() => void) | undefined>(undefined)
+  useEffect(
+    () => () => {
+      cancel()
+      release.current?.()
+    },
+    [cancel],
+  )
 
   return useMemo(() => {
     if (!onLongPress) return {}
@@ -30,7 +39,8 @@ export function useLongPress(onLongPress: (() => void) | undefined) {
         start.current = { x: event.clientX, y: event.clientY }
         timer.current = setTimeout(() => {
           held.current = true
-          swallowClick()
+          release.current?.()
+          release.current = swallowClick()
           onLongPress()
         }, HOLD_MS)
       },
@@ -49,11 +59,17 @@ export function useLongPress(onLongPress: (() => void) | undefined) {
   }, [onLongPress, cancel])
 }
 
-/** Lifting the finger can still click what has just opened under it: that click is dropped. */
+/**
+ * Lifting the finger can still click what has just opened under it: that click is dropped.
+ * Returns the way to stop waiting for it.
+ */
 function swallowClick() {
   const lift = new AbortController()
   const options = { capture: true, signal: lift.signal }
-  const lifted = () => setTimeout(() => lift.abort(), 50)
+  const stop = () => lift.abort()
+  const lifted = () => setTimeout(stop, 50)
+  const timer = setTimeout(stop, LIFT_MS)
+  lift.signal.addEventListener('abort', () => clearTimeout(timer))
   window.addEventListener(
     'click',
     (event) => {
@@ -65,5 +81,8 @@ function swallowClick() {
   window.addEventListener('pointerup', lifted, options)
   window.addEventListener('pointercancel', lifted, options)
   // The next touch is a tap of its own, however soon it comes.
-  window.addEventListener('pointerdown', () => lift.abort(), options)
+  window.addEventListener('pointerdown', stop, options)
+  // Away from the page the end of the touch may never be told.
+  window.addEventListener('blur', stop, options)
+  return stop
 }

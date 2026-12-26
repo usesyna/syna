@@ -63,3 +63,20 @@ test('a finger on a dialog of the element is not on the element', () => {
   act(() => vi.advanceTimersByTime(500))
   expect(pressed).not.toHaveBeenCalled()
 })
+
+test.each([
+  ['the page loses the focus', () => fireEvent.blur(window)],
+  ['the element goes away', () => cleanup()],
+  ['the touch never ends', () => vi.advanceTimersByTime(5000)],
+])('clicks count again when %s', (_name, happens) => {
+  const outside = document.body.appendChild(document.createElement('button'))
+  outside.addEventListener('click', clicked)
+  fireEvent.pointerDown(screen.getByText('Text'), finger)
+  act(() => vi.advanceTimersByTime(500))
+  fireEvent.click(outside)
+  expect(clicked).not.toHaveBeenCalled()
+  act(() => void happens())
+  fireEvent.click(outside)
+  expect(clicked).toHaveBeenCalledOnce()
+  outside.remove()
+})
