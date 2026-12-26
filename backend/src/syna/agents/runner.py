@@ -613,10 +613,11 @@ class AgentWork(AgentTurn):
         raise AssertionError("the last round always answers")
 
     async def check(self, answer: str) -> dict[str, Any]:
-        """The second pass (``verify``); not done when the budget or the model refuse it."""
+        """The second pass (``verify``); not done when there is nothing to compare, or when
+        the budget or the model refuse it."""
         written = [*self.written, *([answer] if answer else [])]
         if not written or not self.given.sources:
-            return {"done": bool(written), "follows_instructions": None, "unverified": []}
+            return {"done": False}
         request = verify.request(self.instructions, self.question, written, self.given.texts[2:])
         await self._ready()
         try:

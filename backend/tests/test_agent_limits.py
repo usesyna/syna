@@ -401,3 +401,21 @@ async def test_the_credential_ends_with_the_time_of_the_run(
     monkeypatch.setattr(credential, "issue", issue)
     await run_now(world.owner, created)
     assert 0 < left[0] <= runner.TIME_LIMIT
+
+
+# --- The second pass --------------------------------------------------------------------------
+
+
+async def test_what_was_not_compared_with_anything_is_not_called_verified(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+) -> None:
+    created = await create_agent(world.owner, world)
+    model.script = ["There was nothing to do [note]"]
+    run = await run_now(world.owner, created)
+    assert run["status"] == "succeeded"
+    assert run["verification"] == {
+        "done": False,
+        "follows_instructions": None,
+        "unverified": [],
+    }

@@ -199,6 +199,20 @@ describe('one agent', () => {
     expect(sent[0]?.path).toBe('agent-runs/r1/changes/0/undo')
   })
 
+  it.each([
+    [{ done: false, follows_instructions: null, unverified: [] }, 'This run was not checked.'],
+    [{ done: true, follows_instructions: null, unverified: [] }, 'This run was not checked.'],
+    [
+      { done: true, follows_instructions: false, unverified: [] },
+      /^It may not have followed its instructions/,
+    ],
+  ])('never tells a verdict nobody gave', async (verification, told) => {
+    show(`${LIST}/a1`, { 'GET agent-runs/r1': { ...runDetail, verification } })
+    await userEvent.click(await screen.findByRole('button', { name: /1 change, \$0\.04/ }))
+    expect(await screen.findByText(told)).toBeVisible()
+    expect(screen.queryByText(/It followed its instructions/)).toBeNull()
+  })
+
   it('says of a run on closed content only that it happened', async () => {
     show(`${LIST}/a1`, {
       'GET agents/a1/runs': {

@@ -167,12 +167,12 @@ function RunParts({ run }: { run: AgentRunDetail }) {
       ) : null}
       {verification ? (
         <Part title={t('run.check')}>
-          {!verification.done ? (
+          {!verification.done || typeof verification.follows_instructions !== 'boolean' ? (
             <p>{t('run.notChecked')}</p>
           ) : (
             <>
               <p>
-                {t(verification.follows_instructions === false ? 'run.strayed' : 'run.followed')}{' '}
+                {t(verification.follows_instructions ? 'run.followed' : 'run.strayed')}{' '}
                 {verification.unverified?.length ? t('run.unverified') : t('run.verified')}
               </p>
               {verification.unverified?.length ? (
