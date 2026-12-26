@@ -271,12 +271,13 @@ test('a conversation that waits for room marks nothing as read', async ({
   await page.waitForTimeout(3000)
   expect(await unread()).toBe(1)
   // Nor when it loads again behind the page.
+  const read = page.waitForResponse((answer) => answer.url().includes(`${channel.id}/messages`))
   await page.frame({ name: 'syna-beside' })!.evaluate(() => {
     const url = new URL(window.location.href)
     url.searchParams.set('beside', '1')
     window.location.replace(url)
   })
-  await expect(beside(page).getByText('Nobody sees this')).toBeAttached()
+  await read
   await page.waitForTimeout(3000)
   expect(await unread()).toBe(1)
   await page.setViewportSize({ width: 1440, height: 900 })
