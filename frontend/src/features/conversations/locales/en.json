@@ -944,5 +944,19 @@
       "camera": "The camera or the microphone is not available. Allow them for this site in the browser, then try again.",
       "screen": "The screen was not shared. Choose what to show, then try again."
     }
+  },
+  "gif": {
+    "title": "GIFs of the workspace",
+    "search": "Find a GIF",
+    "add": "Add a GIF",
+    "name": "Words that find it",
+    "save": "Add",
+    "remove": "Remove {{name}}",
+    "removeConfirm": "Remove for everyone",
+    "empty": "No GIF yet. Add the first one: everyone in the workspace can use it.",
+    "emptyReader": "No GIF yet. The people who manage the workspace add them.",
+    "noMatch": "No GIF with these words.",
+    "notGif": "This file is not a GIF.",
+    "tooLarge": "A GIF can be at most {{mb}} MB."
   }
 }

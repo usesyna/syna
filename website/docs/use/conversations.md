@@ -84,6 +84,10 @@ When the operator has set up a model for it (see [Model providers](../operate/mo
 
 **Add more**, then **Record a video**, records your camera or your screen with your voice. **Stop** shows you the clip: **Add to the message** puts it with the files of the message, **Record again** starts over. A clip lasts at most 5 minutes, less when the upload limit of the instance is small: with the usual 25 MB it is a little over 2 minutes, and the window says how long before you start. Recording needs an address with HTTPS and an up to date browser, and phones cannot record their screen. A clip plays in the message; what is said in it is not written out.
 
+## GIFs
+
+**Add more**, then **GIFs of the workspace**, opens the GIFs people of the workspace added. Find one by its words and pick it: it joins the files of the message. **Add a GIF** puts a file of yours in the library, up to 8 MB and 1200 pixels a side, for everyone but guests; a workspace keeps up to 300. Syna asks no outside service for GIFs, so nobody learns what you look for. Whoever may add emoji may add GIFs (**Settings, Chat and calls**, **Who adds emoji**); the person who added one, or an admin, removes it, and messages that carry it keep it.
+
 ## Polls
 
 Select **New poll** next to the message box, write the question and 2 to 10 options, choose whether **People can choose several options**, and **Post**. Everyone in the conversation, guests included, votes and sees who chose what. You can change your vote while the poll is open. Its author, or a manager of the channel, can **Close the poll**.

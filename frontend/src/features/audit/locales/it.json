@@ -171,6 +171,8 @@
     "mention_group_create": "{{actor}} ha creato il gruppo {{name}}",
     "mention_group_update": "{{actor}} ha cambiato il gruppo {{name}}",
     "mention_group_delete": "{{actor}} ha eliminato il gruppo {{name}}",
+    "workspace_gif_create": "{{actor}} ha aggiunto la GIF {{name}}",
+    "workspace_gif_delete": "{{actor}} ha eliminato la GIF {{name}}",
     "custom_emoji_create": "{{actor}} ha aggiunto l'emoji {{name}}",
     "custom_emoji_delete": "{{actor}} ha eliminato l'emoji {{name}}",
     "conversation_member_add": "{{actor}} ha aggiunto una persona a {{conversation}}",

@@ -471,6 +471,23 @@ class CustomEmoji(Base):
     )
 
 
+class WorkspaceGif(Base):
+    """A GIF of the library of a workspace (``syna.messaging.gifs``)."""
+
+    __tablename__ = "workspace_gifs"
+    __table_args__ = (Index(None, "workspace_id"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(80))
+    # A file of the workspace that no project owns (syna.storage).
+    attachment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("attachments.id", ondelete="CASCADE"), unique=True
+    )
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+
 class MentionGroup(Base):
     """People of a workspace mentioned together (``syna.messaging.groups``), as ``@name``."""
 

@@ -14,6 +14,7 @@ import {
   AtSign,
   CaseSensitive,
   ChartBar,
+  ImagePlay,
   Paperclip,
   Plus,
   Smile,
@@ -36,6 +37,7 @@ import {
 import { iconSm } from '@/components/ui/icon'
 import { Kbd } from '@/components/ui/Kbd'
 import '@/features/pages/editor/editor.css'
+import { isGuest } from '@/features/guests/access'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useUploadLimit } from '@/features/files/useUploadLimit'
 import { editorTheme } from '@/features/pages/editor/theme'
@@ -49,6 +51,7 @@ import { EmojiPicker } from '../emoji/EmojiPicker'
 import type { PeopleDirectory } from '../people'
 import { ClipDialog } from './ClipDialog'
 import { FormatBar, useFormatBar } from './FormatBar'
+import { GifDialog } from './GifDialog'
 import { PollDialog } from './PollDialog'
 import { PendingFiles } from './PendingFiles'
 import {
@@ -186,7 +189,8 @@ function ComposerEditor({
   const notify = useToast()
   const sendRealtime = useRealtimeSend()
   const language = i18n.resolvedLanguage === 'it' ? 'it' : 'en'
-  const askable = mayAskSyna(useCurrentWorkspace(), Boolean(editing))
+  const workspace = useCurrentWorkspace()
+  const askable = mayAskSyna(workspace, Boolean(editing))
   // Said once, where a conversation starts: a reply in a thread has its own placeholder.
   const hint = askable && !rootId ? t('composer.placeholderSyna', { placeholder }) : placeholder
   const [restored] = useState(() => {
@@ -219,6 +223,7 @@ function ComposerEditor({
   const [formatting, toggleFormatting] = useFormatBar(!phone)
   const [asking, setAsking] = useState(false)
   const [clipping, setClipping] = useState(false)
+  const [choosingGif, setChoosingGif] = useState(false)
   const maxBytes = useUploadLimit()
   const [pendingSend, setPendingSend] = useState<'send' | 'schedule' | null>(null)
   const pendingSendRef = useRef<typeof pendingSend>(null)
@@ -758,9 +763,20 @@ function ComposerEditor({
               <DropdownMenuItem icon={<Video aria-hidden />} onSelect={() => setClipping(true)}>
                 {t('clip.title')}
               </DropdownMenuItem>
+              {isGuest(workspace) ? null : (
+                <DropdownMenuItem
+                  icon={<ImagePlay aria-hidden />}
+                  onSelect={() => setChoosingGif(true)}
+                >
+                  {t('gif.title')}
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
+        {choosingGif ? (
+          <GifDialog onPick={(file) => addFiles([file])} onClose={() => setChoosingGif(false)} />
+        ) : null}
         {clipping ? (
           <ClipDialog
             maxBytes={maxBytes}

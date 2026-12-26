@@ -37,6 +37,12 @@ EMOJI_MAX_PIXELS = 128
 # Custom emoji one person may add per minute (the ceiling per workspace is a setting,
 # ``SYNA_CUSTOM_EMOJI_MAX_PER_WORKSPACE``).
 EMOJI_UPLOADS_PER_MINUTE = 30
+# A GIF of the library of a workspace (``syna.messaging.gifs``): its bytes, its width and
+# height in pixels, how many a workspace keeps and how many one person adds per minute.
+GIF_MAX_BYTES = 8 * 1024 * 1024
+GIF_MAX_PIXELS = 1200
+GIFS_PER_WORKSPACE = 300
+GIF_UPLOADS_PER_MINUTE = 20
 # A profile photo (``syna.avatars``): the bytes of its image, its width and height in
 # pixels, and the photos one person sets per minute.
 AVATAR_MAX_BYTES = 512 * 1024

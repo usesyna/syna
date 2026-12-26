@@ -234,7 +234,7 @@ def image_type(data: bytes) -> tuple[str, int, int] | None:
     return None
 
 
-class _Bytes:
+class UploadedBytes:
     """The upload, already read, for ``syna.storage``."""
 
     def __init__(self, data: bytes) -> None:
@@ -257,17 +257,22 @@ async def list_emoji(session: AsyncSession, workspace_id: uuid.UUID) -> list[Cus
     return [emoji_out(row) for row in rows]
 
 
+async def may_add(session: AsyncSession, access: WorkspaceAccess) -> bool:
+    """Whether this person adds pictures for everyone: the setting ``custom_emoji`` says who."""
+    workspace = await session.get_one(Workspace, access.workspace_id)
+    who = workspace_settings.get_settings(workspace).custom_emoji
+    return access.role.at_least(Role.ADMIN if who == "admins" else Role.VIEWER)
+
+
 async def add_emoji(
     session: AsyncSession, access: WorkspaceAccess, name: str, upload: UploadFile
 ) -> CustomEmoji:
-    workspace = await session.get_one(Workspace, access.workspace_id)
-    who = workspace_settings.get_settings(workspace).custom_emoji
-    if access.role is Role.GUEST or (who == "admins" and not access.role.at_least(Role.ADMIN)):
+    if not await may_add(session, access):
         raise ApiError(
             status.HTTP_403_FORBIDDEN,
             "emoji.not_allowed",
             "Only admins add custom emoji in this workspace"
-            if who == "admins"
+            if access.role is not Role.GUEST
             else "Guests use custom emoji but do not add them",
         )
     wait = uploads.hit(str(access.user_id))
@@ -332,7 +337,7 @@ async def add_emoji(
     extension = content_type.rpartition("/")[2]
     attachment = await storage.create_owned_attachment(
         session,
-        _Bytes(data),
+        UploadedBytes(data),
         workspace_id=access.workspace_id,
         user_id=access.user_id,
         file_name=f"{name}.{extension}",
@@ -393,19 +398,26 @@ async def remove_emoji(session: AsyncSession, access: WorkspaceAccess, row: Cust
 
 
 async def image_response(session: AsyncSession, row: CustomEmoji) -> StreamingResponse:
-    attachment = await session.get_one(Attachment, row.attachment_id)
+    return await picture_response(session, row.attachment_id, row.name)
+
+
+async def picture_response(
+    session: AsyncSession, attachment_id: uuid.UUID, file_name: str
+) -> StreamingResponse:
+    """A picture of the workspace, for its members. ``file_name`` is plain ASCII."""
+    attachment = await session.get_one(Attachment, attachment_id)
     try:
         chunks = await get_storage().open(attachment.storage_key)
     except BlobNotFound as exc:
         raise ApiError(
-            status.HTTP_404_NOT_FOUND, "emoji.not_found", "Custom emoji not found"
+            status.HTTP_404_NOT_FOUND, "emoji.not_found", "This picture is gone"
         ) from exc
     return StreamingResponse(
         chunks,
         media_type=attachment.content_type,
         headers={
             "Content-Length": str(attachment.size_bytes),
-            "Content-Disposition": f'inline; filename="{row.name}"',
+            "Content-Disposition": f'inline; filename="{file_name}"',
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",
             # The address names one image that never changes: a new one gets a new id.

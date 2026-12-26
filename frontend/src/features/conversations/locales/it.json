@@ -944,5 +944,19 @@
       "camera": "La fotocamera o il microfono non sono disponibili. Consentili per questo sito nel browser, poi riprova.",
       "screen": "Lo schermo non è stato condiviso. Scegli cosa mostrare, poi riprova."
     }
+  },
+  "gif": {
+    "title": "GIF dello spazio",
+    "search": "Cerca una GIF",
+    "add": "Aggiungi una GIF",
+    "name": "Parole per trovarla",
+    "save": "Aggiungi",
+    "remove": "Togli {{name}}",
+    "removeConfirm": "Togli per tutti",
+    "empty": "Ancora nessuna GIF. Aggiungi la prima: la potranno usare tutti nello spazio.",
+    "emptyReader": "Ancora nessuna GIF. Le aggiunge chi gestisce lo spazio.",
+    "noMatch": "Nessuna GIF con queste parole.",
+    "notGif": "Questo file non è una GIF.",
+    "tooLarge": "Una GIF può pesare al massimo {{mb}} MB."
   }
 }

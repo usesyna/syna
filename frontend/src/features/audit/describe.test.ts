@@ -38,6 +38,8 @@ const PLAIN: Record<string, string> = {
   audience: 'create change_members delete',
   mention_group: 'create update delete',
   custom_emoji: 'create delete',
+  workspace_gif: 'create delete',
+  snippet: 'create update delete',
   conversation_member: 'add remove change_role',
   conversation_bot: 'add remove',
   webhook: 'create update pause resume rotate_secret revoke',
