@@ -79,7 +79,9 @@ async def export_csv(
     *,
     view_id: uuid.UUID | None = None,
 ) -> str:
-    """The readable rows as CSV, filtered and sorted like the view when one is given."""
+    """The readable rows as CSV, filtered and sorted like the view when one is given, where
+    the workspace lets the caller take content away as files (``Action.EXPORT``)."""
+    await permissions.ensure_may(session, found.access, permissions.Action.EXPORT)
     text, count = await rows_csv(session, principal, found, view_id=view_id)
     await events.emit(
         session,

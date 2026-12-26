@@ -100,13 +100,18 @@ async def ensure_can_export(
     workspace_id: uuid.UUID,
     project_id: uuid.UUID | None,
 ) -> None:
-    """Workspace owners and admins export a workspace; project admins a project."""
+    """Workspace owners and admins export a workspace; project admins a project; where the
+    workspace lets them (``Action.EXPORT``)."""
     if project_id is None:
-        await permissions.require_workspace_access(session, principal, workspace_id, Role.ADMIN)
+        workspace = await permissions.require_workspace_access(
+            session, principal, workspace_id, Role.ADMIN
+        )
+        await permissions.ensure_may(session, workspace, permissions.Action.EXPORT)
         return
     project = await permissions.require_project_access(session, principal, project_id, Role.ADMIN)
     if project.workspace_id != workspace_id:
         raise ApiError(status.HTTP_404_NOT_FOUND, "project.not_found", "Project not found")
+    await permissions.ensure_may(session, project, permissions.Action.EXPORT)
 
 
 async def request_export(
