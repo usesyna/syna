@@ -6,6 +6,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -91,6 +92,9 @@ class FactContradiction(UpdatedAtMixin, Base):
     second_revision: Mapped[str] = mapped_column(String(64))
     relation: Mapped[Relation | None] = mapped_column(string_enum(Relation, "relation"))
     reason: Mapped[str | None] = mapped_column(Text)
+    # False: found only by an answer to someone who does not edit both. It is in the review of
+    # who does, and told to nobody else until they decide.
+    confirmed: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     status: Mapped[Status] = mapped_column(
         string_enum(Status, "status"), server_default=Status.OPEN.value
     )

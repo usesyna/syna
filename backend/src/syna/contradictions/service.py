@@ -201,7 +201,8 @@ def _unpaired(fact_id: uuid.UUID) -> ColumnElement[bool]:
                     FactContradiction.second_revision == revision,
                     FactContradiction.first_revision == text_revision(),
                 ),
-            )
+            ),
+            _told(),
         )
         .correlate(MemoryItem)
         .exists()
@@ -440,13 +441,13 @@ async def _judge(
     """What the fast model says of two facts: a relation worth reviewing or None when
     they agree, with the reason; None when the answer is unreadable."""
     older, newer = sorted((first, second), key=lambda item: (item.created_at, item.id))
-    async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
     if dating.later(dates[older.id].latest, dates[newer.id].latest):
         older, newer = newer, older
     records = {
         "first": _record(older, dates[older.id]),
         "second": _record(newer, dates[newer.id]),
     }
+    async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
         completion = await llm.complete(
             [
                 llm.Message(
@@ -498,6 +499,8 @@ async def _claim(session: AsyncSession, fact_id: uuid.UUID, other_id: uuid.UUID)
             FactContradiction.first_id == first_id,
             FactContradiction.second_id == second_id,
             current(first, second),
+            # What an answer to someone who edits neither says is not a comparison.
+            _told(),
         )
     )
     return compared is None
@@ -568,7 +571,12 @@ async def _store(
             relation=relation,
             reason=reason,
         )
-        .on_conflict_do_nothing(index_elements=_TEXTS, index_where=_OPEN)
+        .on_conflict_do_update(
+            index_elements=_TEXTS,
+            index_where=_OPEN,
+            set_={"relation": relation, "reason": reason, "confirmed": True},
+            where=and_(not_(FactContradiction.confirmed), literal(relation is not None)),
+        )
     )
 
 
@@ -779,6 +787,12 @@ def _standing(first: type[MemoryItem], second: type[MemoryItem]) -> ColumnElemen
     )
 
 
+def _told() -> ColumnElement[bool]:
+    """Whether a pair is told of next to its sources and to the models: not one that only the
+    answer to someone who does not edit both says, until who does decides."""
+    return or_(FactContradiction.confirmed, FactContradiction.status == Status.RESOLVED)
+
+
 def _filtered(
     stmt: Select,
     first: type[MemoryItem],
@@ -814,6 +828,7 @@ async def list_pairs(
         principal, workspace_id=workspace_id, project_id=project_id
     )
     stmt = _with_state(_filtered(stmt, first, second, status), first, second, editor)
+    stmt = stmt.where(or_(_told(), editor))
     if current_only:
         stmt = stmt.where(current(first, second))
     if item_id is not None:
@@ -1050,6 +1065,11 @@ async def resolve(
         for fact in (first, second):
             await memory.review_fact(session, principal, fact.id, ReviewDecision.REJECT)
 
+    if not unchanged and row.reason and not pair.compared:
+        # Decided again on other texts: what one no longer says is not its words.
+        said = zip(row.reason.split("\n"), (first, second), strict=False)
+        kept = [line if _says(item, line) else "" for line, item in said]
+        row.reason = "\n".join(kept) if any(kept) else None
     row.status = Status.RESOLVED
     row.first_revision, row.second_revision = texts
     row.resolution = resolution
@@ -1065,11 +1085,6 @@ async def resolve(
     return await _decided(session, pair, "resolve", resolution)
 
 
-    if not unchanged and row.reason and not pair.compared:
-        # Decided again on other texts: what one no longer says is not its words.
-        said = zip(row.reason.split("\n"), (first, second), strict=False)
-        kept = [line if _says(item, line) else "" for line, item in said]
-        row.reason = "\n".join(kept) if any(kept) else None
 async def _decided(session: AsyncSession, pair: Pair, action: str, resolution: Resolution) -> Pair:
     """Log a decision, or that it was undone, and read the pair as it is after it."""
     row, first, second = pair.contradiction, pair.first, pair.second
@@ -1187,6 +1202,7 @@ async def report(
     session: AsyncSession,
     principal: Principal,
     found: Sequence[Mapping[uuid.UUID, str | None]],
+    revisions: Mapping[uuid.UUID, str],
 ) -> None:
     """Keep the pairs of sources that an answer found to disagree, to be decided on.
 
@@ -1194,7 +1210,8 @@ async def report(
     that the model read (:func:`text_revision`); a pair of which one changed since, or is not
     known, is not kept: nobody compared the two as they are. Only for a person in the app,
     who reads both, and never what Syna remembers about someone. A pair already open, or
-    decided on the texts as they read now, stays as it is. Nothing says who asked.
+    decided on the texts as they read now, stays as it is. Found for someone who does not
+    edit both, it waits for who does, and nobody else is told of it. Nothing says who asked.
     """
     if principal.session_id is None or principal.token_id is not None or principal.is_bot:
         return
@@ -1204,13 +1221,19 @@ async def report(
     scope = permissions.access_scope_cte(principal)
     items = {
         item.id: item
-    revisions: Mapping[uuid.UUID, str],
         for item in await session.scalars(
             select(MemoryItem)
             .join(scope, access.readable(principal, scope))
             .where(MemoryItem.id.in_(ids), MemoryItem.source_type != access.PERSONAL_SOURCE_TYPE)
         )
     }
+    edited = set(
+        await session.scalars(
+            select(MemoryItem.id)
+            .join(scope, access.manageable(principal, scope))
+            .where(MemoryItem.id.in_(items))
+        )
+    )
     for passages in found:
         if len(passages) == 2 and passages.keys() <= items.keys():
             first, second = (items[item_id] for item_id in sorted(passages))
@@ -1226,17 +1249,15 @@ async def _report(
     first: MemoryItem,
     second: MemoryItem,
     passages: Mapping[uuid.UUID, str | None],
+    read: tuple[str, str],
+    *,
+    confirmed: bool,
 ) -> None:
     if not await _lock_pair(session, first.id, second.id):
         return
     texts = await _texts(session, first.id, second.id)
-    edited = set(
-        await session.scalars(
-            select(MemoryItem.id)
-            .join(scope, access.manageable(principal, scope))
-            .where(MemoryItem.id.in_(items))
-        )
-    )
+    if texts != read:
+        return
     row = await session.scalar(
         select(FactContradiction)
         .where(FactContradiction.first_id == first.id, FactContradiction.second_id == second.id)
@@ -1249,15 +1270,10 @@ async def _report(
         )
         .limit(1)
         .with_for_update()
-    read: tuple[str, str],
-    *,
-    confirmed: bool,
     )
     compared = (
         first.kind is second.kind is MemoryKind.FACT and first.project_id == second.project_id
     )
-    if texts != read:
-        return
     said = [" ".join((passages[item.id] or "").split()) for item in (first, second)]
     reason = "\n".join(said) if any(said) and not compared else None
     unchanged = row is not None and (row.first_revision, row.second_revision) == texts
@@ -1271,6 +1287,7 @@ async def _report(
                 second_revision=texts[1],
                 relation=Relation.CONTRADICT,
                 reason=reason,
+                confirmed=confirmed,
             )
             .on_conflict_do_nothing(index_elements=_TEXTS, index_where=_OPEN)
         )
@@ -1278,10 +1295,12 @@ async def _report(
         # The decision was taken on other texts: it is in the audit log.
         _open_again(row)
         row.first_revision, row.second_revision = texts
-        row.relation, row.reason = Relation.CONTRADICT, reason
+        row.relation, row.reason, row.confirmed = Relation.CONTRADICT, reason, confirmed
     elif row.relation is None:
         # Found to agree when compared alone, to disagree about what was asked.
-        row.relation, row.reason = Relation.CONTRADICT, reason
+        row.relation, row.reason, row.confirmed = Relation.CONTRADICT, reason, confirmed
+    elif confirmed:
+        row.confirmed = True
     await session.flush()
 
 
@@ -1330,6 +1349,7 @@ async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> lis
             _in_use(first),
             _in_use(second),
             FactContradiction.relation.is_not(None),
+            _told(),
             # A decision on texts edited since no longer says how the two relate.
             current(first, second),
             or_(
@@ -1374,6 +1394,7 @@ async def open_partners(
             or_(FactContradiction.first_id.in_(ids), FactContradiction.second_id.in_(ids)),
             FactContradiction.status == Status.OPEN,
             FactContradiction.relation.in_([Relation.CONTRADICT, Relation.UPDATE]),
+            FactContradiction.confirmed,
             first.workspace_id == second.workspace_id,
             _standing(first, second),
         )
@@ -1446,6 +1467,7 @@ def _open_disagreements(
     stmt, first, second, _ = _visible(principal)
     stmt = _filtered(stmt, first, second, Status.OPEN).where(
         FactContradiction.relation.in_([Relation.CONTRADICT, Relation.UPDATE]),
+        FactContradiction.confirmed,
         _compared(first, second),
     )
     if max_level_rank is not None:

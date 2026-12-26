@@ -58,7 +58,7 @@ Your choice changes no source. It counts for everyone who can read both, from th
 
 To undo a decision, open it and choose **Undo the decision**. If one of the sources changes later, the decision stops counting by itself and the pair waits to be decided again.
 
-What is still open is under **Knowledge health**, then **Contradictions**, together with the facts that disagree. People who can decide also find it in their inbox. Syna does not compare all your documents with each other: a pair is added when an answer in the app meets it. Answers given to an access token, to an agent or in a channel add nothing to the list.
+What is still open is under **Knowledge health**, then **Contradictions**, together with the facts that disagree. People who can decide also find it in their inbox. When the question was of someone who cannot edit both sources, only the people who can decide see the pair, and until they do it changes nobody else's answers. Syna does not compare all your documents with each other: a pair is added when an answer in the app meets it. Answers given to an access token, to an agent or in a channel add nothing to the list.
 
 ### When the knowledge does not cover the question
 

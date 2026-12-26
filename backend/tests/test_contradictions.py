@@ -7,11 +7,12 @@ from collections.abc import Callable
 
 import pytest
 from sqlalchemy import event, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm, permissions
 from syna.auth.principal import principal_of_user
 from syna.contradictions import service
-from syna.contradictions.models import Relation
+from syna.contradictions.models import FactContradiction, Relation
 from syna.db import SessionLocal
 from syna.mcp import tools as mcp_tools
 from syna.memory.models import MemoryItem
@@ -587,6 +588,33 @@ async def test_an_edited_fact_is_compared_and_decided_on_again(
     prompt = fake.prompts(CHAT_MODEL)[-1]
     assert "from 2026-12-01" not in prompt
     assert "disagree and no reviewer has decided yet" in prompt
+
+
+async def test_a_comparison_confirms_what_an_answer_to_a_reader_found(
+    world: World, fake: FakeChat, db: AsyncSession
+) -> None:
+    first, second = await pair(world, level_rank=0)
+    await db.execute(update(FactContradiction).values(confirmed=False, reason=None))
+    await db.commit()
+    ids = [uuid.UUID(first["id"]), uuid.UUID(second["id"])]
+    # Told to nobody: not next to a fact in search and in reads, nor to a model.
+    assert await service.disagreements(db, world.owner.principal, ids) == {}
+    assert await service.between(db, ids) == []
+    assert await service.open_partners(db, ids) == {}
+    assert len(await listed(world.owner)) == 1
+    assert await listed(world.viewer) == []
+    await db.rollback()
+
+    judge(fake, "agree")
+    await service.check(ids[0])
+    assert await db.scalar(select(FactContradiction.confirmed)) is False
+    await db.rollback()
+    judge(fake)
+    await service.check(ids[0])
+    assert await db.scalar(select(FactContradiction.confirmed)) is True
+    [found] = await listed(world.viewer)
+    assert found["reason"] == "The terms differ."
+    assert len(await service.between(db, ids)) == 1
 
 
 async def test_an_agreement_is_not_listed_and_not_asked_twice(world: World, fake: FakeChat) -> None:
