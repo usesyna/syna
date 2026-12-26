@@ -40,7 +40,8 @@ async def received(db: AsyncSession, connected: dict[str, Stream]) -> dict[str, 
         name: [
             (frame["type"], frame["data"])
             for frame in await stream.until("test.end")
-            if frame["type"].startswith("database_row") or frame["type"] == "page.renamed"
+            if frame["type"].startswith(("database_row", "database_cell"))
+            or frame["type"] == "page.renamed"
         ]
         for name, stream in connected.items()
     }
@@ -361,3 +362,76 @@ async def test_a_large_batch_only_asks_to_load_the_view_again(
     got = await received(db, people)
     assert got["editor"] == [("database_rows.changed", {"database_id": database["id"]})]
     assert got["viewer"] == []
+
+
+async def _cells(db: AsyncSession, connected: dict[str, Stream]) -> dict[str, list[dict]]:
+    got = await received(db, connected)
+    return {
+        name: [data for type, data in events if type == "database_cell.people"]
+        for name, events in got.items()
+    }
+
+
+async def test_the_cell_a_person_is_on_is_told_to_the_readers_of_the_row_only(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    notes = await add_property(world.owner, database, "Notes", "text")
+    row = await create_row(world.owner, database, "Open", level_rank=0)
+    secret = await create_row(world.owner, database, "Secret", level_rank=10)
+    people = await watch(
+        streams,
+        owner=world.owner,
+        editor=world.editor,
+        viewer=world.viewer,
+        outsider=world.outsider,
+    )
+
+    # Who it is comes from the session: a claim in the message counts for nothing.
+    await people["editor"].send(
+        type="database_cell",
+        row_id=row["id"],
+        property_id=notes["id"],
+        user_id=str(world.owner.id),
+        name="Somebody else",
+    )
+    await people["owner"].until("database_cell.people")
+    await people["editor"].send(type="database_cell", row_id=secret["id"], property_id="title")
+    await people["owner"].until("database_cell.people")
+    # The person leaves.
+    await people["editor"].send(type="database_cell", row_id=row["id"], property_id=None)
+    await people["owner"].until("database_cell.people")
+
+    got = await _cells(db, {name: people[name] for name in ("viewer", "outsider")})
+    base = {"database_id": database["id"], "user_id": str(world.editor.id)}
+    assert got["outsider"] == []
+    assert [(cell["row_id"], cell["property_id"]) for cell in got["viewer"]] == [
+        (row["id"], notes["id"]),
+        (row["id"], None),
+    ]
+    assert all(base.items() <= cell.items() for cell in got["viewer"])
+    assert all(cell["name"] != "Somebody else" for cell in got["viewer"])
+    # Nothing of it is kept.
+    stored = await db.scalars(select(RealtimeEvent.type))
+    assert "database_cell.people" not in set(stored)
+
+
+async def test_a_cell_nobody_may_open_is_refused(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    secret = await create_row(world.owner, database, "Secret", level_rank=10)
+    row = await create_row(world.owner, database, "Open", level_rank=0)
+    people = await watch(streams, owner=world.owner, viewer=world.viewer)
+
+    for message, code in (
+        ({"row_id": secret["id"], "property_id": "title"}, "database_row.not_found"),
+        ({"row_id": str(uuid.uuid4()), "property_id": "title"}, "database_row.not_found"),
+        ({"row_id": row["id"], "property_id": "missing"}, "database.invalid"),
+        ({"row_id": "no", "property_id": "title"}, "realtime.invalid_message"),
+    ):
+        await people["viewer"].send(type="database_cell", **message)
+        answer = (await people["viewer"].until("error"))[-1]
+        assert answer["data"]["code"] == code, message
+
+    assert (await _cells(db, {"owner": people["owner"]}))["owner"] == []

@@ -48,6 +48,8 @@ travel in the payload, never in the audit metadata.
 CAPABILITIES = ("databases",)
 
 # The mirror of rows and databases in the memory is kept in step on import.
+# And the message a client sends about the cell its person is on.
+from syna.databases import cell_presence as _cell_presence  # noqa: E402, F401
 from syna.databases import mirror as _mirror  # noqa: E402, F401
 
 # So are the readers of the rows of a restricted database.

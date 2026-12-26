@@ -931,9 +931,10 @@ async def _row_readers(
 realtime.register_recipients(ROW_RECIPIENTS, _row_readers)
 
 
-def _to_rows(
+def to_rows(
     workspace_id: uuid.UUID, database_id: uuid.UUID, row_ids: Iterable[uuid.UUID]
 ) -> realtime.Recipients:
+    """Who can read every one of these rows when the event is delivered."""
     return realtime.to_recipients(
         ROW_RECIPIENTS, database_id, workspace_id=workspace_id, ids=row_ids
     )
@@ -974,7 +975,7 @@ async def _announce(
             session,
             type,
             {"database_id": record.parent_id, "row_id": record.id, "version": record.version},
-            _to_rows(record.workspace_id, record.parent_id, [record.id])
+            to_rows(record.workspace_id, record.parent_id, [record.id])
             if links is None
             else realtime.to_recipients(
                 LINK_RECIPIENTS,
@@ -1060,14 +1061,14 @@ async def announce_batch(
             session,
             "database_rows.changed",
             {"database_id": found.id},
-            _to_rows(workspace_id, found.id, []),
+            to_rows(workspace_id, found.id, []),
         )
         return
     await realtime.publish(
         session,
         "database_rows.created",
         {"database_id": found.id, "count": len(row_ids)},
-        _to_rows(workspace_id, found.id, row_ids),
+        to_rows(workspace_id, found.id, row_ids),
     )
 
 

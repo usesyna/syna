@@ -86,6 +86,9 @@ CALLS_PER_CONVERSATION_PER_MINUTE = 10
 # Changes of status, away and pause of notifications one person makes per minute, together
 # (``syna.messaging.presence``): each one is announced to everyone who sees the person.
 STATUS_CHANGES_PER_MINUTE = 20
+# Times one person's cursor is announced on the cells of tables per minute, over all their
+# screens (``syna.databases.cell_presence``). A client says at most one a second.
+CELL_MOVES_PER_MINUTE = 120
 # Rows a live event about new rows of a database names (``database_rows.created``); a
 # larger batch is announced as ``database_rows.changed``, to load the view again.
 DATABASE_ROWS_EVENT_MAX = 500
