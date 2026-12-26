@@ -2779,11 +2779,11 @@
   "serverLinks": {
     "linking": {
       "off": "Nessuno",
-      "offHint": "I collegamenti esistenti terminano, qui e sugli altri server.",
+      "offHint": "Sceglierlo chiude i collegamenti esistenti, qui e sugli altri server.",
       "everyone": "Tutti, verso qualsiasi server",
       "everyoneHint": "Solo in https e verso indirizzi pubblici.",
       "hosts": "Tutti, ma solo verso i server che elenco",
-      "hostsHint": "I collegamenti verso altri server terminano.",
+      "hostsHint": "I collegamenti verso server fuori dall'elenco terminano.",
       "value_one": "Solo verso {{count}} server",
       "value_other": "Solo verso {{count}} server",
       "help": "Chi è qui può lavorare su un altro Syna da questa finestra. Le richieste le fa questo server, che non conserva nulla di ciò che torna.",
