@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import insert, select, update
+from sqlalchemy import insert, select, true, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,7 +22,8 @@ from syna.instance import users as instance_users
 from syna.mcp import content
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
-from syna.messaging.models import ConversationMember, Message, NotifyLevel
+from syna.messaging.expunge import expunge
+from syna.messaging.models import Conversation, ConversationMember, Message, NotifyLevel
 from syna.pages.models import Page, PageRevision, PageRevisionAgent
 from syna.permissions import UNLIMITED_CLEARANCE, ProjectAccess, Role, WorkspaceAccess
 from syna.whiteboards.models import Whiteboard
@@ -554,6 +555,59 @@ async def test_a_message_is_posted_in_a_channel(
         select(Message.body).where(Message.conversation_id == uuid.UUID(channel["id"]))
     )
     assert "Launch moved to Friday." in list(bodies)
+
+
+@pytest.mark.parametrize("by", ["person", "retention"])
+async def test_a_proposal_keeps_no_text_of_a_deleted_message(
+    db: AsyncSession, world: World, conversation: AskConversation, by: str
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    read = await post(world.editor, channel, "It slips to Friday.")
+    posted = (
+        await _propose(
+            world.editor,
+            conversation,
+            "post_message",
+            {"conversation_id": channel["id"], "text": "Launch moved to Friday."},
+        )
+    ).proposal.id
+    assert (await _apply(world.editor, conversation, posted)).is_success
+    told = await db.scalar(select(Message.id).where(Message.body == "Launch moved to Friday."))
+    principal = await _principal(world.editor, world.acme)
+    async with SessionLocal() as session:
+        turn = Provenance()
+        turn.add(
+            *await readable_rows(session, principal, {SourceKind.MESSAGE: [uuid.UUID(read["id"])]})
+        )
+        assert len(turn.sources) == 1
+        waiting = await proposals.propose(
+            session,
+            principal,
+            conversation,
+            uuid.uuid4(),
+            "create_page",
+            {"project_id": world.general, "title": "Friday", "markdown": "It slips to Friday."},
+            turn,
+        )
+        await session.commit()
+    waiting = waiting.proposal.id
+    for message_id in (read["id"], str(told)):
+        if by == "person":
+            gone = await world.editor.client.delete(f"/messages/{message_id}")
+            assert gone.is_success, gone.text
+            continue
+        async with SessionLocal() as session:
+            place = await session.get(Conversation, uuid.UUID(channel["id"]), with_for_update=True)
+            await expunge(session, place, [uuid.UUID(message_id)], droppable=true())
+            await session.commit()
+    for proposal_id, state in ((posted, "applied"), (waiting, "stale")):
+        stored = await _stored(db, proposal_id)
+        assert (stored.status, stored.arguments, stored.preview) == (state, {}, {})
+    listed = await world.editor.client.get(f"/ask/conversations/{conversation.id}/proposals")
+    assert listed.status_code == 200, listed.text
+    assert {entry["restricted"] for entry in listed.json()} == {True}
+    refused = await _apply(world.editor, conversation, waiting)
+    assert (refused.status_code, refused.json()["code"]) == (409, "ask.proposal_not_pending")
 
 
 async def test_the_preview_names_the_evidence_of_a_fact_and_the_thread_of_a_reply(

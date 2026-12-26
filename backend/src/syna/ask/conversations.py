@@ -30,7 +30,8 @@ satisfy it (``syna.permissions``): left out of the list, 403
 ``workspace.two_step_required`` when opened.
 
 When an item is purged for good, the excerpts saved from it and the answers
-that depended on it are blanked in storage (:func:`forget_item`).
+that depended on it are blanked in storage (:func:`forget_item`), with the proposals made
+from it and the one that posted it, when it is a message.
 """
 
 import asyncio
@@ -40,15 +41,29 @@ import uuid
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import ColumnElement, delete, func, or_, select, true
+from sqlalchemy import (
+    ARRAY,
+    ColumnElement,
+    Select,
+    Text,
+    any_,
+    delete,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    true,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, llm, permissions
 from syna.ask import intent
-from syna.ask.models import AskConversation, AskTurn
+from syna.ask.models import AskConversation, AskProposal, AskTurn
 from syna.ask.provenance import ContentRow, SourceKind, readable_rows, restricted_sources
 from syna.ask.schemas import AskSourceOut, AskStepOut, AskTurnOut, TurnMode
 from syna.ask.service import (
@@ -69,6 +84,7 @@ from syna.messaging.models import Conversation
 from syna.pages.models import Page, PageKind, VerificationState
 from syna.pages.verification import state_of
 from syna.permissions import Principal
+from syna.retention import copies
 from syna.search.service import page_verifications
 from syna.search.text import fold
 from syna.whiteboards.models import Whiteboard
@@ -736,9 +752,10 @@ async def get_turn(
 
 
 async def forget_item(session: AsyncSession, item_id: uuid.UUID) -> None:
-    """Blank what saved turns kept of a purged item: its excerpts and the answers built on it.
+    """Blank what saved turns and proposals kept of a purged item: its excerpts, the answers
+    built on it and the changes proposed from it.
 
-    The turn stays with the original question.
+    The turn stays with the original question. A legal hold keeps a copy.
     """
     await forget_items(session, [item_id])
 
@@ -747,9 +764,10 @@ async def forget_items(session: AsyncSession, item_ids: Sequence[uuid.UUID]) -> 
     """:func:`forget_item` for several items at once."""
     gone = {str(item_id) for item_id in item_ids}
     for batch in itertools.batched(sorted(gone), 200):
-        turns = await session.scalars(
-            select(AskTurn)
-            .where(
+        turns = await _held(
+            session,
+            AskTurn,
+            select(AskTurn).where(
                 or_(
                     AskTurn.item_ids.overlap([uuid.UUID(item_id) for item_id in batch]),
                     *(AskTurn.provenance.contains([{"id": item_id}]) for item_id in batch),
@@ -760,9 +778,7 @@ async def forget_items(session: AsyncSession, item_ids: Sequence[uuid.UUID]) -> 
                     ),
                     *(AskTurn.sources.contains([{"input_ids": [item_id]}]) for item_id in batch),
                 )
-            )
-            .with_for_update()
-            .execution_options(populate_existing=True)
+            ),
         )
         for turn in turns:
             # A rewritten query may repeat what is gone: only the question stays.
@@ -778,7 +794,41 @@ async def forget_items(session: AsyncSession, item_ids: Sequence[uuid.UUID]) -> 
                 else source
                 for source in turn.sources
             ]
+    source = func.jsonb_array_elements(AskProposal.provenance).table_valued("value").alias("source")
+    any_gone = any_(literal(sorted(gone), ARRAY(Text)))
+    proposals = await _held(
+        session,
+        AskProposal,
+        select(AskProposal).where(
+            or_(
+                exists().where(source.c.value.op("->>")("id") == any_gone),
+                AskProposal.result["message"]["id"].astext == any_gone,
+            )
+        ),
+    )
+    for proposal in proposals:
+        proposal.arguments = {}
+        proposal.preview = {}
+        if proposal.status == "pending":
+            proposal.status = "stale"
+            proposal.result = {"code": "ask.sources_changed"}
+            proposal.decided_at = datetime.now(UTC)
     await session.flush()
+
+
+async def _held[Row: (AskTurn, AskProposal)](
+    session: AsyncSession, model: type[Row], which: Select[tuple[Row]]
+) -> list[Row]:
+    """These rows, locked to lose their text, once a legal hold has its copy."""
+    rows = list(
+        await session.scalars(
+            which.order_by(model.id).with_for_update().execution_options(populate_existing=True)
+        )
+    )
+    for workspace_id in {row.workspace_id for row in rows} - {None}:
+        ids = [row.id for row in rows if row.workspace_id == workspace_id]
+        await copies.keep(session, workspace_id, (model, model.id.in_(ids)))
+    return rows
 
 
 async def forget_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> None:

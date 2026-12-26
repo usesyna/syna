@@ -1930,8 +1930,11 @@ async def view(session: AsyncSession, principal: Principal, proposal: AskProposa
     was derived from or where it goes. Every answer that carries a proposal goes through it."""
     narrowed = dataclasses.replace(principal, workspace_id=proposal.workspace_id)
     rechecked = await recheck(session, narrowed, Provenance.load(proposal.provenance))
-    restricted = bool(rechecked.unreadable) or not await _targets_readable(
-        session, narrowed, proposal
+    restricted = (
+        # Its text went with what it was made from (``conversations.forget_items``).
+        not proposal.preview
+        or bool(rechecked.unreadable)
+        or not await _targets_readable(session, narrowed, proposal)
     )
     state = proposal.status
     if state == "pending" and _expired(proposal):
