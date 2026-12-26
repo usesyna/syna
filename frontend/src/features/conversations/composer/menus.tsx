@@ -14,7 +14,7 @@ import { PageIcon } from '@/features/pages/PageIcon'
 import { useReferences } from '@/features/pages/editor/references'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { suggest, suggestionPlace } from '@/features/search/api'
-import { useSnippets } from '@/features/snippets/api'
+import { useFindSnippets } from '@/features/snippets/api'
 import { insertSnippet, snippetPreview } from '@/features/snippets/insert'
 import { cn } from '@/lib/cn'
 import type { Conversation } from '../api'
@@ -367,14 +367,14 @@ export function ComposerMenus({
   )
 
   const { t: tSnippets } = useTranslation('snippets')
-  const snippets = useSnippets().data
+  const findSnippets = useFindSnippets()
   const getSnippets = useCallback(
-    (query: string): MenuItem[] => {
+    async (query: string): Promise<MenuItem[]> => {
       // Only at the start of a word: "and/or" is not looking for one.
       const { parent, parentOffset } = editor.prosemirrorState.selection.$from
       const before = parent.textBetween(0, parentOffset, undefined, ' ')
       if (/\S$/.test(before.slice(0, -query.length - 1))) return []
-      return (snippets ?? [])
+      return (await findSnippets())
         .filter((snippet) => matches(snippet.name, query))
         .slice(0, 8)
         .map((snippet) => ({
@@ -387,7 +387,7 @@ export function ComposerMenus({
           insert: () => insertSnippet(editor, markdownToBlocks(snippet.body)),
         }))
     },
-    [editor, snippets, tSnippets],
+    [editor, findSnippets, tSnippets],
   )
 
   const getSlash = useCallback(
@@ -416,7 +416,7 @@ export function ComposerMenus({
         onItemClick: () => {},
         insert: () => editor.insertInlineContent(`/${command.name} `),
       }))
-      return [...found, ...getSnippets(query)]
+      return [...found, ...(await getSnippets(query))]
     },
     [editor, commands, t, getSnippets],
   )

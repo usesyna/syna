@@ -19,7 +19,7 @@ import { EmbedHost } from '@/features/embeds/EmbedHost'
 import { WhiteboardOverlay } from '@/features/embeds/WhiteboardOverlay'
 import { projectActivityEdited } from '@/features/projects/activityEvents'
 import { useSyncedBlocksEnabled } from '@/features/syncedBlocks/api'
-import { useSnippets } from '@/features/snippets/api'
+import { useFindSnippets } from '@/features/snippets/api'
 import { snippetSlashItems } from '@/features/snippets/slash'
 import { syncedBlockSlashItems } from '@/features/syncedBlocks/slash'
 import { SyncedBlockHost } from '@/features/syncedBlocks/SyncedBlockHost'
@@ -347,14 +347,14 @@ function EditorSlashMenu({
   const { t } = useTranslation('pages')
   const writing = useWritingControls()
   const synced = useSyncedBlocksEnabled()
-  const snippets = useSnippets().data
+  const findSnippets = useFindSnippets()
   return (
     <SuggestionMenuController
       triggerCharacter="/"
       getItems={async (query) => {
         const items = slashMenuItems(editor, t, pageId, createSubPage, openTemplates)
         if (synced) items.push(...syncedBlockSlashItems(editor, pageId))
-        if (snippets) items.push(...snippetSlashItems(editor, snippets))
+        items.push(...snippetSlashItems(editor, await findSnippets()))
         if (writing?.enabled && writing.editable) {
           items.push(
             {
