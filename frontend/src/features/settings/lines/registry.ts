@@ -417,6 +417,13 @@ export const LINES = [
     keywords: 'registro database tabella riunioni database meetings',
   },
   {
+    id: 'ws.slack',
+    page: 'calls',
+    company: true,
+    keywords:
+      'importa storia canali messaggi archivio esportazione history channels archive export',
+  },
+  {
     id: 'ws.bots',
     page: 'calls',
     advanced: true,

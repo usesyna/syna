@@ -1,0 +1,160 @@
+{
+  "title": "Import from Slack",
+  "lead": "Bring the history of your Slack channels into the conversations of this workspace.",
+  "back": "Chat settings",
+  "nothingYet": "Nothing is written yet. First you see what is inside and choose what comes in.",
+  "notZip": "“{{name}}” is not a zip. Choose the file that Slack gives you, as it is.",
+  "again": "Import another archive",
+  "closed": {
+    "title": "Only the admins of the workspace import from Slack",
+    "body": "Ask one of them if you need the history of a channel."
+  },
+  "how": {
+    "title": "How to get the archive from Slack",
+    "step1": "In Slack, open the settings of the workspace and choose “Import/Export data”. Only its owners and admins can.",
+    "step2": "Export the dates you need. Slack sends an email when the file is ready.",
+    "step3": "Download the zip and drop it here without opening it."
+  },
+  "past": {
+    "title": "Imports from Slack",
+    "by": "By {{name}}, {{date}}",
+    "you": "you",
+    "someone": "someone who left",
+    "open": "Open"
+  },
+  "state": {
+    "analyzing": "Being read",
+    "analyzed": "Waiting for your choices",
+    "running": "Coming in",
+    "done": "Imported",
+    "failed": "Stopped",
+    "removing": "Being removed",
+    "removed": "Removed",
+    "cancelled": "Discarded"
+  },
+  "run": {
+    "analyzing": "Reading the archive",
+    "analyzed": "Choose what comes in",
+    "running": "Bringing in the messages",
+    "done": "The messages are here",
+    "failed": "The import stopped",
+    "removing": "Removing what was imported",
+    "removed": "This import was removed",
+    "cancelled": "This import was discarded",
+    "readingHelp": "A large archive takes a few minutes. You can leave this page and come back.",
+    "removingHelp": "The messages, their files and their traces in search are being deleted.",
+    "starting": "Getting ready",
+    "count": "{{done}} of {{total}} messages",
+    "leave": "You can leave this page: the import goes on by itself. Each channel opens to people once all its messages are in, and nobody gets a notification."
+  },
+  "done": {
+    "messages_one": "{{formatted}} message came in.",
+    "messages_other": "{{formatted}} messages came in.",
+    "files_one": "{{formatted}} file came with them.",
+    "files_other": "{{formatted}} files came with them.",
+    "filesMissing_one": "Of {{formatted}} file only the name is kept, because its link no longer answers or it is too large.",
+    "filesMissing_other": "Of {{formatted}} files only the name is kept, because their links no longer answer or they are too large.",
+    "private": "Only the people who were in it can open it",
+    "skipped": {
+      "changed": "Left out: the people of the conversation made by an earlier import have changed",
+      "nobody": "Left out: nobody who was in it is matched"
+    }
+  },
+  "failed": {
+    "kept": "What came in so far is kept. Resuming goes on from there and writes nothing twice.",
+    "resume": "Resume",
+    "discard": "Discard"
+  },
+  "remove": {
+    "button": "Remove the import",
+    "title": "Remove everything this import brought in?",
+    "confirm": "Remove for good",
+    "body": "Its messages, reactions and files are deleted for good, for everybody. This cannot be undone.",
+    "kept": "What people wrote afterwards stays, in the same conversations."
+  },
+  "review": {
+    "lead": "Nothing is written until you confirm. Public channels are already chosen, everything private is not.",
+    "facts": {
+      "messages": "Messages",
+      "channels": "Channels",
+      "people": "People"
+    },
+    "dates": "From {{from}} to {{to}}",
+    "all": "All",
+    "public": {
+      "title": "Public channels",
+      "help": "Each one becomes a channel of the project you choose. Whoever opens the project at that level can read it."
+    },
+    "private": {
+      "title": "Private channels and direct messages",
+      "help": "Tell the people involved before you bring these in. Each one becomes a private channel that only the matched people who were in it can open. If you were not in it, you cannot open it either."
+    },
+    "messages_one": "{{formatted}} message",
+    "messages_other": "{{formatted}} messages",
+    "until": "last on {{date}}",
+    "archived": "archived in Slack",
+    "matched_one": "{{count}} matched person",
+    "matched_other": "{{count}} matched people",
+    "nobody": "nobody in it is matched, so it would be left out",
+    "readers_one": "{{count}} person will read it",
+    "readers_other": "{{count}} people will read it",
+    "project": "Project of {{name}}",
+    "level": "Level of {{name}}",
+    "people": {
+      "title": "Who is who",
+      "matched": "{{count}} of {{total}} are matched by their email.",
+      "help": "Nobody is invited and no account is created. The messages of the others keep their name, marked “from Slack”.",
+      "search": "Find a person",
+      "who": "Who {{name}} is here",
+      "nobody": "Keep only the name",
+      "all": "Show all {{count}}",
+      "none": "Nobody with that name or address."
+    },
+    "leftOut": {
+      "title": "What stays out",
+      "service_one": "{{formatted}} notice of Slack, such as who joined a channel",
+      "service_other": "{{formatted}} notices of Slack, such as who joined a channel",
+      "deleted_one": "{{formatted}} message deleted in Slack",
+      "deleted_other": "{{formatted}} messages deleted in Slack",
+      "empty_one": "{{formatted}} message without text or files",
+      "empty_other": "{{formatted}} messages without text or files",
+      "unreadable_one": "{{formatted}} message that cannot be read",
+      "unreadable_other": "{{formatted}} messages that cannot be read",
+      "repeated_one": "{{formatted}} message found twice",
+      "repeated_other": "{{formatted}} messages found twice",
+      "private_one": "{{count}} private conversation, unless you choose it above",
+      "private_other": "{{count}} private conversations, unless you choose them above",
+      "files_one": "The content of {{formatted}} file, if its link no longer answers: its name is kept",
+      "files_other": "The content of {{formatted}} files, for those whose links no longer answer: their names are kept",
+      "unknown_one": "{{count}} file that is not a part of an export",
+      "unknown_other": "{{count}} files that are not a part of an export",
+      "parts_one": "{{count}} part of the archive will not be read",
+      "parts_other": "{{count}} parts of the archive will not be read",
+      "partsHelp": "The messages of those days are not imported.",
+      "reasons": {
+        "unsafe": "Its path leads outside the archive",
+        "too_large": "It is too large",
+        "unreadable": "It is damaged",
+        "same_folder": "Two channels share this folder"
+      }
+    },
+    "quiet": "Nobody gets a notification, nothing is marked as unread and no automation starts. The original dates and authors are kept.",
+    "confirm_one": "Import {{formatted}} message",
+    "confirm_other": "Import {{formatted}} messages",
+    "choose": "Choose at least one channel",
+    "cancel": "Discard"
+  },
+  "reasons": {
+    "not_an_export": "This zip is not an export of Slack: channels.json or users.json is missing.",
+    "archive_gone": "The uploaded archive is no longer here. Upload it again: nothing comes in twice.",
+    "conversation_gone": "A conversation was deleted while its messages were coming in.",
+    "not_allowed": "Who started the import can no longer create content in the chosen projects.",
+    "unexpected": "Something went wrong. Try to resume: it goes on from where it stopped.",
+    "not_waiting": "This import was already started.",
+    "nothing_chosen": "Choose at least one channel.",
+    "cannot_cancel": "This import already started: remove it instead.",
+    "cannot_remove": "There is nothing of this import to remove.",
+    "member_not_found": "One of the people you chose is no longer a member of the workspace.",
+    "not_found": "This import is not there any more."
+  }
+}

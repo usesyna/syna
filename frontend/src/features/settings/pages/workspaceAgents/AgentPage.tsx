@@ -65,7 +65,7 @@ export function AgentPage({ agentId }: { agentId: string }) {
               author={{ kind: 'bot', name: found.name, icon: found.avatar, userId: found.user_id }}
             />
             <span className="min-w-0 wrap-anywhere">{found.name}</span>
-            <AuthorTag kind="bot" agent />
+            <AuthorTag author={{ kind: 'bot', agent: true }} />
           </span>
         ) : undefined
       }

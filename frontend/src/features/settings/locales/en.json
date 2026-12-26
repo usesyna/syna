@@ -579,7 +579,8 @@
       "trash": "Trash",
       "publicName": "Name of the workspace on the pages",
       "stale": "When a page is old",
-      "agents": "Agents"
+      "agents": "Agents",
+      "slack": "History of Slack"
     },
     "server": {
       "accounts": "Accounts",
@@ -1086,7 +1087,8 @@
   "wsChat": {
     "sections": {
       "inside": "Inside the chat",
-      "outside": "Outside Syna"
+      "outside": "Outside Syna",
+      "history": "History"
     },
     "calls": {
       "off": "No calls",
@@ -1240,6 +1242,12 @@
         "changeTitle": "Change the address?",
         "offTitle": "Stop sending alerts?"
       }
+    },
+    "slack": {
+      "none": "Not imported",
+      "last": "{{state}}, {{date}}",
+      "import": "Import",
+      "open": "Open"
     }
   },
   "wsPeople": {

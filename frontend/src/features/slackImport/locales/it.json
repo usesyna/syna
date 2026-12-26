@@ -1,0 +1,160 @@
+{
+  "title": "Importa da Slack",
+  "lead": "Porta la storia dei tuoi canali Slack nelle conversazioni di questo spazio di lavoro.",
+  "back": "Impostazioni della chat",
+  "nothingYet": "Non viene ancora scritto nulla. Prima vedi cosa c'è dentro e scegli cosa importare.",
+  "notZip": "“{{name}}” non è uno zip. Scegli il file che ti dà Slack, così com'è.",
+  "again": "Importa un altro archivio",
+  "closed": {
+    "title": "Solo gli amministratori dello spazio importano da Slack",
+    "body": "Chiedi a uno di loro se ti serve la storia di un canale."
+  },
+  "how": {
+    "title": "Come ottenere l'archivio da Slack",
+    "step1": "In Slack apri le impostazioni dello spazio e scegli “Importa/Esporta dati”. Possono farlo solo proprietari e amministratori.",
+    "step2": "Esporta il periodo che ti serve. Slack manda un'email quando il file è pronto.",
+    "step3": "Scarica lo zip e trascinalo qui senza aprirlo."
+  },
+  "past": {
+    "title": "Importazioni da Slack",
+    "by": "Di {{name}}, {{date}}",
+    "you": "te",
+    "someone": "qualcuno che non c'è più",
+    "open": "Apri"
+  },
+  "state": {
+    "analyzing": "In lettura",
+    "analyzed": "In attesa delle tue scelte",
+    "running": "In corso",
+    "done": "Importata",
+    "failed": "Interrotta",
+    "removing": "In rimozione",
+    "removed": "Rimossa",
+    "cancelled": "Scartata"
+  },
+  "run": {
+    "analyzing": "Lettura dell'archivio",
+    "analyzed": "Scegli cosa importare",
+    "running": "Importazione dei messaggi",
+    "done": "I messaggi sono qui",
+    "failed": "L'importazione si è interrotta",
+    "removing": "Rimozione di quanto importato",
+    "removed": "Questa importazione è stata rimossa",
+    "cancelled": "Questa importazione è stata scartata",
+    "readingHelp": "Un archivio grande richiede qualche minuto. Puoi lasciare questa pagina e tornare.",
+    "removingHelp": "I messaggi, i loro file e le loro tracce nella ricerca vengono eliminati.",
+    "starting": "Preparazione",
+    "count": "{{done}} messaggi su {{total}}",
+    "leave": "Puoi lasciare questa pagina: l'importazione continua da sola. Ogni canale si apre alle persone quando tutti i suoi messaggi sono arrivati, e nessuno riceve notifiche."
+  },
+  "done": {
+    "messages_one": "È arrivato {{formatted}} messaggio.",
+    "messages_other": "Sono arrivati {{formatted}} messaggi.",
+    "files_one": "Con loro è arrivato {{formatted}} file.",
+    "files_other": "Con loro sono arrivati {{formatted}} file.",
+    "filesMissing_one": "Di {{formatted}} file resta solo il nome, perché il suo link non risponde più o è troppo grande.",
+    "filesMissing_other": "Di {{formatted}} file resta solo il nome, perché i loro link non rispondono più o sono troppo grandi.",
+    "private": "Può aprirla solo chi ne faceva parte",
+    "skipped": {
+      "changed": "Esclusa: le persone della conversazione creata da un'importazione precedente sono cambiate",
+      "nobody": "Esclusa: nessuno di chi ne faceva parte è abbinato"
+    }
+  },
+  "failed": {
+    "kept": "Quanto è già arrivato resta. Riprendendo si continua da lì e nulla viene scritto due volte.",
+    "resume": "Riprendi",
+    "discard": "Scarta"
+  },
+  "remove": {
+    "button": "Rimuovi l'importazione",
+    "title": "Rimuovere tutto ciò che questa importazione ha portato?",
+    "confirm": "Rimuovi per sempre",
+    "body": "I suoi messaggi, le reazioni e i file vengono eliminati per sempre, per tutti. Non si può annullare.",
+    "kept": "Quello che le persone hanno scritto dopo resta, nelle stesse conversazioni."
+  },
+  "review": {
+    "lead": "Nulla viene scritto finché non confermi. I canali pubblici sono già scelti, tutto ciò che è privato no.",
+    "facts": {
+      "messages": "Messaggi",
+      "channels": "Canali",
+      "people": "Persone"
+    },
+    "dates": "Dal {{from}} al {{to}}",
+    "all": "Tutti",
+    "public": {
+      "title": "Canali pubblici",
+      "help": "Ognuno diventa un canale del progetto che scegli. Lo legge chi apre il progetto a quel livello."
+    },
+    "private": {
+      "title": "Canali privati e messaggi diretti",
+      "help": "Avvisa le persone coinvolte prima di importarli. Ognuno diventa un canale privato che possono aprire solo le persone abbinate che ne facevano parte. Se tu non c'eri, non puoi aprirlo nemmeno tu."
+    },
+    "messages_one": "{{formatted}} messaggio",
+    "messages_other": "{{formatted}} messaggi",
+    "until": "ultimo il {{date}}",
+    "archived": "archiviato in Slack",
+    "matched_one": "{{count}} persona abbinata",
+    "matched_other": "{{count}} persone abbinate",
+    "nobody": "nessuno di chi ne fa parte è abbinato, quindi resterebbe fuori",
+    "readers_one": "lo leggerà {{count}} persona",
+    "readers_other": "lo leggeranno {{count}} persone",
+    "project": "Progetto di {{name}}",
+    "level": "Livello di {{name}}",
+    "people": {
+      "title": "Chi è chi",
+      "matched": "{{count}} su {{total}} sono abbinate tramite l'email.",
+      "help": "Nessuno viene invitato e non si crea nessun account. I messaggi degli altri tengono il loro nome, con la scritta “da Slack”.",
+      "search": "Trova una persona",
+      "who": "Chi è {{name}} qui",
+      "nobody": "Tieni solo il nome",
+      "all": "Mostra tutte e {{count}}",
+      "none": "Nessuno con quel nome o indirizzo."
+    },
+    "leftOut": {
+      "title": "Cosa resta fuori",
+      "service_one": "{{formatted}} avviso di Slack, come chi è entrato in un canale",
+      "service_other": "{{formatted}} avvisi di Slack, come chi è entrato in un canale",
+      "deleted_one": "{{formatted}} messaggio eliminato in Slack",
+      "deleted_other": "{{formatted}} messaggi eliminati in Slack",
+      "empty_one": "{{formatted}} messaggio senza testo né file",
+      "empty_other": "{{formatted}} messaggi senza testo né file",
+      "unreadable_one": "{{formatted}} messaggio che non si riesce a leggere",
+      "unreadable_other": "{{formatted}} messaggi che non si riescono a leggere",
+      "repeated_one": "{{formatted}} messaggio trovato due volte",
+      "repeated_other": "{{formatted}} messaggi trovati due volte",
+      "private_one": "{{count}} conversazione privata, a meno che tu non la scelga qui sopra",
+      "private_other": "{{count}} conversazioni private, a meno che tu non le scelga qui sopra",
+      "files_one": "Il contenuto di {{formatted}} file, se il suo link non risponde più: il nome resta",
+      "files_other": "Il contenuto dei file i cui link non rispondono più, su {{formatted}} in tutto: i nomi restano",
+      "unknown_one": "{{count}} file che non fa parte di un'esportazione",
+      "unknown_other": "{{count}} file che non fanno parte di un'esportazione",
+      "parts_one": "{{count}} parte dell'archivio non verrà letta",
+      "parts_other": "{{count}} parti dell'archivio non verranno lette",
+      "partsHelp": "I messaggi di quei giorni non vengono importati.",
+      "reasons": {
+        "unsafe": "Il suo percorso porta fuori dall'archivio",
+        "too_large": "È troppo grande",
+        "unreadable": "È danneggiata",
+        "same_folder": "Due canali condividono questa cartella"
+      }
+    },
+    "quiet": "Nessuno riceve notifiche, nulla risulta da leggere e nessuna automazione parte. Date e autori originali restano.",
+    "confirm_one": "Importa {{formatted}} messaggio",
+    "confirm_other": "Importa {{formatted}} messaggi",
+    "choose": "Scegli almeno un canale",
+    "cancel": "Scarta"
+  },
+  "reasons": {
+    "not_an_export": "Questo zip non è un'esportazione di Slack: manca channels.json o users.json.",
+    "archive_gone": "L'archivio caricato non c'è più. Caricalo di nuovo: nulla arriva due volte.",
+    "conversation_gone": "Una conversazione è stata eliminata mentre arrivavano i suoi messaggi.",
+    "not_allowed": "Chi ha avviato l'importazione non può più creare contenuti nei progetti scelti.",
+    "unexpected": "Qualcosa è andato storto. Prova a riprendere: si continua da dove si era fermata.",
+    "not_waiting": "Questa importazione è già partita.",
+    "nothing_chosen": "Scegli almeno un canale.",
+    "cannot_cancel": "Questa importazione è già partita: rimuovila.",
+    "cannot_remove": "Di questa importazione non c'è nulla da rimuovere.",
+    "member_not_found": "Una delle persone scelte non fa più parte dello spazio.",
+    "not_found": "Questa importazione non c'è più."
+  }
+}

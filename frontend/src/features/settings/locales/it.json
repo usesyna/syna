@@ -579,7 +579,8 @@
       "trash": "Cestino",
       "publicName": "Nome dello spazio sulle pagine",
       "stale": "Quando una pagina è vecchia",
-      "agents": "Agenti"
+      "agents": "Agenti",
+      "slack": "Storia di Slack"
     },
     "server": {
       "accounts": "Account",
@@ -1086,7 +1087,8 @@
   "wsChat": {
     "sections": {
       "inside": "Dentro la chat",
-      "outside": "Fuori da Syna"
+      "outside": "Fuori da Syna",
+      "history": "Storia"
     },
     "calls": {
       "off": "Niente chiamate",
@@ -1240,6 +1242,12 @@
         "changeTitle": "Cambiare l'indirizzo?",
         "offTitle": "Smettere di mandare avvisi?"
       }
+    },
+    "slack": {
+      "none": "Non importata",
+      "last": "{{state}}, {{date}}",
+      "import": "Importa",
+      "open": "Apri"
     }
   },
   "wsPeople": {

@@ -218,7 +218,7 @@ function CommentItem({
         >
           <span className="truncate font-semibold text-fg">{name}</span>
           {agent ? (
-            <AuthorTag kind="bot" agent />
+            <AuthorTag author={{ kind: 'bot', agent: true }} />
           ) : comment.agent ? (
             <span
               className="shrink-0 text-xs text-fg-subtle"

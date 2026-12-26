@@ -17,6 +17,7 @@ import { EmojiLine } from './chat/EmojiLine'
 import { GroupsLine } from './chat/GroupsLine'
 import { useChangeSettings } from './chat/settings'
 import type { ChatSettings } from './chat/settings'
+import { SlackLine } from './chat/SlackLine'
 import { LineFailed } from './pieces'
 
 export default function ChatPage() {
@@ -88,6 +89,9 @@ function ChatLines() {
             <OutsideDefaultLine settings={settings} />
           </>
         )}
+      </Section>
+      <Section title={t('wsChat.sections.history')}>
+        <SlackLine />
       </Section>
       <Advanced>
         {failed ? (
