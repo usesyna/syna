@@ -293,8 +293,18 @@ async def sweep(session: AsyncSession) -> int:
 # --- Events -----------------------------------------------------------------------------------
 
 
+_NOBODY = "agents_nobody_listens"
+
+
 async def _listening(session: AsyncSession, workspace_id: uuid.UUID, *kinds: str) -> list[Agent]:
-    return list(
+    # That there is none holds for the transaction: an import makes thousands of rows in one.
+    transaction = session.sync_session.get_transaction()
+    known, nobody = session.info.get(_NOBODY, (None, frozenset()))
+    if known is not transaction:
+        nobody = frozenset()
+    if (workspace_id, kinds) in nobody:
+        return []
+    agents = list(
         await session.scalars(
             select(Agent)
             .where(
@@ -305,6 +315,10 @@ async def _listening(session: AsyncSession, workspace_id: uuid.UUID, *kinds: str
             .order_by(Agent.id)
         )
     )
+    if not agents:
+        transaction = session.sync_session.get_transaction()
+        session.info[_NOBODY] = (transaction, nobody | {(workspace_id, kinds)})
+    return agents
 
 
 def _by_a_person(event: events.Event) -> bool:
