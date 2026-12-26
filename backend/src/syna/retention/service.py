@@ -27,6 +27,7 @@ from syna.messaging.models import (
 from syna.pages.models import ContentDependency, Page
 from syna.permissions import Role
 from syna.retention.models import MessageRetention
+from syna.slack_import.models import SlackImport, SlackImportState
 from syna.workspaces.models import Workspace
 
 # Between turning a rule on, or making it delete more, and the first messages that go.
@@ -146,7 +147,19 @@ def expired(rule: Rule, now: datetime):
             )
         )
     old = Message.created_at < rule.cutoff(now)
-    return and_(old, ~or_(*kept)) if kept else old
+    return and_(old, _whole(), *([~or_(*kept)] if kept else []))
+
+
+def _whole():
+    """Not of an import that is still at work, or can go on: its pins and replies, that keep a
+    message, come last."""
+    unfinished = select(SlackImport.id).where(
+        or_(
+            SlackImport.state.in_((SlackImportState.RUNNING, SlackImportState.REMOVING)),
+            and_(SlackImport.state == SlackImportState.FAILED, SlackImport.archive_id.is_not(None)),
+        )
+    )
+    return or_(Message.import_id.is_(None), Message.import_id.not_in(unfinished))
 
 
 # --- What an admin sees and changes -----------------------------------------

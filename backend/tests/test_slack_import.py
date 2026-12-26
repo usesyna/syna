@@ -52,7 +52,7 @@ from .slack_support import (
     ts,
     upload,
 )
-from .test_retention import schedule, waiting
+from .test_retention import nightly, schedule, turn_on, waiting
 
 LIMITS = Limits(max_files=1000, max_unpacked_bytes=10 * 2**20)
 
@@ -399,6 +399,32 @@ async def test_a_later_export_answers_the_threads_of_an_earlier_one(world, db):
         if item["id"] == str(root.id)
     ]
     assert listed["reply_count"] == 3
+
+
+async def test_messages_do_not_expire_while_their_import_is_not_whole(world, db, monkeypatch):
+    await turn_on(world, db)
+    found = await analyzed(world.owner, world.acme, export())
+    await act(world.owner, found, "confirm")
+    finish = run._Run._finish
+
+    async def broken(*args):
+        # The pins and the replies are not written yet.
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(run._Run, "_finish", broken)
+    await run_jobs()
+    total = select(func.count()).select_from(Message)
+    written = await db.scalar(total)
+    assert written > 0
+    await nightly()
+    assert await db.scalar(total) == written
+    monkeypatch.setattr(run._Run, "_finish", finish)
+    await act(world.owner, found, "confirm")
+    await run_jobs()
+    assert (await read(world.owner, found))["state"] == "done"
+    await nightly()
+    # The one that is pinned is kept, with nothing else.
+    assert set(await db.scalars(select(Message.pinned_at.is_not(None)))) == {True}
 
 
 async def test_what_moves_while_it_is_written_stops(world, db):
