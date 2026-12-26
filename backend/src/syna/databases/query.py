@@ -655,6 +655,7 @@ def _resolve_day(value: str, today: date) -> date:
 
 @dataclass
 class _Context:
+    database_id: uuid.UUID
     schema: Schema
     reader: Reader
     user_id: uuid.UUID | None
@@ -1124,7 +1125,8 @@ def _sort_keys(
             if kind is T.PERSON:
                 people = people.union_all(
                     select(cast(Invite.id, Text), literal(INVITED.lower())).where(
-                        Invite.accepted_at.is_(None)
+                        Invite.accepted_at.is_(None),
+                        Invite.workspace_id == _workspace_of(ctx.database_id),
                     )
                 )
             named = people.subquery()
@@ -1715,6 +1717,7 @@ async def plan_for_reader(
         base = base.where(Page.title.ilike(_like(spec.search[:200], "%x%"), escape="\\"))
 
     ctx = _Context(
+        database.id,
         schema,
         reader,
         reader.principal.user_id if reader.principal else None,
