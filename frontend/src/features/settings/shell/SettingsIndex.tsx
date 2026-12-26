@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, ChevronsUpDown, Lock, ServerCog, Trash2 } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router'
@@ -180,6 +180,13 @@ function IndexGroups({
               pageClosed(workspace, page),
             ),
           )}
+          <ProjectEntries
+            key={workspace.id}
+            workspace={workspace}
+            current={place?.scope === 'page' ? place.project : undefined}
+            query={search?.query ?? ''}
+            phone={phone}
+          />
         </div>
       </div>
       {me.is_instance_admin ? (
@@ -274,6 +281,101 @@ function Entry({
       <span className="min-w-0 flex-1 truncate">{name(page)}</span>
       {mark}
     </Link>
+  )
+}
+
+/** The projects of the workspace, folded in one row that opens by itself inside a project. */
+function ProjectEntries({
+  workspace,
+  current,
+  query,
+  phone,
+}: {
+  workspace: Workspace
+  /** The slug of the project on screen. */
+  current?: string
+  query: string
+  phone: boolean
+}) {
+  const { t } = useTranslation('settings')
+  const projects = useProjects(workspace.id).data
+  const list = useId()
+  const [open, setOpen] = useState(Boolean(current))
+  const [shown, setShown] = useState(current)
+  if (shown !== current) {
+    setShown(current)
+    if (current) setOpen(true)
+  }
+  if (!projects?.length) return null
+  const words = query.trim().toLocaleLowerCase()
+  const faded = (name: string) => Boolean(words) && !name.toLocaleLowerCase().includes(words)
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? list : undefined}
+        onClick={() => setOpen(!open)}
+        className={cn(
+          'w-full cursor-pointer text-left outline-none focus-visible:shadow-focus',
+          phone
+            ? 'flex min-h-14.5 items-center gap-3 border-b border-border px-2 py-2'
+            : cn(rowClasses, 'transition-[background-color,color,opacity]'),
+          !phone && projects.every((project) => faded(project.name)) && 'opacity-45',
+        )}
+      >
+        <PageIcon
+          page="project.project"
+          className={phone ? 'size-4.5 shrink-0 text-fg-muted' : 'size-4 shrink-0'}
+        />
+        <span className={cn('min-w-0 flex-1 truncate', phone && 'text-lg font-medium')}>
+          {t('find.projects')}
+        </span>
+        <span className="shrink-0 text-xs text-fg-muted tabular-nums">{projects.length}</span>
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            'shrink-0 text-fg-subtle transition-transform duration-(--duration-fast) motion-reduce:transition-none',
+            phone ? 'size-4' : 'size-3.5',
+            open && 'rotate-90',
+          )}
+        />
+      </button>
+      {open ? (
+        <ul id={list} aria-label={t('find.projects')} className={phone ? undefined : 'grid gap-px'}>
+          {projects.map((project) => (
+            <li key={project.id} className="min-w-0">
+              <Link
+                to={settingsPaths.project(workspace.slug, project.slug)}
+                aria-current={project.slug === current ? 'page' : undefined}
+                onClick={() => setSettingsQuery('')}
+                className={
+                  phone
+                    ? 'flex min-h-12 items-center gap-3 border-b border-border py-2 pr-2 pl-9.5 outline-none focus-visible:shadow-focus'
+                    : cn(
+                        rowClasses,
+                        'pl-6 transition-[background-color,color,opacity]',
+                        faded(project.name) && 'opacity-45',
+                      )
+                }
+              >
+                <Avatar
+                  name={project.name}
+                  icon={project.icon}
+                  size="xs"
+                  shape="square"
+                  decorative
+                />
+                <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                {phone ? (
+                  <ChevronRight aria-hidden className="size-4 shrink-0 text-fg-subtle" />
+                ) : null}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
   )
 }
 

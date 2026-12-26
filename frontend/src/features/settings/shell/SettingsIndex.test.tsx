@@ -121,6 +121,28 @@ describe('the index of Settings', () => {
     expect(within(index).getByRole('button', { name: /North/ })).toBeInTheDocument()
   })
 
+  it('folds the projects of the workspace in one row', async () => {
+    const user = userEvent.setup()
+    const index = renderIndex('/settings/w/acme/general')
+    const row = await within(index).findByRole('button', { name: /^Projects/ })
+    expect(row).toHaveAttribute('aria-expanded', 'false')
+    expect(within(index).queryByRole('link', { name: 'Atlas' })).toBeNull()
+    await user.click(row)
+    await user.click(within(index).getByRole('link', { name: 'Atlas' }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/settings/w/acme/p/atlas')
+    await user.click(within(index).getByRole('link', { name: 'General' }))
+    expect(row).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('opens the projects on the one on screen', async () => {
+    const index = renderIndex('/settings/w/acme/p/launch')
+    expect(await within(index).findByRole('link', { name: 'Launch plan' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(within(index).getByRole('link', { name: 'Atlas' })).not.toHaveAttribute('aria-current')
+  })
+
   it('marks the pages the person may not open', () => {
     const index = renderIndex('/settings/w/acme/general')
     const locked = (name: RegExp) =>
