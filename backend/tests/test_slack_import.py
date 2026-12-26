@@ -10,7 +10,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import StatementError
 
 from syna.config import get_settings
@@ -19,7 +19,7 @@ from syna.imports.archive import ArchiveRejected, Limits
 from syna.main import BODY_LIMITS
 from syna.memory.models import MemoryItem
 from syna.messaging.access import member_ids
-from syna.messaging.models import Conversation, Message, Notification
+from syna.messaging.models import Conversation, ConversationMember, Message, Notification
 from syna.slack_import import export as reading
 from syna.slack_import import run, service
 from syna.slack_import.convert import Context, emoji_of, to_markdown
@@ -523,6 +523,26 @@ async def test_removing_takes_everything_and_keeps_what_people_wrote(world, db):
     assert "secretissimo" not in bodies
     [removed] = await audit(world, "slack_import.removed")
     assert removed["metadata"] == {"messages": 8, "files": 0}
+
+
+async def test_removing_leaves_what_moved_to_another_workspace(world, db):
+    found = await bring_in(world.owner, world.acme, export())
+    general = uuid.UUID(channel(found, GENERAL)["conversation_id"])
+    # What moving a project does: its conversations keep their ids.
+    await db.execute(
+        delete(ConversationMember).where(ConversationMember.conversation_id == general)
+    )
+    await db.execute(
+        update(Conversation)
+        .where(Conversation.id == general)
+        .values(workspace_id=uuid.UUID(world.other), project_id=uuid.UUID(world.other_general))
+    )
+    await db.commit()
+    await act(world.admin, found, "remove")
+    await run_jobs()
+    assert (await read(world.owner, found))["state"] == "removed"
+    kept = select(func.count()).select_from(Message).where(Message.conversation_id == general)
+    assert await db.scalar(kept) == 5
 
 
 async def audit(world: World, action: str) -> list[dict]:

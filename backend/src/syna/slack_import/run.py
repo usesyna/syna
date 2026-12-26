@@ -863,7 +863,7 @@ async def remove(import_id: uuid.UUID) -> None:
         await session.commit()
         removed = Expunged()
         for target in targets:
-            removed += await _remove_from(import_id, target)
+            removed += await _remove_from(row, target)
         await service.lock(session, row)
         if row.state is not State.REMOVING:
             return
@@ -878,7 +878,8 @@ async def remove(import_id: uuid.UUID) -> None:
         await session.commit()
 
 
-async def _remove_from(import_id: uuid.UUID, target: dict[str, Any]) -> Expunged:
+async def _remove_from(row: SlackImport, target: dict[str, Any]) -> Expunged:
+    import_id = row.id
     conversation_id = uuid.UUID(target["conversation_id"])
     removed = Expunged()
     while True:
@@ -888,7 +889,8 @@ async def _remove_from(import_id: uuid.UUID, target: dict[str, Any]) -> Expunged
             conversation = await session.scalar(
                 select(Conversation).where(Conversation.id == conversation_id).with_for_update()
             )
-            if conversation is None:
+            if conversation is None or conversation.workspace_id != row.workspace_id:
+                # Deleted, or moved with its project: another workspace answers for it now.
                 return removed
             if await hold.is_held(session, conversation.workspace_id):
                 raise _Stopped
