@@ -260,3 +260,44 @@ async def test_an_invitation_says_each_role_as_it_will_be(
     assert {key: Role(role) for key, role in roles.items()} == {
         key: role for key, (role, _) in (await reach(world, sara)).items()
     }
+
+
+async def test_what_is_foreseen_is_what_the_person_gets(world: World, api: Api) -> None:
+    group = await change(
+        world,
+        await new_group(world, "Sales"),
+        projects=[opens(world.secret, "admin")],
+        role="editor",
+        clearance_rank=20,
+    )
+    asked = {
+        "role": "viewer",
+        "clearance_rank": 10,
+        "all_projects": False,
+        "projects": [{"project_id": world.general, "role": "viewer"}],
+        "group_ids": [group["id"]],
+    }
+    path = f"/workspaces/{world.acme}/invites"
+    found = await world.owner.client.post(f"{path}/preview", json=asked)
+    assert found.status_code == 200, found.text
+    promised = found.json()
+
+    made = await world.owner.client.post(path, json={**asked, "email": "sara@example.com"})
+    assert made.status_code == 201, made.text
+    sara = await accept(world, api, made.json()["token"])
+    given = {one["project_id"]: one["role"] or promised["role"] for one in promised["projects"]}
+    assert {key: Role(role) for key, role in given.items()} == {
+        key: role for key, (role, _) in (await reach(world, sara)).items()
+    }
+    members = (await world.owner.client.get(f"/workspaces/{world.acme}/members")).json()
+    member = next(one for one in members if one["email"] == "sara@example.com")
+    assert (member["role"], member["clearance_rank"]) == (
+        promised["role"],
+        promised["clearance_rank"],
+    )
+
+    # Only who may invite asks, and not above what they may give.
+    assert (await world.editor.client.post(f"{path}/preview", json=asked)).status_code == 403
+    high = await change(world, await new_group(world, "Board"), clearance_rank=30)
+    above = {**asked, "group_ids": [high["id"]]}
+    assert (await world.admin.client.post(f"{path}/preview", json=above)).status_code == 403

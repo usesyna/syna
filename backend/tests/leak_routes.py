@@ -752,6 +752,7 @@ WRITES = """
 /workspaces/{workspace_id}/guests/{user_id}/conversion
 /workspaces/{workspace_id}/invites
 /workspaces/{workspace_id}/invites/bulk
+/workspaces/{workspace_id}/invites/preview
 /workspaces/{workspace_id}/invites/{invite_id}/regenerate
 /workspaces/{workspace_id}/levels
 /workspaces/{workspace_id}/groups
