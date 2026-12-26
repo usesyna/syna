@@ -34,19 +34,34 @@ Syna extracts the text of these files in the background, so that search and Ask 
 - plain text
 - HTML
 - CSV
+- scans and photos of documents (scanned PDFs, PNG, JPEG, TIFF, WebP and similar images), in Italian and English
 
 Each file shows the state of its extraction, with the reason in plain words when there is no text:
 
 | State | Meaning |
 | --- | --- |
 | `queued` | Waiting to be read. |
-| `done` | The text was extracted. |
-| `no_text` | The file holds no text, for example a scanned PDF. |
+| `scanning` | The scanned pages are being read. Text that was written in the file is there already. |
+| `done` | The text was extracted. When some scanned pages are missing, the file says how many. |
+| `no_text` | No text was found, for example in a picture, or the server does not read scans. |
 | `unsupported` | Syna cannot extract text from this type of file. It is still findable by name. |
 | `too_large` | The file is too big, has too many pages, or is too complex to read within the limits. |
 | `failed` | The file could not be read, for example because it is damaged. |
 
 Editors can retry an extraction, for example after a failure or after the operator raised a limit.
+
+### Scans and photos
+
+When a PDF has pages without text, or you upload a photo of a document, Syna reads those pages by recognizing the letters in the picture. It happens on your own server, with the open source program Tesseract: nothing is sent anywhere. Pages that lie on their side, are a little crooked, grey or in shadow are straightened and cleaned first.
+
+- **It takes a while.** A page takes a few seconds, and files are read one at a time so that the server stays quick for everyone. The file can be used meanwhile, and rules wait for the whole text.
+- **It can be wrong.** A letter or a digit may be misread, above all on dirty, faded or low resolution scans. Wherever the text is used (the file, search, the sources of an answer, the review of facts) it is marked **Read from a scan**: check amounts and dates on the original. Handwriting is not read reliably.
+- **Facts taken from a scan always wait for a person** to approve them, also in projects where facts are approved by themselves.
+- **Files you already had.** At night Syna goes back over the scans and photos stored before it could read them, a few hours at a time.
+- **Google Drive.** A connection does not read scans: the imported file says so. Upload it to Syna to have it read.
+- Photos in the HEIC format of the iPhone are stored but not read: export them as JPEG first.
+
+Who can read the text is decided by the file as always: same project, same level, same trash.
 
 The operator sets the extraction limits:
 
@@ -55,7 +70,10 @@ The operator sets the extraction limits:
 | `SYNA_EXTRACT_MAX_MB` | 20 | Largest file whose text is extracted. |
 | `SYNA_EXTRACT_MAX_PAGES` | 1000 | Most pages in a document. |
 | `SYNA_EXTRACT_MAX_CHARS` | 1000000 | Characters of text kept per file. Longer text is cut and the file is marked as truncated. |
-| `SYNA_EXTRACT_TIMEOUT_SECONDS` | 60 | Time allowed to read one file. |
+| `SYNA_EXTRACT_TIMEOUT_SECONDS` | 60 | Time allowed to read one file, without its scans. |
+| `SYNA_SCAN_MAX_PAGES` | 200 | Scanned pages read in one file. `0` turns the reading of scans off. |
+| `SYNA_SCAN_PAGE_SECONDS` | 60 | Time allowed for one scanned page. A page that takes longer is left out. |
+| `SYNA_SCAN_MAX_MINUTES` | 60 | Time allowed for the scanned pages of one file. |
 
 Once the text is in, the default rules may summarise the file and extract facts from it. See [Rules](rules.md).
 

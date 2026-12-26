@@ -69,6 +69,7 @@ Plain http is accepted only for listed hosts, except for identity providers and 
 
 - Text from connectors, webhooks and the ingest API is treated as data in every prompt and labelled as untrusted for agents.
 - Uploaded files are recognised by their content, not their name. Text extraction runs in a separate process, stopped after `SYNA_EXTRACT_TIMEOUT_SECONDS` and limited to `SYNA_EXTRACT_MEMORY_MB` of memory (enforced on Linux).
+- Scans and photos are read in a separate process too, with no secrets in its environment, the same memory limit, a time limit per page and per file, and the lowest priority. Images over 100 million pixels are refused before they are opened.
 - Imports are bounded by `SYNA_IMPORT_MAX_MB`, `SYNA_IMPORT_MAX_FILES` and `SYNA_IMPORT_MAX_UNPACKED_MB`.
 - Collaborative editing disconnects clients that send oversized updates or too many messages: see `SYNA_REALTIME_MAX_UPDATE_BYTES` and the settings next to it in the [configuration reference](../reference/configuration.md#syna_realtime_max_update_bytes).
 - The Git connector never checks out files or runs anything from a repository; see [Git](../connectors/git.md).
