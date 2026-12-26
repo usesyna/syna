@@ -49,6 +49,14 @@ class AuthorOut(BaseModel):
     external_id: str | None = Field(description="Identifier of the author in the source.")
     user_id: uuid.UUID | None = Field(description="Set when the author is a user of Syna.")
 
+    @classmethod
+    def of(cls, item: MemoryItem) -> Self | None:
+        if not (item.author_name or item.author_external_id or item.author_user_id):
+            return None
+        return cls(
+            name=item.author_name, external_id=item.author_external_id, user_id=item.author_user_id
+        )
+
 
 class ProvenanceOut(BaseModel):
     """Who wrote the item into the memory."""
@@ -149,7 +157,6 @@ class MemoryItemOut(BaseModel):
 
         ``rule_names``: the rules the caller can read; any other rule is not named.
         """
-        has_author = item.author_name or item.author_external_id or item.author_user_id
         retention = timedelta(days=get_settings().trash_retention_days)
         return cls(
             id=item.id,
@@ -166,13 +173,7 @@ class MemoryItemOut(BaseModel):
             title=item.title,
             summary=item.summary,
             excerpt=excerpt(item.body),
-            author=AuthorOut(
-                name=item.author_name,
-                external_id=item.author_external_id,
-                user_id=item.author_user_id,
-            )
-            if has_author
-            else None,
+            author=AuthorOut.of(item),
             labels=item.labels,
             label_origins={
                 label: _label_origin(item.label_origins.get(label), rule_names or {})
