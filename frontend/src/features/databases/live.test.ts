@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRefresher, INDEXING_MS, isIndexing, markIndexing } from './live'
+import { QueryClient } from '@tanstack/react-query'
+import { meQuery } from '@/api/hooks'
+import type { Me } from '@/api/hooks'
+import { databaseKeys, fetchRow } from './api'
+import { createRefresher, INDEXING_MS, isIndexing, markIndexing, showInPlace } from './live'
 import type { Batch } from './live'
+import type { RowDetail } from './model/types'
+
+vi.mock('./api', async (original) => ({ ...(await original<object>()), fetchRow: vi.fn() }))
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
@@ -88,6 +95,52 @@ describe('the live refetch of rows', () => {
     refresher.dispose()
     vi.advanceTimersByTime(5000)
     expect(batches).toHaveLength(0)
+  })
+})
+
+describe('what others change while someone writes', () => {
+  const row = { id: 'r1', database_id: 'db', version: 1, title: 'Mine' } as unknown as RowDetail
+  const account = (id: string) => ({ user: { id } }) as Me
+
+  function open() {
+    const client = new QueryClient()
+    client.setQueryData(meQuery.queryKey, account('u1'))
+    client.setQueryData(databaseKeys.row('r1'), row)
+    document.body.innerHTML = '<div data-database-grid><input /></div>'
+    document.querySelector('input')!.focus()
+    let answer: (value: RowDetail) => void = () => {}
+    vi.mocked(fetchRow).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const shown = () => client.getQueryData<RowDetail>(databaseKeys.row('r1'))?.title
+    return { client, shown, answer: () => answer({ ...row, version: 2, title: 'Theirs' }) }
+  }
+
+  it('shows it in place', async () => {
+    const { client, shown, answer } = open()
+    const done = showInPlace(client, 'db', new Set(['r1']), new AbortController().signal)
+    answer()
+    await done
+    expect(shown()).toBe('Theirs')
+  })
+
+  it('drops an answer that arrives for another account', async () => {
+    const { client, shown, answer } = open()
+    const done = showInPlace(client, 'db', new Set(['r1']), new AbortController().signal)
+    client.removeQueries({ queryKey: databaseKeys.row('r1') })
+    client.setQueryData(meQuery.queryKey, account('u2'))
+    answer()
+    await done
+    expect(shown()).toBeUndefined()
+  })
+
+  it('stops reading when the table closes', async () => {
+    const { client, shown, answer } = open()
+    const closed = new AbortController()
+    const done = showInPlace(client, 'db', new Set(['r1']), closed.signal)
+    expect(vi.mocked(fetchRow).mock.lastCall).toEqual(['r1', closed.signal])
+    closed.abort()
+    answer()
+    await done
+    expect(shown()).toBe('Mine')
   })
 })
 

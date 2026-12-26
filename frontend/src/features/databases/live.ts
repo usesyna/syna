@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { RESYNC } from '@/api/realtime'
+import { guardHistoryAccount } from '@/lib/historyOwner'
 import { rowAutomationHistoryKey } from './automation/api'
 import {
   databaseKeys,
@@ -122,7 +123,10 @@ export async function showInPlace(
   queryClient: QueryClient,
   databaseId: string,
   rows: Set<string>,
+  signal: AbortSignal,
 ): Promise<void> {
+  // Who asked is who may see the answer.
+  const sameAccount = guardHistoryAccount(queryClient)
   // An open row has text fields of its own, and a write on its way brings the row back.
   const inGrid = () =>
     !hasPendingWrites() && Boolean(document.activeElement?.closest('[data-database-grid]'))
@@ -131,8 +135,9 @@ export async function showInPlace(
   await Promise.all(
     known.map(async (id) => {
       // A row out of reach now leaves with the next reading of the view.
-      const row = await fetchRow(id).catch(() => null)
-      if (row && inGrid()) mergeSpreadsheetRow(queryClient, databaseId, row)
+      const row = await fetchRow(id, signal).catch(() => null)
+      if (row && !signal.aborted && sameAccount() && inGrid())
+        mergeSpreadsheetRow(queryClient, databaseId, row)
     }),
   )
 }
@@ -178,16 +183,18 @@ export function useLiveRows(databaseId: string) {
     }
   }, [queryClient, databaseId])
   useEffect(() => {
+    const closed = new AbortController()
     const instance = createRefresher({
       delay: 600,
       maxWait: 3000,
       busy: isTypingInRows,
       refresh: (batch) => refreshBatch(queryClient, databaseId, batch),
-      show: (rows) => void showInPlace(queryClient, databaseId, rows),
+      show: (rows) => void showInPlace(queryClient, databaseId, rows, closed.signal),
     })
     refresher.current = instance
     return () => {
       instance.dispose()
+      closed.abort()
       refresher.current = null
     }
   }, [queryClient, databaseId])

@@ -401,7 +401,14 @@ describe('table edits during a refresh or another write', () => {
         response: new Response(),
       }),
     )
-    await act(() => showInPlace(client, 'db', new Set([first.id, second.id, 'never seen'])))
+    await act(() =>
+      showInPlace(
+        client,
+        'db',
+        new Set([first.id, second.id, 'never seen']),
+        new AbortController().signal,
+      ),
+    )
 
     // The sort would put it first: it stays where it was, with its new value.
     await waitFor(() => expect(cell(1, 1)).toHaveTextContent('0'))
