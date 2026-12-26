@@ -23,6 +23,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.writing_no_model': 'writingNoModel',
   'page.writing_ceiling': 'writingCeiling',
   'suggestion.stale': 'suggestionStale',
+  'gif.invalid': 'gifInvalid',
+  'gif.too_many_pixels': 'gifTooWide',
+  'gif.too_long': 'gifTooLong',
   'suggestion.decided': 'suggestionDecided',
   'suggestion.unchanged': 'suggestionUnchanged',
   'suggestion.not_text': 'suggestionNotText',
@@ -156,6 +159,9 @@ type ErrorKey =
   | 'databaseSyncedRows'
   | 'databaseSyncedMove'
   | 'suggestionStale'
+  | 'gifInvalid'
+  | 'gifTooWide'
+  | 'gifTooLong'
   | 'suggestionDecided'
   | 'suggestionUnchanged'
   | 'suggestionNotText'

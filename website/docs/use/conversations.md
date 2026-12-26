@@ -86,7 +86,7 @@ When the operator has set up a model for it (see [Model providers](../operate/mo
 
 ## GIFs
 
-**Add more**, then **GIFs of the workspace**, opens the GIFs people of the workspace added. Find one by its words and pick it: it joins the files of the message. **Add a GIF** puts a file of yours in the library, up to 8 MB and 1200 pixels a side, for everyone but guests; a workspace keeps up to 300. Syna asks no outside service for GIFs, so nobody learns what you look for. Whoever may add emoji may add GIFs (**Settings, Chat and calls**, **Who adds emoji**); the person who added one, or an admin, removes it, and messages that carry it keep it.
+**Add more**, then **GIFs of the workspace**, opens the GIFs people of the workspace added. Find one by its words and pick it: it joins the files of the message. **Add a GIF** puts a file of yours in the library, up to 8 MB and 1200 pixels a side, and not too long for its size, for everyone but guests; a workspace keeps up to 300. Syna asks no outside service for GIFs, so nobody learns what you look for. Whoever may add emoji may add GIFs (**Settings, Chat and calls**, **Who adds emoji**); the person who added one, or an admin, removes it, and messages that carry it keep it.
 
 ## Polls
 

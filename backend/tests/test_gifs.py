@@ -1,9 +1,11 @@
 """The library of GIFs of a workspace: who adds, sees and removes them, and what is a GIF."""
 
+import io
 import struct
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from syna import limits
 from syna.config import get_settings
@@ -22,7 +24,19 @@ def storage_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def gif(width: int = 40, height: int = 30) -> bytes:
-    return b"GIF89a" + struct.pack("<HH", width, height) + b"\x00" * 20
+    kept = io.BytesIO()
+    first, second = (Image.new("P", (width, height), color) for color in (0, 1))
+    first.putpalette([0, 0, 0, 255, 255, 255])
+    second.putpalette([0, 0, 0, 255, 255, 255])
+    first.save(kept, "GIF", save_all=True, append_images=[second])
+    return kept.getvalue()
+
+
+def frames(count: int, width: int, height: int, left: int = 0) -> bytes:
+    """Frames that say a size and hold one pixel."""
+    screen = b"GIF89a" + struct.pack("<HH", 10, 10) + b"\x80\x00\x00" + b"\x00" * 6
+    frame = b"," + struct.pack("<HHHH", left, 0, width, height) + b"\x00\x02\x02\x44\x01\x00"
+    return screen + frame * count + b";"
 
 
 async def add(actor: Actor, world: World, name: str = "Well done", image: bytes | None = None):
@@ -63,7 +77,7 @@ async def test_only_gifs_of_a_reasonable_size(
         (png(), 422, "gif.invalid"),
         (b"<svg/>", 422, "gif.invalid"),
         (gif(width=limits.GIF_MAX_PIXELS + 1), 422, "gif.too_many_pixels"),
-        (gif() + b"\x00" * (limits.GIF_MAX_BYTES - 25), 413, "gif.too_large"),
+        (gif() + b"\x00" * limits.GIF_MAX_BYTES, 413, "gif.too_large"),
     ):
         refused = await add(world.owner, world, image=image)
         assert (refused.status_code, refused.json()["code"]) == (status, code)
@@ -84,3 +98,23 @@ async def test_the_setting_of_the_emoji_says_who_adds_and_guests_see_none(
     channel = await create_channel(world.owner, world.general, "launch", level_rank=0)
     guest = await invite_guest(api, world.owner, world.acme, "visitor@example.com", channel)
     assert (await guest.client.get(f"/workspaces/{world.acme}/gifs")).status_code == 403
+
+
+async def test_a_file_that_only_begins_as_a_gif_is_refused(world: World) -> None:
+    whole = gif()
+    empty = frames(0, 1, 1)
+    side = limits.GIF_MAX_PIXELS
+    many = limits.GIF_MAX_DECODED_PIXELS // (side * side) + 1
+    for name, image, code in (
+        ("header", whole[:10], "gif.invalid"),
+        ("cut", whole[: len(whole) // 2], "gif.invalid"),
+        ("no frame", empty, "gif.invalid"),
+        ("no picture", frames(1, 10, 10), "gif.invalid"),
+        ("not blocks", empty[:-1] + b"<script>", "gif.invalid"),
+        ("wide frame", frames(1, side + 1, 1), "gif.too_many_pixels"),
+        ("far frame", frames(1, 10, 10, left=side), "gif.too_many_pixels"),
+        ("many frames", frames(many, side, side), "gif.too_long"),
+    ):
+        refused = await add(world.owner, world, image=image)
+        assert (name, refused.status_code, refused.json()["code"]) == (name, 422, code)
+    assert (await library(world.owner, world))["items"] == []

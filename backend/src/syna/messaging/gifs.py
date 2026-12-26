@@ -6,17 +6,20 @@ lets add, removed by who added them or an admin. Nothing is asked of anyone outs
 sends one like any other file: the copy in the conversation then lives on its own.
 """
 
+import asyncio
+import io
 import uuid
 from typing import Annotated
 
 from fastapi import UploadFile, status
+from PIL import Image
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, limits
 from syna.errors import ApiError
-from syna.messaging.emoji import UploadedBytes, image_type, may_add
+from syna.messaging.emoji import UploadedBytes, may_add
 from syna.messaging.models import WorkspaceGif
 from syna.messaging.throttle import admit
 from syna.permissions import Role, WorkspaceAccess
@@ -80,6 +83,68 @@ def _invalid(code: str, detail: str, **params: object) -> ApiError:
     return ApiError(status.HTTP_422_UNPROCESSABLE_CONTENT, code, detail, params=params)
 
 
+def _frames(data: bytes) -> tuple[int, int, int] | None:
+    """The width, height and number of frames of a whole GIF, read from its blocks without
+    decoding it. A frame that leaves the screen widens it. None for anything else."""
+
+    def number(at: int) -> int:
+        return int.from_bytes(data[at : at + 2], "little")
+
+    def table(flags: int) -> int:
+        return 3 << ((flags & 7) + 1) if flags & 0x80 else 0
+
+    if data[:6] not in (b"GIF87a", b"GIF89a"):
+        return None
+    try:
+        width, height, frames = number(6), number(8), 0
+        at = 13 + table(data[10])
+        while (block := data[at]) != 0x3B:
+            if block == 0x2C:
+                frames += 1
+                width = max(width, number(at + 1) + number(at + 5))
+                height = max(height, number(at + 3) + number(at + 7))
+                at += 11 + table(data[at + 9])
+            elif block == 0x21:
+                at += 2
+            else:
+                return None
+            while size := data[at]:
+                at += size + 1
+            at += 1
+    except IndexError:
+        return None
+    return (width, height, frames) if width and height and frames else None
+
+
+def _decodes(data: bytes, frames: int) -> bool:
+    """Whether every frame holds a picture. Only for a GIF whose size is known to be fine."""
+    try:
+        with Image.open(io.BytesIO(data), formats=["GIF"]) as image:
+            for index in range(frames):
+                image.seek(index)
+                image.load()
+    except (EOFError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return False
+    return True
+
+
+async def _check(data: bytes) -> None:
+    found = _frames(data)
+    if found is None:
+        raise _invalid("gif.invalid", "This file is not a GIF")
+    width, height, frames = found
+    if max(width, height) > limits.GIF_MAX_PIXELS:
+        raise _invalid(
+            "gif.too_many_pixels",
+            f"A GIF is at most {limits.GIF_MAX_PIXELS} pixels on each side",
+            max=limits.GIF_MAX_PIXELS,
+        )
+    if width * height * frames > limits.GIF_MAX_DECODED_PIXELS:
+        raise _invalid("gif.too_long", "This GIF has too many frames for its size")
+    if not await asyncio.to_thread(_decodes, data, frames):
+        raise _invalid("gif.invalid", "This file is not a GIF")
+
+
 async def add(
     session: AsyncSession, access: WorkspaceAccess, name: str, upload: UploadFile
 ) -> WorkspaceGif:
@@ -107,15 +172,7 @@ async def add(
             f"A GIF is at most {megabytes} MB",
             params={"limit_mb": megabytes},
         )
-    found = image_type(data)
-    if found is None or found[0] != "image/gif":
-        raise _invalid("gif.invalid", "This file is not a GIF")
-    if not all(0 < side <= limits.GIF_MAX_PIXELS for side in found[1:]):
-        raise _invalid(
-            "gif.too_many_pixels",
-            f"A GIF is at most {limits.GIF_MAX_PIXELS} pixels on each side",
-            max=limits.GIF_MAX_PIXELS,
-        )
+    await _check(data)
     attachment = await storage.create_owned_attachment(
         session,
         UploadedBytes(data),
