@@ -412,7 +412,7 @@ NAMES_PART_OF_TARGET = {
     "block_id", "derived_elements", "message_id", "rule_id", "rule_ids", "scheduled_message_id",
     "thread_id",
     "comment_id", "version_id",
-    "property_id", "property_ids", "view_id",
+    "property_id", "property_ids", "synced_block_id", "view_id",
 }  # fmt: skip
 
 _Function = ast.FunctionDef | ast.AsyncFunctionDef

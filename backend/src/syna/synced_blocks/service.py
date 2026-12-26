@@ -353,6 +353,7 @@ async def create(
         locked.add(block)
         await locked.flush()
         await _record(locked, block, fresh.page, principal.user_id)
+        await _audit(locked, "synced_block.create", fresh.page, block_id)
 
     try:
         await rooms.write(
@@ -380,7 +381,9 @@ async def update(
 ) -> Found:
     """Change the content everywhere it is shown; the caller must be able to edit the original."""
     found = await _for_change(session, principal, block_id)
-    return await _write(session, principal, found, title, lines, base_version)
+    return await _write(
+        session, principal, found, title, lines, base_version, action="synced_block.update"
+    )
 
 
 async def _write(
@@ -390,6 +393,8 @@ async def _write(
     title: str,
     lines: list[str],
     base_version: int,
+    *,
+    action: str,
 ) -> Found:
     """Write the content over the version the caller read, or 409 when it changed since."""
     block = found.block
@@ -435,7 +440,13 @@ async def restore(
             "Raise the confidentiality of the original page to restore this version.",
         )
     return await _write(
-        session, principal, found, revision.title, list(revision.lines), base_version
+        session,
+        principal,
+        found,
+        revision.title,
+        list(revision.lines),
+        base_version,
+        action="synced_block.restore",
     )
 
 
@@ -654,6 +665,14 @@ async def detach(
             fresh_host.page.id,
             kind="page_blocks",
             elements=[block["attrs"]["id"] for block in blocks],
+        )
+        # Naming the original keeps the entry from an admin who cannot read it.
+        await _audit(
+            locked,
+            "synced_block.detach",
+            fresh_host.page,
+            block_id,
+            source_id=fresh.source.page.id,
         )
 
     try:
