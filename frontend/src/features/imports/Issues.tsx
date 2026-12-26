@@ -14,6 +14,8 @@ interface IssuesProps {
   explanation: string
   issues: ImportIssue[]
   tone: 'skip' | 'loss'
+  /** The language of the reasons: the server writes them in English. */
+  lang?: string
 }
 
 /** A row that opens what it summarises: the list language of the review and the report. */
@@ -24,7 +26,7 @@ export const disclosureRow = cn(
 )
 
 /** What the import leaves out or only partly keeps: a count first, the details when asked for. */
-export function Issues({ title, explanation, issues, tone }: IssuesProps) {
+export function Issues({ title, explanation, issues, tone, lang = 'en' }: IssuesProps) {
   const { t } = useTranslation('imports')
   const id = useId()
   if (issues.length === 0) return null
@@ -55,7 +57,7 @@ export function Issues({ title, explanation, issues, tone }: IssuesProps) {
           {issues.slice(0, SHOWN).map((issue, index) => (
             <li key={`${issue.path}-${index}`} className="grid gap-0.5 py-1.5">
               <span className="font-mono text-xs break-all text-fg">{issue.path}</span>
-              <span lang="en" className="text-fg-muted">
+              <span lang={lang} className="text-fg-muted">
                 {issue.reason}
               </span>
             </li>
