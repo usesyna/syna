@@ -39,6 +39,7 @@ const alert: CentreItem = {
   created_at: '2026-11-21T12:00:00Z',
   read_at: null,
   kind: 'claude_code_tasks',
+  count: null,
   excerpt: null,
   place: 'Task tracker',
   path: '/acme/general/pages/tracker',

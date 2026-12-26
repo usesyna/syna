@@ -66,6 +66,7 @@ const feed: Parameters<typeof entries>[0] = {
       target: { type: 'comment', id: 'comment' },
       thread_id: 'thread',
       place: 'Plan',
+      count: null,
       excerpt: 'Which date?',
       path: '/w/studio',
       read_at: null,

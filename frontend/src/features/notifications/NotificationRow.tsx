@@ -35,7 +35,10 @@ export function NotificationRow({
   const kind = kindOf(item.kind)
   const name = actor?.name ?? t('someone')
   const place = item.place?.trim() || null
-  const sentence = t(`kinds.${kind}`, { context: place ? 'place' : undefined, place })
+  const sentence =
+    kind === 'invited_assignments'
+      ? t('kinds.invited_assignments', { count: item.count ?? 0 })
+      : t(`kinds.${kind}`, { context: place ? 'place' : undefined, place })
   const problem = isProblem(item.kind)
   const target = safeNext(item.path)
 

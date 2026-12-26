@@ -96,6 +96,8 @@
     "page_made_private_place": "ha reso privata una pagina che hai scritto",
     "assigned_row_due": "Una tua attività è in scadenza",
     "assigned_row_due_place": "«{{place}}» è in scadenza",
+    "invited_assignments_one": "Hai {{count}} cosa assegnata",
+    "invited_assignments_other": "Hai {{count}} cose assegnate",
     "meeting_prep": "La preparazione della riunione è pronta",
     "meeting_prep_place": "La preparazione di «{{place}}» è pronta: la riunione inizia a breve",
     "automation_paused": "Un’automazione si è fermata. Aprila per vedere perché e riattivarla.",
