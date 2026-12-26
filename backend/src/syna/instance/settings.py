@@ -57,6 +57,9 @@ class InstanceSettings(BaseModel):
     # Whether Ask Syna may answer in agent mode (``syna.ask.agent``); off, it always answers
     # in answer mode.
     ask_agent_mode: bool = True
+    # Whether the agents of the workspaces may run (``syna.agents``); switched off, those
+    # working stop at once.
+    agents_enabled: bool = True
     # Where the pages of database rows show their properties, unless a workspace, a project,
     # a database or the row says otherwise.
     page_layout: RowLayout = "stacked"

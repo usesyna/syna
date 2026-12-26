@@ -73,6 +73,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
             "synced_blocks",
             "two_step_verification",
             "whiteboards",
+            "workspace_agents",
             "workspace_settings",
         ],
         "mcp_url": "http://localhost:5180/mcp",
@@ -206,6 +207,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "linking": "off",
         "linking_hosts": [],
         "accept_links": False,
+        "agents_enabled": True,
     }
     assert (await member.get("/instance")).json()["can_create_workspace"] is True
     assert (await member.post("/workspaces", json={"name": "Side project"})).status_code == 201
@@ -224,6 +226,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "linking": "off",
         "linking_hosts": [],
         "accept_links": False,
+        "agents_enabled": True,
     }
 
     assert (await member.get("/instance")).json()["can_create_workspace"] is False
@@ -306,6 +309,7 @@ async def test_only_instance_admins_reach_the_operator_endpoints(
         "linking": "off",
         "linking_hosts": [],
         "accept_links": False,
+        "agents_enabled": True,
     }
 
 
