@@ -203,6 +203,26 @@ async def test_an_agent_changes_the_shape_of_a_living_block_on_its_page(
     assert listed["shape"] == "table"
 
 
+async def test_an_agent_changes_a_part_of_a_living_block_and_leaves_the_rest(
+    api: Api, world: World
+) -> None:
+    page = await create(world.editor, world.general, "Weekly")
+    block = await add_block(world.editor, page)
+    async with connect((await token(api, world.editor))["token"]) as client:
+        await ok(client, "update_automation", id=block["id"], action={"shape": "table"})
+        changed = await ok(
+            client,
+            "update_automation",
+            id=block["id"],
+            action={"type": "living_block", "instruction": "late vendors"},
+        )
+        unknown = await call(client, "update_automation", id=block["id"], action={"colour": "red"})
+    assert changed.data["automation"]["action"] == {
+        **block["action"], "shape": "table", "instruction": "late vendors"
+    }  # fmt: skip
+    assert unknown.error["code"] == "automation_rule.invalid"
+
+
 async def test_rules_writing_back_to_an_external_system_stay_with_a_person(
     api: Api, world: World
 ) -> None:

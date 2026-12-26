@@ -68,9 +68,10 @@ SHAPES = (
     "Example: {trigger: {type: schedule, every: weekly, weekday: monday, time: '08:00'}, "
     "action: {type: digest, target: page, page_id: ...}}. A living block is added to its "
     "page by a person in Syna; update_automation then changes its action, living_block "
-    "{page_id (the page it is on), instruction, project_ids, max_statements, shape: "
+    "{instruction, project_ids, max_statements, shape: "
     f"{'|'.join(get_args(BlockShape))}}}, where shape is how the answer is laid out "
-    "(auto: each refresh picks what serves the instruction), and run_automation refreshes it."
+    "(auto: each refresh picks what serves the instruction): give only the fields that change, "
+    "the others stay as they are. Then run_automation refreshes it."
 )
 LIMITS = (
     "The rule then runs only within the limits of this token (its workspace, projects, level "
@@ -258,6 +259,20 @@ def _valid[M: BaseModel](model: type[M], values: dict[str, Any]) -> M:
     return parsed
 
 
+def _block_changes(stored: dict[str, Any], action: dict[str, Any]) -> dict[str, Any] | None:
+    """What ``action`` changes in a living block that stays on its page; None when the rule or
+    the action is another one, which is then taken whole."""
+    if stored.get("type") != "living_block" or action.get("type", "living_block") != stored["type"]:
+        return None
+    if str(action.get("page_id", stored["page_id"])) != str(stored["page_id"]):
+        return None
+    return {
+        key: value
+        for key, value in action.items()
+        if key not in ("type", "page_id") and value != stored.get(key)
+    }
+
+
 def _writes_back(action: dict[str, Any]) -> bool:
     """Whether the action, or one of the steps of a database rule, writes to an external
     system."""
@@ -338,7 +353,10 @@ class UpdateAutomation(Arguments):
     enabled: bool | None = Field(default=None, description="False pauses it, true turns it on.")
     trigger: Shape | None = Field(default=None, description="A whole new trigger.")
     conditions: Shape | None = Field(default=None, description="All the new filters.")
-    action: Shape | None = Field(default=None, description="A whole new action.")
+    action: Shape | None = Field(
+        default=None,
+        description="A whole new action; for a living block only the fields that change.",
+    )
 
 
 @tool(
@@ -348,7 +366,8 @@ class UpdateAutomation(Arguments):
     writes=True,
     description=(
         "Change an automation rule you can change: give only what changes (name, enabled, "
-        "trigger, conditions, action, each whole). Whatever you change, also on a rule a "
+        "trigger, conditions, action, each whole; of a living block's action only the fields "
+        "that change). Whatever you change, also on a rule a "
         "person created, the rule afterwards runs only within this token's limits and "
         "becomes your own (it runs with your access), so it must be one you could create as "
         "it is. A rule paused because the token it worked within was revoked is left to a "
@@ -359,6 +378,11 @@ async def update_automation(call: Call, args: UpdateAutomation) -> Outcome:
     values = args.model_dump(exclude={"id"}, exclude_unset=True)
     if args.action is not None:
         values["action"] = await _named_values(call, args.action)
+        found = await _changeable(call, args.id)
+        parts = _block_changes(found.rule.action, values["action"])
+        if parts is not None:
+            del values["action"]
+            values["living_block"] = parts
     payload = _valid(AutomationRuleUpdate, values)
     await _changeable(call, args.id)
     rule = await service.update_rule(call.session, call.principal, args.id, payload, agent=True)
@@ -367,7 +391,7 @@ async def update_automation(call: Call, args: UpdateAutomation) -> Outcome:
         workspace_id=rule.workspace_id,
         target_type="automation_rule",
         target_id=rule.id,
-        changed=sorted(payload.model_dump(exclude_unset=True)),
+        changed=sorted({"action" if name == "living_block" else name for name in values}),
     )
     found = await service.get_rule(call.session, call.principal, rule.id)
     return await _answer(call, found, "Updated the automation")
