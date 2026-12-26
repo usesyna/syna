@@ -77,9 +77,12 @@ def test_a_mention_is_written_as_it_is_stored_or_by_its_address() -> None:
 
 def test_the_text_of_a_cell_splits_in_its_mentions() -> None:
     some = str(uuid.uuid4())
-    text = f"@Ada Lovelace, {DAY}, Acme, Inc. ({some}), Handbook"
+    text = f"@Ada Lovelace, {DAY}, Acme ({some}), Handbook"
     assert mention_texts(text) == ["@Ada Lovelace", DAY, some, "Handbook"]
     assert mention_texts(f"'@Ada, @home ({some})") == ["@Ada", some]
+    # A title before one with its id is a mention of its own, never part of that title.
+    assert mention_texts(f"Handbook, Plan ({some})") == ["Handbook", some]
+    assert mention_texts(f"@Ada, roadmap ({some}), {some}") == ["@Ada", some, some]
     assert mention_texts("") == []
 
 
@@ -220,7 +223,8 @@ async def test_mentions_are_exported_and_imported_as_text(world: World) -> None:
     person, rest = record["About"].split(", ", 1)
     # Quoted, as every cell a spreadsheet could run.
     assert person == "'@Editor"
-    assert rest == f"Acme, Inc. ({s.client['id']}), {DAY}, Handbook ({s.handbook['id']})"
+    # Its title holds a comma, which would read as two mentions.
+    assert rest == f"{s.client['id']}, {DAY}, Handbook ({s.handbook['id']})"
 
     copy = await create_database(owner, world.general, "Copy", level_rank=0)
     key = (await add_property(owner, copy, "About", "mention"))["id"]
@@ -314,6 +318,29 @@ async def test_an_answer_depends_on_what_its_mentions_name(world: World, db: Asy
         )
     await db.rollback()
     assert not await computer.pages_unchanged()
+
+
+async def test_titles_that_read_as_something_else_come_back_from_a_csv(world: World) -> None:
+    at, owner = await scene(world), world.owner
+    titles = ("@Editor, roadmap", "@Editor", "'Quoted", "Plan, Handbook", "Notes (old)", " ")
+    named = [(await page(owner, world.general, title, level_rank=0))["id"] for title in titles]
+    await update_row(owner, at.row, {at.key: named})
+    text = (await owner.client.get(f"/databases/{at.database['id']}/export")).text
+    body = {"csv": text, "mapping": {"Name": "title", "About": at.key}, "dry_run": False}
+    done = await owner.client.post(f"/databases/{at.database['id']}/import", json=body)
+    assert done.status_code == 200, done.text
+    found = (await run_query(owner, at.database))["rows"]
+    assert [[item["id"] for item in row["values"][at.key]] for row in found] == [named, named]
+
+
+async def test_a_title_no_page_has_before_one_with_its_id_is_told(world: World) -> None:
+    at, owner = await scene(world), world.owner
+    given = f'Name,About\nOne,"Nowhere, Handbook ({at.handbook["id"]})"\n'
+    preview = await owner.client.post(
+        f"/databases/{at.database['id']}/import", json={"csv": given, "dry_run": True}
+    )
+    column = next(item for item in preview.json()["columns"] if item["name"] == "About")
+    assert column["invalid"] == 1
 
 
 async def test_a_person_who_left_stays_where_they_are_named(world: World) -> None:

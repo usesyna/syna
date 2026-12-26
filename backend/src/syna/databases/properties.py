@@ -595,7 +595,7 @@ _MENTION = re.compile(
 # spreadsheet would run), a day, a title with its id (a title may start with @), or a title.
 _MENTION_TEXT = re.compile(
     rf"\s*(?:'?(?P<user>@(?![^,]*\({_ID}\)\s*(?:,|\Z))[^,]+)|(?P<day>{_DAY_TEXT})"
-    rf"|(?:.*?\((?P<page>{_ID})\))|(?P<title>[^,]+))"
+    rf"|(?:[^,]*?\((?P<page>{_ID})\))|(?P<title>[^,]+))"
     r"\s*(?:,|\Z)",
     re.DOTALL,
 )
@@ -975,7 +975,8 @@ def page_references(text: str) -> list[str]:
 
 def mention_texts(text: str) -> list[str]:
     """The mentions of a cell written as text, each as a lookup reads it: ``@Name``, a day, an
-    id (from ``Title (id)``, as an export writes a page, whatever the title holds) or a title."""
+    id (from ``Title (id)``, as an export writes a page) or a title. A comma always starts the
+    next one: an export writes a page whose title holds one by its id alone."""
     found, end = [], 0
     while end < len(text):
         match = _MENTION_TEXT.match(text, end)

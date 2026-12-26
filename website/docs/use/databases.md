@@ -71,7 +71,7 @@ A **Mentions** property names whatever a row is about, mixed in one cell: the pe
 
 Everyone sees only what they may read. A page you cannot open is left out of the cell, of the filters and of the exports, and nothing says it is there; when you change the cell, it stays for those who can read it. Mentioning a person in a cell does not notify them.
 
-Filter with **contains** and a person, a day or a page; **Me** finds the rows that mention whoever looks at the view. A CSV writes people as `@Name`, days as `2026-03-09` and pages as `Title (id)`, and reads them back the same way; when you write the file by hand, the title alone is enough. In the API and MCP a cell is a list: the id of a page, a row or a database, `@` followed by the id of a person, or a day.
+Filter with **contains** and a person, a day or a page; **Me** finds the rows that mention whoever looks at the view. A CSV writes people as `@Name`, days as `2026-03-09` and pages as `Title (id)`, or by the id alone when the title holds a comma, and reads them back the same way; when you write the file by hand, the title alone is enough. A comma always starts the next mention, and a cell with a name nobody can place is counted in the preview. In the API and MCP a cell is a list: the id of a page, a row or a database, `@` followed by the id of a person, or a day.
 
 ### Fill a property with AI
 

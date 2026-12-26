@@ -179,7 +179,9 @@ def _page_cell(pages: list[Any]) -> str:
 
 def _mention_cell(items: list[dict[str, Any]], members: MemberLookup) -> str:
     """Mentions as text that imports back to the same: ``@Name`` (the id when another member
-    has the name, or it holds a comma), a day, and pages with their id as :func:`_page_cell`."""
+    has the name, or it holds a comma), a day, and pages as ``Title (id)``, or by the id alone
+    where the title would read as something else: one that holds a comma, or starts as a person
+    does."""
     parts = []
     for item in items:
         if item["kind"] == "person":
@@ -189,7 +191,9 @@ def _mention_cell(items: list[dict[str, Any]], members: MemberLookup) -> str:
         elif item["kind"] == "date":
             parts.append(item["id"])
         else:
-            parts.append(f"{item['title']} ({item['id']})".lstrip())
+            title = item["title"].strip()
+            plain = title and "," not in title and not title.startswith(("@", "'"))
+            parts.append(f"{title} ({item['id']})" if plain else item["id"])
     return ", ".join(parts)
 
 
