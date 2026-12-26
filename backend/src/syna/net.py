@@ -26,8 +26,11 @@ also when an IPv6 address embeds one of them.
 
 import asyncio
 import ipaddress
+import logging
 import socket
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from types import ModuleType
 from typing import Any, Self
@@ -39,6 +42,7 @@ from syna_connector_sdk.addresses import is_public, parse_allowed
 __all__ = [
     "Allowlist",
     "BlockedDestination",
+    "address_hidden",
     "check_destination",
     "check_url",
     "guarded_client",
@@ -182,3 +186,37 @@ def guarded_client(allow: Allowlist, *, http: ModuleType = httpx, **options: Any
         trust_env=False,
         **options,
     )
+
+
+_hiding: ContextVar[bool] = ContextVar("net_address_hidden", default=False)
+
+
+@contextmanager
+def address_hidden() -> Iterator[None]:
+    """For requests to an address with a secret in its path or query: the HTTP client logs
+    each request it makes with its address, which keeps only the host here."""
+    token = _hiding.set(True)
+    try:
+        yield
+    finally:
+        _hiding.reset(token)
+
+
+class _HideAddress(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if _hiding.get() and isinstance(record.args, tuple):
+            record.args = tuple(_hidden(arg) for arg in record.args)
+        return True
+
+
+def _hidden(arg: object) -> object:
+    if isinstance(arg, httpx.URL) or (
+        isinstance(arg, str) and arg.startswith(("http://", "https://"))
+    ):
+        url = httpx.URL(str(arg))
+        port = f":{url.port}" if url.port else ""
+        return f"{url.scheme}://{url.host}{port}/[hidden]"
+    return arg
+
+
+logging.getLogger("httpx").addFilter(_HideAddress())

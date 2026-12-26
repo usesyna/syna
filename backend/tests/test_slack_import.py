@@ -1,6 +1,7 @@
 """The history of Slack: what is read, what is written, for whom, twice, half way and undone."""
 
 import json
+import logging
 import re
 import uuid
 from collections import Counter
@@ -513,7 +514,8 @@ async def audit(world: World, action: str) -> list[dict]:
     return response.json()["items"]
 
 
-async def test_files_come_only_from_slack_while_their_links_answer(world, monkeypatch):
+async def test_files_come_only_from_slack_while_their_links_answer(world, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="httpx")
     asked = []
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -559,6 +561,9 @@ async def test_files_come_only_from_slack_while_their_links_answer(world, monkey
     )
     assert content.status_code == 200
     assert content.content == PNG
+    # The links of an export carry a token.
+    assert "https://files.slack.com/[hidden]" in caplog.text
+    assert "xoxe-1" not in caplog.text
 
 
 async def test_only_admins_at_a_browser_and_only_where_they_may_create(world, api):

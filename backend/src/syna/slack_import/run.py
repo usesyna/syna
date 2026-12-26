@@ -56,7 +56,7 @@ from syna.messaging.models import (
 )
 from syna.messaging.previews import internal_references
 from syna.messaging.references import parse_mentions
-from syna.net import Allowlist, BlockedDestination, guarded_client
+from syna.net import Allowlist, BlockedDestination, address_hidden, guarded_client
 from syna.permissions import Role
 from syna.slack_import import service
 from syna.slack_import.convert import Context, emoji_of, literal, to_markdown
@@ -567,8 +567,10 @@ class _Run:
             return None
         content = tempfile.SpooledTemporaryFile(max_size=2**20)  # noqa: SIM115
         try:
-            async with asyncio.timeout(FILE_TIMEOUT_SECONDS), file_client() as client:
-                complete = await _download(client, file, content)
+            # The link of a file carries a token.
+            with address_hidden():
+                async with asyncio.timeout(FILE_TIMEOUT_SECONDS), file_client() as client:
+                    complete = await _download(client, file, content)
         except (httpx.HTTPError, httpx.InvalidURL, BlockedDestination, TimeoutError, OSError):
             complete = False
         if not complete:
