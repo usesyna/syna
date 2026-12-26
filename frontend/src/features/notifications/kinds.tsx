@@ -8,6 +8,7 @@ import {
   CornerDownRight,
   MessageSquare,
   Plus,
+  TextSearch,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -20,6 +21,7 @@ export const KNOWN = [
   'mention',
   'direct_message',
   'thread_reply',
+  'keyword',
   'message',
   'message_reminder',
   'conversation_added',
@@ -49,6 +51,7 @@ const ICONS: Record<KnownKind | 'other', LucideIcon> = {
   mention: AtSign,
   direct_message: MessageSquare,
   thread_reply: CornerDownRight,
+  keyword: TextSearch,
   message: MessageSquare,
   message_reminder: BellPlus,
   conversation_added: Plus,

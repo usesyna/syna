@@ -20235,7 +20235,7 @@ export interface components {
       id: string
       /**
        * Kind
-       * @description `mention`, `direct_message`, `thread_reply`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.
+       * @description `mention`, `direct_message`, `thread_reply`, `keyword`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.
        */
       kind: string
       /**
@@ -20839,7 +20839,7 @@ export interface components {
       id: string
       /**
        * Kind
-       * @description `mention`, `direct_message`, `thread_reply`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.
+       * @description `mention`, `direct_message`, `thread_reply`, `keyword`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.
        */
       kind: string
       /**
@@ -23358,7 +23358,7 @@ export interface components {
       id: string
       /**
        * Kind
-       * @description `mention`, `direct_message`, `thread_reply`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.
+       * @description `mention`, `direct_message`, `thread_reply`, `keyword`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.
        */
       kind: string
       /**
@@ -23393,6 +23393,7 @@ export interface components {
       | 'mention'
       | 'direct_message'
       | 'thread_reply'
+      | 'keyword'
       | 'message'
       | 'conversation_added'
       | 'message_reminder'
@@ -23528,6 +23529,11 @@ export interface components {
        */
       email_enabled: boolean
       /**
+       * Keywords
+       * @description Words that notify the person when a message of a conversation they are in holds one: whole words, in any case, with or without accents.
+       */
+      keywords: string[]
+      /**
        * Message Text
        * @description Whether e-mails and push notifications carry the text: `summary` (who and where), `full`, or null for the default of each workspace, which may also forbid it.
        */
@@ -23576,6 +23582,8 @@ export interface components {
       email_delay_minutes?: number | null
       /** Email Enabled */
       email_enabled?: boolean | null
+      /** Keywords */
+      keywords?: string[] | null
       /** Message Text */
       message_text?: ('summary' | 'full') | null
       /** Paused Until */

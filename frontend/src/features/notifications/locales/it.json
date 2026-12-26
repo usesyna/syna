@@ -68,6 +68,8 @@
     "direct_message_place": "ti ha scritto",
     "thread_reply": "ha risposto in una discussione",
     "thread_reply_place": "ha risposto in una discussione in {{place}}",
+    "keyword": "ha scritto una parola che segui",
+    "keyword_place": "ha scritto una parola che segui in {{place}}",
     "message": "ha scritto",
     "message_place": "ha scritto in {{place}}",
     "message_reminder": "Promemoria per un messaggio",

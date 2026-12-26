@@ -51,6 +51,7 @@ PHRASES = {
         "direct_message": "sent you a message",
         "thread_reply": "replied in a thread you follow",
         "message": "posted a message",
+        "keyword": "wrote a word you follow",
         "conversation_added": "added you to the conversation",
         "comment_mention": "mentioned you in a comment",
         "comment_reply": "replied to a comment thread",
@@ -70,6 +71,7 @@ PHRASES = {
         "direct_message": "ti ha inviato un messaggio",
         "thread_reply": "ha risposto in un thread che segui",
         "message": "ha scritto un messaggio",
+        "keyword": "ha scritto una parola che segui",
         "conversation_added": "ti ha aggiunto alla conversazione",
         "comment_mention": "ti ha menzionato in un commento",
         "comment_reply": "ha risposto a un thread di commenti",
@@ -156,7 +158,7 @@ _TEXT = {
 }
 
 # The link of an item: to reply where it was said, or to open the thread. Other kinds have none.
-_REPLY_KINDS = {"mention", "direct_message", "message", "comment_mention"}
+_REPLY_KINDS = {"mention", "direct_message", "message", "keyword", "comment_mention"}
 _THREAD_KINDS = {"thread_reply", "comment_reply", "comment_thread_opened"}
 
 

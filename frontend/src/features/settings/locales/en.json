@@ -512,6 +512,7 @@
       "quiet": "Do not disturb",
       "pause": "Pause",
       "conversations": "Conversations",
+      "keywords": "Words you follow",
       "briefing": "Daily summary on Home",
       "notificationText": "How much notifications show",
       "timeZone": "Time zone",
@@ -1679,6 +1680,16 @@
       "search": "Search a conversation",
       "noMatch": "No conversation with this name.",
       "for": "Tell me about {{conversation}}"
+    },
+    "keywords": {
+      "none": "None",
+      "help": "You get a notification when a message in one of your conversations has one of these words. Capital letters and accents do not matter. Muted conversations stay silent.",
+      "add": "Add a word or a phrase",
+      "addButton": "Add",
+      "remove": "Stop following “{{word}}”",
+      "list": "Words you follow",
+      "problem": "Between 2 and 60 characters, with at least one letter or number.",
+      "full": "You follow {{count}} words, the most there can be. Remove one to add another."
     },
     "briefing": {
       "all": "Yes, with all your projects",

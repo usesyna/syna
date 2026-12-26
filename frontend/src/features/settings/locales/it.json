@@ -512,6 +512,7 @@
       "quiet": "Non disturbare",
       "pause": "Pausa",
       "conversations": "Conversazioni",
+      "keywords": "Parole che segui",
       "briefing": "Riassunto del giorno in Home",
       "notificationText": "Quanto si legge negli avvisi",
       "timeZone": "Fuso orario",
@@ -1679,6 +1680,16 @@
       "search": "Cerca una conversazione",
       "noMatch": "Nessuna conversazione con questo nome.",
       "for": "Avvisami per {{conversation}}"
+    },
+    "keywords": {
+      "none": "Nessuna",
+      "help": "Ricevi una notifica quando un messaggio in una delle tue conversazioni contiene una di queste parole. Maiuscole e accenti non contano. Le conversazioni silenziate restano in silenzio.",
+      "add": "Aggiungi una parola o una frase",
+      "addButton": "Aggiungi",
+      "remove": "Non seguire più “{{word}}”",
+      "list": "Parole che segui",
+      "problem": "Da 2 a 60 caratteri, con almeno una lettera o un numero.",
+      "full": "Segui {{count}} parole, il massimo possibile. Togline una per aggiungerne un’altra."
     },
     "briefing": {
       "all": "Sì, con tutti i tuoi progetti",

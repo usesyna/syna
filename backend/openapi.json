@@ -19465,7 +19465,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "`mention`, `direct_message`, `thread_reply`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.",
+            "description": "`mention`, `direct_message`, `thread_reply`, `keyword`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.",
             "title": "Kind",
             "type": "string"
           },
@@ -20827,7 +20827,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "`mention`, `direct_message`, `thread_reply`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.",
+            "description": "`mention`, `direct_message`, `thread_reply`, `keyword`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.",
             "title": "Kind",
             "type": "string"
           },
@@ -26897,7 +26897,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "`mention`, `direct_message`, `thread_reply`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.",
+            "description": "`mention`, `direct_message`, `thread_reply`, `keyword`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.",
             "title": "Kind",
             "type": "string"
           },
@@ -26978,6 +26978,7 @@
           "mention",
           "direct_message",
           "thread_reply",
+          "keyword",
           "message",
           "conversation_added",
           "message_reminder"
@@ -27252,6 +27253,14 @@
             "title": "Email Enabled",
             "type": "boolean"
           },
+          "keywords": {
+            "description": "Words that notify the person when a message of a conversation they are in holds one: whole words, in any case, with or without accents.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
           "message_text": {
             "anyOf": [
               {
@@ -27332,6 +27341,7 @@
           "quiet_until",
           "time_zone",
           "paused_until",
+          "keywords",
           "briefing_enabled",
           "briefing_hidden_projects",
           "email_available",
@@ -27393,6 +27403,21 @@
               }
             ],
             "title": "Email Enabled"
+          },
+          "keywords": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keywords"
           },
           "message_text": {
             "anyOf": [

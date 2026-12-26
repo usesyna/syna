@@ -102,6 +102,12 @@ export const LINES = [
       'canali chat messaggi silenzia silenziare muto una per una menzioni avvisi meno channels mute messages',
   },
   {
+    id: 'you.keywords',
+    page: 'notifications',
+    keywords:
+      'parole chiave termini nome cliente avvisami quando si parla di keywords alerts highlight words',
+  },
+  {
     id: 'you.briefing',
     page: 'notifications',
     keywords: 'briefing mattina riepilogo quotidiano progetti seguiti briefing digest morning',

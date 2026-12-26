@@ -54,6 +54,7 @@ const settings = {
   email_available: true,
   email_delay_minutes: 30,
   email_enabled: true,
+  keywords: ['Rossi'],
   message_text: null,
   paused_until: null,
   push_available: false,
@@ -150,6 +151,21 @@ it('saves a notification setting by itself and takes the step back', async () =>
       { email_enabled: true, email_delay_minutes: 30 },
     ]),
   )
+})
+
+it('adds and removes the words that notify', async () => {
+  const user = userEvent.setup()
+  const { sent } = show(NotificationsPage, '/settings/you/notifications')
+  await user.click(await screen.findByRole('button', { name: /Words you follow.*Rossi/ }))
+  const field = screen.getByRole('textbox', { name: 'Add a word or a phrase' })
+  await user.type(field, 'x{Enter}')
+  expect(screen.getByText(/Between 2 and 60 characters/)).toBeVisible()
+  await user.clear(field)
+  await user.type(field, ' price   list {Enter}')
+  await waitFor(() => expect(sent.at(-1)?.body).toEqual({ keywords: ['Rossi', 'price list'] }))
+  await user.click(await screen.findByRole('button', { name: 'Stop following “Rossi”' }))
+  await waitFor(() => expect(sent.at(-1)?.body).toMatchObject({ keywords: expect.any(Array) }))
+  expect((sent.at(-1)?.body as { keywords: string[] }).keywords).not.toContain('Rossi')
 })
 
 it('opens the code from the phone only when the address asks for it', async () => {

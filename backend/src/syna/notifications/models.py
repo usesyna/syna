@@ -127,6 +127,8 @@ class NotificationSettings(UpdatedAtMixin, Base):
     time_zone: Mapped[str] = mapped_column(String(64), server_default="UTC")
     # Nothing leaves the app until then.
     paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A message of their conversations holding one of these words notifies them.
+    keywords: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     # The morning briefing on Home, and the projects it leaves out.
     briefing_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     briefing_hidden_projects: Mapped[list[uuid.UUID]] = mapped_column(

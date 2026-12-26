@@ -45,6 +45,8 @@ class NotificationKind(enum.StrEnum):
     MENTION = "mention"
     DIRECT_MESSAGE = "direct_message"
     THREAD_REPLY = "thread_reply"
+    # A message with a word the person asked to be told about.
+    KEYWORD = "keyword"
     # A message of a channel the person asked to be notified of entirely.
     MESSAGE = "message"
     # Someone added the person to a channel.

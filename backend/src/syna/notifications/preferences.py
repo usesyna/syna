@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import permissions
 from syna.auth.principal import Principal
 from syna.errors import ApiError
+from syna.notifications import keywords as words
 from syna.notifications.models import NotificationSettings
 from syna.workspaces import settings as workspace_settings
 from syna.workspaces.models import Workspace
@@ -54,6 +55,11 @@ class NotificationPreferences(BaseModel):
     paused_until: datetime | None = Field(
         default=None, description="Nothing is sent by e-mail or push until then."
     )
+    keywords: list[str] = Field(
+        default_factory=list,
+        description="Words that notify the person when a message of a conversation they are in "
+        "holds one: whole words, in any case, with or without accents.",
+    )
     briefing_enabled: bool = Field(default=True, description="Show the briefing on Home.")
     briefing_hidden_projects: list[uuid.UUID] = Field(
         default_factory=list,
@@ -77,6 +83,7 @@ class NotificationSettingsUpdate(BaseModel):
     quiet_until: time | None = None
     time_zone: str | None = Field(default=None, max_length=64)
     paused_until: AwareDatetime | None = None
+    keywords: list[str] | None = Field(default=None, max_length=words.MAX_KEYWORDS)
     briefing_enabled: bool | None = None
     briefing_hidden_projects: list[uuid.UUID] | None = Field(default=None, max_length=1000)
 
@@ -86,6 +93,11 @@ class NotificationSettingsUpdate(BaseModel):
         if value is not None and value not in available_timezones():
             raise ValueError("Unknown time zone")
         return value
+
+    @field_validator("keywords")
+    @classmethod
+    def _whole_words(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else words.clean(value)
 
 
 async def get_preferences(session: AsyncSession, user_id: uuid.UUID) -> NotificationPreferences:
@@ -143,6 +155,7 @@ async def update_preferences(
         "email_delay_minutes",
         "push_enabled",
         "time_zone",
+        "keywords",
         "briefing_enabled",
         "briefing_hidden_projects",
     ):

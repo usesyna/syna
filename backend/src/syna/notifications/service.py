@@ -46,7 +46,7 @@ class NotificationItem(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
     kind: str = Field(
-        description="`mention`, `direct_message`, `thread_reply`, `message`, "
+        description="`mention`, `direct_message`, `thread_reply`, `keyword`, `message`, "
         "`conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, "
         "`comment_thread_resolved`, `scheduled_message_failed`; more may come."
     )

@@ -30,6 +30,7 @@ import { SettingsPage } from '../lines/SettingsPage'
 import { BriefingLine } from './notifications/BriefingLine'
 import { CalendarLine } from './notifications/CalendarLine'
 import { ConversationsLine } from './notifications/ConversationsLine'
+import { KeywordsLine } from './notifications/KeywordsLine'
 import { PushLine } from './notifications/PushLine'
 import { useDelayName, usePauseText } from './notifications/words'
 import { touch } from './pieces'
@@ -58,6 +59,7 @@ export default function NotificationsPage() {
       </Section>
       <Section title={t('youNotifications.sections.what')}>
         <ConversationsLine />
+        {data ? <KeywordsLine settings={data} /> : empty('you.keywords')}
         {data ? <BriefingLine settings={data} /> : empty('you.briefing')}
       </Section>
       <Advanced>

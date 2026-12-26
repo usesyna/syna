@@ -5,7 +5,8 @@ What a person is notified of in a conversation follows their preference there:
 * ``all``: every message (``message`` in a channel, ``direct_message`` in a
   direct or group conversation), plus what ``mentions`` gives;
 * ``mentions``: messages that mention them, by name or with ``[[everyone]]``
-  and ``[[here]]``, and replies in the threads they follow;
+  and ``[[here]]``, replies in the threads they follow, and messages with one of the
+  words they asked to be told about (``keyword``);
 * ``nothing``, or a muted conversation (for ever, or until ``muted_until``):
   nothing.
 
@@ -43,7 +44,8 @@ from syna.messaging.models import (
     ThreadFollower,
 )
 from syna.messaging.references import mentioned_users, unreadable_pages, with_names, without_pages
-from syna.notifications import registry
+from syna.notifications import keywords, registry
+from syna.notifications.models import NotificationSettings
 from syna.notifications.registry import Notice, Ref, Rendered
 from syna.permissions import Principal
 from syna.workspaces.models import Workspace
@@ -181,6 +183,32 @@ async def mentioned_people(
     return named | (grouped - {message.author_id})
 
 
+async def _alerted(
+    session: AsyncSession, conversation: Conversation, message: Message
+) -> set[uuid.UUID]:
+    """The members who follow a word the message holds. Never for a message written from
+    something they may not read: being told would say what is in it."""
+    from syna.messaging.messages import withheld
+
+    rows = await session.execute(
+        select(NotificationSettings.user_id, NotificationSettings.keywords)
+        .join(ConversationMember, ConversationMember.user_id == NotificationSettings.user_id)
+        .where(
+            ConversationMember.conversation_id == conversation.id,
+            NotificationSettings.user_id.is_distinct_from(message.author_id),
+            func.cardinality(NotificationSettings.keywords) > 0,
+        )
+    )
+    text = keywords.prepared(message.body)
+    found = {user_id for user_id, words in rows if keywords.holds(text, words)}
+    if message.author_kind is AuthorKind.ASSISTANT or "input_ids" in (message.integration or {}):
+        for user_id in list(found):
+            reader = await principal_of_user(session, user_id)
+            if message.id in await withheld(session, [message], reader):
+                found.discard(user_id)
+    return found
+
+
 async def notify_message(
     session: AsyncSession, conversation: Conversation, message: Message, root: Message | None
 ) -> list[Notification]:
@@ -200,10 +228,12 @@ async def notify_message(
             )
         )
 
+    alerted = await _alerted(session, conversation, message)
+
     # Only the memberships that can lead to a notification are loaded.
     stmt = select(ConversationMember).where(ConversationMember.conversation_id == conversation.id)
     if not (everyone or here or direct):
-        concerned = ConversationMember.user_id.in_(mentioned | followers)
+        concerned = ConversationMember.user_id.in_(mentioned | followers | alerted)
         if in_timeline:
             concerned |= ConversationMember.notify == NotifyLevel.ALL
         stmt = stmt.where(concerned)
@@ -222,6 +252,8 @@ async def notify_message(
             wanted[user_id] = NotificationKind.MENTION
         elif user_id in followers:
             wanted[user_id] = NotificationKind.THREAD_REPLY
+        elif user_id in alerted:
+            wanted[user_id] = NotificationKind.KEYWORD
         elif all_messages and (direct or in_timeline):
             wanted[user_id] = (
                 NotificationKind.DIRECT_MESSAGE if direct else NotificationKind.MESSAGE

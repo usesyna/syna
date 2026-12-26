@@ -70,6 +70,8 @@
     "thread_reply_place": "replied in a thread in {{place}}",
     "message_reminder": "Message reminder",
     "message_reminder_place": "Message reminder in {{place}}",
+    "keyword": "wrote a word you follow",
+    "keyword_place": "wrote a word you follow in {{place}}",
     "message": "posted",
     "message_place": "posted in {{place}}",
     "conversation_added": "added you to a conversation",

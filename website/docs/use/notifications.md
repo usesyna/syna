@@ -18,6 +18,7 @@ What notifies you:
 | Mentioned you | Someone mentioned you, or a [group](conversations.md#write) you are in, in a conversation you can read, or mentioned you in a comment. |
 | Sent you a message | A new message in a direct or group conversation. |
 | Replied in a thread | A reply in a thread you follow. |
+| Wrote a word you follow | A message in a conversation you are in has one of the [words you follow](#words-you-follow). |
 | Posted | A message in a conversation you set to **Every message**. |
 | Added you to a conversation | Someone added you to a channel or a group. |
 | Replied to a comment, started a discussion, resolved a discussion | Comment threads on pages and memories you take part in. |
@@ -38,9 +39,19 @@ Open **Settings, Notifications** (also from **Pause notifications** in the accou
 - **Do not disturb**: **Every day, at these hours**, in the **Time zone** you set under **Advanced**. Nothing is e-mailed or pushed in those hours.
 - **Pause**: for an hour, until tomorrow morning or for a week.
 - **Conversations**: what each conversation of the workspace notifies you about, in one list.
+- **Words you follow**: words that notify you when someone writes them. See [below](#words-you-follow).
 - **Daily summary on Home**: whether Home shows it, and the **Projects you follow** in it.
 - **How much notifications show**, under **Advanced**: what e-mails and push carry. **Only who writes and where** sends no text of messages or comments outside Syna; **Also the start of the message** sends the beginning of it; **As the workspace decided** follows each workspace. A workspace can set a ceiling: where it allows only who and where, that wins over your choice.
 - **Due dates in your calendar**, under **Advanced**: a private link that shows the due dates of what is assigned to you in the calendar you use. Anyone who has the link sees titles and dates, so keep it to yourself.
+
+## Words you follow
+
+Add the name of a client, a product or a place in **Words you follow**, and a message that has it notifies you, even in a conversation set to **When you are mentioned**. It counts in the conversations you are in, threads included, in every workspace.
+
+- A word is found whole: "rossi" finds "Rossi," and "ROSSÌ", not "arrossire". A phrase is found as you wrote it.
+- Your own messages never notify you, and a message that also mentions you notifies you once, as a mention.
+- A muted conversation, or one set to **Nothing**, stays silent. Quiet hours and pauses hold e-mail and push as for any other notification.
+- Up to 50 words of 2 to 60 characters. Only you see them.
 
 ## Pause notifications
 
