@@ -207,6 +207,25 @@ async def on_source_change(session: AsyncSession, event: events.Event) -> None:
     await recheck(session, list(bindings), source_purged=event.action == "memory_item.purge")
 
 
+async def on_privacy_change(session: AsyncSession, event: events.Event) -> None:
+    """Pages closed together (a database and its rows): their mirrors have no event each."""
+    if event.workspace_id is None or not event.metadata.get("private"):
+        return
+    mirrors = await session.scalars(
+        select(MemoryItem.id).where(
+            MemoryItem.kind == MemoryKind.PAGE,
+            MemoryItem.external_id.in_([str(i) for i in event.payload.get("page_ids") or []]),
+        )
+    )
+    bindings = await session.scalars(
+        select(AutomationPageBlock).where(
+            AutomationPageBlock.workspace_id == event.workspace_id,
+            AutomationPageBlock.input_ids.overlap(list(mirrors)),
+        )
+    )
+    await recheck(session, list(bindings))
+
+
 async def recheck_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> None:
     bindings = await session.scalars(
         select(AutomationPageBlock).where(
@@ -226,6 +245,7 @@ async def on_scope_change(session: AsyncSession, event: events.Event) -> None:
 
 events.subscribe(on_source_change, actions=SOURCE_EVENTS)
 events.subscribe(on_scope_change, actions=SCOPE_EVENTS)
+events.subscribe(on_privacy_change, actions=["page.change_privacy"])
 
 
 async def restore_legacy_blocks(session: AsyncSession, event: events.Event) -> None:

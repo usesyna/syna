@@ -15,7 +15,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import realtime
+from syna import events, realtime
 from syna.audiences.models import Audience
 from syna.config import get_settings
 from syna.memory.models import MemoryItem
@@ -293,6 +293,78 @@ async def test_who_joins_leaves_or_becomes_an_admin(world: World, rival: Actor) 
     limited = await world.owner.client.patch(member, json={"all_projects": False, "projects": []})
     assert limited.is_success, limited.text
     assert await titles(rival, deals) is None
+
+
+async def test_many_rows_change_readers_as_one(
+    world: World, rival: Actor, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deals = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    who = await add_property(world.owner, deals, "Who", "person")
+    rows = [
+        await create_row(world.owner, deals, name, values={who["id"]: [str(world.editor.id)]})
+        for name in ("One", "Two", "Three")
+    ]
+    await settle(db, *rows)
+    said: list[dict] = []
+    emit = events.emit
+
+    async def listen(session: AsyncSession, action: str, **fields):
+        if action in ("page.change_privacy", "memory_item.change_audience"):
+            said.append(fields)
+        return await emit(session, action, **fields)
+
+    monkeypatch.setattr(events, "emit", listen)
+
+    async def told(change) -> int:
+        said.clear()
+        response = await change
+        assert isinstance(response, dict) or response.is_success
+        return len(said)
+
+    async def mirrors() -> set[uuid.UUID | None]:
+        ids = [row["id"] for row in rows]
+        found = select(MemoryItem.audience_id).where(MemoryItem.external_id.in_(ids))
+        return set(await db.scalars(found))
+
+    url = f"/databases/{deals['id']}"
+    # The rows, then the database with them.
+    assert await told(keep(world.owner, deals, [world.editor, rival])) <= 2
+    assert None not in await mirrors()
+    await db.commit()
+    assert await told(keep(world.owner, deals, [world.editor])) == 1
+    by = {"restricted_by": [who["id"]]}
+    assert await told(world.owner.client.patch(url, json=by)) == 1
+    await told(world.owner.client.patch(url, json={"restricted_by": None}))
+    await told(keep(world.owner, deals, None))
+    assert await mirrors() == {None}
+    assert await titles(rival, deals) == {"One", "Two", "Three"}
+
+
+async def test_a_fact_from_a_row_is_kept_and_opened_with_it(
+    world: World, rival: Actor, db: AsyncSession
+) -> None:
+    deals = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    row = await create_row(world.owner, deals, "One")
+    await settle(db, row)
+    mirror_id = await db.scalar(select(MemoryItem.id).where(MemoryItem.external_id == row["id"]))
+    made = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "kind": "fact",
+            "project_id": world.general,
+            "title": "They pay late",
+            "body": "They pay late",
+            "level_rank": 0,
+            "evidence_ids": [str(mirror_id)],
+        },
+    )
+    assert made.is_success, made.text
+    fact = f"/memory/items/{made.json()['id']}"
+    await keep(world.owner, deals, [world.editor])
+    assert (await world.editor.client.get(fact)).is_success
+    assert (await rival.client.get(fact)).status_code == 404
+    await keep(world.owner, deals, None)
+    assert (await rival.client.get(fact)).is_success
 
 
 async def test_what_was_withdrawn_from_everyone_stays_closed(

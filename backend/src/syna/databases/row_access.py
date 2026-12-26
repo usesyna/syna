@@ -55,6 +55,8 @@ from syna.workspaces.models import ProjectMember, Role, WorkspaceMember
 
 MAX_PROPERTIES = 10
 _BATCH = 500
+# How many pages one event says are read by other people.
+_ANNOUNCED = 5000
 # Files uploaded to a row, as opposed to the project's own files a row may point to.
 _ROW_FILES = (AttachmentPurpose.PAGE, AttachmentPurpose.COVER, AttachmentPurpose.IMPORT_ASSET)
 
@@ -160,7 +162,7 @@ async def sync_people(session: AsyncSession, database_id: uuid.UUID) -> None:
         await _release(session, [old], None)
         # The rows a property limits get their files back.
         await sync(session, database_id)
-        await _announce(session, page, database_id, private=False, page_ids=carried)
+        await _announce(session, page, carried, private=False)
         await _refresh(session, page, None)
         return
     wanted = await _members(
@@ -194,14 +196,17 @@ async def sync_people(session: AsyncSession, database_id: uuid.UUID) -> None:
                 AudienceMember.user_id.in_(current - wanted),
             )
         )
-    if page.audience_id != audience_id:
+    placed = page.audience_id == audience_id
+    if not placed:
         await _place(session, [database_id], audience_id)
         await _align_files(session, {database_id: audience_id}, database_id)
     await sync(session, database_id)
-    if old is None or current - wanted:
+    if old is None:
+        await _announce(session, page, [database_id], private=True)
+    elif current - wanted:
         # What carries the audience of the database loses the same readers.
         carried = await session.scalars(select(Page.id).where(Page.audience_id == audience_id))
-        await _announce(session, page, database_id, private=True, page_ids=list(carried))
+        await _announce(session, page, list(carried), private=True)
     if old is None or current != wanted:
         await _refresh(session, page, None if old is None else current ^ wanted)
 
@@ -296,7 +301,9 @@ async def _admins(session: AsyncSession, page: Page) -> set[uuid.UUID]:
 
 
 async def sync(
-    session: AsyncSession, database_id: uuid.UUID, row_ids: Iterable[uuid.UUID] | None = None
+    session: AsyncSession,
+    database_id: uuid.UUID,
+    row_ids: Iterable[uuid.UUID] | None = None,
 ) -> None:
     """Give the rows (all of them without ``row_ids``) the readers they have now."""
     await session.flush()
@@ -330,12 +337,23 @@ async def sync(
         return
     database = await session.get_one(Page, database_id)
     if restricted_by is None:
+        opened: list[uuid.UUID] = []
         for batch in itertools.batched(ids, _BATCH):
-            await _open(session, database, batch, limit_id)
+            opened += await _open(session, database, batch, limit_id)
+        await _announce(session, database, opened, private=limit_id is not None)
+        await _refresh(session, database, None)
         return
     admins = await _admins(session, database)
+    people: set[uuid.UUID] | None = set()
+    narrowed: list[uuid.UUID] = []
     for batch in itertools.batched(ids, _BATCH):
-        await _restrict(session, database, batch, restricted_by, admins, limit_id, limit)
+        fewer, touched = await _restrict(
+            session, database, batch, restricted_by, admins, limit_id, limit
+        )
+        narrowed += fewer
+        people = None if people is None or touched is None else people | touched
+    await _announce(session, database, narrowed, private=True)
+    await _refresh(session, database, people)
 
 
 async def _align_written(
@@ -357,7 +375,9 @@ async def _restrict(
     admins: set[uuid.UUID],
     limit_id: uuid.UUID | None,
     limit: set[uuid.UUID] | None,
-) -> None:
+) -> tuple[list[uuid.UUID], set[uuid.UUID] | None]:
+    """Returns the pages fewer people read, and who reads other rows than before: ``None`` for
+    everyone in the project."""
     rows = (
         await session.execute(
             select(
@@ -413,7 +433,7 @@ async def _restrict(
         removed += [
             (AudienceMember.audience_id == audience_id) & AudienceMember.user_id.in_(gone)
         ] * bool(gone)
-        if gone or row_id in new:
+        if gone:
             narrowed.append(row_id)
         if row_id not in new:
             touched |= now ^ then
@@ -422,11 +442,11 @@ async def _restrict(
     if removed:
         await session.execute(delete(AudienceMember).where(or_(*removed)))
     if new:
-        await _carry(session, {row_id: audience_of[row_id] for row_id in new})
+        inside = await _inside(session, {row_id: audience_of[row_id] for row_id in new})
+        await _carry(session, inside)
+        narrowed += inside
     await _align_files(session, await _inside(session, audience_of), database.id, limit_id)
-    for row_id in narrowed:
-        await _announce(session, database, row_id, private=True)
-    await _refresh(session, database, None if new else touched)
+    return narrowed, None if new else touched
 
 
 async def _members(
@@ -449,17 +469,17 @@ async def _open(
     database: Page,
     row_ids: tuple[uuid.UUID, ...],
     limit_id: uuid.UUID | None,
-) -> None:
-    """Have the rows read like their database: by the project, or by who it is kept for."""
+) -> list[uuid.UUID]:
+    """Have the rows read like their database: by the project, or by who it is kept for.
+    Returns them with the pages in them."""
     old = list(await session.scalars(select(Audience.id).where(Audience.row_id.in_(row_ids))))
     audience_of = dict.fromkeys(row_ids, limit_id)
-    await _carry(session, audience_of)
+    inside = await _inside(session, audience_of)
+    await _carry(session, inside)
     if limit_id is not None:
-        await _align_files(session, await _inside(session, audience_of), database.id)
+        await _align_files(session, inside, database.id)
     await _release(session, old, limit_id)
-    for row_id in row_ids:
-        await _announce(session, database, row_id, private=limit_id is not None)
-    await _refresh(session, database, None)
+    return list(inside)
 
 
 async def _release(
@@ -479,8 +499,7 @@ async def _release(
             .values(audience_id=audience_id)
             .execution_options(synchronize_session=False)
         )
-    items = await session.scalars(select(MemoryItem.id).where(MemoryItem.audience_id.in_(old)))
-    await memory.set_audience(session, list(items), audience_id, retire_conflicts=True)
+    await memory.set_audience_at_once(session, MemoryItem.audience_id.in_(old), audience_id)
     await session.execute(delete(Audience).where(Audience.id.in_(old)))
 
 
@@ -495,11 +514,11 @@ async def _inside(
     }
 
 
-async def _carry(session: AsyncSession, audience_of: dict[uuid.UUID, uuid.UUID | None]) -> None:
-    """Put the pages of the rows, their conversations and what the memory keeps of them in
-    the audience. A page somebody keeps private below a row stays as it is."""
+async def _carry(session: AsyncSession, inside: dict[uuid.UUID, uuid.UUID | None]) -> None:
+    """Put the pages of the rows (``_inside``), their conversations and what the memory keeps
+    of them in the audience. A page somebody keeps private below a row stays as it is."""
     carried: dict[uuid.UUID | None, list[uuid.UUID]] = defaultdict(list)
-    for page_id, audience_id in (await _inside(session, audience_of)).items():
+    for page_id, audience_id in inside.items():
         carried[audience_id].append(page_id)
     for audience_id, ids in carried.items():
         await _place(session, ids, audience_id)
@@ -514,16 +533,14 @@ async def _place(
     await session.execute(
         update(Conversation).where(Conversation.page_id.in_(ids)).values(audience_id=audience_id)
     )
-    mirrors = list(
-        await session.scalars(
-            select(MemoryItem.id).where(
-                MemoryItem.kind == MemoryKind.PAGE,
-                MemoryItem.external_id.in_([str(page_id) for page_id in ids]),
-            )
-        )
+    await memory.set_audience_at_once(
+        session,
+        and_(
+            MemoryItem.kind == MemoryKind.PAGE,
+            MemoryItem.external_id.in_([str(page_id) for page_id in ids]),
+        ),
+        audience_id,
     )
-    if mirrors:
-        await memory.set_audience(session, mirrors, audience_id, retire_conflicts=True)
 
 
 async def _align_files(
@@ -633,24 +650,22 @@ async def _align_files(
 
 
 async def _announce(
-    session: AsyncSession,
-    database: Page,
-    row_id: uuid.UUID,
-    *,
-    private: bool,
-    page_ids: list[uuid.UUID] | None = None,
+    session: AsyncSession, database: Page, page_ids: Collection[uuid.UUID], *, private: bool
 ) -> None:
-    """What was derived from the row, its open editors and its links follow the change."""
-    await events.emit(
-        session,
-        "page.change_privacy",
-        workspace_id=database.workspace_id,
-        target_type="page",
-        target_id=row_id,
-        metadata={"private": private, "page_ids": page_ids or [row_id]},
-        payload={"page_ids": page_ids or [row_id]},
-        audit=False,
-    )
+    """What was derived from these pages, their open editors and their links follow the change:
+    said once for many, so that a large database does not hold the project up."""
+    for batch in itertools.batched(page_ids, _ANNOUNCED):
+        await events.emit(
+            session,
+            "page.change_privacy",
+            workspace_id=database.workspace_id,
+            target_type="page",
+            target_id=batch[0],
+            metadata={"private": private, "page_ids": batch},
+            # Their mirrors have the audience already (``_place``), and say the same as before.
+            payload={"page_ids": list(batch), "defer_mirror": True},
+            audit=False,
+        )
 
 
 async def _refresh(session: AsyncSession, database: Page, people: set[uuid.UUID] | None) -> None:

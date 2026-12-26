@@ -1927,18 +1927,64 @@ async def set_audience(
             _record_changer(item, writer)
         item.audience_id = audience_id
     await session.flush()
+    changes += await _facts_follow(
+        session, [item.id for item, _ in changes], retire_conflicts=retire_conflicts, writer=writer
+    )
+    for item, previous in changes:
+        await _emit(session, "change_audience", item, **{"from": previous, "to": item.audience_id})
+    return len(changes)
+
+
+async def set_audience_at_once(
+    session: AsyncSession, chosen: ColumnElement[bool], audience_id: uuid.UUID | None
+) -> None:
+    """Give all the ``chosen`` items an audience, however many: for the mirrors of pages whose
+    audience changes together, which their ``page.change_privacy`` announces. The facts derived
+    from them follow, each with an event of its own, as in :func:`set_audience`."""
+    values: dict[str, Any] = {"audience_id": audience_id}
+    if await has_change_writers(session):
+        values |= {
+            "updated_by_user_id": None,
+            "updated_by_is_agent": False,
+            "updated_by_client": None,
+        }
+    changed = await session.scalars(
+        update(MemoryItem)
+        .where(
+            chosen,
+            MemoryItem.kind != MemoryKind.FACT,
+            MemoryItem.audience_id.is_distinct_from(audience_id),
+        )
+        .values(values)
+        .returning(MemoryItem.id)
+        .execution_options(synchronize_session="fetch")
+    )
+    facts = await _facts_follow(session, list(changed), retire_conflicts=True)
+    for fact, previous in facts:
+        await _emit(session, "change_audience", fact, **{"from": previous, "to": fact.audience_id})
+
+
+async def _facts_follow(
+    session: AsyncSession,
+    item_ids: list[uuid.UUID],
+    *,
+    retire_conflicts: bool,
+    writer: Provenance = UNKNOWN_WRITER,
+) -> list[tuple[MemoryItem, uuid.UUID | None]]:
+    """Give the facts derived from these items the audience of their evidence; returns those
+    that changed, each with the audience it had."""
+    changes: list[tuple[MemoryItem, uuid.UUID | None]] = []
+    facts = await _derived_facts(session, item_ids) if item_ids else []
+    if not facts:
+        return changes
+    record_writer = await has_change_writers(session)
     source = aliased(MemoryItem)
-    facts = await _derived_facts(session, [item.id for item, _ in changes])
-    held = (
-        set(
-            await session.scalars(
-                select(MemoryItem.id).where(
-                    MemoryItem.id.in_([fact.id for fact in facts]), MemoryItem.audience_held
-                )
+    held = set(
+        await session.scalars(
+            select(MemoryItem.id).where(
+                MemoryItem.id.in_([fact.id for fact in facts]), MemoryItem.audience_held
             )
         )
-        if facts
-        else set()
     )
     for fact in facts:
         audiences = set(
@@ -1968,9 +2014,7 @@ async def set_audience(
                 _record_changer(fact, writer)
             fact.audience_id = inherited
     await session.flush()
-    for item, previous in changes:
-        await _emit(session, "change_audience", item, **{"from": previous, "to": item.audience_id})
-    return len(changes)
+    return changes
 
 
 # --- Page mirrors -----------------------------------------------------------
