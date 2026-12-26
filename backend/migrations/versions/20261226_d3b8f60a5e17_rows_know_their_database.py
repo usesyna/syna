@@ -65,6 +65,18 @@ _TRIGGERS = """
 """
 
 
+_FILL_BATCH = """
+    DO $$ BEGIN
+        PERFORM FROM database_rows WHERE id > '{after}' AND id <= '{last}'
+        ORDER BY id FOR NO KEY UPDATE;
+        UPDATE database_rows SET database_id = pages.parent_id FROM pages
+        WHERE pages.id = database_rows.id
+        AND database_rows.id > '{after}' AND database_rows.id <= '{last}'
+        AND database_rows.database_id IS DISTINCT FROM pages.parent_id;
+    END $$
+"""
+
+
 def _fill() -> None:
     """Give every row its database, a batch of rows in id order at a time."""
     connection = op.get_bind()
@@ -80,22 +92,20 @@ def _fill() -> None:
         .all()
     ):
         span = {"after": after, "last": str(ids[-1])}
+        # A page without values waits for whoever is moving it: its move finds no values to
+        # follow it.
         connection.execute(
             sa.text(
                 "INSERT INTO database_rows (id) SELECT id FROM pages "
-                "WHERE kind = 'row' AND id > :after AND id <= :last ON CONFLICT DO NOTHING"
+                "WHERE kind = 'row' AND id > :after AND id <= :last "
+                "AND NOT EXISTS (SELECT FROM database_rows WHERE database_rows.id = pages.id) "
+                "ORDER BY id FOR SHARE ON CONFLICT DO NOTHING"
             ),
             span,
         )
-        connection.execute(
-            sa.text(
-                "UPDATE database_rows SET database_id = pages.parent_id FROM pages "
-                "WHERE pages.id = database_rows.id AND database_rows.id > :after "
-                "AND database_rows.id <= :last "
-                "AND database_rows.database_id IS DISTINCT FROM pages.parent_id"
-            ),
-            span,
-        )
+        # Values locked first, then the parent read by a statement of its own: a move already
+        # saved is seen, and one still going on writes after this.
+        connection.exec_driver_sql(_FILL_BATCH.format(**span))
         after = span["last"]
     connection.execute(sa.text("RESET syna.renumbering_database_rows"))
 

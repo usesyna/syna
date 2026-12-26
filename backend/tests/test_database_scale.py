@@ -1,14 +1,19 @@
 """What large databases rest on: rows that know their database, one count for all the pages
 of a query, and an access read once for the statement."""
 
+import threading
 import uuid
 
+import psycopg
 import pytest
-from sqlalchemy import select, text, update
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import Connection, event, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.databases.models import DatabaseRow
+from syna.db import engine
 from syna.extensions import registry
 from syna.memory.content import UNKNOWN_WRITER
 from syna.memory.models import MemoryItem
@@ -25,7 +30,7 @@ from .database_support import (
     run_query,
     titles,
 )
-from .migration_support import run_migration
+from .migration_support import load_migration, run_migration
 from .test_sharing import page
 
 ROWS_KNOW_THEIR_DATABASE = "d3b8f60a5e17"
@@ -83,6 +88,46 @@ async def test_the_migration_fills_the_rows_already_there(world: World, db: Asyn
         await run_migration(ROWS_KNOW_THEIR_DATABASE)
     assert set(await db.scalars(select(DatabaseRow.database_id))) == {uuid.UUID(database["id"])}
     assert await titles(world.editor, database) == ["One"]
+
+
+@pytest.mark.parametrize("stored", [True, False])
+async def test_the_migration_keeps_a_move_made_while_it_fills(
+    world: World, db: AsyncSession, stored: bool
+) -> None:
+    first = await create_database(world.editor, world.general, "First")
+    second = await create_database(world.editor, world.general, "Second")
+    row_id = uuid.UUID((await create_row(world.editor, first, "Row"))["id"])
+    # As the migration finds it: without its database, or without values at all.
+    await db.execute(
+        text(
+            "UPDATE database_rows SET database_id = NULL" if stored else "DELETE FROM database_rows"
+        )
+    )
+    await db.commit()
+    module = load_migration(ROWS_KNOW_THEIR_DATABASE)
+
+    moves = []
+
+    def move(_connection, _cursor, statement: str, *_: object) -> None:
+        # Another session moves the row right before the migration writes it, and saves later.
+        if moves or ("UPDATE" if stored else "INSERT INTO") + " database_rows" not in statement:
+            return
+        mover = psycopg.connect(engine.url.set(drivername="postgresql").render_as_string(False))
+        mover.execute("UPDATE pages SET parent_id = %s WHERE id = %s", (second["id"], row_id))
+        moves.append(threading.Timer(0.5, lambda: (mover.commit(), mover.close())))
+        moves[0].start()
+
+    def fill(connection: Connection) -> None:
+        event.listen(connection, "before_cursor_execute", move)
+        context = MigrationContext.configure(connection)
+        with Operations.context(context), context.begin_transaction(), context.autocommit_block():
+            module._fill()
+
+    async with engine.connect() as connection:
+        await connection.run_sync(fill)
+    moves[0].join()
+    kept = await db.scalar(select(DatabaseRow.database_id).where(DatabaseRow.id == row_id))
+    assert str(kept) == second["id"]
 
 
 async def test_only_the_first_page_counts(world: World) -> None:
