@@ -40,6 +40,8 @@ const alert: CentreItem = {
   read_at: null,
   kind: 'claude_code_tasks',
   count: null,
+  mentions: 0,
+  places: [],
   excerpt: null,
   place: 'Task tracker',
   path: '/acme/general/pages/tracker',

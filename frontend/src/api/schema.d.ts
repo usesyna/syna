@@ -18111,6 +18111,11 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /**
+       * Invited
+       * @description For a person mentioned who has not joined yet, by the id of the invitation: `pending` or `expired`, with the address as `name`, for who can see the invitations; `invited` for the others.
+       */
+      invited: ('pending' | 'expired' | 'invited') | null
       /** Name */
       name: string
     }
@@ -22601,6 +22606,12 @@ export interface components {
        */
       kind: string
       /**
+       * Mentions
+       * @description For who just joined: in how many places they were mentioned before.
+       * @default 0
+       */
+      mentions: number
+      /**
        * Path
        * @description Where the web app opens it, from its root.
        */
@@ -22610,6 +22621,12 @@ export interface components {
        * @description The name of the place as the caller may see it now (`#channel`, a page title); null for a direct conversation.
        */
       place: string | null
+      /**
+       * Places
+       * @description Of these places, the latest the caller can open now.
+       * @default []
+       */
+      places: components['schemas']['NotificationPlace'][]
       /**
        * Project Id
        * @description The project of the page, fact or channel it happened in, which the caller can read; null for a direct or group conversation.
@@ -23210,6 +23227,12 @@ export interface components {
        */
       kind: string
       /**
+       * Mentions
+       * @description For who just joined: in how many places they were mentioned before.
+       * @default 0
+       */
+      mentions: number
+      /**
        * Path
        * @description Where the web app opens it, from its root.
        */
@@ -23219,6 +23242,12 @@ export interface components {
        * @description The name of the place as the caller may see it now (`#channel`, a page title); null for a direct conversation.
        */
       place: string | null
+      /**
+       * Places
+       * @description Of these places, the latest the caller can open now.
+       * @default []
+       */
+      places: components['schemas']['NotificationPlace'][]
       /** Read At */
       read_at: string | null
       /** @description Where it happened: a conversation, a page, ... */
@@ -25823,11 +25852,12 @@ export interface components {
       id: string | null
       /**
        * Type
-       * @description `syna` mentions the built-in assistant, which answers in the thread.
+       * @description `syna` mentions the built-in assistant, which answers in the thread. `invited` is a person who has not joined yet, by the id of the invitation: it becomes `user` when they do.
        * @enum {string}
        */
       type:
         | 'user'
+        | 'invited'
         | 'group'
         | 'everyone'
         | 'here'
@@ -26451,6 +26481,12 @@ export interface components {
        */
       kind: string
       /**
+       * Mentions
+       * @description For who just joined: in how many places they were mentioned before.
+       * @default 0
+       */
+      mentions: number
+      /**
        * Path
        * @description Where the web app opens it, from its root.
        */
@@ -26460,6 +26496,12 @@ export interface components {
        * @description The name of the place as the caller may see it now (`#channel`, a page title); null for a direct conversation.
        */
       place: string | null
+      /**
+       * Places
+       * @description Of these places, the latest the caller can open now.
+       * @default []
+       */
+      places: components['schemas']['NotificationPlace'][]
       /** Read At */
       read_at: string | null
       /** @description Where it happened: a conversation, a page, ... */
@@ -26550,6 +26592,24 @@ export interface components {
        * @description Unread notifications the caller can still open.
        */
       unread_count: number
+    }
+    /** NotificationPlace */
+    NotificationPlace: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'page' | 'comment' | 'message'
+      /**
+       * Path
+       * @description Where the web app opens it, from its root.
+       */
+      path: string
+      /**
+       * Title
+       * @description Null where the place has no name.
+       */
+      title: string | null
     }
     /** NotificationReadCount */
     NotificationReadCount: {
@@ -29840,7 +29900,8 @@ export interface components {
      * ReferenceTarget
      * @enum {string}
      */
-    ReferenceTarget: 'memory_item' | 'page' | 'whiteboard' | 'attachment' | 'synced_block'
+    ReferenceTarget:
+      'memory_item' | 'page' | 'whiteboard' | 'attachment' | 'synced_block' | 'invite'
     /** ReferencesLookup */
     ReferencesLookup: {
       /**

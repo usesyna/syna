@@ -17,7 +17,7 @@ describe('kindOf', () => {
     const kinds = translations as Record<string, string>
     for (const kind of [...KNOWN, 'other']) {
       // One that sums up many things says how many, never where.
-      if (kind === 'invited_assignments') {
+      if (kind === 'invited_assignments' || kind === 'invited_mentions') {
         expect(kinds[`${kind}_one`]).toBeTruthy()
         expect(kinds[`${kind}_other`]).toBeTruthy()
         continue

@@ -98,12 +98,20 @@
     "assigned_row_due_place": "«{{place}}» è in scadenza",
     "invited_assignments_one": "Hai {{count}} cosa assegnata",
     "invited_assignments_other": "Hai {{count}} cose assegnate",
+    "invited_mentions_one": "Ti hanno menzionato in {{count}} posto prima del tuo ingresso",
+    "invited_mentions_other": "Ti hanno menzionato in {{count}} posti prima del tuo ingresso",
     "meeting_prep": "La preparazione della riunione è pronta",
     "meeting_prep_place": "La preparazione di «{{place}}» è pronta: la riunione inizia a breve",
     "automation_paused": "Un’automazione si è fermata. Aprila per vedere perché e riattivarla.",
     "automation_paused_place": "L’automazione «{{place}}» si è fermata. Aprila per vedere perché e riattivarla.",
     "page_date": "Promemoria di una data in una pagina",
     "page_date_place": "Promemoria da «{{place}}»"
+  },
+  "places": {
+    "comment": "Commento in {{title}}",
+    "untitled": "Senza titolo",
+    "more_one": "e in un altro posto",
+    "more_other": "e in altri {{count}} posti"
   },
   "unsubscribe": {
     "documentTitle": "Notifiche via email",

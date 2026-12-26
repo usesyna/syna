@@ -98,12 +98,20 @@
     "assigned_row_due_place": "“{{place}}” is due",
     "invited_assignments_one": "You have {{count}} thing assigned",
     "invited_assignments_other": "You have {{count}} things assigned",
+    "invited_mentions_one": "You were mentioned in {{count}} place before you joined",
+    "invited_mentions_other": "You were mentioned in {{count}} places before you joined",
     "meeting_prep": "Your meeting prep is ready",
     "meeting_prep_place": "Prep for “{{place}}” is ready: the meeting starts soon",
     "automation_paused": "An automation stopped. Open it to see why and resume it.",
     "automation_paused_place": "The automation “{{place}}” stopped. Open it to see why and resume it.",
     "page_date": "Reminder of a date in a page",
     "page_date_place": "Reminder from “{{place}}”"
+  },
+  "places": {
+    "comment": "Comment on {{title}}",
+    "untitled": "Untitled",
+    "more_one": "and in one more place",
+    "more_other": "and in {{count}} more places"
   },
   "unsubscribe": {
     "documentTitle": "Email notifications",

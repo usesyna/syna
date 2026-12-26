@@ -67,6 +67,8 @@ const feed: Parameters<typeof entries>[0] = {
       thread_id: 'thread',
       place: 'Plan',
       count: null,
+      mentions: 0,
+      places: [],
       excerpt: 'Which date?',
       path: '/w/studio',
       read_at: null,
