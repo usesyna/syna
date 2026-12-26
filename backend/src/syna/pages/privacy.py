@@ -83,23 +83,7 @@ async def change(
     found = await service._relock(session, found, Role.EDITOR, in_trash=False)
     page, actor = found.page, found.access.user_id
     if change.confirm and change.mode == "project":
-        memberships = select(WorkspaceMember).where(
-            WorkspaceMember.workspace_id == page.workspace_id
-        )
-        await session.execute(
-            select(User.id)
-            .where(
-                User.id.in_(memberships.with_only_columns(WorkspaceMember.user_id)),
-                User.is_active.is_(False),
-            )
-            .order_by(User.id)
-            .with_for_update(read=True)
-        )
-        await session.execute(
-            memberships.with_only_columns(WorkspaceMember.id)
-            .order_by(WorkspaceMember.id)
-            .with_for_update(read=True)
-        )
+        await permissions.lock_readers(session, page.workspace_id)
     state = await details(session, found)
     if page.audience_id:
         if state.owner_id != actor or change.mode not in {"members", "project"}:

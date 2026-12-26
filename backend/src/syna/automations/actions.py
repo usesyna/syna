@@ -1405,6 +1405,8 @@ async def _record_write(
     chosen_for = (page.project_id, page.level_rank)
     if not await permissions.lock_active_tenancy(ctx.session, page.workspace_id, page.project_id):
         return ctx.skip("page_unavailable")
+    # Nobody starts reading the page, or stops reading a source, before the write is stored.
+    await permissions.lock_readers(ctx.session, page.workspace_id)
     if binding is not None:
         await ctx.session.refresh(binding)
         if binding.suspended_content is not None:

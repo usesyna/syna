@@ -107,6 +107,7 @@ connected right now; they answer for people signed in with a browser session):
   readers of a conversation (``syna.messaging.access.readers``) add the guests
   who are in it; a principal built for a guest has an empty access scope, so
   whatever is computed as "what every reader can access" is empty for them.
+* :func:`limited_reach`: what the people limited to some projects reach.
 * :func:`guests_with_access`: which of some users are guests of a workspace with
   a clearance up to a level.
 * :func:`requires_two_step`: whether a workspace is out of the scope of
@@ -177,7 +178,7 @@ from sqlalchemy.orm import aliased
 from syna.audiences.models import Audience, AudienceMember
 from syna.auth.models import User
 from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep, is_guest_only
-from syna.db import SessionDep
+from syna.db import SessionDep, matches_ids
 from syna.errors import ApiError, declares
 from syna.extensions import registry
 from syna.instance import settings as instance_settings
@@ -217,8 +218,10 @@ __all__ = [
     "guests_with_access",
     "is_guest_only",
     "is_instance_admin",
+    "limited_reach",
     "list_project_access",
     "list_workspace_access",
+    "lock_readers",
     "members_with_access",
     "private_project_grant",
     "reaches_conversations",
@@ -355,6 +358,26 @@ async def lock_membership(
             WorkspaceMember.user_id == principal.user_id,
         )
         .with_for_update(read=not write, key_share=write)
+    )
+
+
+async def lock_readers(session: AsyncSession, workspace_id: uuid.UUID) -> None:
+    """Keep who reads the workspace as it is until the transaction ends, for a write that
+    must not gain readers: the accounts that are off, then the memberships. What changes a
+    person's access locks theirs first; who joins waits for the lock of the workspace, which
+    the caller holds."""
+    people = select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id)
+    await session.execute(
+        select(User.id)
+        .where(User.id.in_(people), User.is_active.is_(False))
+        .order_by(User.id)
+        .with_for_update(read=True)
+    )
+    await session.execute(
+        select(WorkspaceMember.id)
+        .where(WorkspaceMember.workspace_id == workspace_id)
+        .order_by(WorkspaceMember.id)
+        .with_for_update(read=True)
     )
 
 
@@ -715,6 +738,23 @@ def content_visible_in(
     if audience_id is not None:
         predicates.append(audience_visible(principal, audience_id))
     return and_(*predicates)
+
+
+def limited_reach(workspace_id: uuid.UUID, user_ids: Collection[uuid.UUID] | None = None) -> Select:
+    """``SELECT user_id, project_id, clearance_rank`` of the people limited to some projects,
+    among ``user_ids`` or all: the only ones who may read a project and not one that is open
+    to the workspace. Projects in the trash count, as they come back with their people."""
+    stmt = _reachable_projects(
+        select(
+            WorkspaceMember.user_id,
+            Project.id.label("project_id"),
+            _CLEARANCE.label("clearance_rank"),
+        ),
+        include_trashed_projects=True,
+    ).where(
+        WorkspaceMember.workspace_id == workspace_id, ~WorkspaceMember.all_projects, ~_IS_MANAGER
+    )
+    return stmt if user_ids is None else stmt.where(matches_ids(WorkspaceMember.user_id, user_ids))
 
 
 def workspace_access_overview(workspace_id: uuid.UUID) -> Select:

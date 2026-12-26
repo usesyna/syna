@@ -1382,19 +1382,7 @@ async def _lock_grants(
             .with_for_update(key_share=True)
         )
     elif workspace_id is not None:
-        people = select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id)
-        await session.execute(
-            select(User.id)
-            .where(User.id.in_(people), User.is_active.is_(False))
-            .order_by(User.id)
-            .with_for_update(read=True)
-        )
-        await session.execute(
-            select(WorkspaceMember.id)
-            .where(WorkspaceMember.workspace_id == workspace_id)
-            .order_by(WorkspaceMember.id)
-            .with_for_update(read=True)
-        )
+        await permissions.lock_readers(session, workspace_id)
     if isinstance(target, InConversation):
         await session.execute(
             select(Conversation.id)
