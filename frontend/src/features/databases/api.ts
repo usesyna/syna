@@ -16,6 +16,7 @@ import type {
   QueryKey,
   QueryState,
 } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { guardHistoryAccount } from '@/lib/historyOwner'
@@ -488,7 +489,8 @@ export function useSubItems(
   open: string[],
 ): Map<string, Row[] | undefined> {
   const queryClient = useQueryClient()
-  return useQueries({
+  // A plain list stays the same object until some data changes, which a Map made here would not.
+  const lists = useQueries({
     queries: (parentProperty ? open : []).map((id) => {
       const inside: QuerySpec = { ...spec, within: { property: parentProperty!, key: id } }
       return {
@@ -512,14 +514,12 @@ export function useSubItems(
         staleTime: 30_000,
       }
     }),
-    combine: (results) =>
-      new Map(
-        results.map((result, index) => [
-          open[index]!,
-          result.data ? flattenRows(result.data) : undefined,
-        ]),
-      ),
+    combine: (results) => results.map((result) => result.data),
   })
+  return useMemo(
+    () => new Map(lists.map((data, index) => [open[index]!, data && flattenRows(data)])),
+    [lists, open],
+  )
 }
 
 /** Every row of a page list, without the duplicates a moved or created row can leave. */
