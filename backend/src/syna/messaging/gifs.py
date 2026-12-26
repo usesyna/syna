@@ -153,16 +153,6 @@ async def add(
             status.HTTP_403_FORBIDDEN, "gif.not_allowed", "Only admins add GIFs in this workspace"
         )
     admit(uploads, access.user_id)
-    kept = await session.scalar(
-        select(func.count()).where(WorkspaceGif.workspace_id == access.workspace_id)
-    )
-    if (kept or 0) >= limits.GIFS_PER_WORKSPACE:
-        raise ApiError(
-            status.HTTP_409_CONFLICT,
-            "gif.too_many",
-            f"A workspace has at most {limits.GIFS_PER_WORKSPACE} GIFs: remove some first",
-            params={"max": limits.GIFS_PER_WORKSPACE},
-        )
     data = await upload.read(limits.GIF_MAX_BYTES + 1)
     if len(data) > limits.GIF_MAX_BYTES:
         megabytes = limits.GIF_MAX_BYTES // 1024**2
@@ -173,6 +163,19 @@ async def add(
             params={"limit_mb": megabytes},
         )
     await _check(data)
+    # Those who add at the same time count one after the other.
+    key = f"gifs:{access.workspace_id}"
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    kept = await session.scalar(
+        select(func.count()).where(WorkspaceGif.workspace_id == access.workspace_id)
+    )
+    if (kept or 0) >= limits.GIFS_PER_WORKSPACE:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "gif.too_many",
+            f"A workspace has at most {limits.GIFS_PER_WORKSPACE} GIFs: remove some first",
+            params={"max": limits.GIFS_PER_WORKSPACE},
+        )
     attachment = await storage.create_owned_attachment(
         session,
         UploadedBytes(data),

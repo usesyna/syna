@@ -1,5 +1,6 @@
 """The library of GIFs of a workspace: who adds, sees and removes them, and what is a GIF."""
 
+import asyncio
 import io
 import struct
 from pathlib import Path
@@ -118,3 +119,19 @@ async def test_a_file_that_only_begins_as_a_gif_is_refused(world: World) -> None
         refused = await add(world.owner, world, image=image)
         assert (name, refused.status_code, refused.json()["code"]) == (name, 422, code)
     assert (await library(world.owner, world))["items"] == []
+
+
+async def test_the_cap_holds_for_gifs_added_together(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits, "GIFS_PER_WORKSPACE", 1)
+    emit = gifs._emit
+
+    async def slow(*args) -> None:
+        await emit(*args)
+        await asyncio.sleep(0.5)
+
+    monkeypatch.setattr(gifs, "_emit", slow)
+    answers = await asyncio.gather(*(add(world.owner, world, name) for name in ("One", "Two")))
+    assert sorted(answer.status_code for answer in answers) == [201, 409]
+    assert len((await library(world.owner, world))["items"]) == 1
