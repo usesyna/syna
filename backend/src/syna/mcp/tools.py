@@ -2890,7 +2890,8 @@ _ASK_HEADERS = {
     target="project",
     description=(
         "Ask a question and get a short answer written only from the knowledge this token can "
-        "read, citing sources by number like [1] (each with id, title, kind, link). Outcome "
+        "read, citing sources by number like [1] (each with id, title, kind, link). "
+        "disagreements: the numbers of cited sources that say different things. Outcome "
         "not_covered: the knowledge does not cover it, no answer from general knowledge; "
         "withheld: access changed while it was written, no answer. Nothing is kept or logged."
     ),
@@ -2996,6 +2997,17 @@ async def ask(call: Call, args: Ask) -> Outcome:
     )
     if unverified_only:
         text.append("This answer relies only on unverified or expired sources.")
+    # Both are cited, and read by this token: nothing else is told of.
+    disagreements = [
+        {"sources": list(pair)}
+        for pair in (result.disagreements if outcome == "answered" else ())
+        if set(pair) <= {source["number"] for source in sources}
+    ]
+    text += [
+        "Sources [{}] and [{}] say different things and nobody has decided which holds: give "
+        "both.".format(*entry["sources"])
+        for entry in disagreements
+    ]
     if outcome == "provider_error":
         text.append("Try again later." if result.retryable else "Asking again will not help.")
     if result.ceiling_limited:
@@ -3007,6 +3019,7 @@ async def ask(call: Call, args: Ask) -> Outcome:
             "outcome": outcome,
             "answer": result.answer if outcome == "answered" else None,
             "sources": sources,
+            "disagreements": disagreements,
             "ceiling_limited": result.ceiling_limited,
             "unverified_sources_only": unverified_only,
             "retryable": result.retryable,
