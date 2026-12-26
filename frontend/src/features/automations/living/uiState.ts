@@ -7,6 +7,7 @@ import { useCallback, useSyncExternalStore } from 'react'
  * here, by rule, so that a menu stays open while the page moves underneath.
  */
 export interface BlockUi {
+  menu: 'shape' | 'more' | null
   /** The first write was asked for again once already. */
   healed: boolean
   /** When a refresh was asked, and the update time the block had then ('' when unknown). */
@@ -15,6 +16,7 @@ export interface BlockUi {
 }
 
 const EMPTY: BlockUi = {
+  menu: null,
   healed: false,
   refresh: null,
   refused: false,

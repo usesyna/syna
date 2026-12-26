@@ -1,18 +1,17 @@
 /*
- * A living block in the page editor: one bounded region holding the header
- * this module draws and the list its rule wrote, which the editor draws as
- * nested blocks. Tokens only.
+ * A living block in the page editor: a passage of the page set between two
+ * rules, holding the head this module draws and the blocks its rule wrote,
+ * which the editor draws as nested blocks. Its text lines up with the text of
+ * the page: only the rules say where it starts and ends. Tokens only.
  */
 
 .syna-editor
   .bn-block:has(
     > .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock']
   ) {
-  margin-block: var(--space-4);
-  padding: var(--space-3) var(--space-4) var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-subtle);
+  margin-block: var(--space-6);
+  padding-block: var(--space-3) var(--space-4);
+  border-block: 1px solid var(--color-border-strong);
   transition: border-color var(--duration-base) var(--ease-out);
 }
 
@@ -20,30 +19,30 @@
   .bn-block:has(
     > .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock']
   ):hover {
-  border-color: var(--color-border-strong);
+  border-color: var(--color-border-control);
 }
 
 .syna-editor .bn-block-content[data-content-type='livingBlock'] {
   padding-top: 0;
 }
 
-/* The generated list sits flush with the header, without the nesting indent and line. */
+/* What the rule wrote sits flush with the head, without the nesting indent and line. */
 .syna-editor
   .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
   > .bn-block-group {
   margin-left: 0;
-  margin-top: var(--space-1);
+  margin-top: var(--space-3);
   cursor: default;
 }
 
 .syna-editor
   .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
   > .bn-block-group
-  > .bn-block-outer::before {
+  :is(.bn-block-outer, .bn-block-column > .bn-block-outer)::before {
   display: none;
 }
 
-/* Until the first answer, and when nothing was found, the header says so in place of the text. */
+/* Until the first answer, and when nothing was found, the head says so in place of the text. */
 .syna-editor
   .bn-block:has(
     > .bn-react-node-view-renderer .syna-living:is([data-status='pending'], [data-status='empty'])
@@ -52,33 +51,131 @@
   display: none;
 }
 
-.syna-living-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--color-secondary);
+/* ── The shapes of an answer ───────────────────────────────── */
+
+/* A topic is a step below the question the block answers. */
+.syna-editor
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
+  > .bn-block-group
+  [data-content-type='heading'][data-level='3'] {
+  --level: var(--text-lg);
+  --block-space-before: var(--space-4);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .syna-living-dot-busy {
-    animation: syna-living-breathe 1.6s var(--ease-out) infinite;
-  }
+/* Callouts read as one series. */
+.syna-editor
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
+  > .bn-block-group
+  > .bn-block-outer:not(:first-child)
+  > .bn-block
+  > .bn-react-node-view-renderer
+  > .bn-block-content[data-content-type='callout'] {
+  --block-space-before: var(--space-2);
+}
 
-  /* What the rule writes fades in as it arrives, for everyone on the page. */
+/* A to-do is ticked by the sources, not by hand. */
+.syna-editor
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
+  > .bn-block-group
+  [data-content-type='checkListItem']
+  input {
+  pointer-events: none;
+}
+
+/* The first block of the answer, and of each of its columns, starts at the top. */
+.syna-editor
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
+  > .bn-block-group
+  .bn-block-outer:first-child
+  > .bn-block
+  > .bn-block-content,
+.syna-editor
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
+  > .bn-block-group
+  .bn-block-outer:first-child
+  > .bn-block
+  > .bn-react-node-view-renderer
+  > .bn-block-content {
+  --block-space-before: 0px;
+}
+
+.syna-editor
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
+  > .bn-block-group
+  > .bn-block-column-list:first-child {
+  margin-top: 0;
+}
+
+/* No room is kept under a table for the buttons that add rows: nobody adds one here. */
+.syna-editor
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
+  > .bn-block-group
+  .tableWrapper {
+  padding-bottom: 0;
+}
+
+/* A table wider than the page scrolls in here: the room keeps its last line in sight. */
+.syna-editor
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
+  > .bn-block-group
+  .tableWrapper-inner {
+  padding-bottom: 1px;
+}
+
+/* Sides and figures are told apart by a hairline, as the columns of a table are. */
+.syna-editor
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
+  > .bn-block-group
+  .bn-block-column:not(:last-child)::after {
+  background: var(--color-border);
+}
+
+/* A figure, close to what it measures. */
+.syna-editor
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
+  > .bn-block-group
+  [data-content-type='heading'][data-level='2'] {
+  --level: var(--text-3xl);
+  line-height: var(--leading-tight);
+  font-variant-numeric: tabular-nums;
+}
+.syna-editor
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
+  > .bn-block-group
+  .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'][data-level='2'])
+  + .bn-block-outer
+  > .bn-block
+  > .bn-block-content {
+  --block-space-before: 0px;
+  color: var(--color-fg-muted);
+  font-size: var(--text-md);
+}
+
+/* On a phone the columns stack: each one stands apart from the one above. */
+@media (width < 40rem) {
   .syna-editor
     .bn-block:has(
       > .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock']
     )
     > .bn-block-group
-    > .bn-block-outer {
-    animation: syna-living-arrive var(--duration-base) var(--ease-out);
+    .bn-block-column
+    + .bn-block-column {
+    margin-top: var(--space-4);
   }
 }
 
-@keyframes syna-living-breathe {
-  50% {
-    opacity: 0.35;
+@media (prefers-reduced-motion: no-preference) {
+  /*
+   * What the rule writes fades in as it arrives, for everyone on the page. To-dos
+   * appear at once: Chrome stops painting their fade halfway and leaves them grey.
+   */
+  .syna-editor
+    .bn-block:has(
+      > .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock']
+    )
+    > .bn-block-group
+    > .bn-block-outer:not(:has(> .bn-block > [data-content-type='checkListItem'])) {
+    animation: syna-living-arrive var(--duration-base) var(--ease-out);
   }
 }
 

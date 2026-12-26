@@ -416,7 +416,7 @@ test('a living block fills itself, live for everyone, and becomes text when deta
   await dialog.getByRole('button', { name: 'Add block' }).click()
 
   const block = page.locator('.syna-living')
-  await expect(block).toContainText('Living block')
+  await expect(block).toHaveAccessibleName('Living block')
   await expect(block).toContainText('signing keys')
   // The first answer may already be there.
   await expect(block).toContainText(/Writing the first answer…|Updated/)
@@ -432,7 +432,7 @@ test('a living block fills itself, live for everyone, and becomes text when deta
   const bobEditor = bobPage.locator('.bn-editor')
   await expect(page.locator('.bn-editor')).toContainText('Signing keys rotate every 90 days')
   await expect(bobEditor).toContainText('Signing keys rotate every 90 days')
-  await expect(block).toContainText(/Updated .* from \d+ sources?/)
+  await expect(block).toContainText(/Updated .* · \d+ sources?/)
 
   // People don't type into it: their keystrokes are refused, and the block says why.
   // At the start of the line, not on its citation chip, which opens the source.
@@ -448,7 +448,24 @@ test('a living block fills itself, live for everyone, and becomes text when deta
   runJobs()
   await expect(page.locator('.bn-editor')).toContainText('Signing keys rotate every 90 days')
 
-  await block.getByRole('button', { name: 'Turn into ordinary text' }).click()
+  // A shape fixed from its menu: the same statements as to-dos, for everyone, not to be ticked.
+  await block.hover()
+  await block.getByRole('button', { name: 'Shape: Automatic' }).click()
+  await page.getByRole('menuitemradio', { name: 'To-dos' }).click()
+  await expect(block.getByRole('button', { name: 'Shape: To-dos' })).toBeAttached()
+  runJobs()
+  const todo = page
+    .locator('[data-content-type="checkListItem"]')
+    .filter({ hasText: 'Signing keys' })
+  await expect(todo.first()).toBeVisible()
+  await expect(bobPage.locator('[data-content-type="checkListItem"]').first()).toBeVisible()
+  await expect(bobBlock.getByRole('button', { name: /^Shape/ })).toHaveCount(0)
+  await todo.first().getByRole('checkbox').click({ force: true })
+  await expect(todo.first().getByRole('checkbox')).not.toBeChecked()
+
+  await block.hover()
+  await block.getByRole('button', { name: 'More for this block' }).click()
+  await page.getByRole('menuitem', { name: 'Turn into ordinary text' }).click()
   await page.getByRole('button', { name: 'Turn into text' }).click()
   await expect(page.getByText('The block is now ordinary text', { exact: true })).toBeVisible()
   await expect(page.locator('.syna-living')).toHaveCount(0)

@@ -1,19 +1,20 @@
 /*
  * The living block of the page editor (layout in backend pages/document.py):
  * a `livingBlock` node whose nested blocks are what its rule wrote. This module
- * draws its header and states; the nested list is drawn by the editor, with
- * citations working like everywhere else.
+ * draws its header and states; the nested blocks (a list, a table, callouts:
+ * the shape of the answer) are drawn by the editor, with citations working
+ * like everywhere else.
  *
  * The editor may draw the block afresh at any change of the page or of the
  * selection, so nothing here holds state of its own (see uiState) and the
  * dialogs live outside the document (LivingBlockDialogs).
  */
 import { createReactBlockSpec } from '@blocknote/react'
-import { ExternalLink, PenLine, RefreshCw, Unlink } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { HoverCard } from 'radix-ui'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { errorMessage } from '@/api/errors'
 import { isAdminRole } from '@/api/hooks'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -27,8 +28,9 @@ import { useToast } from '@/lib/toast'
 import type { LivingBlock } from '../api'
 import { useLivingBlocks, useRunNow } from '../api'
 import { automationPaths } from '../paths'
+import { MoreMenu, ShapeMenu } from './BlockMenus'
 import { livingBlockGuard } from './guard'
-import { openBlockDialog, useBlockUi } from './uiState'
+import { useBlockUi } from './uiState'
 import '../automations.css'
 import './living.css'
 
@@ -84,6 +86,12 @@ export const livingBlockSpec = createReactBlockSpec(
   [livingBlockGuard()],
 )
 
+/** How long ago within the last day, then the day and the hour. */
+export function updateTime(value: string, language: string, now: number): string {
+  const recent = now - new Date(value).getTime() < 24 * 60 * 60 * 1000
+  return recent ? formatRelative(value, language, now) : formatDateTime(value, language)
+}
+
 function sourceCount(value: string): number {
   try {
     const parsed: unknown = JSON.parse(value)
@@ -109,7 +117,6 @@ function LivingBlockView({
   const { t, i18n } = useTranslation('automations')
   const references = useReferences()
   const notify = useToast()
-  const navigate = useNavigate()
   const now = useNow(5_000)
   const pageId = references?.pageId ?? ''
   const workspace = references?.workspace
@@ -182,19 +189,19 @@ function LivingBlockView({
       className="syna-living group/living grid w-full gap-2 [&_button_svg]:pointer-events-none"
       data-status={status}
       data-state={phase}
+      role="group"
+      aria-label={info?.action === 'digest' ? t('block.digest') : t('block.label')}
       contentEditable={false}
       suppressContentEditableWarning
     >
       <div className="flex items-start gap-3">
         <div className="grid min-w-0 flex-1 gap-0.5">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-secondary-text">
-            <span aria-hidden className={cn('syna-living-dot', busy && 'syna-living-dot-busy')} />
-            {info?.action === 'digest' ? t('block.digest') : t('block.label')}
-          </div>
           {title ? (
-            <div className="text-md leading-snug font-semibold text-fg">{title}</div>
+            <div className="font-display text-xl leading-snug font-semibold text-balance text-fg">
+              {title}
+            </div>
           ) : (
-            <Skeleton className="mt-1.5 h-3 w-1/2" />
+            <Skeleton className="my-1.5 h-4 w-1/2" />
           )}
           <div className="text-xs leading-snug text-fg-subtle" role="status" aria-atomic={false}>
             {busy ? (
@@ -207,19 +214,17 @@ function LivingBlockView({
               <>
                 <time dateTime={updatedAt} title={formatDateTime(updatedAt, i18n.language)}>
                   {t(phase === 'empty' ? 'block.checked' : 'block.updated', {
-                    time: formatRelative(updatedAt, i18n.language, now),
+                    time: updateTime(updatedAt, i18n.language, now),
                   })}
                 </time>
-                {phase === 'empty' ? null : (
+                {phase === 'empty' || !count ? null : (
                   <>
-                    {' '}
+                    {' · '}
                     <SourcesCount count={count} info={info} workspaceSlug={workspace?.slug} />
                   </>
                 )}
               </>
             ) : null}
-            {' · '}
-            {t('block.honest')}
           </div>
         </div>
         {canEdit && info ? (
@@ -228,26 +233,21 @@ function LivingBlockView({
               className={cn(
                 'flex items-center transition-opacity duration-(--duration-fast) ease-out',
                 'opacity-0 group-hover/living:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100',
+                'has-[[data-state=open]]:opacity-100',
               )}
             >
-              {info.action === 'living_block' ? (
-                <IconButton
-                  label={t('block.editInstruction')}
-                  icon={<PenLine aria-hidden />}
-                  onClick={() => openBlockDialog({ kind: 'edit', ruleId })}
+              {info.shape ? (
+                <ShapeMenu
+                  ruleId={ruleId}
+                  shape={info.shape}
+                  updatedAt={updatedAt}
+                  runs={!(waiting || paused || off)}
                 />
               ) : null}
-              {ruleHref ? (
-                <IconButton
-                  label={t('block.openRule')}
-                  icon={<ExternalLink aria-hidden />}
-                  onClick={() => void navigate(ruleHref)}
-                />
-              ) : null}
-              <IconButton
-                label={t('block.detach')}
-                icon={<Unlink aria-hidden />}
-                onClick={() => openBlockDialog({ kind: 'detach', ruleId })}
+              <MoreMenu
+                ruleId={ruleId}
+                editable={info.action === 'living_block'}
+                ruleHref={ruleHref}
               />
             </div>
             <IconButton
@@ -297,7 +297,7 @@ function LivingBlockView({
           ) : null}
         </div>
       ) : phase === 'preparing' ? (
-        <div aria-busy className="grid gap-3 py-1.5 pl-6">
+        <div aria-busy className="grid gap-3 py-1.5">
           <span className="sr-only">{t('block.preparing')}</span>
           <Skeleton className="w-11/12" />
           <Skeleton className="w-3/4" />
@@ -325,7 +325,7 @@ function LivingBlockView({
   )
 }
 
-/** "from 4 sources", with the sources listed on hover or focus: what it may use, shown. */
+/** "4 sources", with the sources listed on hover or focus: what it may use, shown. */
 function SourcesCount({
   count,
   info,
@@ -375,6 +375,9 @@ function SourcesCount({
               </li>
             ))}
           </ul>
+          <p className="mt-1 border-t border-border px-1.5 pt-1.5 text-xs text-fg-subtle">
+            {t('block.honest')}
+          </p>
         </HoverCard.Content>
       </HoverCard.Portal>
     </HoverCard.Root>

@@ -331,6 +331,36 @@ export function useCreateLivingBlock(pageId: string) {
   })
 }
 
+/** Changes the shape of a living block and, when its rule runs, asks it to write again. */
+export function useSetBlockShape() {
+  const invalidate = useInvalidateRules()
+  return useMutation({
+    mutationFn: async ({
+      ruleId,
+      shape,
+      run,
+    }: {
+      ruleId: string
+      shape: BlockShape
+      run: boolean
+    }) => {
+      const params = { path: { rule_id: ruleId } }
+      // The rest of what the rule does stays as it is now.
+      const rule = await unwrap(api.GET('/api/v1/automation-rules/{rule_id}', { params }))
+      if (rule.action.type !== 'living_block') return
+      await unwrap(
+        api.PATCH('/api/v1/automation-rules/{rule_id}', {
+          params,
+          body: { action: { ...rule.action, shape } } as unknown as Schemas['AutomationRuleUpdate'],
+        }),
+      )
+      if (run) await unwrap(api.POST('/api/v1/automation-rules/{rule_id}/run', { params }))
+    },
+    // Kept pending until the block's own data says the new shape.
+    onSettled: () => invalidate(),
+  })
+}
+
 export function useDetachLivingBlock(pageId: string) {
   const queryClient = useQueryClient()
   return useMutation({
