@@ -49,6 +49,7 @@ from typing import Annotated
 from fastapi import Depends, status
 from sqlalchemy import ColumnElement, Row, Select, Text, and_, cast, false, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna import permissions, realtime
 from syna.audiences.models import AudienceMember
@@ -241,10 +242,31 @@ def readable_conversations(
     )
     if workspace_id is not None:
         stmt = stmt.where(Conversation.workspace_id == workspace_id)
+    if principal.agent_account_id is not None:
+        stmt = stmt.where(_open_to_agent(principal))
     if not permissions.reaches_conversations(principal):
         # A token without the conversations option: none, public channels included.
         stmt = stmt.where(false())
     return stmt
+
+
+def _open_to_agent(principal: Principal) -> ColumnElement[bool]:
+    """For a run of an agent, which acts with the access of the admin behind it: the public
+    channels, and of the private ones only those the agent itself was added to, and which
+    whoever asked for the run is in."""
+    from syna.messaging.integration_models import Bot, ConversationBot
+
+    added = Conversation.id.in_(
+        select(ConversationBot.conversation_id)
+        .join(Bot, Bot.id == ConversationBot.bot_id)
+        .where(Bot.user_id == principal.agent_account_id, Bot.deactivated_at.is_(None))
+    )
+    if principal.asked_by_id is not None:
+        asker = aliased(ConversationMember)
+        added = added & Conversation.id.in_(
+            select(asker.conversation_id).where(asker.user_id == principal.asked_by_id)
+        )
+    return or_(~Conversation.is_private & ~limited_row(), added)
 
 
 def shown_in(workspace_id: uuid.UUID) -> ColumnElement[bool]:

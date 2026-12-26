@@ -11,10 +11,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
+from syna.agents.models import AgentRun
 from syna.auth import passkeys
 from syna.auth.models import (
     PersonalAccessToken,
@@ -211,7 +212,12 @@ async def list_access_tokens(
 ) -> list[PersonalAccessToken]:
     tokens = await session.scalars(
         select(PersonalAccessToken)
-        .where(PersonalAccessToken.user_id == user_id, confirmed_access_token())
+        .where(
+            PersonalAccessToken.user_id == user_id,
+            confirmed_access_token(),
+            # The credential of an agent at work ends with its run (``syna.agents``).
+            ~exists().where(AgentRun.token_id == PersonalAccessToken.id),
+        )
         .order_by(PersonalAccessToken.created_at.desc(), PersonalAccessToken.id)
     )
     return list(tokens)

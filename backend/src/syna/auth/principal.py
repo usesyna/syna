@@ -52,6 +52,7 @@ from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
+from syna.agents.models import Agent, AgentRun
 from syna.auth.models import PersonalAccessToken, SessionMethod, User, UserKind, UserSession
 from syna.auth.token_locks import token_call_lock
 from syna.auth.token_usage import record_token_use
@@ -104,6 +105,12 @@ class Principal:
     is_linked: bool = False
     # A read-only Claude Code binding cannot send instance-level feedback.
     strict_read_only: bool = False
+    # The credential of one run of an agent (``syna.agents``): the account the agent posts
+    # with. It reaches the private conversations that account was added to, never the other
+    # ones of the admin who set the agent up, nor their private pages.
+    agent_account_id: uuid.UUID | None = None
+    # Who asked for that run, if someone did: it reaches no private conversation they do not.
+    asked_by_id: uuid.UUID | None = None
     # The OAuth access token a call was admitted with (its hash): the call lasts only as long
     # as that very token (:func:`oauth_access_holds`). Not part of what the credential allows.
     oauth_access_hash: str | None = field(default=None, compare=False)
@@ -297,6 +304,15 @@ def _valid_token() -> Select:
             select(ClaudeCodeBinding.id)
             .where(ClaudeCodeBinding.token_id == PersonalAccessToken.id)
             .exists(),
+            select(Agent.user_id)
+            .join(AgentRun, AgentRun.agent_id == Agent.id)
+            .where(AgentRun.token_id == PersonalAccessToken.id)
+            .correlate(PersonalAccessToken)
+            .scalar_subquery(),
+            select(AgentRun.asked_by_id)
+            .where(AgentRun.token_id == PersonalAccessToken.id)
+            .correlate(PersonalAccessToken)
+            .scalar_subquery(),
         )
         .join(User, User.id == PersonalAccessToken.user_id)
         .where(
@@ -357,9 +373,8 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
     ).one_or_none()
     if row is None:
         return None
-    pat, two_step_verified, kind, claude_code = row
-    record_token_use(pat.id, token_hash)
-    return _token_principal(pat, two_step_verified, kind, claude_code)
+    record_token_use(row[0].id, token_hash)
+    return _token_principal(*row)
 
 
 async def principal_from_mcp_token(
@@ -399,11 +414,8 @@ async def _principal_from_oauth_token(
     ).one_or_none()
     if row is None:
         return None
-    pat, two_step_verified, kind, claude_code = row
-    record_token_use(pat.id, token_hash)
-    return replace(
-        _token_principal(pat, two_step_verified, kind, claude_code), oauth_access_hash=token_hash
-    )
+    record_token_use(row[0].id, token_hash)
+    return replace(_token_principal(*row), oauth_access_hash=token_hash)
 
 
 async def oauth_access_holds(session: AsyncSession, principal: Principal) -> bool:
@@ -425,7 +437,12 @@ async def oauth_access_holds(session: AsyncSession, principal: Principal) -> boo
 
 
 def _token_principal(
-    pat: PersonalAccessToken, two_step_verified: bool, kind: UserKind, claude_code: bool
+    pat: PersonalAccessToken,
+    two_step_verified: bool,
+    kind: UserKind,
+    claude_code: bool,
+    agent_account_id: uuid.UUID | None,
+    asked_by_id: uuid.UUID | None,
 ) -> Principal:
     return Principal(
         user_id=pat.user_id,
@@ -439,6 +456,8 @@ def _token_principal(
         two_step_verified=two_step_verified,
         is_bot=kind is UserKind.BOT,
         strict_read_only=pat.read_only and claude_code,
+        agent_account_id=agent_account_id,
+        asked_by_id=asked_by_id,
     )
 
 

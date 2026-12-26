@@ -165,6 +165,7 @@ from sqlalchemy import (
     and_,
     case,
     exists,
+    false,
     func,
     literal,
     or_,
@@ -580,6 +581,8 @@ def audiences_reached(principal: Principal) -> Select[tuple[uuid.UUID]]:
     reached = select(AudienceMember.audience_id).where(AudienceMember.user_id == principal.user_id)
     if principal.token_id is None:
         return reached
+    if principal.agent_account_id is not None:
+        return _audiences_of_agent(principal, reached)
     if not reaches_conversations(principal):
         return reached.join(Audience, Audience.id == AudienceMember.audience_id).where(
             or_(Audience.page_owner_id.is_not(None), Audience.row_id.is_not(None))
@@ -587,6 +590,38 @@ def audiences_reached(principal: Principal) -> Select[tuple[uuid.UUID]]:
     if principal.project_ids is not None or principal.max_level_rank is not None:
         reached = reached.join(Audience, Audience.id == AudienceMember.audience_id).where(
             ~Audience.direct
+        )
+    return reached
+
+
+def _audiences_of_agent(
+    principal: Principal, reached: Select[tuple[uuid.UUID]]
+) -> Select[tuple[uuid.UUID]]:
+    """Of the audiences of the admin behind a run of an agent, those of the conversations
+    the agent itself was added to, and which whoever asked for the run is in too: never the
+    admin's private pages, restricted rows or other conversations."""
+    from syna.messaging.integration_models import Bot, ConversationBot
+    from syna.messaging.models import Conversation
+
+    if not reaches_conversations(principal):
+        return reached.where(false())
+    reached = reached.where(
+        AudienceMember.audience_id.in_(
+            select(Conversation.audience_id)
+            .join(ConversationBot, ConversationBot.conversation_id == Conversation.id)
+            .join(Bot, Bot.id == ConversationBot.bot_id)
+            .where(
+                Bot.user_id == principal.agent_account_id,
+                Conversation.audience_id.is_not(None),
+            )
+        )
+    )
+    if principal.asked_by_id is not None:
+        asker = aliased(AudienceMember)
+        reached = reached.where(
+            AudienceMember.audience_id.in_(
+                select(asker.audience_id).where(asker.user_id == principal.asked_by_id)
+            )
         )
     return reached
 
