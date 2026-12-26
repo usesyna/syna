@@ -327,7 +327,7 @@ async def _relation_lookup(
             Page.parent_id == uuid.UUID(prop.config["database_id"]),
             Page.kind == PageKind.ROW,
             Page.trashed_at.is_(None),
-            reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
+            reader.rows_visible(uuid.UUID(prop.config["database_id"])),
         )
         .order_by(Page.created_at, Page.id)
     )

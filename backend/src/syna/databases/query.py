@@ -1187,6 +1187,7 @@ def _relation_group_keys(prop: Property, reader: Reader, values: ColumnElement[A
     """The readable keys of a relation cell, with the same scope as Computer.related."""
     items = func.jsonb_array_elements_text(values).table_valued("value")
     target = Page.__table__.alias("related_group_row")
+    database_id = uuid.UUID(prop.config["database_id"])
     return (
         select(cast(target.c.id, Text).label("value"))
         .select_from(
@@ -1198,11 +1199,9 @@ def _relation_group_keys(prop: Property, reader: Reader, values: ColumnElement[A
         )
         .where(
             target.c.kind == PageKind.ROW,
-            target.c.parent_id == uuid.UUID(prop.config["database_id"]),
+            target.c.parent_id == database_id,
             target.c.trashed_at.is_(None),
-            reader.page_visible(
-                target.c.id, target.c.project_id, target.c.level_rank, target.c.audience_id
-            ),
+            reader.rows_visible(database_id, target.c),
         )
     )
 
@@ -1625,7 +1624,7 @@ async def plan_for_reader(
     base = rows_select().where(
         Page.parent_id == database.id,
         Page.trashed_at.is_(None),
-        reader.page_visible(Page.id, Page.project_id, Page.level_rank, Page.audience_id),
+        reader.rows_visible(database.id),
     )
     if spec.search:
         base = base.where(Page.title.ilike(_like(spec.search[:200], "%x%"), escape="\\"))

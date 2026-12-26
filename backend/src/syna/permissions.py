@@ -70,6 +70,8 @@ SQL constructs (compose them into your own queries):
       visible = content_visible(principal, scope, Page.project_id, Page.level_rank)
       stmt = select(Page).join(scope, visible)
 
+* :func:`content_visible_in`: the same check as a predicate, for content that is all in one
+  project (the rows of a database): the scope is read once, not for every row.
 * :func:`audience_visible`: the audience check alone, for content tables that
   have an ``audience_id`` column. AND it with :func:`content_visible`, or pass
   the column and let it do so::
@@ -155,7 +157,19 @@ from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 
 from fastapi import status
-from sqlalchemy import CTE, ColumnElement, Select, and_, case, func, literal, or_, select
+from sqlalchemy import (
+    CTE,
+    ColumnElement,
+    ScalarSelect,
+    Select,
+    and_,
+    case,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -189,6 +203,7 @@ __all__ = [
     "audience_visible",
     "audiences_reached",
     "content_visible",
+    "content_visible_in",
     "ensure_browser_session",
     "ensure_can_assign_level",
     "ensure_can_create_workspace",
@@ -586,7 +601,11 @@ def audience_visible(
     within :func:`audiences_reached`. It never replaces the project and level
     check: AND it with :func:`content_visible`.
     """
-    return or_(audience_id.is_(None), audience_id.in_(audiences_reached(principal)))
+    # Asked about one audience, not as a list to look in: PostgreSQL then reads the list once
+    # for a scan and looks the member up for a few rows, where a list too long to keep in
+    # memory would be read again for every row.
+    member = audiences_reached(principal).where(AudienceMember.audience_id == audience_id)
+    return or_(audience_id.is_(None), member.correlate_except(AudienceMember, Audience).exists())
 
 
 def content_visible(
@@ -637,6 +656,30 @@ def clearance_in_project(
         .correlate_except(WorkspaceMember, Project, ProjectMember)
         .scalar_subquery()
     )
+
+
+def content_visible_in(
+    principal: Principal,
+    scope: CTE,
+    holder: ScalarSelect[uuid.UUID],
+    project_id: ColumnElement[uuid.UUID],
+    level_rank: ColumnElement[int],
+    *,
+    audience_id: ColumnElement[uuid.UUID | None] | None = None,
+) -> ColumnElement[bool]:
+    """:func:`content_visible` for content known to be all in one project, ``holder``: the rows
+    of a database, which a foreign key keeps in its project. A predicate, not a join
+    condition: whether the project is reached, and up to which level, is read once for the
+    statement, where the join asks the scope about every row."""
+    if registry.scope_policies:
+        # A policy is written against the join.
+        joined = content_visible(principal, scope, project_id, level_rank, audience_id=audience_id)
+        return exists(select(1).select_from(scope).where(joined))
+    clearance = select(scope.c.clearance_rank).where(scope.c.project_id == holder)
+    predicates = [level_rank <= clearance.scalar_subquery()]
+    if audience_id is not None:
+        predicates.append(audience_visible(principal, audience_id))
+    return and_(*predicates)
 
 
 def workspace_access_overview(workspace_id: uuid.UUID) -> Select:

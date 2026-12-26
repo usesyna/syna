@@ -774,9 +774,7 @@ def _rows_of(database_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
 
 
 def _readable_row_ids(database_id: uuid.UUID, reader: Reader) -> Select[tuple[uuid.UUID]]:
-    return _rows_of(database_id).where(
-        reader.can_read(Page.project_id, Page.level_rank, Page.audience_id)
-    )
+    return _rows_of(database_id).where(reader.rows_visible(database_id))
 
 
 async def _renumber(session: AsyncSession, row_ids: Select[tuple[uuid.UUID]]) -> None:

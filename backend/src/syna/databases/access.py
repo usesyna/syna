@@ -8,11 +8,13 @@ it, so opening them follows the page rules (project, level, trash).
 import uuid
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
+from typing import Any
 
 from fastapi import status
 from sqlalchemy import ColumnElement, and_, exists, false, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna import permissions
 from syna.audiences.models import Audience, AudienceMember
@@ -101,6 +103,26 @@ class Reader:
         visible = self.can_read(project_id, level_rank, audience_id)
         if self.published_pages is not None:
             visible = and_(visible, page_id.in_(self.published_pages))
+        return visible
+
+    def rows_visible(
+        self, database_id: uuid.UUID | ColumnElement[uuid.UUID], page: Any = Page
+    ) -> ColumnElement[bool]:
+        """:meth:`page_visible` for the rows of one database, all in its project: whether the
+        reader reaches that project, and up to which level, is read once for the statement."""
+        if self.principal is None or self.scope is None:
+            return self.page_visible(page.id, page.project_id, page.level_rank, page.audience_id)
+        holder = aliased(Page)
+        visible = permissions.content_visible_in(
+            self.principal,
+            self.scope,
+            select(holder.project_id).where(holder.id == database_id).scalar_subquery(),
+            page.project_id,
+            page.level_rank,
+            audience_id=page.audience_id,
+        )
+        if self.published_pages is not None:
+            visible = and_(visible, page.id.in_(self.published_pages))
         return visible
 
     def file_visible(
