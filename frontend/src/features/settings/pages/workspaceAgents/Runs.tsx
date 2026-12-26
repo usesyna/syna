@@ -50,7 +50,7 @@ export function Runs({ agent }: { agent: AgentDetail }) {
               value={<RunValue run={run} />}
               why={
                 run.restricted
-                  ? t('runs.restricted')
+                  ? t(run.restricted_because === 'gone' ? 'runs.gone' : 'runs.restricted')
                   : run.unverified
                     ? t('runs.unverified', { count: run.unverified })
                     : undefined

@@ -11,12 +11,12 @@ or wrote it lose their texts.
 
 import itertools
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import status
-from sqlalchemy import and_, false, func, or_, select, update
+from sqlalchemy import and_, exists, false, func, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -35,40 +35,52 @@ from syna.agents.schemas import (
 )
 from syna.ask.conversations import tool_source
 from syna.ask.provenance import (
+    LOOKUP_BATCH,
     ContentRow,
     Provenance,
+    SourceKind,
     readable_by_id,
     recheck,
     recorded_sources_readable,
 )
 from syna.auth.models import User
 from syna.errors import ApiError
+from syna.memory import access as memory_access
+from syna.memory.models import MemoryItem
+from syna.messaging.models import Conversation, Message
 from syna.pages import dependencies
+from syna.pages.models import Page
 from syna.permissions import Principal, Role, WorkspaceAccess
 from syna.retention import copies
+from syna.storage.models import Attachment
+from syna.whiteboards.models import Whiteboard
 
 PAGE_SIZE = 20
 MAX_READ = 50
+
+# What the caller may be told of a run: ``all`` of it; its ``outline``, without its texts, when
+# messages it read are no longer in the item it read them in; or only that it ran, because
+# something it read is out of the caller's reach (``no_access``) or no longer exists (``gone``).
+type Seen = Literal["all", "outline", "no_access", "gone"]
 
 
 def _not_found() -> ApiError:
     return ApiError(status.HTTP_404_NOT_FOUND, "agent_run.not_found", "Run not found")
 
 
-async def _reads(
+async def _seen(
     session: AsyncSession, principal: Principal, run: AgentRun, reached: set[uuid.UUID]
-) -> bool:
+) -> Seen:
     if not run.project_ids:
         # It never got to work: there is nothing of it to read.
-        return False
+        return "no_access"
     if not set(run.project_ids) <= reached:
-        return False
+        return "no_access"
     # Where each source was when it was read, and where it is now.
     if not await recorded_sources_readable(session, principal, run.provenance):
-        return False
+        return "no_access"
     held = Provenance.load(run.provenance)
-    if (await recheck(session, principal, held, in_trash=True)).unreadable:
-        return False
+    unread = (await recheck(session, principal, held, in_trash=True)).unreadable
     # Where it wrote right before its worker died is known from its changes alone.
     known = {source.id for source in held.sources.values()}
     others = {
@@ -76,7 +88,40 @@ async def _reads(
         for change in await _changes(session, run.id)
         for row_id in writing.ids_of(change.data)
     } - known
-    return others <= (await readable_by_id(session, principal, others, in_trash=True)).keys()
+    others -= (await readable_by_id(session, principal, others, in_trash=True)).keys()
+    lost = {row_id for _, row_id in unread} | others
+    if not lost:
+        return "all"
+    if await _still_there(session, lost):
+        return "no_access"
+    # The messages of a conversation change item in the memory as people reply: who reads the
+    # conversation reads them wherever they are now.
+    moved = {
+        row_id: held.sources[kind, row_id].conversation_id
+        for kind, row_id in unread
+        if kind is SourceKind.ITEM
+    }
+    conversations = {place for place in moved.values() if place is not None}
+    readable = await readable_by_id(session, principal, conversations)
+    if await _still_there(session, conversations - readable.keys()):
+        return "no_access"
+    return "outline" if all(moved.get(row_id) in readable for row_id in lost) else "gone"
+
+
+async def _still_there(session: AsyncSession, ids: Collection[uuid.UUID]) -> bool:
+    """Whether any of these rows still exists, whoever reads it."""
+    for batch in itertools.batched(ids, LOOKUP_BATCH):
+        for model, there in (
+            (MemoryItem, memory_access.shown()),
+            (Page, true()),
+            (Whiteboard, true()),
+            (Conversation, true()),
+            (Message, Message.deleted_at.is_(None)),
+            (Attachment, Attachment.trashed_at.is_(None)),
+        ):
+            if await session.scalar(select(exists().where(model.id.in_(batch), there))):
+                return True
+    return False
 
 
 async def _changes(session: AsyncSession, run_id: uuid.UUID) -> list[AgentRunChange]:
@@ -96,20 +141,26 @@ async def _reached(
     return {access.project_id for access in found}
 
 
-def _out(run: AgentRun, *, reads: bool, admin: bool) -> dict[str, Any]:
+def _reads(seen: Seen) -> bool:
+    return seen in ("all", "outline")
+
+
+def _out(run: AgentRun, *, seen: Seen, admin: bool) -> dict[str, Any]:
+    restricted = not _reads(seen) and bool(run.project_ids)
     return {
         "id": run.id,
         "agent_id": run.agent_id,
         "status": run.status,
         "trigger": run.trigger,
         "reason": run.reason,
-        "restricted": not reads and bool(run.project_ids),
+        "restricted": restricted,
+        "restricted_because": seen if restricted else None,
         "created_at": run.created_at,
         "started_at": run.started_at,
         "finished_at": run.finished_at,
         "actions": run.actions,
         "cost_usd": run.cost_usd if admin else None,
-        "unverified": len((run.verification or {}).get("unverified") or ()) if reads else 0,
+        "unverified": len((run.verification or {}).get("unverified") or ()) if seen == "all" else 0,
     }
 
 
@@ -138,9 +189,9 @@ async def list_runs(
             )
         )
         for run in batch:
-            reads = await _reads(session, principal, run, reached)
-            if reads or admin:
-                shown.append(AgentRunOut(**_out(run, reads=reads, admin=admin)))
+            seen = await _seen(session, principal, run, reached)
+            if _reads(seen) or admin:
+                shown.append(AgentRunOut(**_out(run, seen=seen, admin=admin)))
         if len(batch) <= limit:
             break
         before = batch[-1].created_at
@@ -149,8 +200,8 @@ async def list_runs(
 
 async def find(
     session: AsyncSession, principal: Principal, run_id: uuid.UUID
-) -> tuple[AgentRun, bool, bool]:
-    """``(run, reads it, administers it)``; 404 for who may not know of it."""
+) -> tuple[AgentRun, Seen, bool]:
+    """``(run, what is told of it, administers it)``; 404 for who may not know of it."""
     run = await session.get(AgentRun, run_id, populate_existing=True)
     access = (
         await permissions.get_workspace_access(session, principal, run.workspace_id)
@@ -161,10 +212,10 @@ async def find(
         raise _not_found()
     admin = access.role.at_least(Role.ADMIN)
     reached = await _reached(session, principal, run.workspace_id)
-    reads = await _reads(session, principal, run, reached)
-    if not (reads or admin):
+    seen = await _seen(session, principal, run, reached)
+    if not (_reads(seen) or admin):
         raise _not_found()
-    return run, reads, admin
+    return run, seen, admin
 
 
 def _target(row: ContentRow | None, kind: str, row_id: uuid.UUID) -> AgentTarget | None:
@@ -181,11 +232,12 @@ def _target(row: ContentRow | None, kind: str, row_id: uuid.UUID) -> AgentTarget
 
 
 async def detail(
-    session: AsyncSession, principal: Principal, run: AgentRun, *, reads: bool, admin: bool
+    session: AsyncSession, principal: Principal, run: AgentRun, *, seen: Seen, admin: bool
 ) -> AgentRunDetail:
-    base = _out(run, reads=reads, admin=admin)
-    if not reads:
+    base = _out(run, seen=seen, admin=admin)
+    if not _reads(seen):
         return AgentRunDetail(**base)
+    texts = seen == "all"
     read_ids = [uuid.UUID(entry["id"]) for entry in run.provenance]
     source = run.source
     started = [
@@ -238,10 +290,10 @@ async def detail(
         started_from=_target(rows.get(started[0]), source.get("kind", "conversation"), started[0])
         if started
         else None,
-        answer=run.answer,
+        answer=run.answer if texts else None,
         sources=[
             AgentSource(number=entry["number"], **target.model_dump())
-            for entry in run.sources
+            for entry in (run.sources if texts else ())
             if (
                 target := _target(
                     rows.get(uuid.UUID(entry["id"])), entry["kind"], uuid.UUID(entry["id"])
@@ -262,7 +314,7 @@ async def detail(
         ],
         changes=changes,
         verification=AgentVerification.model_validate(run.verification)
-        if run.verification
+        if run.verification and texts
         else None,
         conversation_id=run.conversation_id if agent.sponsor_id == principal.user_id else None,
         model=run.model,
@@ -272,13 +324,13 @@ async def detail(
 async def undo(session: AsyncSession, principal: Principal, run_id: uuid.UUID, index: int) -> None:
     """Undo one change of a run with the caller's own access; commits."""
     permissions.ensure_browser_session(principal)
-    run, reads, admin = await find(session, principal, run_id)
+    run, seen, admin = await find(session, principal, run_id)
     change = await session.scalar(
         select(AgentRunChange).where(
             AgentRunChange.run_id == run_id, AgentRunChange.position == index
         )
     )
-    if not reads or change is None:
+    if not _reads(seen) or change is None:
         raise _not_found()
     if run.status == "running":
         raise ApiError(

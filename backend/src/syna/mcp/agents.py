@@ -28,7 +28,10 @@ class GetAgentRun(Arguments):
 
 def _run_line(run: dict[str, Any]) -> str:
     why = f" ({run['reason']})" if run["reason"] else ""
-    hidden = ", content not readable with this token" if run["restricted"] else ""
+    hidden = {
+        "no_access": ", content not readable with this token",
+        "gone": ", content hidden because something it read no longer exists",
+    }.get(run["restricted_because"], "")
     return (
         f"- id={run['id']} {run['created_at']:%Y-%m-%d %H:%M} UTC, started by {run['trigger']}: "
         f"{run['status']}{why}, {run['actions']} changes{hidden}"
@@ -91,8 +94,8 @@ async def list_agent_runs(call: Call, args: ListAgentRuns) -> Outcome:
 async def get_agent_run(call: Call, args: GetAgentRun) -> Outcome:
     from syna.agents import log
 
-    run, reads, admin = await log.find(call.session, call.principal, args.id)
-    shown = await log.detail(call.session, call.principal, run, reads=reads, admin=admin)
+    run, seen, admin = await log.find(call.session, call.principal, args.id)
+    shown = await log.detail(call.session, call.principal, run, seen=seen, admin=admin)
     data = shown.model_dump()
     parts = [_run_line(data)]
     if shown.answer:

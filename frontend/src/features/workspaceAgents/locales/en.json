@@ -172,6 +172,7 @@
     "title": "What it did",
     "none": "Nothing you can read yet.",
     "restricted": "It read something you cannot open, so the rest is hidden.",
+    "gone": "Something it read no longer exists, so the rest is hidden.",
     "unverified_one": "One statement not verified",
     "unverified_other": "{{count}} statements not verified",
     "changes_one": "{{count}} change",

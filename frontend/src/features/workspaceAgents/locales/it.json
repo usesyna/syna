@@ -172,6 +172,7 @@
     "title": "Cosa ha fatto",
     "none": "Ancora niente che tu possa leggere.",
     "restricted": "Ha letto qualcosa che non puoi aprire, quindi il resto è nascosto.",
+    "gone": "Qualcosa che ha letto non esiste più, quindi il resto è nascosto.",
     "unverified_one": "Un'affermazione non verificata",
     "unverified_other": "{{count}} affermazioni non verificate",
     "changes_one": "{{count}} modifica",

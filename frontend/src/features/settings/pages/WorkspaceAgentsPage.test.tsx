@@ -249,4 +249,15 @@ describe('one agent', () => {
     expect(await screen.findByText(/It read something you cannot open/)).toBeVisible()
     expect(screen.queryByRole('button', { name: /1 change/ })).toBeNull()
   })
+
+  it('does not call closed what no longer exists', async () => {
+    show(`${LIST}/a1`, {
+      'GET agents/a1/runs': {
+        runs: [{ ...run, restricted: true, restricted_because: 'gone', unverified: 0 }],
+        has_more: false,
+      },
+    })
+    expect(await screen.findByText(/Something it read no longer exists/)).toBeVisible()
+    expect(screen.queryByText(/you cannot open/)).toBeNull()
+  })
 })

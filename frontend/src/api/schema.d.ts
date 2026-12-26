@@ -14263,6 +14263,11 @@ export interface components {
         | null
       /** Restricted */
       restricted: boolean
+      /**
+       * Restricted Because
+       * @description Why it is restricted: the caller cannot open something it read, or something it read no longer exists.
+       */
+      restricted_because: ('no_access' | 'gone') | null
       /** Sources */
       sources: components['schemas']['AgentSource'][]
       /** Started At */
@@ -14289,8 +14294,8 @@ export interface components {
     }
     /**
      * AgentRunOut
-     * @description A run. `restricted` when the caller may not read all it read: only its times, its
-     *     state and its cost are given then, and only to admins.
+     * @description A run. `restricted` when the caller may not read all it read, or something it read is
+     *     gone: only its times, its state and its cost are given then, and only to admins.
      */
     AgentRunOut: {
       /** Actions */
@@ -14338,6 +14343,11 @@ export interface components {
         | null
       /** Restricted */
       restricted: boolean
+      /**
+       * Restricted Because
+       * @description Why it is restricted: the caller cannot open something it read, or something it read no longer exists.
+       */
+      restricted_because: ('no_access' | 'gone') | null
       /** Started At */
       started_at: string | null
       /**

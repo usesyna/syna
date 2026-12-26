@@ -1515,6 +1515,22 @@
             "title": "Restricted",
             "type": "boolean"
           },
+          "restricted_because": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_access",
+                  "gone"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is restricted: the caller cannot open something it read, or something it read no longer exists.",
+            "title": "Restricted Because"
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/AgentSource"
@@ -1596,6 +1612,7 @@
           "trigger",
           "reason",
           "restricted",
+          "restricted_because",
           "created_at",
           "started_at",
           "finished_at",
@@ -1618,7 +1635,7 @@
         "type": "object"
       },
       "AgentRunOut": {
-        "description": "A run. `restricted` when the caller may not read all it read: only its times, its\nstate and its cost are given then, and only to admins.",
+        "description": "A run. `restricted` when the caller may not read all it read, or something it read is\ngone: only its times, its state and its cost are given then, and only to admins.",
         "properties": {
           "actions": {
             "title": "Actions",
@@ -1694,6 +1711,22 @@
             "title": "Restricted",
             "type": "boolean"
           },
+          "restricted_because": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_access",
+                  "gone"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is restricted: the caller cannot open something it read, or something it read no longer exists.",
+            "title": "Restricted Because"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -1741,6 +1774,7 @@
           "trigger",
           "reason",
           "restricted",
+          "restricted_because",
           "created_at",
           "started_at",
           "finished_at",

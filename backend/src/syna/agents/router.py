@@ -170,7 +170,7 @@ async def start_workspace_agent(
             "This agent started too many times in the last hour",
         )
     await session.commit()
-    return AgentRunOut(**log._out(run, reads=False, admin=True))
+    return AgentRunOut(**log._out(run, seen="no_access", admin=True))
 
 
 @router.get("/agent-runs/{run_id}", responses=responses(404))
@@ -179,8 +179,8 @@ async def get_workspace_agent_run(
 ) -> AgentRunDetail:
     """A run: why it started, what it read and changed, its answer and what could not be
     verified, for who may read all of it."""
-    run, reads, admin = await log.find(session, principal, run_id)
-    return await log.detail(session, principal, run, reads=reads, admin=admin)
+    run, seen, admin = await log.find(session, principal, run_id)
+    return await log.detail(session, principal, run, seen=seen, admin=admin)
 
 
 @router.post(
@@ -208,5 +208,5 @@ async def undo_workspace_agent_change(
     """Undo a change with the caller's own access, unless someone changed the same thing
     since (409 `agent_change.changed_since`)."""
     await log.undo(session, principal, run_id, index)
-    run, reads, admin = await log.find(session, principal, run_id)
-    return await log.detail(session, principal, run, reads=reads, admin=admin)
+    run, seen, admin = await log.find(session, principal, run_id)
+    return await log.detail(session, principal, run, seen=seen, admin=admin)

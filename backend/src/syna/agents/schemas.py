@@ -342,8 +342,8 @@ class AgentVerification(BaseModel):
 
 
 class AgentRunOut(BaseModel):
-    """A run. `restricted` when the caller may not read all it read: only its times, its
-    state and its cost are given then, and only to admins."""
+    """A run. `restricted` when the caller may not read all it read, or something it read is
+    gone: only its times, its state and its cost are given then, and only to admins."""
 
     id: uuid.UUID
     agent_id: uuid.UUID
@@ -351,6 +351,10 @@ class AgentRunOut(BaseModel):
     trigger: Trigger
     reason: RunReason | None
     restricted: bool
+    restricted_because: Literal["no_access", "gone"] | None = Field(
+        description="Why it is restricted: the caller cannot open something it read, or "
+        "something it read no longer exists."
+    )
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
