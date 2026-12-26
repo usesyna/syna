@@ -24,6 +24,8 @@ export interface FakeModel {
    * write `answer`. Null: such a request is answered like any other.
    */
   agent: { calls: FakeToolCall[]; answer: string } | null
+  /** What a request that wants data back gets, such as the check of an agent's run. */
+  data: Record<string, unknown> | null
   /** The standalone query of a follow-up; null: the question as it is. */
   rewrite: string | null
   /** The title of a new conversation; null uses the original question. */
@@ -41,6 +43,7 @@ interface ChatBody {
   model: string
   stream?: boolean
   tools?: unknown[]
+  response_format?: unknown
   messages: { role: string; content: string }[]
 }
 
@@ -66,6 +69,7 @@ function reply(fake: FakeModel, body: ChatBody): string {
     return fake.title ?? prompt
   }
   if (fake.agent && body.tools?.length) return fake.agent.answer
+  if (fake.data && body.response_format) return JSON.stringify(fake.data)
   if (body.model.endsWith('fast')) {
     const questions = [...prompt.matchAll(QUESTION)].map((match) => match[1] ?? '')
     return fake.rewrite ?? questions.at(-1) ?? ''
@@ -85,6 +89,7 @@ export async function startFakeModel(port = 0): Promise<FakeModel> {
   const fake: FakeModel = {
     mode: 'answer',
     agent: null,
+    data: null,
     rewrite: null,
     title: null,
     delayMs: 25,
