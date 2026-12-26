@@ -29,7 +29,8 @@ The server on the other side sees what the person opens through it. If your cont
 | What happens | Effect |
 | --- | --- |
 | The person removes the server, or ends the link on the other side | That link ends |
-| Password changed on either server | The links of that person end |
+| Password changed or reset on either server, also from the command line | The links of that person end |
+| Signed out of the other devices, two-step verification reset by an admin, or passkeys removed from the command line | The links of that person end |
 | Account deactivated on either server | The links of that person end |
 | Linking turned off, or a host taken off the list | Those links end, and the other servers are told |
 | Links from other servers turned off | Every link into this server ends |

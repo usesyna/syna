@@ -43,4 +43,4 @@ If the other server is off, slow, or of a version too different from yours, its 
 
 Settings, Other servers, open the server, Remove. The key is deleted here right away and the other server is told to end the link. If it does not answer, Syna keeps trying. You can also end the link from the other side, in Settings, Agents and apps.
 
-Changing your password on either server ends the link at once.
+Changing your password on either server ends the link at once, and so does ending your other sessions. Link again afterwards.

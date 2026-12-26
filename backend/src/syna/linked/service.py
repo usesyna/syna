@@ -763,6 +763,11 @@ events.subscribe(
         "user.set_password",
         "user.reset_password",
         "user.deactivate",
+        # What a person does, or an operator for them, when a device or an account is no
+        # longer safe: a link made from it would outlive it.
+        "session.end_others",
+        "user.reset_two_step",
+        "user.remove_passkeys",
     ],
 )
 events.subscribe(_on_settings_change, actions=["instance.change_settings"])

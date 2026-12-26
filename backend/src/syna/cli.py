@@ -603,6 +603,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(_backup(args))
             return 0
         load_extensions()
+        # What a change ends elsewhere (links, live connections) is up to the domains: they
+        # listen once they are imported, as in the API.
+        domains.routers()
         if args.group == "mail":
             print(asyncio.run(mail_test(args.address)))
             return 0

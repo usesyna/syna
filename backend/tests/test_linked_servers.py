@@ -2,12 +2,13 @@
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+import psycopg
 import pytest
 from sqlalchemy import func, select, text, update
 
@@ -19,12 +20,14 @@ from syna.linked import service
 from syna.linked.models import LinkedServer, LinkedServerAttempt, LinkedServerRevocation
 from syna.linked.tasks import retry_linked_revocations
 
-from .conftest import PASSWORD, SETUP_TOKEN, Api, World
+from .conftest import PASSWORD, SETUP_TOKEN, TEST_DATABASE_URL, Api, World
 from .linked_support import (
     OtherServer,
+    _dsn,
     allow_linking,
     approve,
     come_back,
+    command,
     link,
     run_other_server,
     start,
@@ -488,7 +491,28 @@ async def _tell() -> None:
         await service.settle(revocation_id)
 
 
-@pytest.mark.parametrize("why", ["password", "deactivated", "switch", "host"])
+_BY_COMMAND = {
+    "reset-password": None,
+    "reset-two-step": "UPDATE users SET totp_secret = 'x' WHERE email = '{email}'",
+    "remove-passkeys": "UPDATE sessions SET method = 'passkey' WHERE user_id ="
+    " (SELECT id FROM users WHERE email = '{email}')",
+}
+
+
+async def _by_command(why: str, email: str, sql: Callable, env: dict | None = None) -> None:
+    if (before := _BY_COMMAND[why]) is not None:
+        sql(before.format(email=email))
+    await asyncio.to_thread(command, "admin", why, email, env=env, stdin="a-brand-new-password\n")
+
+
+def _sql(statement: str) -> None:
+    with psycopg.connect(_dsn(TEST_DATABASE_URL.database), autocommit=True) as conn:
+        conn.execute(statement)
+
+
+@pytest.mark.parametrize(
+    "why", ["password", "deactivated", "switch", "host", "signed out", *_BY_COMMAND]
+)
 async def test_a_link_stops_at_once_here(home: World, there: There, why: str) -> None:
     ada = await there.server.person("Ann", there.workspace)
     email = await _email(ada)
@@ -505,6 +529,10 @@ async def test_a_link_stops_at_once_here(home: World, there: There, why: str) ->
         assert await count(LinkedServerAttempt) == 0
     elif why == "deactivated":
         _ok(await owner.patch(f"/instance/users/{home.editor.id}", json={"is_active": False}))
+    elif why == "signed out":
+        assert (await editor.delete("/auth/sessions")).status_code == 204
+    elif why in _BY_COMMAND:
+        await _by_command(why, home.editor.email, _sql)
     elif why == "switch":
         _ok(await owner.patch("/instance/settings", json={"linking": "off"}))
         refused = await editor.post("/linked-servers", json={"address": there.origin})
@@ -523,7 +551,7 @@ async def test_a_link_stops_at_once_here(home: World, there: There, why: str) ->
     assert _grants(there, email) == 0
 
 
-@pytest.mark.parametrize("why", ["password", "deactivated", "switch"])
+@pytest.mark.parametrize("why", ["password", "deactivated", "switch", "signed out", *_BY_COMMAND])
 async def test_a_link_stops_at_once_there(home: World, there: There, why: str) -> None:
     ada = await there.server.person("Ann", there.workspace)
     email = await _email(ada)
@@ -541,6 +569,10 @@ async def test_a_link_stops_at_once_there(home: World, there: There, why: str) -
     elif why == "deactivated":
         user = _ok(await ada.get("/auth/me"))["user"]["id"]
         _ok(await admin.patch(f"/instance/users/{user}", json={"is_active": False}))
+    elif why == "signed out":
+        assert (await ada.delete("/auth/sessions")).status_code == 204
+    elif why in _BY_COMMAND:
+        await _by_command(why, email, there.server.sql, there.server.env)
     else:
         await there.server.accept_links(False)
         greeting = await admin.get("/linked/hello")

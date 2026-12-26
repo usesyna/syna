@@ -52,6 +52,7 @@ class OtherServer:
     """A Syna server in another process, and direct access to its database."""
 
     origin: str
+    env: dict[str, str] = field(default_factory=dict)
     admin: httpx.AsyncClient | None = None
 
     def client(self, **kwargs) -> httpx.AsyncClient:
@@ -125,10 +126,21 @@ def run_other_server() -> Iterator[OtherServer]:
             assert process.poll() is None, "the other server stopped"
             assert time.monotonic() < deadline, "the other server did not start"
             time.sleep(0.2)
-        yield OtherServer(origin)
+        yield OtherServer(origin, env)
     finally:
         process.terminate()
         process.wait(timeout=20)
+
+
+def command(*args: str, env: dict[str, str] | None = None, stdin: str = "") -> str:
+    """Run the command line as an operator does: in a process that has loaded nothing else."""
+    done = subprocess.run(
+        [sys.executable, "-m", "syna.cli", *args],
+        cwd=BACKEND_DIR, env=env or os.environ, input=stdin, capture_output=True, text=True,
+        timeout=120,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stdout + done.stderr[-800:]
+    return done.stdout
 
 
 async def allow_linking(monkeypatch, admin: Actor, **settings: object) -> None:
