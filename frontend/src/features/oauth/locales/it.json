@@ -38,7 +38,9 @@
       "write": "Creare e modificare note, fatti, pagine, database, lavagne e pagine HTML dove puoi scrivere, caricare file, approvare o rifiutare i fatti in attesa di revisione e, dove li amministri, creare e rinominare progetti e impostare icone. Ciò che aggiunge risulta scritto da un agente. Negli spazi di lavoro aziendali, chi ha il ruolo di editor può alzare il livello dei file caricati entro il proprio limite di accesso.",
       "delete": "Spostare nel cestino pagine, righe di database e lavagne e ripristinarle, ed eliminare proprietà e viste dei database ed elementi delle lavagne. Chi amministra il progetto può eliminare definitivamente le pagine e le righe di database che compaiono nel cestino.",
       "readConversations": "Leggere e cercare nelle conversazioni di cui fai parte, e vedere chi ne fa parte.",
-      "postConversations": "Pubblicare, modificare ed eliminare i tuoi messaggi, reagire, fissare, salvare e programmare messaggi, segnare le conversazioni come lette, aprire conversazioni dirette, entrare e uscire dai canali, e creare e gestire i canali che gestisci."
+      "postConversations": "Pubblicare, modificare ed eliminare i tuoi messaggi, reagire, fissare, salvare e programmare messaggi, segnare le conversazioni come lette, aprire conversazioni dirette, entrare e uscire dai canali, e creare e gestire i canali che gestisci.",
+      "linkNotifications": "Mostrare le tue notifiche e quante non sono lette.",
+      "linkRows": "Modificare il titolo e i valori delle righe dei database, e segnare le notifiche come lette."
     },
     "cannot": {
       "title": "Non potrà mai",
@@ -47,7 +49,16 @@
       "changeAnything": "Creare, modificare o eliminare qualcosa nei tuoi spazi di lavoro.",
       "conversations": "Leggere alcuna conversazione, compreso ciò che i canali pubblici contribuiscono alla memoria.",
       "postConversations": "Pubblicare, reagire o modificare qualcosa nelle conversazioni.",
-      "otherWorkspaces": "Raggiungere i tuoi altri spazi di lavoro."
+      "otherWorkspaces": "Raggiungere i tuoi altri spazi di lavoro.",
+      "linkPass": "Conoscere la tua password, o far vedere ad altre persone di quel server ciò che passa dal tuo collegamento.",
+      "linkRest": "Modificare il testo delle pagine, creare o eliminare qualcosa, o cambiare chi può vederlo."
     }
+  },
+  "link": {
+    "title": "Permetti a {{client}} di lavorare qui al posto tuo",
+    "lead": "Hai chiesto di usare questo server da un altro Syna. Sarà quel server a fare le richieste per te.",
+    "readHelp": "Da lì leggi ciò che puoi leggere qui.",
+    "writeHelp": "Da lì modifichi anche le righe dei database, dove puoi scrivere.",
+    "stays": "Resta collegato finché lo usi e si interrompe dopo 30 giorni senza uso. Puoi rimuoverlo in qualsiasi momento in Impostazioni, Agenti e app."
   }
 }

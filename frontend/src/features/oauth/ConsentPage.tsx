@@ -18,7 +18,7 @@ import { ReviewList } from '@/features/account/TokenForm'
 import { AuthLayout, AuthLoading } from '@/features/auth/AuthLayout'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { lastWorkspace, paths } from '@/lib/paths'
-import { consentReview, conversationsNote } from './review'
+import { consentReview, conversationsNote, linkReview } from './review'
 import { ALL_WORKSPACES, approvalWorkspace } from './workspaceChoice'
 
 type OAuthRequest = Schemas['OAuthRequestOut']
@@ -108,7 +108,8 @@ function Consent({ requestId, request }: { requestId: string; request: OAuthRequ
   const failure = approve.error ?? deny.error
   if (isApiError(failure, 404) && failure.code === 'oauth.request_not_found') return <Gone />
 
-  const lines = consentReview({
+  const link = request.linked_server
+  const lines = (link ? linkReview : consentReview)({
     readOnly: access === 'read',
     conversations,
     workspace: workspace ? label(workspace) : null,
@@ -119,9 +120,9 @@ function Consent({ requestId, request }: { requestId: string; request: OAuthRequ
   return (
     <AuthLayout
       wide
-      title={t('title', { client })}
+      title={t(link ? 'link.title' : 'title', { client })}
       documentTitle={t('documentTitle')}
-      lead={t('lead', { client })}
+      lead={t(link ? 'link.lead' : 'lead', { client })}
     >
       <div className="grid gap-5">
         <section className="paper rounded-lg px-4 py-3">
@@ -170,23 +171,29 @@ function Consent({ requestId, request }: { requestId: string; request: OAuthRequ
             ]}
           />
           <p className="text-xs leading-snug text-fg-subtle">
-            {access === 'read' ? tAccount('create.readOnlyHelp') : tAccount('create.readWriteHelp')}
+            {link
+              ? t(access === 'read' ? 'link.readHelp' : 'link.writeHelp')
+              : access === 'read'
+                ? tAccount('create.readOnlyHelp')
+                : tAccount('create.readWriteHelp')}
           </p>
         </fieldset>
 
-        <fieldset className="grid gap-1.5">
-          <legend className="mb-1.5 text-sm font-semibold">
-            {tAccount('create.conversations')}
-          </legend>
-          <Switch
-            label={tAccount('create.conversationsLabel')}
-            checked={conversations}
-            onCheckedChange={setConversations}
-          />
-          <p className="text-xs leading-snug text-fg-subtle">
-            {t(conversationsNote(access === 'read', conversations))}
-          </p>
-        </fieldset>
+        {link ? null : (
+          <fieldset className="grid gap-1.5">
+            <legend className="mb-1.5 text-sm font-semibold">
+              {tAccount('create.conversations')}
+            </legend>
+            <Switch
+              label={tAccount('create.conversationsLabel')}
+              checked={conversations}
+              onCheckedChange={setConversations}
+            />
+            <p className="text-xs leading-snug text-fg-subtle">
+              {t(conversationsNote(access === 'read', conversations))}
+            </p>
+          </fieldset>
+        )}
 
         <div className="grid gap-3">
           <ReviewList
@@ -202,7 +209,7 @@ function Consent({ requestId, request }: { requestId: string; request: OAuthRequ
         </div>
 
         <p className="text-sm text-fg-muted">
-          {t('staysConnected')}
+          {t(link ? 'link.stays' : 'staysConnected')}
           {me ? ` ${t('signedInAs', { email: me.user.email })}` : ''}
         </p>
 

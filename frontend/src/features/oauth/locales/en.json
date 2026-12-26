@@ -38,7 +38,9 @@
       "write": "Create and change notes, facts, pages, databases, whiteboards and HTML pages where you can write, upload files, approve or reject facts waiting for review and, where you administer them, create and rename projects and set icons. What it adds is marked as written by an agent. Editors can raise an uploaded file’s level within their clearance in company workspaces.",
       "delete": "Move pages, database rows and whiteboards to the trash and restore them, and delete database properties, views and whiteboard elements. Admins can permanently delete pages and database rows listed in the trash.",
       "readConversations": "Read and search the conversations you are part of, and see who is in them.",
-      "postConversations": "Post, edit and delete your own messages, react, pin, save and schedule messages, mark conversations read, open direct conversations, join and leave channels, and create and manage the channels you manage."
+      "postConversations": "Post, edit and delete your own messages, react, pin, save and schedule messages, mark conversations read, open direct conversations, join and leave channels, and create and manage the channels you manage.",
+      "linkNotifications": "Show your notifications and how many are unread.",
+      "linkRows": "Change the title and the values of database rows, and mark notifications as read."
     },
     "cannot": {
       "title": "It will never be able to",
@@ -47,7 +49,16 @@
       "changeAnything": "Create, change or delete anything in your workspaces.",
       "conversations": "Read any conversation, including what public channels contribute to memory.",
       "postConversations": "Post, react or change anything in conversations.",
-      "otherWorkspaces": "Reach your other workspaces."
+      "otherWorkspaces": "Reach your other workspaces.",
+      "linkPass": "Know your password, or let other people of that server see through your link.",
+      "linkRest": "Change page text, create or delete anything, or change who can see it."
     }
+  },
+  "link": {
+    "title": "Let {{client}} work here as you",
+    "lead": "You asked to use this server from another Syna. That server will make the requests for you.",
+    "readHelp": "From there you read what you can read here.",
+    "writeHelp": "From there you also change the rows of databases, where you can write.",
+    "stays": "It stays linked while in use, and stops after 30 days without use. Remove it at any time in Settings, Agents and apps."
   }
 }

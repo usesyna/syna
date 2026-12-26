@@ -15,6 +15,8 @@ export type CanKey =
   | 'delete'
   | 'readConversations'
   | 'postConversations'
+  | 'linkNotifications'
+  | 'linkRows'
 export type CannotKey =
   | 'beyondYou'
   | 'share'
@@ -22,6 +24,8 @@ export type CannotKey =
   | 'conversations'
   | 'postConversations'
   | 'otherWorkspaces'
+  | 'linkPass'
+  | 'linkRest'
 
 export interface ConsentChoices {
   readOnly: boolean
@@ -53,6 +57,26 @@ export function consentReview({
   )
   const cannot = row.cannot as CannotKey[]
   return { can, cannot: workspace === null ? cannot : [...cannot, 'otherWorkspaces'] }
+}
+
+/**
+ * The same for another Syna server the person links to this one. It reaches only the routes
+ * the server opens to links (`syna.linked.accepting`), never a conversation.
+ */
+export function linkReview({ readOnly, workspace }: ConsentChoices): ConsentReview {
+  const cannot: CannotKey[] = ['beyondYou', 'linkPass', readOnly ? 'changeAnything' : 'linkRest']
+  return {
+    can: [
+      workspace === null ? { key: 'readEverywhere' } : { key: 'readIn', params: { workspace } },
+      { key: 'linkNotifications' },
+      ...(readOnly ? [] : [{ key: 'linkRows' as const }]),
+    ],
+    cannot: [
+      ...cannot,
+      'conversations',
+      ...(workspace === null ? [] : ['otherWorkspaces' as const]),
+    ],
+  }
 }
 
 /** What the conversations switch means with the access chosen next to it. */
