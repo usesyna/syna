@@ -195,11 +195,11 @@ def test_pdf_text_is_extracted_page_by_page() -> None:
     assert "Second (page)" in result.text
 
 
-def test_a_pdf_without_text_says_it_may_be_a_scan() -> None:
-    result = _extract(make_pdf(["", ""]), "scan.pdf")
+def test_a_pdf_without_text_says_so() -> None:
+    result = _extract(make_pdf(["", ""]), "empty.pdf")
 
     assert result.state is ExtractionState.NO_TEXT
-    assert "scan" in result.detail
+    assert result.detail == "No text found in the file"
     assert result.page_count == 2
 
 
@@ -307,7 +307,6 @@ def test_the_type_comes_from_the_content_not_the_name() -> None:
 
     image = _extract(PNG, "plan.docx")
     assert image.file_type is FileType.IMAGE
-    assert image.state is ExtractionState.UNSUPPORTED
 
     archive = _extract(make_zip({"a.txt": "x"}), "plan.docx")
     assert archive.state is ExtractionState.UNSUPPORTED
@@ -490,17 +489,16 @@ async def test_types_without_text_are_stored_and_found_by_name(
     world: World, db: AsyncSession
 ) -> None:
     created = await upload_one(
-        world.editor, world.general, "diagram.docx", PNG, content_type="application/msword"
+        world.editor, world.general, "sound.docx", b"OggS\0\2" + bytes(40), content_type="text/x"
     )
-    assert created["content_type"] == "image/png"
     await extract_all(db)
 
     found = await file_of(world.editor, created["item"]["id"])
     assert found["extraction"]["state"] == "unsupported"
     assert found["extraction"]["detail"] == "Text cannot be extracted from this type of file"
-    assert found["item"]["title"] == "diagram.docx"
+    assert found["item"]["title"] == "sound.docx"
     download = await world.editor.client.get(f"/attachments/{created['attachment_id']}/content")
-    assert download.content == PNG
+    assert download.content.startswith(b"OggS")
 
 
 async def test_extraction_over_the_size_limit_is_reported(

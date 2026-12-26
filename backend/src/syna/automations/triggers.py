@@ -91,6 +91,8 @@ async def on_memory_event(session: AsyncSession, event: events.Event) -> None:
         return
     if metadata.get("kind") == "fact" and metadata.get("source_type") == AUTOMATION_SOURCE_TYPE:
         return
+    if metadata.get("incomplete"):
+        return  # Its scanned pages are being read: one run, on the whole text.
     changed = set(metadata.get("changed") or ())
     if event.action == "memory_item.update" and changed and changed <= {"summary"}:
         return

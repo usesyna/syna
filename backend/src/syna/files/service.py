@@ -3,9 +3,10 @@
 Functions add and flush; the caller commits.
 """
 
+import logging
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, UploadFile, status
@@ -13,8 +14,18 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
+from syna.automations.gradual import Import, importing
 from syna.config import get_settings
-from syna.files.extract import Extraction, ExtractionState, detect
+from syna.db import SessionLocal
+from syna.files import scan
+from syna.files.extract import (
+    NO_TEXT_SCAN,
+    Extraction,
+    ExtractionState,
+    FileType,
+    detect,
+    join_pages,
+)
 from syna.files.isolation import extract_isolated
 from syna.files.models import MemoryFile
 from syna.memory import service as memory
@@ -30,7 +41,13 @@ from syna.storage.models import Attachment, AttachmentPurpose
 MAX_FILES_PER_UPLOAD = 20
 # A queued extraction that has not finished after this long is queued again.
 STALE_EXTRACTION = timedelta(minutes=15)
+logger = logging.getLogger(__name__)
+
 _HEAD_SIZE = 8192
+SCAN_TASK = "files.read_scan"
+# Files stored before scans were read, looked at in one night.
+REREAD_PER_NIGHT = 500
+_MISSING = "The stored file is missing"
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +63,19 @@ async def _queue_extraction(session: AsyncSession, file: MemoryFile) -> None:
         "files.extract_text",
         file_id=file.id,
         idempotency_key=f"files.extract_text:{file.id}",
+    )
+
+
+async def _queue_scan(session: AsyncSession, file_id: uuid.UUID, **reread: str) -> None:
+    await jobs.enqueue(
+        session,
+        SCAN_TASK,
+        file_id=file_id,
+        idempotency_key=f"{SCAN_TASK}:{file_id}",
+        # One file at a time on the whole server; new files go before old ones.
+        lock=SCAN_TASK,
+        priority=-10 if reread else 0,
+        **reread,
     )
 
 
@@ -152,7 +182,7 @@ async def retry_extraction(
     item, _ = await get_manageable(session, principal, item_id)
     stored = await _with_file(session, item)
     file = stored.file
-    if file.extraction_state is ExtractionState.QUEUED:
+    if file.extraction_state in (ExtractionState.QUEUED, ExtractionState.SCANNING):
         raise Conflict("The text of this file is already being extracted")
     file.extraction_state = ExtractionState.QUEUED
     file.extraction_detail = None
@@ -178,12 +208,7 @@ async def _read(attachment: Attachment) -> bytes:
     return b"".join([chunk async for chunk in chunks])
 
 
-async def run_extraction(session: AsyncSession, file_id: uuid.UUID) -> ExtractionState | None:
-    """Extract the text of a queued file and store the outcome; the caller commits.
-
-    Does nothing (returns None) when the file is gone or no longer queued, so a
-    job that runs twice is harmless.
-    """
+async def _active(session: AsyncSession, file_id: uuid.UUID) -> bool:
     tenancy = (
         await session.execute(
             select(MemoryItem.workspace_id, MemoryItem.project_id)
@@ -191,54 +216,223 @@ async def run_extraction(session: AsyncSession, file_id: uuid.UUID) -> Extractio
             .where(MemoryFile.id == file_id)
         )
     ).one_or_none()
-    if tenancy is None or not await permissions.lock_active_tenancy(session, *tenancy):
-        return None
-    file = await session.get(MemoryFile, file_id, with_for_update=True, populate_existing=True)
-    if file is None or file.extraction_state is not ExtractionState.QUEUED:
-        return None
+    return tenancy is not None and await permissions.lock_active_tenancy(session, *tenancy)
+
+
+async def _extract(session: AsyncSession, file: MemoryFile) -> tuple[Extraction, bytes]:
+    """What a stored file says, and its bytes (empty when they were not read)."""
     settings = get_settings()
     attachment = await session.get(Attachment, file.attachment_id) if file.attachment_id else None
-    result: Extraction
     if attachment is None:
-        result = Extraction(
-            ExtractionState.FAILED, file.file_type, detail="The stored file is missing"
-        )
-    elif attachment.size_bytes > settings.extract_max_mb * 2**20:
+        return Extraction(ExtractionState.FAILED, file.file_type, detail=_MISSING), b""
+    if attachment.size_bytes > settings.extract_max_mb * 2**20:
         # Not read: the size alone decides, whatever the type.
-        result = Extraction(
-            ExtractionState.TOO_LARGE,
-            file.file_type,
-            detail=f"Text is extracted from files up to {settings.extract_max_mb} MB",
-        )
-    else:
-        try:
-            data = await _read(attachment)
-        except BlobNotFound:
-            result = Extraction(
-                ExtractionState.FAILED, file.file_type, detail="The stored file is missing"
-            )
-        else:
-            result = await extract_isolated(
-                data,
-                file_name=attachment.file_name,
-                file_type=file.file_type,
-                max_bytes=settings.extract_max_mb * 2**20,
-                max_pages=settings.extract_max_pages,
-                max_chars=settings.extract_max_chars,
-                timeout_seconds=settings.extract_timeout_seconds,
-                memory_bytes=settings.extract_memory_mb * 2**20,
-            )
+        detail = f"Text is extracted from files up to {settings.extract_max_mb} MB"
+        return Extraction(ExtractionState.TOO_LARGE, file.file_type, detail=detail), b""
+    try:
+        data = await _read(attachment)
+    except BlobNotFound:
+        return Extraction(ExtractionState.FAILED, file.file_type, detail=_MISSING), b""
+    result = await extract_isolated(
+        data,
+        file_name=attachment.file_name,
+        file_type=file.file_type,
+        max_bytes=settings.extract_max_mb * 2**20,
+        max_pages=settings.extract_max_pages,
+        max_chars=settings.extract_max_chars,
+        timeout_seconds=settings.extract_timeout_seconds,
+        memory_bytes=settings.extract_memory_mb * 2**20,
+    )
+    return result, data
+
+
+async def _store(
+    session: AsyncSession,
+    file: MemoryFile,
+    result: Extraction,
+    *,
+    scanned_pages: int | None = None,
+    complete: bool = True,
+) -> ExtractionState:
+    waited = file.extraction_state is ExtractionState.SCANNING
     file.file_type = result.file_type
     file.extraction_state = result.state
     file.extraction_detail = result.detail
     file.page_count = result.page_count
     file.truncated = result.truncated
-    file.extracted_at = datetime.now(UTC)
+    file.scanned_pages = scanned_pages
+    file.extracted_at = datetime.now(UTC) if complete else None
     await session.flush()
     await memory.set_extracted_text(
-        session, file.item_id, result.text, body_format=result.body_format
+        session,
+        file.item_id,
+        result.text,
+        body_format=result.body_format,
+        complete=complete,
+        announce=waited,
     )
     return result.state
+
+
+def _scans_enabled() -> bool:
+    return get_settings().scan_max_pages > 0
+
+
+async def run_extraction(session: AsyncSession, file_id: uuid.UUID) -> ExtractionState | None:
+    """Extract the text of a queued file and store the outcome; the caller commits.
+
+    Does nothing (returns None) when the file is gone or no longer queued, so a
+    job that runs twice is harmless. A file with scanned pages keeps its written text and
+    waits for :func:`run_scan`.
+    """
+    if not await _active(session, file_id):
+        return None
+    file = await session.get(MemoryFile, file_id, with_for_update=True, populate_existing=True)
+    if file is None or file.extraction_state is not ExtractionState.QUEUED:
+        return None
+    result, _ = await _extract(session, file)
+    if not result.scans:
+        looked = result.state in (ExtractionState.DONE, ExtractionState.NO_TEXT)
+        return await _store(session, file, result, scanned_pages=0 if looked else None)
+    if not _scans_enabled() or not await scan.languages():
+        return await _store(session, file, replace(result, detail=_not_read(result)))
+    if file.scanned_pages:
+        # Asked again: the text read before stays until there is a new one.
+        file.extraction_state = ExtractionState.SCANNING
+    else:
+        waiting = replace(result, state=ExtractionState.SCANNING, detail=None)
+        await _store(session, file, waiting, complete=False)
+    await _queue_scan(session, file.id)
+    return ExtractionState.SCANNING
+
+
+def _not_read(result: Extraction) -> str:
+    """Why the scanned pages of a file are missing from its text."""
+    why = "Tesseract is not installed on this server" if _scans_enabled() else "it is turned off"
+    if result.file_type is FileType.IMAGE or not result.text:
+        return f"Scans and photos are not read here: {why}"
+    return f"{len(result.scans)} scanned pages were not read: {why}"
+
+
+async def run_scan(file_id: uuid.UUID, *, until: datetime | None = None) -> ExtractionState | None:
+    """Read the scanned pages of a file and store its whole text, pages in their order.
+
+    It can take minutes: nothing is locked and no connection is held meanwhile, and the
+    outcome is dropped if the file was asked for again or is gone. In a trashed project the
+    file waits for the restore.
+
+    With ``until``, the file was stored before scans were read: it is looked at only before
+    that time, and its new text starts no wave of rules (``automations.gradual``).
+    """
+    if until is not None and datetime.now(UTC) >= until:
+        return None  # The night is over: the next one takes it.
+
+    def wanted(file: MemoryFile | None) -> bool:
+        if file is None:
+            return False
+        if until is not None:
+            return file.scanned_pages is None and file.extraction_state in _REREAD_STATES
+        return file.extraction_state is ExtractionState.SCANNING
+
+    async with SessionLocal() as session:
+        file = await session.get(MemoryFile, file_id)
+        if not wanted(file):
+            return None
+        asked = file.extraction_requested_at
+        result, data = await _extract(session, file)
+    try:
+        read = await _with_scans(result, data)
+    except Exception:
+        # Said on the file, which can be retried: the sweeper would try it forever.
+        logger.exception("The scans of file %s could not be read", file_id)
+        broken = "The file could not be read: it may be damaged"
+        read = replace(result, state=ExtractionState.FAILED, detail=broken), None
+    async with SessionLocal() as session:
+        if not await _active(session, file_id):
+            return None
+        file = await session.get(MemoryFile, file_id, with_for_update=True)
+        if not wanted(file) or file.extraction_requested_at != asked:
+            return None
+        if until is not None and not result.scans:
+            # Nothing new: a text read before is not touched.
+            file.scanned_pages = 0
+            state = file.extraction_state
+        else:
+            with importing(Import() if until is not None else None):
+                state = await _store(session, file, read[0], scanned_pages=read[1])
+        await session.commit()
+        return state
+
+
+async def _with_scans(result: Extraction, data: bytes) -> tuple[Extraction, int | None]:
+    """The outcome with the text of its scanned pages, and how many gave some."""
+    if not result.scans:
+        looked = result.state in (ExtractionState.DONE, ExtractionState.NO_TEXT)
+        return result, 0 if looked else None
+    settings = get_settings()
+    wanted = result.scans[: settings.scan_max_pages]
+    found = await scan.read_scan(
+        data,
+        wanted,
+        file_type=result.file_type,
+        page_seconds=settings.scan_page_seconds,
+        total_seconds=settings.scan_max_minutes * 60,
+        memory_bytes=settings.extract_memory_mb * 2**20,
+    )
+    pages = list(result.pages)
+    for number, text in found.texts.items():
+        # A page with a stamp or a number keeps it when the scan gave less.
+        pages[number] = max(text, pages[number], key=len)
+    text = join_pages(pages).replace("\x00", "")
+    scanned = sum(1 for text in found.texts.values() if text)
+    total, detail = len(result.scans), None
+    if total > len(wanted):
+        detail = f"The file has {total} scanned pages: only the first {len(wanted)} were read"
+    elif found.unread:
+        detail = f"{len(found.unread)} of {total} scanned pages could not be read"
+    state = ExtractionState.DONE
+    if not text:
+        state = ExtractionState.FAILED if detail else ExtractionState.NO_TEXT
+        detail = detail or NO_TEXT_SCAN
+    cut = len(text) > settings.extract_max_chars
+    return (
+        replace(
+            result,
+            state=state,
+            text=text[: settings.extract_max_chars],
+            detail=detail,
+            truncated=result.truncated or cut,
+        ),
+        scanned,
+    )
+
+
+_REREAD_STATES = (ExtractionState.DONE, ExtractionState.NO_TEXT, ExtractionState.UNSUPPORTED)
+
+
+async def queue_rereads(session: AsyncSession, *, until: datetime) -> int:
+    """Have the PDF files and images stored before scans were read looked at, one at a time
+    until ``until``; the rest waits for the next night. Nothing when scans cannot be read."""
+    if not _scans_enabled() or not await scan.languages():
+        return 0
+    waiting = await session.scalars(
+        select(MemoryFile.id)
+        .join(MemoryItem, MemoryItem.id == MemoryFile.item_id)
+        .where(
+            MemoryFile.scanned_pages.is_(None),
+            MemoryFile.extraction_state.in_(_REREAD_STATES),
+            MemoryFile.file_type.in_((FileType.PDF, FileType.IMAGE)),
+            MemoryFile.attachment_id.is_not(None),
+            MemoryItem.trashed_at.is_(None),
+            permissions.active_project(MemoryItem.project_id),
+        )
+        .order_by(MemoryFile.extraction_requested_at.desc())
+        .limit(REREAD_PER_NIGHT)
+    )
+    ids = list(waiting)
+    for file_id in ids:
+        await _queue_scan(session, file_id, until=until.isoformat())
+    return len(ids)
 
 
 def _pending_extractions():
@@ -246,7 +440,7 @@ def _pending_extractions():
         select(MemoryFile.id)
         .join(MemoryItem, MemoryItem.id == MemoryFile.item_id)
         .where(
-            MemoryFile.extraction_state == ExtractionState.QUEUED,
+            MemoryFile.extraction_state.in_((ExtractionState.QUEUED, ExtractionState.SCANNING)),
             permissions.active_project(MemoryItem.project_id),
         )
     )
@@ -275,13 +469,12 @@ async def stale_extractions(session: AsyncSession, *, limit: int = 500) -> list[
 
 
 async def requeue(session: AsyncSession, file_ids: Sequence[uuid.UUID]) -> None:
-    for file_id in file_ids:
-        await jobs.enqueue(
-            session,
-            "files.extract_text",
-            file_id=file_id,
-            idempotency_key=f"files.extract_text:{file_id}",
-        )
+    files = await session.scalars(select(MemoryFile).where(MemoryFile.id.in_(file_ids)))
+    for file in files:
+        if file.extraction_state is ExtractionState.SCANNING:
+            await _queue_scan(session, file.id)
+        else:
+            await _queue_extraction(session, file)
 
 
 # --- The attachment follows its item ----------------------------------------

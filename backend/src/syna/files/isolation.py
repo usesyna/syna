@@ -87,7 +87,7 @@ async def run_child(
             close_fds=True,
         )
         talking = asyncio.ensure_future(process.communicate(data))
-        watching = asyncio.ensure_future(_exceeds(process.pid, memory_bytes))
+        watching = asyncio.ensure_future(exceeds(process.pid, memory_bytes))
         try:
             done, _ = await asyncio.wait(
                 {talking, watching}, timeout=timeout_seconds, return_when=asyncio.FIRST_COMPLETED
@@ -113,13 +113,15 @@ async def run_child(
                 **fields,
                 "state": ExtractionState(fields["state"]),
                 "file_type": FileType(fields["file_type"]),
+                "scans": tuple(fields.get("scans", ())),
+                "pages": tuple(fields.get("pages", ())),
             }
         )
     except (ValueError, TypeError, KeyError):
         return Extraction(ExtractionState.FAILED, file_type, detail=_DAMAGED)
 
 
-async def _exceeds(pid: int, limit: int) -> None:
+async def exceeds(pid: int, limit: int) -> None:
     """Return once the resident memory of process ``pid`` is over ``limit`` bytes."""
     while True:
         resident = await _resident_bytes(pid)
@@ -158,7 +160,7 @@ async def _resident_bytes(pid: int) -> int | None:
         return None
 
 
-def _limit(kind: int, soft: int, hard: int) -> None:
+def limit(kind: int, soft: int, hard: int) -> None:
     # Not every system lets a process lower every limit (macOS: the address space,
     # which the parent then enforces by watching the resident memory).
     with contextlib.suppress(ValueError, OSError):
@@ -167,8 +169,8 @@ def _limit(kind: int, soft: int, hard: int) -> None:
 
 def _main() -> None:
     limits = json.loads(sys.argv[1])
-    _limit(resource.RLIMIT_CPU, limits["cpu_seconds"], limits["cpu_seconds"] + 1)
-    _limit(resource.RLIMIT_AS, limits["memory_bytes"], limits["memory_bytes"])
+    limit(resource.RLIMIT_CPU, limits["cpu_seconds"], limits["cpu_seconds"] + 1)
+    limit(resource.RLIMIT_AS, limits["memory_bytes"], limits["memory_bytes"])
     result = extract_text(
         sys.stdin.buffer.read(),
         file_name=limits["file_name"],

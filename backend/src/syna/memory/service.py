@@ -1092,24 +1092,33 @@ async def create_file_item(
 
 
 async def set_extracted_text(
-    session: AsyncSession, item_id: uuid.UUID, body: str, *, body_format: str = "text"
+    session: AsyncSession,
+    item_id: uuid.UUID,
+    body: str,
+    *,
+    body_format: str = "text",
+    complete: bool = True,
+    announce: bool = False,
 ) -> MemoryItem:
     """Store the text extracted from the file of an item, for the extraction job.
 
     The text is untrusted content like any import. A change flags the facts
-    derived from the item and emits ``memory_item.update``.
+    derived from the item and emits ``memory_item.update``. While its scanned pages are still
+    being read the text is not ``complete``, and the rules wait for the rest: ``announce`` it
+    also when nothing was added.
     """
     item = await session.get(MemoryItem, item_id, with_for_update=True)
     if item is None:
         raise ItemNotFound()
-    if (item.body, item.body_format) == (body, body_format):
+    if (item.body, item.body_format) == (body, body_format) and not announce:
         return item
     _record_changer(item)
     item.body, item.body_format = body, body_format
     item.content_hash = _item_hash(item)
     await session.flush()
     await _refresh_evidence_changed(session, [item.id])
-    await _emit(session, "update", item, changed=["content"])
+    waiting = {} if complete else {"incomplete": True}
+    await _emit(session, "update", item, changed=["content"], **waiting)
     return item
 
 

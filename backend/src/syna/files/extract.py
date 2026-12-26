@@ -1,5 +1,7 @@
 """Recognizing a file by its content and extracting its text.
 
+Pages that hold no text (a scan, a photo) are listed: :mod:`syna.files.scan` reads them.
+
 Pure functions without I/O: the extraction job reads the blob and calls
 :func:`extract_text` in a separate process with limits (``syna.files.isolation``).
 The type comes from the bytes (PDF and ZIP signatures, images, text), the
@@ -15,13 +17,15 @@ import re
 import struct
 import zipfile
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import IO
 
 import docx
 from docx.table import Table
-from pypdf import PdfReader
+from PIL import Image
+from pypdf import PageObject, PdfReader
 
 CSV_MAX_ROWS = 10_000
 # Guards for the ZIP container of a Word file.
@@ -32,6 +36,12 @@ DOCX_MAX_RATIO = 200
 DOCX_MAX_XML_BYTES = 50 * 2**20
 # The list of parts of a Word file may take this many bytes per part allowed, on average.
 _DOCX_RECORD_MAX_BYTES = 1024
+# Larger images are not opened: a small file can declare a huge one.
+IMAGE_MAX_PIXELS = 100_000_000
+# A page with an image and less text than this (a stamp, a page number) is a scan too.
+SCAN_MAX_CHARS = 30
+# What draws a page left blank, at most.
+BLANK_MAX_BYTES = 200
 # Plain text is decoded from at most this many bytes per character kept.
 _BYTES_PER_CHAR = 4
 _HTML_CHUNK = 64 * 1024
@@ -41,9 +51,15 @@ _IMAGE_SIGNATURES = (
     (b"\xff\xd8\xff", "image/jpeg"),
     (b"GIF87a", "image/gif"),
     (b"GIF89a", "image/gif"),
+    (b"II*\x00", "image/tiff"),
+    (b"MM\x00*", "image/tiff"),
 )
+IMAGE_FORMATS = ("PNG", "JPEG", "GIF", "WEBP", "TIFF")
 _HTML_START = re.compile(rb"^\s*(<!doctype\s+html|<html[\s>])", re.IGNORECASE)
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+NO_TEXT_SCAN = "No text found: the file is a scan or a photo"
 
 
 class FileType(enum.StrEnum):
@@ -60,6 +76,8 @@ class FileType(enum.StrEnum):
 
 class ExtractionState(enum.StrEnum):
     QUEUED = "queued"
+    # The written text is stored; the scanned pages are being read (``syna.files.scan``).
+    SCANNING = "scanning"
     DONE = "done"
     # A document without text: a scanned PDF, an empty file.
     NO_TEXT = "no_text"
@@ -90,6 +108,9 @@ class Extraction:
     detail: str | None = None
     page_count: int | None = None
     truncated: bool = False
+    # The pages without text, from 0, and the text of every page: only when there are any.
+    scans: tuple[int, ...] = ()
+    pages: tuple[str, ...] = ()
 
 
 # --- Recognizing ------------------------------------------------------------
@@ -219,7 +240,27 @@ class _Unsupported(Exception):
     """A container that is not a Word document."""
 
 
-def _pdf(data: bytes, max_pages: int, max_chars: int) -> tuple[str, int, bool]:
+def _has_image(page: PageObject) -> bool:
+    try:
+        found = page["/Resources"]["/XObject"].get_object()
+        return any(entry.get_object().get("/Subtype") == "/Image" for entry in found.values())
+    except Exception:  # No resources, or damaged ones.
+        return False
+
+
+def _draws(page: PageObject) -> bool:
+    """Whether a page without text or images draws something (text turned into shapes): a page
+    left blank does not."""
+    try:
+        contents = page.get_contents()
+        return contents is not None and len(contents.get_data()) > BLANK_MAX_BYTES
+    except Exception:
+        return False
+
+
+def _pdf(data: bytes, max_pages: int, max_chars: int) -> tuple[list[str], list[int], int, bool]:
+    """The text of each page read, the pages that hold none, the page count, and whether the
+    text allowed was reached before the last page."""
     reader = PdfReader(io.BytesIO(data))
     if reader.is_encrypted:
         try:
@@ -233,15 +274,37 @@ def _pdf(data: bytes, max_pages: int, max_chars: int) -> tuple[str, int, bool]:
     if count > max_pages:
         raise _TooLarge(f"The PDF has {count} pages; the limit is {max_pages}", count)
     texts: list[str] = []
+    scans: list[int] = []
     size = 0
     for number, page in enumerate(reader.pages, start=1):
         text = (page.extract_text() or "").strip()
+        texts.append(text)
         if text:
-            texts.append(text)
             size += len(text) + 2
+        if len(text) < SCAN_MAX_CHARS and (_has_image(page) or (not text and _draws(page))):
+            scans.append(number - 1)
         if size >= max_chars:
-            return "\n\n".join(texts), count, number < count
-    return "\n\n".join(texts), count, False
+            return texts, scans, count, number < count
+    return texts, scans, count, False
+
+
+def _image(data: bytes, max_pages: int) -> int:
+    """How many pages an image has: more than one only for a TIFF."""
+    limit = f"The image is too large: the limit is {IMAGE_MAX_PIXELS // 10**6} million pixels"
+    try:
+        with Image.open(io.BytesIO(data), formats=IMAGE_FORMATS) as image:
+            if image.width * image.height > IMAGE_MAX_PIXELS:
+                raise _TooLarge(limit)
+            count = image.n_frames if image.format == "TIFF" else 1
+    except Image.DecompressionBombError:
+        raise _TooLarge(limit) from None
+    if count > max_pages:
+        raise _TooLarge(f"The image has {count} pages; the limit is {max_pages}", count)
+    return count
+
+
+def join_pages(pages: Iterable[str]) -> str:
+    return "\n\n".join(text for text in pages if text)
 
 
 def _check_zip(data: bytes) -> None:
@@ -498,7 +561,7 @@ def extract_text(
     language. The text is cut at ``max_chars`` (``truncated``).
     """
     file_type, _ = detect(data, file_name)
-    if file_type in (FileType.IMAGE, FileType.ARCHIVE, FileType.OTHER):
+    if file_type in (FileType.ARCHIVE, FileType.OTHER):
         return Extraction(
             ExtractionState.UNSUPPORTED,
             file_type,
@@ -513,9 +576,16 @@ def extract_text(
     page_count = None
     body_format = "text"
     truncated = False
+    pages: list[str] = []
+    scans: list[int] = []
     try:
         if file_type is FileType.PDF:
-            text, page_count, truncated = _pdf(data, max_pages, max_chars)
+            pages, scans, page_count, truncated = _pdf(data, max_pages, max_chars)
+            text = join_pages(pages)
+        elif file_type is FileType.IMAGE:
+            count = _image(data, max_pages)
+            page_count = count if count > 1 else None
+            text, scans, pages = "", list(range(count)), [""] * count
         elif file_type is FileType.DOCX:
             text, truncated = _docx(data, max_chars)
         elif file_type is FileType.HTML:
@@ -562,13 +632,12 @@ def extract_text(
     text = text.replace("\x00", "").strip()
     if len(text) > max_chars:
         text, truncated = text[:max_chars], True
+    found = {"scans": tuple(scans), "pages": tuple(pages)} if scans else {}
     if not text:
-        detail = (
-            "No text found: the PDF may be a scan"
-            if file_type is FileType.PDF
-            else "No text found in the file"
+        detail = NO_TEXT_SCAN if scans else "No text found in the file"
+        return Extraction(
+            ExtractionState.NO_TEXT, file_type, detail=detail, page_count=page_count, **found
         )
-        return Extraction(ExtractionState.NO_TEXT, file_type, detail=detail, page_count=page_count)
     return Extraction(
         ExtractionState.DONE,
         file_type,
@@ -576,4 +645,5 @@ def extract_text(
         body_format=body_format,
         page_count=page_count,
         truncated=truncated,
+        **found,
     )

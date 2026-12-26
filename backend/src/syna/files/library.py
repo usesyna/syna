@@ -318,6 +318,7 @@ def _files(principal: Principal, project_id: uuid.UUID, state: FileState) -> CTE
             MemoryFile.extraction_requested_at,
             MemoryFile.extracted_at,
             MemoryFile.page_count,
+            MemoryFile.scanned_pages,
             MemoryFile.truncated,
         )
         .select_from(Attachment)
@@ -483,6 +484,7 @@ def _out(row: Any, first_pages: dict[uuid.UUID, FilePageRef]) -> ProjectFileOut:
             requested_at=row.extraction_requested_at,
             finished_at=row.extracted_at,
             page_count=row.page_count,
+            scanned_pages=row.scanned_pages,
             truncated=row.truncated,
         )
     return ProjectFileOut(

@@ -26,7 +26,7 @@ class MemoryFile(Base):
         Index(
             "ix_memory_files_queued",
             "extraction_requested_at",
-            postgresql_where=text("extraction_state = 'queued'"),
+            postgresql_where=text("extraction_state IN ('queued', 'scanning')"),
         ),
     )
 
@@ -49,5 +49,7 @@ class MemoryFile(Base):
     )
     extracted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     page_count: Mapped[int | None] = mapped_column(Integer)
+    # Pages whose text was read from a scan or a photo; None: scans were not looked for yet.
+    scanned_pages: Mapped[int | None] = mapped_column(Integer)
     # The text was cut at the character limit.
     truncated: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))

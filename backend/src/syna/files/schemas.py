@@ -11,13 +11,20 @@ from syna.files.extract import ExtractionState
 
 class FileExtraction(BaseModel):
     state: ExtractionState = Field(
-        description="queued, done, no_text (a scan or an empty file), unsupported, "
+        description="queued, scanning (the scanned pages are being read; the written text is "
+        "there already), done, no_text (nothing to read, or a scan not read), unsupported, "
         "too_large or failed."
     )
-    detail: str | None = Field(description="Why there is no text, in plain language.")
+    detail: str | None = Field(
+        description="Why there is no text, or which pages are missing, in plain language."
+    )
     requested_at: datetime
     finished_at: datetime | None
     page_count: int | None
+    scanned_pages: int | None = Field(
+        description="Pages whose text was read from a scan or a photo, where letters and digits "
+        "may be wrong. Null when scans were not looked for."
+    )
     truncated: bool = Field(description="The text was cut at the character limit.")
 
 

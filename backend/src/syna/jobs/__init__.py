@@ -25,7 +25,8 @@ Enqueueing:
   the transaction rolls back. Arguments are stored as JSON (UUIDs and dates
   become strings). With an ``idempotency_key``, at most one job with that key
   waits in the queue: enqueueing again while one waits returns ``None``
-  instead of a job id. ``delay`` postpones the job.
+  instead of a job id. ``delay`` postpones the job. Jobs with the same ``lock`` run one at
+  a time across all workers; a lower ``priority`` lets the others go first.
 
 Extensions declare tasks without importing this module, through
 ``registry.add_task(func, name=..., cron=None, queue="default", retries=5)``,
@@ -251,6 +252,8 @@ async def enqueue(
     *,
     idempotency_key: str | None = None,
     delay: timedelta | None = None,
+    lock: str | None = None,
+    priority: int = 0,
     **kwargs: Any,
 ) -> int | None:
     """Add a job in the session's transaction. Returns its id, or ``None`` when one with
@@ -264,6 +267,8 @@ async def enqueue(
         deferrer = app.configure_task(
             name,
             queueing_lock=idempotency_key,
+            lock=lock,
+            priority=priority,
             schedule_at=datetime.now(UTC) + delay if delay else None,
             connection=connection.driver_connection,
         )

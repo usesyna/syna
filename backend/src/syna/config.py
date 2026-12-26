@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     # and limited to this much memory where the system enforces it (Linux).
     extract_timeout_seconds: float = Field(default=60, gt=0)
     extract_memory_mb: int = Field(default=1024, gt=0)
+    # Reading scans and photos with Tesseract, one file at a time: the most scanned pages of a
+    # file (0 turns it off), the seconds for a page and the minutes for a file.
+    scan_max_pages: int = Field(default=200, ge=0)
+    scan_page_seconds: float = Field(default=60, gt=0)
+    scan_max_minutes: float = Field(default=60, gt=0)
     # Notion and Obsidian imports: size of the archive, number of files and
     # total size once unpacked.
     import_max_mb: int = Field(default=500, gt=0)

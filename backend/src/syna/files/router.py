@@ -63,6 +63,7 @@ class MemoryFileOut(BaseModel):
                 requested_at=file.extraction_requested_at,
                 finished_at=file.extracted_at,
                 page_count=file.page_count,
+                scanned_pages=file.scanned_pages,
                 truncated=file.truncated,
             ),
         )
@@ -101,7 +102,8 @@ async def upload_memory_files(
 
     Every file becomes a memory item at the chosen level (within the caller's
     clearance). Files of any type are stored and findable by name; text is
-    extracted from PDF, Word, Markdown, plain text, HTML and CSV.
+    extracted from PDF, Word, Markdown, plain text, HTML and CSV, and read from scans and
+    photos of documents.
     """
     stored = await service.upload_files(
         session,
