@@ -2100,9 +2100,7 @@ async def digest(ctx: RunContext) -> None:
                 MemoryItem.external_id.in_(rows.with_only_columns(Page.id.cast(String))),
             )
         else:
-            query = query.where(
-                MemoryItem.updated_at >= since, ~emptied(), ~gradual.being_read()
-            )
+            query = query.where(MemoryItem.updated_at >= since, ~emptied(), ~gradual.being_read())
         private = await private_projects(ctx.session, ctx.principal.user_id)
         query = query.where(
             MemoryItem.project_id.in_(projects),
