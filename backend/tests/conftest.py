@@ -137,6 +137,8 @@ from syna.llm import config as llm_config  # noqa: E402
 from syna.main import app  # noqa: E402
 from syna.realtime.hub import cursor_of  # noqa: E402
 
+from . import access_oracle  # noqa: E402
+
 
 def require_app_on_test_database() -> None:
     """The settings and the engine of the application point at the test database: they are
@@ -237,8 +239,12 @@ async def _clean_state() -> AsyncIterator[None]:
         await _require_on_test_database(conn)
         await conn.execute(text(f"TRUNCATE {', '.join(_JOB_TABLES)} CASCADE"))
     yield
-    await clean_state()
-    await _renew_worn_schema()
+    try:
+        async with SessionLocal() as session:
+            await access_oracle.verify(session)
+    finally:
+        await clean_state()
+        await _renew_worn_schema()
 
 
 async def _require_on_test_database(conn: AsyncConnection) -> None:

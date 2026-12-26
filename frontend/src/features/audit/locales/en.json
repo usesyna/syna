@@ -135,6 +135,8 @@
   "plain": {
     "invite_regenerate": "{{actor}} made a new invite link for {{email}}",
     "member_convert_guest": "{{actor}} made {{email}} a member: they were a guest",
+    "member_change_access": "What some people open changed, through a group or a date",
+    "member_correct_access": "The nightly check found a difference in what some people open, and kept the narrower access",
     "two_step_enable": "{{actor}} turned on the code from the phone",
     "two_step_disable": "{{actor}} turned off the code from the phone",
     "two_step_start_setup": "{{actor}} started turning on the code from the phone",

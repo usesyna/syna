@@ -364,7 +364,7 @@ NAMES_NO_CONTENT = {
     # The address of a server a person linked, and that a session is one of a link.
     "linked", "server",
     # Who was given a page or is let into a database, never what is in it.
-    "access", "guest", "include_inside", "people", "people_before",
+    "access", "guest", "include_inside", "people", "people_before", "user_ids", "narrowed",
     "abilities", "actions", "agent_id", "template", "write_projects",
     "action", "added", "agent_token_id", "all_projects", "allowed_domains", "api_key",
     "approver_id", "archive",

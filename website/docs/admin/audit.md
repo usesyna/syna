@@ -59,7 +59,7 @@ Actions are grouped by what they concern. The list is not exhaustive: new featur
 | Area | Actions |
 | --- | --- |
 | Workspace | `workspace.create`, `workspace.update`, `workspace.change_settings`, `workspace.change_models` |
-| Members | `member.change_role`, `member.change_clearance`, `member.change_projects`, `member.change_status`, `member.remove` |
+| Members | `member.change_role`, `member.change_clearance`, `member.change_projects`, `member.change_status`, `member.remove`, `member.change_access` (many people at once, through a group or an end date), `member.correct_access` (the nightly check found somebody whose saved access was not what they were given, and kept the narrower of the two) |
 | Invitations | `invite.create`, `invite.accept`, `invite.regenerate`, `invite.revoke` |
 | Projects | `project.create`, `project.rename`, `project.change_visibility`, `project.change_default_level`, `project.change_fact_review_mode`, `project_member.add`, `project_member.change_role`, `project_member.remove` |
 | Levels | `level.create`, `level.update` |

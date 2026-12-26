@@ -216,6 +216,7 @@ async def _clearance(world: World, rank: int) -> None:
         (WorkspaceMember.user_id == world.editor.id)
         & (WorkspaceMember.workspace_id == uuid.UUID(world.acme)),
         clearance_rank=rank,
+        given_clearance_rank=rank,
     )
 
 

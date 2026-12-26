@@ -1,12 +1,14 @@
-"""Expiry and recovery of workspace and project deletion."""
+"""Expiry and recovery of workspace and project deletion, and upkeep of who has access."""
 
 import uuid
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs
 from syna.db import SessionLocal
-from syna.workspaces import trash
+from syna.workspaces import access, access_check, trash
+from syna.workspaces.models import Workspace
 
 
 @jobs.task("workspaces.purge_trash")
@@ -19,3 +21,21 @@ async def purge_trash(kind: trash.TrashKind, target_id: str) -> None:
 @jobs.sweeper("workspaces.sweep_trash")
 async def sweep_trash(session: AsyncSession) -> int:
     return await trash.sweep(session)
+
+
+@jobs.periodic("workspaces.end_access", cron="*/5 * * * *")
+async def end_access() -> None:
+    """What came to its end gives nothing already: here what is left is worked out."""
+    async with SessionLocal() as session:
+        await access.end_expired(session)
+        await session.commit()
+
+
+@jobs.periodic("workspaces.check_access", cron="20 3 * * *")
+async def check_access() -> None:
+    async with SessionLocal() as session:
+        workspace_ids = list(await session.scalars(select(Workspace.id).order_by(Workspace.id)))
+    for workspace_id in workspace_ids:
+        async with SessionLocal() as session:
+            await access_check.check(session, workspace_id)
+            await session.commit()

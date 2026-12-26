@@ -135,6 +135,8 @@
   "plain": {
     "invite_regenerate": "{{actor}} ha creato un nuovo link d'invito per {{email}}",
     "member_convert_guest": "{{actor}} ha fatto entrare a pieno titolo {{email}}, che era ospite",
+    "member_change_access": "È cambiato ciò che alcune persone aprono, per un gruppo o per una data",
+    "member_correct_access": "Il controllo della notte ha trovato una differenza in ciò che alcune persone aprono, e ha tenuto l'accesso più stretto",
     "two_step_enable": "{{actor}} ha attivato il codice dal telefono",
     "two_step_disable": "{{actor}} ha disattivato il codice dal telefono",
     "two_step_start_setup": "{{actor}} ha iniziato ad attivare il codice dal telefono",
