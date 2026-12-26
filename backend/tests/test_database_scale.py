@@ -4,16 +4,82 @@ of a query, and an access read once for the statement."""
 import uuid
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
+from syna.databases.models import DatabaseRow
 from syna.extensions import registry
 from syna.pages import mirror
 from syna.pages.models import Page
 
 from .conftest import World
-from .database_support import create_database, create_row, run_query, titles
+from .database_support import (
+    add_property,
+    create_database,
+    create_row,
+    option_id,
+    run_query,
+    titles,
+)
+from .migration_support import run_migration
+from .test_sharing import page
+
+ROWS_KNOW_THEIR_DATABASE = "d3b8f60a5e17"
+
+
+async def test_a_row_knows_its_database_and_follows_its_page(
+    world: World, db: AsyncSession
+) -> None:
+    first = await create_database(world.editor, world.general, "First")
+    second = await create_database(world.editor, world.general, "Second")
+    row = await create_row(world.editor, first, "Row")
+    row_id = uuid.UUID(row["id"])
+
+    async def stored() -> tuple:
+        columns = (DatabaseRow.database_id, DatabaseRow.change_seq)
+        found = await db.execute(select(*columns).where(DatabaseRow.id == row_id))
+        return tuple(found.one())
+
+    database_id, stamp = await stored()
+    assert str(database_id) == first["id"]
+
+    await db.execute(
+        update(Page).where(Page.id == row_id).values(parent_id=uuid.UUID(second["id"]))
+    )
+    await db.commit()
+
+    # Its undo stamp is that of its own last change.
+    assert await stored() == (uuid.UUID(second["id"]), stamp)
+    assert await titles(world.editor, first) == []
+    assert await titles(world.editor, second) == ["Row"]
+
+
+async def test_a_row_made_as_a_page_is_listed_last(world: World) -> None:
+    database = await create_database(world.editor, world.general, "Loose")
+    await page(world.editor, world.general, "Loose", kind="row", parent_id=database["id"])
+    await create_row(world.editor, database, "Placed")
+
+    result = await run_query(world.editor, database, limit=1)
+    assert [row["title"] for row in result["rows"]] == ["Placed"]
+    assert result["total"] == 2
+    after = await run_query(world.editor, database, limit=1, cursor=result["next_cursor"])
+    assert [row["title"] for row in after["rows"]] == ["Loose"]
+    assert after["next_cursor"] is None
+
+
+async def test_the_migration_fills_the_rows_already_there(world: World, db: AsyncSession) -> None:
+    database = await create_database(world.editor, world.general, "Before")
+    await create_row(world.editor, database, "One")
+    await run_migration(ROWS_KNOW_THEIR_DATABASE, downgrade=True)
+    try:
+        # A row page without values, as older versions left it.
+        await db.execute(text("DELETE FROM database_rows"))
+        await db.commit()
+    finally:
+        await run_migration(ROWS_KNOW_THEIR_DATABASE)
+    assert set(await db.scalars(select(DatabaseRow.database_id))) == {uuid.UUID(database["id"])}
+    assert await titles(world.editor, database) == ["One"]
 
 
 @pytest.mark.parametrize("policies", [False, True])

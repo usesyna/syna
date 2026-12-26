@@ -1259,7 +1259,7 @@ async def create_rows(
         project_id=found.page.project_id,
     )
     highest = await session.scalar(
-        select(func.max(DatabaseRow.position)).where(DatabaseRow.id.in_(_rows_of(found.id)))
+        select(func.max(DatabaseRow.position)).where(DatabaseRow.database_id == found.id)
     )
     created = await pages.create_pages(
         session,

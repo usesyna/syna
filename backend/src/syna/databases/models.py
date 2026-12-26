@@ -16,8 +16,8 @@ The values of a row are one JSONB object keyed by property id, in
   and reading a page of rows needs no pivot;
 * changing the type of a property rewrites one key in place;
 * filters and sorts compile to expressions on ``values -> '<property id>'``
-  evaluated over the rows of one database, which the index of the page tree
-  ``(project_id, parent_id, position)`` already narrows; the GIN index
+  evaluated over the rows of one database, which ``ix_database_rows_order``
+  narrows and gives in their own order; the GIN index
   (``jsonb_path_ops``) serves the containment filters of select, multi-select,
   people and relations (``values @> '{"<id>": [...]}'``).
 
@@ -36,6 +36,7 @@ from sqlalchemy import (
     Computed,
     DateTime,
     Double,
+    FetchedValue,
     ForeignKey,
     Index,
     Integer,
@@ -43,6 +44,8 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
+    literal_column,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -94,6 +97,13 @@ class DatabaseRow(ChangeStamp, Base):
             postgresql_using="gin",
             postgresql_ops={"values": "jsonb_path_ops"},
         ),
+        # The rows of a database in its own order: see ``ROW_POSITION``.
+        Index(
+            "ix_database_rows_order",
+            "database_id",
+            text("coalesce(position, 'Infinity'::float8)"),
+            "id",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -102,10 +112,17 @@ class DatabaseRow(ChangeStamp, Base):
     values: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     # Incremented by every change of the values or the title: the update checks it.
     version: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # The parent of its page, kept by triggers on both tables: what a query of a large
+    # database looks its rows up by. No foreign key: the page already has one.
+    database_id: Mapped[uuid.UUID | None] = mapped_column(server_default=FetchedValue())
     # Manual order inside the database; a row moved between two others takes the midpoint.
     position: Mapped[float | None] = mapped_column(Double)
     number: Mapped[int | None] = mapped_column(Integer)
     public_form_submission: Mapped[bool] = mapped_column(server_default=text("false"))
+
+
+# Rows without a place of their own come last. Written as the index has it.
+ROW_POSITION = func.coalesce(DatabaseRow.position, literal_column("'Infinity'::float8"))
 
 
 class DatabaseSource(Base):

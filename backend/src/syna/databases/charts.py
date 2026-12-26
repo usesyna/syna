@@ -224,7 +224,7 @@ async def calculate(
     if value and value.type is T.NUMBER and config.aggregation != "count_unique":
         result.number_format = value.config.get("format")
         result.precision = value.config.get("precision")
-    matching = compiled.ordered() if public else compiled.matching
+    matching = compiled.ordered() if public else compiled.stored()
     records = (await session.execute(matching.limit(ROW_LIMIT + 1))).all()
     run = Calculation(result, len(records))
     rows = [row_from(record) for record in records] if track or run.total <= ROW_LIMIT else []

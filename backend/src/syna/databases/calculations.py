@@ -364,7 +364,7 @@ async def calculate(
         groups = await groups_of(
             session,
             computer,
-            compiled.matching,
+            compiled.stored(),
             compiled.group_prop,
             compiled.config,
             compiled.zone,
@@ -378,7 +378,7 @@ async def calculate(
             used.take(computer)
         return CalculationResult(total or 0, results, groups, compiled.filter_revision)
 
-    records = (await session.execute(compiled.matching.limit(CALCULATION_ROW_LIMIT + 1))).all()
+    records = (await session.execute(compiled.stored().limit(CALCULATION_ROW_LIMIT + 1))).all()
     too_many = len(records) > CALCULATION_ROW_LIMIT
     loaded: list[RowData] = []
     if not too_many:

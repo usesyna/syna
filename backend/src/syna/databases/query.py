@@ -66,7 +66,13 @@ from syna.databases import charts, formula
 from syna.databases.access import DatabaseAccess, Reader, not_found, readable_subpage
 from syna.databases.compute import Computer, RowData, Used, _uuids, row_from, rows_select
 from syna.databases.formula import FormulaError
-from syna.databases.models import Database, DatabaseRow, DatabaseView, DatabaseViewLayout
+from syna.databases.models import (
+    ROW_POSITION,
+    Database,
+    DatabaseRow,
+    DatabaseView,
+    DatabaseViewLayout,
+)
 from syna.databases.properties import (
     COLORS,
     COMPUTED,
@@ -826,12 +832,14 @@ def _leaf(leaf: Mapping[str, Any], ctx: _Context) -> ColumnElement[bool]:
             return option.is_(None)
         if operator == "is_not_empty":
             return option.is_not(None)
+        # Containment, which the index on the values answers.
         if operator == "equals":
-            return _bool(option == value)
+            return _bool(DatabaseRow.values.contains({prop.id: value}))
         if operator == "does_not_equal":
             return or_(option.is_(None), option != value)
         if operator == "is_any_of":
-            return _bool(option.in_(value)) if value else false()
+            found = [DatabaseRow.values.contains({prop.id: item}) for item in value]
+            return _bool(or_(*found)) if found else false()
         return or_(option.is_(None), option.not_in(value)) if value else true()
     if kind is T.CHECKBOX:
         checked = _checked(prop)
@@ -1051,6 +1059,7 @@ class _Key:
     expression: ColumnElement[Any]
     descending: bool
     type: Any
+    nullable: bool = True
 
 
 def _sort_keys(
@@ -1095,27 +1104,29 @@ def _sort_keys(
             column = Page.created_at if kind is T.CREATED_TIME else Page.updated_at
             expression, type_ = column, DateTime(timezone=True)
         else:
-            if kind is T.PERSON:
-                user = cast(User.id, Text) == DatabaseRow.values[(prop.id, "0")].astext
-            else:
-                user = User.id == (
-                    Page.created_by_id if kind is T.CREATED_BY else Page.updated_by_id
-                )
-            expression = select(func.lower(User.name)).where(user).scalar_subquery()
+            person = (
+                DatabaseRow.values[(prop.id, "0")].astext
+                if kind is T.PERSON
+                else cast(Page.created_by_id if kind is T.CREATED_BY else Page.updated_by_id, Text)
+            )
+            # The names are read once for the statement, not looked up for every row.
+            names = select(func.jsonb_object_agg(cast(User.id, Text), func.lower(User.name)))
+            expression = names.scalar_subquery().op("->>", return_type=Text())(person)
             type_ = String()
         keys.append(_Key(expression, descending, type_))
-    keys.append(_Key(DatabaseRow.position, False, Double()))
-    keys.append(_Key(Page.created_at, False, DateTime(timezone=True)))
+    keys.append(_Key(ROW_POSITION, False, Double(), nullable=False))
+    keys.append(_Key(Page.created_at, False, DateTime(timezone=True), nullable=False))
     return keys
 
 
 def _expanded(keys: Sequence[_Key]) -> list[_Key]:
-    """Each key preceded by whether it is empty, so that empty values come last."""
+    """Each key that can be empty preceded by whether it is, so that empty values come last."""
     expanded = []
     for key in keys:
-        expanded.append(_Key(key.expression.is_(None), False, Boolean()))
+        if key.nullable:
+            expanded.append(_Key(key.expression.is_(None), False, Boolean(), nullable=False))
         expanded.append(key)
-    expanded.append(_Key(Page.id, False, Uuid()))
+    expanded.append(_Key(Page.id, False, Uuid(), nullable=False))
     return expanded
 
 
@@ -1140,11 +1151,11 @@ def _encode(values: Sequence[Any]) -> str:
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
 
-def _decode(cursor: str, count: int) -> list[Any]:
+def _decode(cursor: str, count: int) -> tuple[list[Any], int | None]:
     try:
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
         items = json.loads(raw)
-        if not isinstance(items, list) or len(items) != count:
+        if not isinstance(items, list) or len(items) != count + 1:
             raise ValueError
         decoded = []
         for tag, value in items:
@@ -1177,7 +1188,12 @@ def _after(keys: Sequence[_Key], last: Sequence[Any]) -> ColumnElement[bool]:
         beyond = key.expression < bound if key.descending else key.expression > bound
         branches.append(and_(*equal, beyond))
         equal.append(key.expression == bound)
-    return or_(*branches) if branches else false()
+    after = or_(*branches) if branches else false()
+    first = keys[0]
+    if not first.nullable and not first.descending:
+        # Implied by the rest, and what an index in this order starts from.
+        after = and_(first.expression >= literal(last[0], first.type), after)
+    return after
 
 
 # --- Groups -----------------------------------------------------------------
@@ -1488,13 +1504,24 @@ class Plan:
     # The time zone of the workspace, in which days begin and end.
     zone: tzinfo
     ctx: "_Context"
+    database_id: uuid.UUID
+
+    def stored(self) -> Select:
+        """The matching rows, for a statement that reads their values: the values of one
+        database are found by an index, where a join from its pages looks each row up."""
+        return self.matching.where(DatabaseRow.database_id == self.database_id)
 
     def ordered(self) -> Select:
         columns = (key.expression.label(f"k{i}") for i, key in enumerate(self.keys))
-        return self.matching.add_columns(*columns).order_by(
-            *(
-                key.expression.desc() if key.descending else key.expression.asc()
-                for key in self.keys
+        # Every row page has its values: said here, so that the index of their order serves.
+        return (
+            self.stored()
+            .add_columns(*columns)
+            .order_by(
+                *(
+                    key.expression.desc() if key.descending else key.expression.asc()
+                    for key in self.keys
+                )
             )
         )
 
@@ -1711,8 +1738,20 @@ async def plan_for_reader(
             ).exists()
         )
     keys = _expanded(_sort_keys(sorts, ctx, orders))
+    if tree is not None:
+        matching = matching.where(DatabaseRow.database_id == database.id)
     return Plan(
-        schema, config, computer, matching, keys, group_prop, layout, filter_revision, zone, ctx
+        schema,
+        config,
+        computer,
+        matching,
+        keys,
+        group_prop,
+        layout,
+        filter_revision,
+        zone,
+        ctx,
+        database.id,
     )
 
 
@@ -1781,7 +1820,12 @@ async def query(
     if compiled.group_prop is not None:
         if not spec.chart_only and spec.chart_bucket is None:
             groups = await groups_of(
-                session, computer, matching, compiled.group_prop, compiled.config, compiled.zone
+                session,
+                computer,
+                compiled.stored(),
+                compiled.group_prop,
+                compiled.config,
+                compiled.zone,
             )
         if spec.group is not None:
             key = spec.group.get("key")

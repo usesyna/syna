@@ -150,6 +150,14 @@ class Page(ChangeSequence, Base):
             "id",
             postgresql_where=text("kind = 'row' AND trashed_at IS NULL"),
         ),
+        # What tells which rows of a database a person reads, without reading the pages.
+        Index(
+            "ix_pages_live_rows",
+            "parent_id",
+            "id",
+            postgresql_include=["project_id", "level_rank", "audience_id"],
+            postgresql_where=text("kind = 'row' AND trashed_at IS NULL"),
+        ),
         Index(None, "project_id", "change_seq"),
         Index(
             "ix_pages_project_activity",
