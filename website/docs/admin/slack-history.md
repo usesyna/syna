@@ -42,7 +42,7 @@ A channel opens to people once all its messages are in.
 
 ## If it stops, or if you do it twice
 
-An import that is interrupted goes on by itself. If it fails, the page says why, and **Resume** goes on from there. Importing the same archive again, or a later one of the same Slack workspace, adds only what is missing. The new messages take their place by date in the same channels. A conversation that someone else has joined since, or that you can no longer open, is left as it is.
+An import that is interrupted goes on by itself. If it fails, the page says why, and **Resume** goes on from there. Importing the same archive again, or a later one of the same Slack workspace, adds only what is missing. The new messages take their place by date in the same channels. They stay in the project and at the level of the earlier import, so nobody else gets to read them. A conversation that you can no longer open, or a private one that someone else has joined since, is left as it is.
 
 The uploaded zip is deleted when the import ends, when you discard it, or after 14 days without a choice.
 

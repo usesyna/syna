@@ -391,6 +391,13 @@ class _Run:
         )
         if conversation is None or conversation.workspace_id != self.workspace_id:
             raise _Failed("conversation_gone")
+        target = self.targets[channel.id]
+        if (str(conversation.project_id), conversation.level_rank) != (
+            target["project_id"],
+            target["level_rank"],
+        ):
+            # Who reads it is not who was shown before the import started.
+            raise _Failed("conversation_moved")
         return conversation
 
     # --- One channel ---

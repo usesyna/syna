@@ -48740,6 +48740,17 @@
             "title": "Enters",
             "type": "array"
           },
+          "existing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlackPlace"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where an earlier import put it, before this one starts: it goes on there or is left out."
+          },
           "files": {
             "title": "Files",
             "type": "integer"
@@ -48864,6 +48875,7 @@
           "enters",
           "stays_out",
           "place",
+          "existing",
           "readers",
           "conversation_id",
           "skipped"

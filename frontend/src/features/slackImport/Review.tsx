@@ -179,7 +179,7 @@ function Channels({
               Object.fromEntries(
                 channels.map((channel) => [
                   channel.id,
-                  checked === true ? (channel.place ?? start) : null,
+                  checked === true ? (channel.place ?? channel.existing ?? start) : null,
                 ]),
               ),
             )
@@ -223,9 +223,11 @@ function ChannelRow({
   onChoose: (place: SlackPlace | null) => void
 }) {
   const { t, i18n } = useTranslation('slackImport')
+  const { t: tCommon } = useTranslation()
   const id = useId()
   const Icon = ICONS[channel.kind]
   const place = channel.place
+  const level = levels.find((item) => item.rank === place?.level_rank)
   const hidden = channel.kind !== 'public'
   const named = (people: string[]) => people.map((person) => names.get(person) ?? person)
   const enters = named(channel.enters)
@@ -243,6 +245,7 @@ function ChannelRow({
       ? t('review.until', { date: formatDate(channel.last_at, i18n.language) })
       : null,
     channel.archived ? t('review.archived') : null,
+    channel.skipped ? t(`done.skipped.${channel.skipped}`) : null,
     place && channel.readers !== null ? t('review.readers', { count: channel.readers }) : null,
   ].filter(Boolean)
   return (
@@ -252,7 +255,9 @@ function ChannelRow({
           className="items-start"
           aria-describedby={hidden ? id : undefined}
           checked={Boolean(place)}
-          onCheckedChange={(checked) => onChoose(checked === true ? start : null)}
+          onCheckedChange={(checked) =>
+            onChoose(checked === true ? (channel.existing ?? start) : null)
+          }
           label={
             <span className="grid min-w-0 gap-0.5 leading-snug">
               <span className="flex min-w-0 items-center gap-1.5 font-medium">
@@ -271,7 +276,15 @@ function ChannelRow({
           </div>
         ) : null}
       </div>
-      {place ? (
+      {place && channel.existing && !channel.skipped ? (
+        // It goes on where it is: nobody else gets to read it.
+        <p className="pl-6 text-sm text-fg-muted sm:pl-0">
+          {t('review.existing', {
+            project: projects.find((item) => item.id === place.project_id)?.name,
+            level: level && levelName(level, tCommon),
+          })}
+        </p>
+      ) : place ? (
         <span className="grid grid-cols-2 gap-2 pl-6 sm:pl-0">
           <Select
             aria-label={t('review.project', { name: called })}

@@ -57,7 +57,7 @@
     "filesMissing_one": "Of {{formatted}} file only the name is kept, because its link no longer answers or it is too large.",
     "filesMissing_other": "Of {{formatted}} files only the name is kept, because their links no longer answer or they are too large.",
     "skipped": {
-      "changed": "Left out: the people of the conversation made by an earlier import have changed",
+      "changed": "Left out: the conversation of an earlier import has other people, or is in another project or at another level",
       "nobody": "Left out: nobody who was in it can enter"
     },
     "others": {
@@ -65,8 +65,8 @@
       "private_other": "{{count}} private conversations you were not in: only their people can open them",
       "nobody_one": "{{count}} private conversation left out, because nobody can enter it",
       "nobody_other": "{{count}} private conversations left out, because nobody can enter them",
-      "changed_one": "{{count}} private conversation left out, because its people have changed since an earlier import",
-      "changed_other": "{{count}} private conversations left out, because their people have changed since an earlier import"
+      "changed_one": "{{count}} private conversation left out, because its people or its place have changed since an earlier import",
+      "changed_other": "{{count}} private conversations left out, because their people or their place have changed since an earlier import"
     }
   },
   "failed": {
@@ -93,7 +93,7 @@
     "all": "All",
     "public": {
       "title": "Public channels",
-      "help": "Each one becomes a channel of the project you choose. Whoever opens the project at that level can read it."
+      "help": "Each one becomes a channel of the project you choose. Whoever opens the project at that level can read it. One that an earlier import brought in goes on where it is."
     },
     "private": {
       "title": "Private channels and direct messages",
@@ -117,6 +117,7 @@
     "readers_other": "{{count}} people will read it",
     "project": "Project of {{name}}",
     "level": "Level of {{name}}",
+    "existing": "Already here: goes on in {{project}}, {{level}}",
     "people": {
       "title": "Who is who",
       "matched": "{{count}} of {{total}} are matched. Members with the same email as in Slack are proposed.",
@@ -176,6 +177,7 @@
     "cannot_remove": "There is nothing of this import to remove.",
     "member_not_found": "One of the people you chose is no longer a member of the workspace.",
     "not_found": "This import is not there any more.",
-    "gave_up": "The archive stopped the server three times, so it is not tried again. Export a shorter period, or in more than one part."
+    "gave_up": "The archive stopped the server three times, so it is not tried again. Export a shorter period, or in more than one part.",
+    "conversation_moved": "A conversation was moved to another project or level while its messages were coming in. Put it back to resume, or remove this import."
   }
 }

@@ -33868,6 +33868,8 @@ export interface components {
        * @description Of a private one, who was in it and will read it, by their id in Slack: members whose account has the address Slack has for them, whoever they are matched to.
        */
       enters: string[]
+      /** @description Where an earlier import put it, before this one starts: it goes on there or is left out. */
+      existing: components['schemas']['SlackPlace'] | null
       /** Files */
       files: number
       /** First At */

@@ -345,6 +345,56 @@ async def test_again_adds_only_what_is_missing_in_its_place(world, db):
     assert (await history(world.owner, general, around=live["id"]))["items"]
 
 
+async def test_again_never_changes_who_reads_what_comes_in(world, db):
+    """The conversation of an earlier import stays where it is: the history of now goes there
+    or nowhere."""
+    place = {"project_id": world.general, "level_rank": 0}
+    await bring_in(world.owner, world.acme, export(), **{GENERAL: place, BOARD: place})
+    later = export(**{"general/2023-11-15.json": [said(ANNA, 95_000, "news of today")]})
+    found = await analyzed(world.owner, world.acme, later)
+    # The choice starts from where it is.
+    general, board, random = (channel(found, id) for id in (GENERAL, BOARD, RANDOM))
+    assert (general["place"], general["existing"]) == (place, place)
+    assert (board["place"], board["existing"]) == (None, place)
+    assert random["existing"] == {"project_id": world.general, "level_rank": 10}
+    # Another level is another audience.
+    other = {"project_id": world.secret, "level_rank": 10}
+    found = await choose(world.owner, found, channels={GENERAL: other, BOARD: other})
+    assert channel(found, GENERAL)["skipped"] == "changed"
+    assert channel(found, GENERAL)["readers"] is None
+    await act(world.owner, found, "confirm")
+    await run_jobs()
+    done = await read(world.owner, found)
+    assert [channel(done, id)["skipped"] for id in (GENERAL, BOARD)] == ["changed"] * 2
+    assert "news of today" not in set(await db.scalars(select(Message.body)))
+    # Where it is, it goes on.
+    again = await bring_in(world.owner, world.acme, later)
+    assert (again["state"], again["error"]) == ("done", None)
+    assert channel(again, GENERAL)["skipped"] is None
+    assert "news of today" in set(await db.scalars(select(Message.body)))
+
+
+async def test_what_moves_while_it_is_written_stops(world, db):
+    found = await analyzed(world.owner, world.acme, export())
+    await act(world.owner, found, "confirm")
+    general = uuid.UUID(made(world, GENERAL))
+    write = run._Run._write
+
+    async def moved(self, item, batch):
+        async with SessionLocal() as session:
+            await session.execute(
+                update(Conversation).where(Conversation.id == general).values(level_rank=30)
+            )
+            await session.commit()
+        await write(self, item, batch)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(run._Run, "_write", moved)
+        await run_jobs()
+    assert (await read(world.owner, found))["error"] == "conversation_moved"
+    assert await db.scalar(select(func.count()).select_from(Message)) == 0
+
+
 async def test_a_private_one_whose_people_changed_is_left_alone(world):
     data = export()
     first = await bring_in(world.owner, world.acme, data, **everything(world))

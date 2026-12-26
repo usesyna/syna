@@ -57,7 +57,7 @@
     "filesMissing_one": "Di {{formatted}} file resta solo il nome, perché il suo link non risponde più o è troppo grande.",
     "filesMissing_other": "Di {{formatted}} file resta solo il nome, perché i loro link non rispondono più o sono troppo grandi.",
     "skipped": {
-      "changed": "Esclusa: le persone della conversazione creata da un'importazione precedente sono cambiate",
+      "changed": "Esclusa: la conversazione di un'importazione precedente ha altre persone, oppure è in un altro progetto o a un altro livello",
       "nobody": "Esclusa: nessuno di chi ne faceva parte può entrare"
     },
     "others": {
@@ -65,8 +65,8 @@
       "private_other": "{{count}} conversazioni private di cui non facevi parte: può aprirle solo chi c'era",
       "nobody_one": "{{count}} conversazione privata esclusa, perché nessuno può entrarci",
       "nobody_other": "{{count}} conversazioni private escluse, perché nessuno può entrarci",
-      "changed_one": "{{count}} conversazione privata esclusa, perché le sue persone sono cambiate da un'importazione precedente",
-      "changed_other": "{{count}} conversazioni private escluse, perché le loro persone sono cambiate da un'importazione precedente"
+      "changed_one": "{{count}} conversazione privata esclusa, perché le sue persone o il suo posto sono cambiati da un'importazione precedente",
+      "changed_other": "{{count}} conversazioni private escluse, perché le loro persone o il loro posto sono cambiati da un'importazione precedente"
     }
   },
   "failed": {
@@ -93,7 +93,7 @@
     "all": "Tutti",
     "public": {
       "title": "Canali pubblici",
-      "help": "Ognuno diventa un canale del progetto che scegli. Lo legge chi apre il progetto a quel livello."
+      "help": "Ognuno diventa un canale del progetto che scegli. Lo legge chi apre il progetto a quel livello. Uno già portato da un'importazione precedente continua dov'è."
     },
     "private": {
       "title": "Canali privati e messaggi diretti",
@@ -117,6 +117,7 @@
     "readers_other": "lo leggeranno {{count}} persone",
     "project": "Progetto di {{name}}",
     "level": "Livello di {{name}}",
+    "existing": "C'è già: continua in {{project}}, {{level}}",
     "people": {
       "title": "Chi è chi",
       "matched": "{{count}} su {{total}} sono abbinate. Vengono proposti i membri con la stessa email di Slack.",
@@ -176,6 +177,7 @@
     "cannot_remove": "Di questa importazione non c'è nulla da rimuovere.",
     "member_not_found": "Una delle persone scelte non fa più parte dello spazio.",
     "not_found": "Questa importazione non c'è più.",
-    "gave_up": "L'archivio ha fermato il server tre volte, quindi non viene più riprovato. Esporta un periodo più breve, o in più parti."
+    "gave_up": "L'archivio ha fermato il server tre volte, quindi non viene più riprovato. Esporta un periodo più breve, o in più parti.",
+    "conversation_moved": "Una conversazione è stata spostata in un altro progetto o livello mentre arrivavano i suoi messaggi. Rimettila dov'era per riprendere, oppure rimuovi questa importazione."
   }
 }

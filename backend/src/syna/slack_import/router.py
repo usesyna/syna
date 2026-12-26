@@ -56,6 +56,10 @@ class SlackChannelOut(BaseModel):
     )
     stays_out: list[str] = Field(description="Who was in it and will not read it.")
     place: SlackPlace | None = Field(description="Where it goes. Null: it is not imported.")
+    existing: SlackPlace | None = Field(
+        description="Where an earlier import put it, before this one starts: it goes on there "
+        "or is left out."
+    )
     readers: int | None = Field(description="How many people will read a public one, once chosen.")
     conversation_id: uuid.UUID | None = Field(
         description="The conversation it became, once it is all there, if the caller reads it."
@@ -209,9 +213,10 @@ def _analysis(
                 enters=audience.enters,
                 stays_out=audience.stays_out,
                 place=places.get(key),
+                existing=audience.existing,
                 readers=audience.readers,
                 conversation_id=opened.get(key),
-                skipped=target.get("skipped"),
+                skipped=target.get("skipped") or ("changed" if audience.moved else None),
             )
         )
     return SlackAnalysisOut(
