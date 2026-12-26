@@ -1867,6 +1867,7 @@ async def update_rows(call: Call, args: UpdateRows) -> Outcome:
                 (await load_database(call.session, found.database_id)).properties
             )
         [values] = await _row_values(call, schema, found.page.workspace_id, [entry.values])
+        before = {**found.row.values, dependencies.TITLE: found.page.title}
         await rows.update_row(
             call.session,
             call.principal,
@@ -1876,12 +1877,15 @@ async def update_rows(call: Call, args: UpdateRows) -> Outcome:
             related=related,
             batch=row_ids,
         )
+        written = await _written_values(call, schema, before, found)
         await _audit_write(
             call,
             workspace_id=found.page.workspace_id,
             target_type="database_row",
             target_id=found.id,
             property_ids=sorted(str(key) for key in values),
+            derived=[(dependencies.VALUES, found.id, written)],
+            derived_within=[found.database_id],
         )
     versions = dict(
         (

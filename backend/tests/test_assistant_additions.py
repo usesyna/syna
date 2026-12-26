@@ -107,6 +107,42 @@ async def test_a_row_with_a_value_of_the_assistant_outlives_its_source(
     assert place["id"] not in {k for k, v in now["values"].items() if v}
 
 
+async def test_rows_the_assistant_changed_together_outlive_their_source(
+    world: World, db: AsyncSession
+) -> None:
+    editor = world.editor
+    source = await create_page(editor, world.general, "Source")
+    database = await create_database(editor, world.general, "Birds")
+    place = await add_property(editor, database, "Place", "text")
+    mine = await add_property(editor, database, "Mine", "text")
+    made = [
+        await create_row(editor, database, name, values={mine["id"]: f"my {name}"})
+        for name in ("Falcon", "Heron")
+    ]
+    conversation = await _conversation(db, editor, world.acme)
+    proposal = await _propose(
+        editor,
+        conversation,
+        "update_rows",
+        {
+            "rows": [
+                {"row_id": made[0]["id"], "values": {"Place": SECRET}},
+                {"row_id": made[1]["id"], "values": {"Place": "lake"}, "title": SECRET},
+            ]
+        },
+        [(Page, uuid.UUID(source["id"])), (Page, uuid.UUID(database["id"]))],
+    )
+    applied = await _apply(editor, conversation, proposal.proposal.id)
+    assert applied.status_code == 200, applied.text
+    await _trash(world, source)
+    now = [await get_row(world.owner, row) for row in made]
+    # The title the assistant gave went with its source, like the values it wrote.
+    assert [row["title"] for row in now] == ["Falcon", ""]
+    for row, name in zip(now, ("Falcon", "Heron"), strict=True):
+        assert row["values"][mine["id"]] == f"my {name}"
+        assert not row["values"].get(place["id"])
+
+
 @pytest.mark.parametrize("target_type", ["page", "memory_item"])
 async def test_only_the_reply_of_an_agent_goes_with_its_source(
     db: AsyncSession,
