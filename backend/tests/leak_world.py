@@ -1,0 +1,933 @@
+"""A company where every name, title, text and file carries a word of its own.
+
+Content reserved to some people is first open and used everywhere it can be (links, cards,
+relations, messages, notifications, favourites, templates), then closed. ``Hidden`` knows who
+may read each word and each id, so a test can look for them in whatever a person receives.
+"""
+
+import json
+import re
+import uuid
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.contradictions.models import FactContradiction, Relation
+from syna.contradictions.service import text_revision
+from syna.memory.models import MemoryItem, MemoryKind
+
+from . import test_claude_code as claude_code
+from . import test_exports as exports
+from . import test_skills as skills
+from . import test_synced_blocks as synced_blocks
+from .bot_support import add_bot, bot_token, install_bot
+from .conftest import Actor, Api, World
+from .documents import make_zip
+from .mcp_support import connect, ok
+from .messaging import add_member, create_channel, open_direct, post
+from .search_support import run_jobs
+from .test_ask_proposals import _conversation as ask_conversation
+from .test_avatar import jpeg
+from .test_connections_engine import connect as connect_source
+from .test_connections_engine import sync as sync_source
+from .test_database_forms import publish as publish_form
+from .test_database_view_block import view_block
+from .test_emoji import png
+from .test_guests import invite_guest
+from .test_imports import run_import
+from .test_meeting_actions import meeting
+from .test_meeting_prep import add_note
+from .test_private_pages import change as change_privacy
+from .test_sharing import allow, link_to, paragraph, store, t
+from .test_sharing import publish as share
+from .test_sites import SETTINGS
+from .test_sites import publish as publish_site
+from .test_whiteboard_cards import card, draw
+
+
+async def send(
+    actor: Actor | AsyncClient, method: str, url: str, body: object = None, **options
+) -> dict | list:
+    client = actor.client if isinstance(actor, Actor) else actor
+    if body is not None:
+        options["json"] = body
+    response = await client.request(method, url, **options)
+    assert response.is_success, (method, url, response.status_code, response.text)
+    return response.json() if response.content else {}
+
+
+@dataclass
+class Hidden:
+    """The words and ids that some people may not read, and who may."""
+
+    words: dict[str, set[str]] = field(default_factory=dict)
+    ids: dict[str, tuple[str, set[str]]] = field(default_factory=dict)
+
+    def word(self, name: str, readers: Iterable[str]) -> str:
+        """A word found nowhere else, which every tokenizer, slug and address keeps whole."""
+        found = f"zq{name}zq"
+        self.words[found] = set(readers)
+        return found
+
+    def id(self, name: str, value: str, readers: Iterable[str]) -> str:
+        self.ids[value] = (name, set(readers))
+        return value
+
+    def plain(self, value: str, readers: Iterable[str]) -> str:
+        """A value that cannot be written as a word, such as an amount."""
+        self.words[value] = set(readers)
+        return value
+
+    def reads_like(self, reader: str, person: str, *, but: tuple[str, ...]) -> None:
+        """A credential of ``person``, which does not reach the names that start so."""
+        named = [(word.removeprefix("zq"), readers) for word, readers in self.words.items()]
+        for name, readers in named + list(self.ids.values()):
+            if person in readers and not name.startswith(but):
+                readers.add(reader)
+
+    def seen(self, reader: str, text: str, *, given: str = "") -> set[str]:
+        """What ``text`` tells ``reader`` beyond their access; ids in ``given`` (what was
+        asked for) are no news to them."""
+        text = text.lower()
+        found = {word for word in self.words if word in text and reader not in self.words[word]}
+        for value, (name, readers) in self.ids.items():
+            if value in text and reader not in readers and value not in given:
+                found.add(f"id of {name}")
+        return found
+
+
+MANAGERS = {"owner", "admin"}
+
+
+@dataclass
+class LeakWorld:
+    api: Api
+    base: World
+    hidden: Hidden
+    people: dict[str, Actor]
+    # The ids of what was made, by a short name.
+    at: dict[str, str] = field(default_factory=dict)
+    # Clients that are not a person signed in: tokens, a bot, nobody.
+    others: dict[str, AsyncClient] = field(default_factory=dict)
+    # The access tokens of some readers, for the clients of agents.
+    tokens: dict[str, str] = field(default_factory=dict)
+
+    def __getattr__(self, name: str) -> Actor:
+        try:
+            return self.__dict__["people"][name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+    @property
+    def acme(self) -> str:
+        return self.base.acme
+
+    @property
+    def general(self) -> str:
+        return self.base.general
+
+    @property
+    def names(self) -> dict[str, str]:
+        """What the tables of ``leak_routes`` call by name."""
+        return self.at | {"general": self.general, "acme": self.acme}
+
+    @property
+    def readers(self) -> dict[str, AsyncClient]:
+        return {name: actor.client for name, actor in self.people.items()} | self.others
+
+
+async def set_member(world: World, actor: Actor, **fields) -> None:
+    await send(world.owner, "PATCH", f"/workspaces/{world.acme}/members/{actor.id}", fields)
+
+
+async def build_people(api: Api, base: World) -> dict[str, Actor]:
+    owner, acme = base.owner, base.acme
+    people = {name: getattr(base, name) for name in ("owner", "admin", "editor", "viewer")}
+    people["outsider"] = base.outsider
+    people["author"] = await api.join(owner, acme, "author@example.com", clearance_rank=30)
+    people["limited"] = await api.join(owner, acme, "limited@example.com", clearance_rank=10)
+    await set_member(
+        base,
+        people["limited"],
+        all_projects=False,
+        projects=[{"project_id": base.general, "role": None}],
+    )
+    people["leaver"] = await api.join(owner, acme, "leaver@example.com", clearance_rank=10)
+    return people
+
+
+async def upload(actor: Actor, project_id: str, name: str, content: bytes, **data) -> dict:
+    return await send(
+        actor,
+        "POST",
+        f"/projects/{project_id}/attachments",
+        files={"file": (name, content, "text/plain")},
+        data={key: str(value) for key, value in data.items()},
+    )
+
+
+def file_block(attachment_id: str, name: str) -> dict:
+    url = f"/api/v1/attachments/{attachment_id}/content"
+    return {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [{"type": "file", "attrs": {"url": url, "name": name}}],
+    }
+
+
+async def page_of(actor: Actor, project_id: str, title: str, **fields) -> str:
+    fields = {"level_rank": 0, **fields}
+    return (await send(actor, "POST", f"/projects/{project_id}/pages", {"title": title, **fields}))[
+        "id"
+    ]
+
+
+async def property_of(actor: Actor, database: str, name: str, type: str, **config) -> str:
+    body = {"name": name, "type": type, "config": config}
+    return (await send(actor, "POST", f"/databases/{database}/properties", body))["id"]
+
+
+async def row_of(actor: Actor, database: str, title: str, **fields) -> str:
+    body = {"title": title, **fields}
+    return (await send(actor, "POST", f"/databases/{database}/rows", body))["id"]
+
+
+async def comment_on(actor: Actor, page_id: str, *body: dict) -> dict:
+    thread = {"target_type": "page", "target_id": page_id, "body": list(body)}
+    return await send(actor, "POST", "/comment-threads", thread)
+
+
+async def build_closed(world: LeakWorld) -> None:
+    """What will be reserved to some people, while everybody in General still reads it."""
+    at, hidden, general = world.at, world.hidden, world.general
+    author, owner = world.author, world.owner
+    own, row = {"author"}, {"author"} | MANAGERS
+
+    # A page the author will keep for themselves, with all that a page can hold.
+    at["hub"] = await page_of(author, general, "Hub")
+    at["private"] = await page_of(
+        author, general, hidden.word("privtitle", own), parent_id=at["hub"]
+    )
+    at["child"] = await page_of(
+        author, general, hidden.word("privchild", own), parent_id=at["private"]
+    )
+    # A database whose rows are read by who they are assigned to.
+    at["cases"] = (
+        await send(
+            author,
+            "POST",
+            f"/projects/{general}/databases",
+            {"title": "Cases", "level_rank": 0, "parent_id": at["hub"]},
+        )
+    )["id"]
+    at["cases_owner"] = await property_of(author, at["cases"], "Owner", "person")
+    at["cases_note"] = await property_of(author, at["cases"], "Note", "text")
+    at["cases_due"] = await property_of(author, at["cases"], "Due", "date")
+    at["cases_amount"] = await property_of(author, at["cases"], "Amount", "number")
+    at["cases_files"] = await property_of(author, at["cases"], "Files", "files")
+    at["row"] = await row_of(
+        owner,
+        at["cases"],
+        hidden.word("rowtitle", row),
+        values={
+            at["cases_owner"]: [str(author.id)],
+            at["cases_note"]: hidden.word("rowvalue", row),
+            at["cases_due"]: {"start": "2026-12-01"},
+            at["cases_amount"]: int(hidden.plain("730199551", row)),
+        },
+    )
+    row_file = hidden.word("rowfile", row)
+    at["row_file"] = (await upload(owner, general, f"{row_file}.txt", b"terms", page_id=at["row"]))[
+        "id"
+    ]
+    at["row_page"] = await page_of(
+        author, general, hidden.word("rowpage", row), parent_id=at["row"]
+    )
+    at["open_row"] = await row_of(
+        owner,
+        at["cases"],
+        "Case for all",
+        values={at["cases_owner"]: [str(world.people[n].id) for n in ("editor", "viewer")]},
+    )
+
+    await store(
+        at["private"],
+        paragraph(t(f"{hidden.word('privtext', own)} dossier")),
+        paragraph(link_to(at["child"])),
+    )
+    await store(
+        at["row"],
+        paragraph(t(f"{hidden.word('rowtext', row)} dossier")),
+        paragraph(link_to(at["row_page"])),
+        file_block(at["row_file"], f"{row_file}.txt"),
+    )
+    for name in ("private", "child"):
+        hidden.id(name, at[name], own)
+    for name in ("row", "row_page", "row_file"):
+        hidden.id(name, at[name], row)
+
+
+async def build_places(world: LeakWorld) -> None:
+    """What is closed by its project, its level or its channel."""
+    at, hidden, api = world.at, world.hidden, world.api
+    owner, author = world.owner, world.author
+    clear, beta = {"owner", "admin", "author"}, {"owner", "admin", "author", "editor", "viewer"}
+    at["secret"] = (
+        await api.create_project(
+            owner, world.acme, hidden.word("secretproject", MANAGERS), visibility="private"
+        )
+    )["id"]
+    hidden.id("secret", at["secret"], MANAGERS)
+    at["beta"] = (
+        await api.create_project(
+            owner, world.acme, hidden.word("betaproject", beta), default_level_rank=0
+        )
+    )["id"]
+    hidden.id("beta", at["beta"], beta)
+    for name, project, level, readers in (
+        ("secret_page", at["secret"], 0, MANAGERS),
+        ("beta_page", at["beta"], 0, beta),
+        ("level_page", world.general, 20, clear),
+    ):
+        short = name.replace("_", "")
+        at[name] = await page_of(
+            owner, project, hidden.word(f"{short}title", readers), level_rank=level
+        )
+        hidden.id(name, at[name], readers)
+        await store(at[name], paragraph(t(f"{hidden.word(f'{short}text', readers)} dossier")))
+
+    at["channel"] = (await create_channel(owner, world.general, "everyone", level_rank=0))["id"]
+    named = {"author", "admin"}
+    closed = await create_channel(
+        author, world.general, hidden.word("closedchannel", named), is_private=True, level_rank=0
+    )
+    at["closed_channel"] = hidden.id("closed_channel", closed["id"], named)
+    assert (await add_member(author, closed, world.admin)).is_success
+    said = await post(author, closed, f"{hidden.word('closedmessage', named)} hello")
+    at["closed_message"] = hidden.id("closed_message", said["id"], named)
+    direct = await open_direct(author, world.acme, world.admin)
+    at["direct"] = hidden.id("direct", direct["id"], named)
+    said = await post(author, direct, f"{hidden.word('directmessage', named)} hello")
+    at["direct_message"] = hidden.id("direct_message", said["id"], named)
+
+
+async def build_uses(world: LeakWorld) -> None:
+    """Use what is reserved, or will be, in places many people read."""
+    at, general = world.at, world.general
+    author, owner, editor = world.author, world.owner, world.editor
+    targets = [at[n] for n in ("private", "child", "row", "row_page", "level_page")]
+    elsewhere = [at["secret_page"], at["beta_page"]]
+    at["below"] = await page_of(author, general, "Below the hub", parent_id=at["hub"])
+    await store(
+        at["hub"],
+        paragraph(t("See "), *map(link_to, targets + elsewhere)),
+        paragraph(t("The dossier for all")),
+        view_block(at["cases"]),
+    )
+    at["board"] = (
+        await send(
+            author, "POST", f"/projects/{general}/whiteboards", {"title": "Map", "level_rank": 0}
+        )
+    )["id"]
+    await draw(author, {"id": at["board"]}, *(card("page", target) for target in targets))
+
+    # An open database related to the rows that will be limited, and to the page.
+    at["tasks"] = (
+        await send(
+            author,
+            "POST",
+            f"/projects/{general}/databases",
+            {"title": "Tasks", "level_rank": 0, "parent_id": at["hub"]},
+        )
+    )["id"]
+    at["tasks_case"] = await property_of(
+        author,
+        at["tasks"],
+        "Case",
+        "relation",
+        database_id=at["cases"],
+        two_way=True,
+        related_property_name="Tasks",
+    )
+    at["tasks_page"] = await property_of(author, at["tasks"], "Page", "page")
+    at["tasks_files"] = await property_of(author, at["tasks"], "Files", "files")
+    at["tasks_person"] = await property_of(author, at["tasks"], "Who", "person")
+    for name, function, target in (
+        ("Shown", "show_original", at["cases_note"]),
+        ("Titles", "show_original", "title"),
+        ("Sum", "sum", at["cases_amount"]),
+        ("Count", "count", "title"),
+    ):
+        at[f"rollup_{name.lower()}"] = await property_of(
+            author,
+            at["tasks"],
+            name,
+            "rollup",
+            relation_property_id=at["tasks_case"],
+            target_property_id=target,
+            function=function,
+        )
+    at["tasks_formula"] = await property_of(
+        author, at["tasks"], "Label", "formula", expression='format(prop("Case"))'
+    )
+    at["task"] = await row_of(
+        author,
+        at["tasks"],
+        "Open task",
+        values={
+            at["tasks_case"]: [at["row"]],
+            at["tasks_page"]: [at["private"]],
+            at["tasks_person"]: [str(p.id) for p in (editor, world.viewer, owner)],
+        },
+    )
+
+    links = " ".join(f"[[page:{target}]]" for target in targets + elsewhere)
+    channel = {"id": at["channel"]}
+    for name in ("editor", "viewer", "limited", "author", "admin", "leaver"):
+        await send(world.people[name], "POST", f"/conversations/{at['channel']}/join")
+    at["message"] = (await post(author, channel, f"Look at {links}"))["id"]
+    mentions = [{"type": "pageMention", "attrs": {"pageId": target}} for target in targets]
+    everyone = [
+        {"type": "userMention", "attrs": {"userId": str(world.people[n].id)}}
+        for n in ("owner", "admin", "editor", "viewer", "limited")
+    ]
+    at["thread"] = (
+        await comment_on(author, at["hub"], {"type": "text", "text": "See "}, *mentions)
+    )["thread"]["id"]
+    # Everyone is told of the page and of the row while they read them.
+    own, row = {"author"}, {"author"} | MANAGERS
+    for name, word, readers in (("private", "privcomment", own), ("row", "rowcomment", row)):
+        said = {"type": "text", "text": world.hidden.word(word, readers)}
+        thread = await comment_on(author, at[name], said, *everyone)
+        at[f"{name}_thread"] = world.hidden.id(f"{name}_thread", thread["thread"]["id"], readers)
+    for name in ("owner", "admin", "editor", "viewer", "limited"):
+        actor = world.people[name]
+        for target in targets[:4]:
+            await send(
+                actor,
+                "POST",
+                f"/workspaces/{world.acme}/favourites",
+                {"kind": "page", "target_id": target},
+            )
+            await send(actor, "POST", f"/pages/{target}/visits")
+
+
+async def build_tools(world: LeakWorld, db: AsyncSession) -> None:
+    """What the other parts of the product keep about the same content."""
+    at, hidden, general, acme = world.at, world.hidden, world.general, world.acme
+    author, owner, editor, admin = world.author, world.owner, world.editor, world.admin
+    own, row = {"author"}, {"author"} | MANAGERS
+    # A page and a row with a look of their own, and pages of the web kept private later.
+    for name in ("private", "row", "hub"):
+        await send(author, "PATCH", f"/pages/{at[name]}", {"full_width": True})
+    at["html"] = await page_of(author, general, "Poster", kind="html")
+    at["private_html"] = await page_of(
+        author, general, hidden.word("privhtmltitle", own), kind="html", parent_id=at["private"]
+    )
+    hidden.id("private_html", at["private_html"], own)
+    for name, text in (("html", "Poster"), ("private_html", hidden.word("privhtmltext", own))):
+        await send(
+            author,
+            "PUT",
+            f"/html-pages/{at[name]}/source",
+            {"html": f"<p>{text}</p>", "base_revision": 0},
+        )
+    # The rows the editor works on without being who decides who reads them.
+    at["cases_helper"] = await property_of(author, at["cases"], "Helper", "person")
+    status = await send(
+        author, "POST", f"/databases/{at['cases']}/properties", {"name": "Status", "type": "status"}
+    )
+    at["cases_status"] = status["id"]
+    await edit_row(
+        owner,
+        at["row"],
+        {
+            at["cases_helper"]: [str(world.people[n].id) for n in ("editor", "viewer", "limited")],
+            at["cases_status"]: status["config"]["options"][0]["id"],
+        },
+    )
+    at["row_template"] = (
+        await send(
+            author,
+            "POST",
+            f"/databases/{at['cases']}/templates",
+            {"name": "New case", "title": "T"},
+        )
+    )["id"]
+    at["form"] = (
+        await send(
+            author, "POST", f"/databases/{at['cases']}/views", {"name": "Report", "layout": "form"}
+        )
+    )["id"]
+    at["case_view"] = (await send(author, "GET", f"/databases/{at['cases']}/views"))[0]["id"]
+    at["task_view"] = (await send(author, "GET", f"/databases/{at['tasks']}/views"))[0]["id"]
+
+    # Facts and notes, and what each of them comes from.
+    mirror = select(MemoryItem.id).where(MemoryItem.kind == MemoryKind.PAGE)
+    for name in ("private", "row", "hub"):
+        item = await db.scalar(mirror.where(MemoryItem.external_id == at[name]))
+        at[f"{name}_mirror"] = str(item)
+    at["private_fact"] = await fact_of(
+        author, general, hidden.word("privfact", own), [at["private_mirror"]]
+    )
+    at["row_fact"] = await fact_of(author, general, hidden.word("rowfact", row), [at["row_mirror"]])
+    for name, readers in (
+        ("private_mirror", own),
+        ("private_fact", own),
+        ("row_mirror", row),
+        ("row_fact", row),
+    ):
+        hidden.id(name, at[name], readers)
+    at["fact"] = await fact_of(owner, general, "The office opens at nine", [])
+    at["other_fact"] = await fact_of(owner, general, "The office opens at ten", [])
+    at["contradiction"] = await disagree(db, at["fact"], at["other_fact"])
+    at["private_contradiction"] = await disagree(db, at["fact"], at["private_fact"])
+    at["row_contradiction"] = await disagree(db, at["fact"], at["row_fact"])
+    at["note"] = (
+        await send(
+            owner,
+            "POST",
+            "/memory/items",
+            {"project_id": general, "title": "Note", "body": "Text", "level_rank": 0},
+        )
+    )["id"]
+    at["meeting"] = str(await meeting(db, general, level_rank=0))
+
+    # Skills, templates and synced blocks.
+    skill = await skills.create(author, general, "Open skill", level_rank=10)
+    at["skill_name"], at["skill_revision"] = skill["slug"], str(skill["draft_revision"])
+    at["skill"] = skill["id"]
+    version = await skills.publish(author, owner, skill)
+    at["skill_version"], at["skill_hash"] = version["id"], version["content_hash"]
+    clear = {"owner", "admin", "author"}
+    skill = await skills.create(author, general, hidden.word("levelskill", clear), level_rank=20)
+    at["level_skill_name"] = skill["slug"]
+    at["level_skill"] = hidden.id("level_skill", skill["id"], clear)
+    at["level_skill_version"] = (await skills.publish(author, owner, skill))["id"]
+    hidden.id("level_skill_version", at["level_skill_version"], clear)
+    await store(at["below"], paragraph(t("Below"), link_to(at["private"])))
+    block = await synced_blocks.make(author, at["private"], hidden.word("privblock", own))
+    at["private_block"] = hidden.id("private_block", block["id"], own)
+    at["block"] = (await synced_blocks.make(author, at["below"], "Open block"))["id"]
+    for name in ("private", "hub"):
+        for shared in (True, False):
+            await send(
+                author,
+                "POST",
+                f"/pages/{at[name]}/templates",
+                {"name": f"From a page {name} {shared}", "shared": shared},
+            )
+    await send(
+        owner,
+        "POST",
+        f"/projects/{general}/project-templates",
+        {"name": "All of it", "include_content": True},
+    )
+
+    # Rules, their runs and where they send.
+    webhook = await send(
+        admin,
+        "POST",
+        f"/workspaces/{acme}/automation-webhooks",
+        {"name": "Hook", "url": "https://93.184.216.34/a", "level_rank": 0},
+    )
+    at["automation_webhook"] = webhook["id"]
+    for name, readers in (("private", own), ("row", row), ("hub", None)):
+        title = hidden.word(f"{name}rule", readers) if readers else "Open rule"
+        rule = await send(
+            author if name != "hub" else owner,
+            "POST",
+            f"/workspaces/{acme}/automation-rules",
+            {
+                "name": title,
+                "project_id": general,
+                "trigger": {"type": "page", "page_id": at[name]},
+                "action": {"type": "summarise", "min_chars": 1},
+            },
+        )
+        at[f"{name}_rule"] = rule["id"]
+        if readers:
+            hidden.id(f"{name}_rule", rule["id"], readers)
+    await send(
+        author,
+        "POST",
+        f"/pages/{at['private']}/living-blocks",
+        {"instruction": hidden.word("privliving", own), "trigger": {"type": "manual"}},
+    )
+
+    # Conversations: what each person keeps, plans and answers.
+    channel, closed = {"id": at["channel"]}, {"id": at["closed_channel"]}
+    named = {"author", "admin"}
+    at["reply"] = (await post(editor, channel, "A reply", thread_root_id=at["message"]))["id"]
+    await post(
+        author, closed, hidden.word("closedreply", named), thread_root_id=at["closed_message"]
+    )
+    for person in (editor, world.viewer, world.limited, author):
+        await send(person, "PUT", f"/messages/{at['message']}/saved")
+    await send(author, "PUT", f"/messages/{at['closed_message']}/saved")
+    await send(author, "PUT", f"/messages/{at['closed_message']}/pin")
+    await send(author, "PUT", f"/messages/{at['message']}/pin")
+    later = (datetime.now(UTC) + timedelta(days=2)).isoformat()
+    for name, place, word, readers in (
+        ("scheduled", channel, "scheduled", {"author"}),
+        ("closed_scheduled", closed, "closedscheduled", {"author"}),
+    ):
+        planned = await send(
+            author,
+            "POST",
+            f"/conversations/{place['id']}/scheduled-messages",
+            {"body": hidden.word(word, readers), "send_at": later},
+        )
+        at[name] = hidden.id(name, planned["id"], readers)
+    poll = {"question": hidden.word("closedpoll", named), "options": ["Yes", "No"]}
+    await send(author, "POST", f"/conversations/{closed['id']}/polls", poll)
+    sent = await send(
+        author,
+        "POST",
+        f"/conversations/{closed['id']}/attachments",
+        files={"file": (hidden.word("closedfile", named) + ".txt", b"x", "text/plain")},
+    )
+    at["closed_file"] = hidden.id("closed_file", sent["id"], named)
+    await post(author, closed, "With a file", attachment_ids=[sent["id"]])
+    sent = await send(
+        author,
+        "POST",
+        f"/conversations/{channel['id']}/attachments",
+        files={"file": ("open.txt", b"x", "text/plain")},
+    )
+    at["channel_file"] = sent["id"]
+    await post(author, channel, "With a file", attachment_ids=[sent["id"]])
+    talk = await send(author, "POST", f"/rows/{at['row']}/conversation")
+    at["row_channel"] = hidden.id("row_channel", talk["id"], row)
+    await post(author, talk, hidden.word("rowmessage", row))
+    for who, place, name in (
+        (owner, channel, "channel_webhook"),
+        (author, closed, "closed_webhook"),
+    ):
+        made = await send(
+            who,
+            "POST",
+            f"/conversations/{place['id']}/webhooks",
+            {"name": "Alerts", "auth": "header"},
+        )
+        at[name] = made["id"]
+    at["emoji"] = (
+        await send(
+            owner,
+            "POST",
+            f"/workspaces/{acme}/emoji",
+            data={"name": "logo"},
+            files={"image": ("e.png", png(), "image/png")},
+        )
+    )["id"]
+    await send(
+        owner,
+        "POST",
+        f"/workspaces/{acme}/mention-groups",
+        {"name": "helpers", "member_ids": [str(author.id), str(editor.id)]},
+    )
+
+    # A page the editor keeps for themselves below a row they will not read any more.
+    kept = {"editor"}
+    at["kept"] = await page_of(
+        editor, general, hidden.word("keptpage", kept), parent_id=at["row"], private=True
+    )
+    hidden.id("kept", at["kept"], kept)
+
+    # What was trashed while open, and is closed in the trash.
+    at["trashed"] = await page_of(
+        author, general, hidden.word("privtrashed", own), parent_id=at["private"]
+    )
+    at["trashed_row"] = await row_of(
+        owner,
+        at["cases"],
+        hidden.word("rowtrashed", row),
+        values={at["cases_owner"]: [str(author.id)]},
+    )
+    hidden.id("trashed", at["trashed"], own)
+    hidden.id("trashed_row", at["trashed_row"], row)
+    at["open_trashed"] = await page_of(author, general, "Thrown away")
+    for name in ("trashed", "open_trashed"):
+        await send(author, "DELETE", f"/pages/{at[name]}")
+    await send(author, "DELETE", f"/database-rows/{at['trashed_row']}")
+
+    # Agents wrote in the page and in the row for people who no longer read them.
+    for name in ("editor", "viewer", "author", "owner", "limited"):
+        _, made = await world.api.token(world.people[name], name=f"agent of {name}")
+        world.tokens[name] = made["token"]
+    async with connect(world.tokens["editor"]) as client:
+        for name in ("private", "row"):
+            await ok(
+                client,
+                "create_comment_thread",
+                target_type="page",
+                target_id=at[name],
+                body=hidden.word(f"agent{name}", (own if name == "private" else row)),
+            )
+        made = await ok(client, "create_page", project_id=general, title="By an agent")
+        at["agent_page"] = made.data["page"]["id"]
+
+
+async def build_later(world: LeakWorld, db: AsyncSession) -> None:
+    """Made, by the people who still read what was reserved, after that."""
+    at, hidden, general, acme = world.at, world.hidden, world.general, world.acme
+    author, owner, editor = world.author, world.owner, world.editor
+    # Links to what is already closed, in what everyone reads.
+    at["after"] = await page_of(author, general, "Written after")
+    await store(at["after"], paragraph(*map(link_to, (at["private"], at["row"], at["kept"]))))
+    at["new_board"] = (
+        await send(
+            author, "POST", f"/projects/{general}/whiteboards", {"title": "New", "level_rank": 0}
+        )
+    )["id"]
+    await draw(
+        author, {"id": at["new_board"]}, card("page", at["row"]), card("page", at["private"])
+    )
+    await post(author, {"id": at["channel"]}, f"[[page:{at['private']}]] [[page:{at['row']}]]")
+    for name in ("owner", "admin"):
+        export = await exports.request(world.people[name], acme)
+        at[f"export_{name}"] = (await exports.build(export))["id"]
+    # Versions of the open page and of the closed ones.
+    for name in ("hub", "private", "row"):
+        for title in ("First", "Second"):
+            await store(at[name], paragraph(t(f"{title} dossier"), link_to(at["row_page"])))
+            made = await send(author, "POST", f"/pages/{at[name]}/revisions", {"name": title})
+            at[f"{name}_{title.lower()}"] = made["id"]
+    at["block_text"] = _first_block(await send(author, "GET", f"/pages/{at['hub']}/content"))
+    [uploaded] = await send(
+        owner,
+        "POST",
+        f"/projects/{at['secret']}/files",
+        files=[("files", (f"{hidden.word('secretfile', MANAGERS)}.txt", b"dossier", "text/plain"))],
+    )
+    at["secret_file"] = hidden.id("secret_file", uploaded["item"]["id"], MANAGERS)
+    [uploaded] = await send(
+        owner,
+        "POST",
+        f"/projects/{general}/files",
+        files=[("files", ("open.txt", b"dossier", "text/plain"))],
+    )
+    at["open_file"] = uploaded["item"]["id"]
+    people = [{"name": "Vera", "email": "viewer@example.com"}]
+    event = await add_note(
+        db,
+        general,
+        "The dossier",
+        "Agenda",
+        item_type="event",
+        attendees=people,
+        start="2027-01-01T09:00:00Z",
+    )
+    at["event"] = str(event.id)
+    await send(editor, "PUT", "/auth/me/avatar", files={"image": ("photo", jpeg(), "image/jpeg")})
+    for name in ("editor", "author"):
+        at[f"ask_{name}"] = str((await ask_conversation(db, world.people[name], acme)).id)
+    hidden.id("ask_author", at["ask_author"], {"author"})
+    at["invite"] = await world.api.invite(owner, acme, "invited@example.com")
+
+
+def _first_block(content: dict) -> str:
+    return re.search(r'"id": "([^"]+)"', json.dumps(content)).group(1)
+
+
+async def build_outside(world: LeakWorld, db: AsyncSession) -> None:
+    """What leaves the workspace or comes into it: links, a site, copies, connections."""
+    at, hidden, general, acme = world.at, world.hidden, world.general, world.acme
+    author, owner = world.author, world.owner
+    await allow(world.base, public_links_show_workspace=True)
+    # Both made while the page and the row were open.
+    link = await share(owner, at["hub"], include_subpages=True)
+    at["share"] = link["link"]["token"]
+    await publish_site(world.base, actor=owner)
+    at["site"] = SETTINGS["slug"]
+    manager = f"/databases/{at['cases']}/forms/{at['form']}"
+    form = {
+        "enabled": True,
+        "allow_internal": True,
+        "fields": [{"property_id": "title", "property_type": "title", "label": "Title"}],
+    }
+    await send(author, "PUT", manager, form)
+    await send(author, "PATCH", f"{manager}/accepting", {"enabled": True})
+    at["public_form"] = (await publish_form(author, manager)).rsplit("/", 1)[1]
+    for name in ("owner", "admin"):
+        export = await exports.request(world.people[name], acme)
+        at[f"export_{name}"] = (await exports.build(export))["id"]
+    imported = await run_import(
+        author,
+        general,
+        make_zip({f"{hidden.word('privimported', {'author'})}.md": "# Draft\n\nPrivate notes"}),
+    )
+    at["import"], at["imported"] = imported["id"], imported["root_page_id"]
+    hidden.id("imported", at["imported"], {"author"})
+
+    # A shared connection writes in the open project and in the private one.
+    connection = await connect_source(db, world.base, level_rank=10)
+    at["connection"] = str(connection)
+    rule = await send(
+        owner,
+        "POST",
+        f"/connections/{connection}/routing-rules",
+        {"conditions": {"labels": ["ops"]}, "project_id": at["secret"], "level_rank": 10},
+    )
+    at["routing_rule"] = rule["id"]
+    await sync_source(connection)
+    for item in await db.scalars(select(MemoryItem).where(MemoryItem.connection_id == connection)):
+        at["imported_item" if item.title == "Imported" else "secret_item"] = str(item.id)
+    hidden.word("secretitem", MANAGERS)
+    hidden.id("secret_item", at["secret_item"], MANAGERS)
+
+    captured = await send(author, "POST", "/capture", {"text": hidden.word("captured", {"author"})})
+    at["capture"] = hidden.id("capture", captured["id"], {"author"})
+    for name in ("editor", "viewer", "author"):
+        feed = await send(world.people[name], "POST", "/me/calendar")
+        at[f"calendar_{name}"] = feed["url"].rsplit("/", 1)[1].removesuffix(".ics")
+    for name, level in (("editor", 10), ("limited", 0), ("viewer", 0), ("author", 10)):
+        hooks = await claude_code.prepare(
+            world.people[name], general, ["context", "skills"], level_rank=level
+        )
+        token = await claude_code.redeem_confirmed(world.api, world.people[name], hooks)
+        world.others[f"hooks of {name}"] = claude_code.credential(world.api, token.text)
+
+
+async def work_in_closed(world: LeakWorld, parent: str) -> None:
+    """The people who read what is reserved keep working there: nobody else is to notice."""
+    at, hidden, general = world.at, world.hidden, world.general
+    author, owner = world.author, world.owner
+    own, row = {"author"}, {"author"} | MANAGERS
+    fields = {} if parent == "private" else {"private": True}
+    page = await page_of(
+        author, general, hidden.word("newpage", own), parent_id=at[parent], **fields
+    )
+    hidden.id("new_page", page, own)
+    await store(page, paragraph(t(f"{hidden.word('newtext', own)} dossier"), link_to(at["hub"])))
+    await send(author, "PATCH", f"/pages/{page}", {"title": hidden.word("renamed", own)})
+    await comment_on(author, page, {"type": "text", "text": hidden.word("newcomment", own)})
+    await send(author, "POST", f"/pages/{page}/revisions", {"name": "Kept"})
+    new = await row_of(
+        owner,
+        at["cases"],
+        hidden.word("newrow", row),
+        values={at["cases_owner"]: [str(author.id)], at["cases_amount"]: 5},
+    )
+    hidden.id("new_row", new, row)
+    await store(new, paragraph(t(f"{hidden.word('newrowtext', row)} dossier"), link_to(at["hub"])))
+    await edit_row(author, at["row"], {at["cases_note"]: hidden.word("newvalue", row)})
+    await comment_on(author, new, {"type": "text", "text": hidden.word("newrowcomment", row)})
+    await post(author, {"id": at["row_channel"]}, hidden.word("newrowmessage", row))
+    await post(author, {"id": at["closed_channel"]}, f"dossier [[page:{at['hub']}]]")
+    await post(author, {"id": at["direct"]}, "hello dossier")
+    fact = await fact_of(author, general, hidden.word("newfact", own), [at["private_mirror"]])
+    hidden.id("new_fact", fact, own)
+    for target in (page, new):
+        favourite = {"kind": "page", "target_id": target}
+        await send(author, "POST", f"/workspaces/{world.acme}/favourites", favourite)
+        await send(author, "POST", f"/pages/{target}/visits")
+    await send(author, "DELETE", f"/pages/{page}")
+    await send(author, "POST", f"/pages/{page}/restore")
+    for title, project, level in (("newlevel", general, 20), ("newsecret", at["secret"], 0)):
+        readers = {"owner", "admin"} | ({"author"} if project == general else set())
+        made = await page_of(owner, project, hidden.word(title, readers), level_rank=level)
+        hidden.id(title, made, readers)
+        await store(made, paragraph(t("dossier"), link_to(at["hub"])))
+    await run_jobs()
+
+
+async def edit_row(actor: Actor, row_id: str, values: dict) -> None:
+    version = (await send(actor, "GET", f"/database-rows/{row_id}"))["version"]
+    await send(
+        actor, "PATCH", f"/database-rows/{row_id}", {"base_version": version, "values": values}
+    )
+
+
+async def fact_of(actor: Actor, project_id: str, body: str, evidence: list[str]) -> str:
+    fact = {"kind": "fact", "project_id": project_id, "title": body, "body": body}
+    return (
+        await send(
+            actor, "POST", "/memory/items", {**fact, "level_rank": 0, "evidence_ids": evidence}
+        )
+    )["id"]
+
+
+async def disagree(db: AsyncSession, *fact_ids: str) -> str:
+    """Record that two facts were compared and disagree, as the model would."""
+    ids = sorted(uuid.UUID(fact_id) for fact_id in fact_ids)
+    first, second = [
+        await db.scalar(select(text_revision()).where(MemoryItem.id == fact_id)) for fact_id in ids
+    ]
+    pair = FactContradiction(
+        first_id=ids[0],
+        second_id=ids[1],
+        first_revision=first,
+        second_revision=second,
+        relation=Relation.CONTRADICT,
+        reason="They name different hours",
+    )
+    db.add(pair)
+    await db.commit()
+    return str(pair.id)
+
+
+async def close(world: LeakWorld) -> None:
+    """Reserve the page to its author and the rows to the people they are assigned to."""
+    for name in ("private", "imported"):
+        await change_privacy(world.author, {"id": world.at[name]}, "author")
+    await send(
+        world.owner,
+        "PATCH",
+        f"/databases/{world.at['cases']}",
+        {"restricted_by": [world.at["cases_owner"]]},
+    )
+
+
+async def build(
+    api: Api,
+    base: World,
+    db: AsyncSession,
+    before_closing: Callable[[LeakWorld], Awaitable] | None = None,
+) -> LeakWorld:
+    world = LeakWorld(api, base, Hidden(), await build_people(api, base))
+    await build_closed(world)
+    await build_places(world)
+    await build_uses(world)
+    await run_jobs()
+    await build_tools(world, db)
+    await run_jobs()
+    await build_outside(world, db)
+    await run_jobs()
+    if before_closing is not None:
+        await before_closing(world)
+    await close(world)
+    await run_jobs()
+    await build_later(world, db)
+    await run_jobs()
+    world.people["guest"] = await invite_guest(
+        api, base.owner, base.acme, "guest@partner.example.com", {"id": world.at["channel"]}
+    )
+    await set_member(base, world.people["leaver"], status="suspended")
+    bot = await install_bot(base.admin, base.acme)
+    world.at["bot"] = bot["id"]
+    assert (await add_bot(base.owner, {"id": world.at["channel"]}, bot)).is_success
+    world.others["bot"], _ = await bot_token(api, base.admin, bot)
+    world.others["nobody"] = api.client()
+    # Tokens of the owner: for one project, up to a level, for one workspace.
+    talk = ("closed", "direct", "row_channel", "rowmessage")
+    for name, limit, hides in (
+        ("token for a project", {"project_ids": [base.general]}, ("secret", "beta", *talk)),
+        (
+            "token up to a level",
+            {"max_level_rank": 0},
+            ("level", "secretitem", "secret_item", *talk),
+        ),
+        ("token to read", {"workspace_id": base.acme, "read_only": True}, talk),
+    ):
+        world.others[name], made = await api.token(base.owner, name=name, **limit)
+        world.tokens[name] = made["token"]
+        world.hidden.reads_like(name, "owner", but=hides)
+    for name in world.others:
+        if name.startswith("hooks of "):
+            world.hidden.reads_like(name, name.removeprefix("hooks of "), but=talk)
+    return world

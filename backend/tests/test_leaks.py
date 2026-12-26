@@ -1,0 +1,293 @@
+"""Nobody is shown what they may not read: not a title, a name, an id or a count.
+
+``leak_world`` builds a company where everything reserved to some people carries a word of
+its own; these tests ask every readable route and tool, valid requests all of them, as
+people with different access, and look for those words and ids in the answers.
+
+A new route or tool that reads has to be asked here (``leak_routes``), or set aside there
+with a reason.
+"""
+
+import asyncio
+import json
+import re
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import limits, realtime
+from syna.ask import router as ask_router
+from syna.config import get_settings
+from syna.mcp.server import rate_limit
+from syna.mcp.tools import TOOLS
+from syna.notifications import email
+from syna.notifications.models import Notification
+from syna.pages.router import link_previews
+from syna.sharing.limits import public_limiter
+
+from . import leak_routes
+from .ask_support import FakeChat, install_models
+from .conftest import Api, Streams, World
+from .connection_fakes import Scenario, install, item
+from .leak_world import LeakWorld, build, work_in_closed
+from .mcp_support import call, connect
+from .route_walk import api_routes
+from .search_support import install_embeddings, run_jobs
+from .test_claude_code import api
+from .test_notification_events import cursor_of
+
+__all__ = ["api"]
+
+# People who reach part of the company, and the owner, who reads no private page.
+READERS = ("editor", "limited", "owner")
+# Those most routes refuse outright: after one refusal a route is not asked again.
+STRANGERS = ("guest", "nobody", "bot", "leaver", "hooks of editor", "hooks of limited")
+
+
+@pytest.fixture
+def scene(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "storage_dir", tmp_path / "blobs")
+    monkeypatch.setattr(settings, "synced_blocks_enabled", True)
+    for limit in ("RULE_PER_HOUR", "CALLER_PER_HOUR", "WORKSPACE_PER_MINUTE"):
+        monkeypatch.setattr(limits, f"AUTOMATION_PREVIEWS_PER_{limit}", 10_000)
+    install_embeddings(monkeypatch)
+    page = [item(1, title="Imported"), item(2, title="zqsecretitemzq", labels=("ops",))]
+    install(monkeypatch, Scenario(pages=[page]))
+
+
+@pytest.fixture
+async def company(scene: None, api: Api, world: World, db: AsyncSession) -> LeakWorld:
+    return await build(api, world, db)
+
+
+def fresh_limits() -> None:
+    for limiter in (public_limiter, link_previews, rate_limit, ask_router.throttle):
+        limiter.clear()
+
+
+def told(leaks: dict[tuple, set[str]]) -> str:
+    return "\n".join(f"{sorted(who)} {where}: {what}" for (where, what), who in leaks.items())
+
+
+def test_every_route_and_tool_that_reads_is_asked_or_set_aside() -> None:
+    routes = api_routes()
+    gets = {route.path for route in routes if route.method == "GET"}
+    posts = {route.path for route in routes if route.method == "POST"}
+    asked = leak_routes.POSTS.keys()
+    writes = set(leak_routes.WRITES.split())
+    assert posts - asked - writes == set(), "read in POSTS, or listed in WRITES"
+    assert (asked | writes) - posts == set()
+    assert not asked & writes
+    named = leak_routes.NOT_WALKED.keys() | leak_routes.NEVER_OPEN.keys()
+    named |= leak_routes.PATHS.keys() | leak_routes.QUERIES.keys()
+    assert named - gets == set()
+    reading = {name for name, tool in TOOLS.items() if not tool.writes}
+    assert reading == leak_routes.TOOLS.keys() | leak_routes.TOOLS_NOT_CALLED.keys()
+
+
+async def test_no_route_shows_what_its_reader_may_not_read(company: LeakWorld) -> None:
+    leaks: dict[tuple, set[str]] = defaultdict(set)
+    opened, broken = set(), set()
+
+    async def ask(path: str, url: str, params: dict, reader: str) -> int:
+        response = await company.readers[reader].get(url, params=params)
+        status = response.status_code
+        if response.is_success:
+            opened.add(path)
+        elif status in (422, 429) or status >= 500:
+            broken.add((path, status, response.text[:200]))
+        given = url + json.dumps(params)
+        for name in company.hidden.seen(reader, leak_routes.text_of(response), given=given):
+            leaks[path, name].add(reader)
+        return status
+
+    for route in api_routes():
+        if route.method != "GET" or route.path in leak_routes.NOT_WALKED:
+            continue
+        strangers = set(STRANGERS)
+        for values, params in leak_routes.requests(company, route.path):
+            fresh_limits()
+            url = route.url(values)
+            who = [*READERS, *sorted(strangers)]
+            answers = await asyncio.gather(*(ask(route.path, url, params, name) for name in who))
+            refused = {
+                name for name, status in zip(who, answers, strict=True) if status in (401, 403)
+            }
+            strangers -= refused
+            if route.path not in opened:
+                # Of the author alone: it is there to be found.
+                await ask(route.path, url, params, "author")
+    assert not leaks, told(leaks)
+    assert not {found for found in broken if found[0] not in leak_routes.REFUSES}
+    # A route that opened for nobody proved nothing.
+    walked = {r.path for r in api_routes() if r.method == "GET"} - leak_routes.NOT_WALKED.keys()
+    assert walked - opened == leak_routes.NEVER_OPEN.keys()
+
+
+@pytest.fixture
+def chat(company: LeakWorld, monkeypatch: pytest.MonkeyPatch) -> FakeChat:
+    """Models that answer with what they are given, so that it can be looked at."""
+    fake = install_models(monkeypatch)
+    answer = fake._text
+
+    def text(body: dict) -> str:
+        labels = "response_format" in body
+        return '{"labels": ["x"]}' if labels else answer(body)
+
+    monkeypatch.setattr(fake, "_text", text)
+    return fake
+
+
+async def test_no_post_that_reads_shows_what_its_reader_may_not_read(
+    company: LeakWorld, chat: FakeChat
+) -> None:
+    leaks: dict[tuple, set[str]] = defaultdict(set)
+    opened, broken = set(), set()
+    names = company.names | {"me": str(company.editor.id)}
+    for route in api_routes():
+        bodies = leak_routes.POSTS.get(route.path, []) if route.method == "POST" else []
+        for values in leak_routes.paths(company, route.path) if bodies else []:
+            for body in [entry for one in bodies for entry in leak_routes.spread(names, one)]:
+                for reader in READERS:
+                    fresh_limits()
+                    chat.requests.clear()
+                    url = route.url(values)
+                    response = await company.readers[reader].post(url, json=body)
+                    if response.is_success:
+                        opened.add(route.path)
+                    elif response.status_code in (422, 429) or response.status_code >= 500:
+                        broken.add((route.path, response.status_code, response.text[:200]))
+                    # What the model was given counts too.
+                    text = leak_routes.text_of(response) + json.dumps(chat.requests)
+                    for name in company.hidden.seen(reader, text, given=url + json.dumps(body)):
+                        leaks[route.path, name].add(reader)
+    assert not leaks, told(leaks)
+    assert not {found for found in broken if found[0] not in leak_routes.REFUSES}
+    assert leak_routes.POSTS.keys() - opened == set()
+
+
+async def test_no_tool_shows_what_its_reader_may_not_read(
+    company: LeakWorld, chat: FakeChat
+) -> None:
+    leaks: dict[tuple, set[str]] = defaultdict(set)
+    opened = set()
+    for person in ("editor", "owner"):
+        _, made = await company.api.token(
+            company.people[person], name="tools", include_conversations=True
+        )
+        async with connect(made["token"]) as client:
+            for tool, choices in leak_routes.TOOLS.items():
+                for arguments in [a for c in choices for a in leak_routes.spread(company.names, c)]:
+                    fresh_limits()
+                    chat.requests.clear()
+                    result = await call(client, tool, **arguments)
+                    if not result.is_error:
+                        opened.add(tool)
+                    text = result.dump() + json.dumps(chat.requests)
+                    given = json.dumps(arguments)
+                    for name in company.hidden.seen(person, text, given=given):
+                        leaks[tool, name].add(person)
+    assert not leaks, told(leaks)
+    assert leak_routes.TOOLS.keys() - opened == set()
+
+
+async def test_work_in_what_is_reserved_is_not_noticed_by_others(
+    scene: None,
+    api: Api,
+    world: World,
+    db: AsyncSession,
+    streams: Streams,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Not in live events, missed events, mails, counts or the order of anything."""
+    people = ("editor", "limited")
+    cursors = {}
+
+    async def before_closing(company: LeakWorld) -> None:
+        for name in people:
+            cursors[name] = await cursor_of(streams, company.people[name], db)
+
+    company = await build(api, world, db, before_closing)
+    leaks: dict[tuple, set[str]] = defaultdict(set)
+
+    def look(where: str, name: str, text: str) -> None:
+        for found in company.hidden.seen(name, text):
+            leaks[where, found].add(name)
+
+    missed = {n: await streams.connect(company.people[n], cursor=cursors[n]) for n in people}
+    live = {name: await streams.connect(company.people[name]) for name in (*people, "guest")}
+    author = await streams.connect(company.author)
+    # A first time, so that what the building of the company left to index is settled.
+    await work_in_closed(company, "private")
+    for _ in range(2):
+        await run_jobs()
+    before = await _counted(company, people)
+    # Now below an open page without others: that it has any is not to be told either.
+    await work_in_closed(company, "below")
+    after = await _counted(company, people)
+    changed = {key: (before[key], after[key]) for key in before if after[key] != before[key]}
+    assert not changed, changed
+
+    everyone = [actor.id for actor in company.people.values()]
+    await realtime.publish(db, "test.end", {}, realtime.to_users(everyone))
+    await db.commit()
+    for where, open_streams in (("missed event", missed), ("event", live)):
+        for name, stream in open_streams.items():
+            for frame in await stream.until("test.end"):
+                look(f"{where} {frame['type']}", name, json.dumps(frame))
+    seen_by_author = {frame["type"] for frame in await author.until("test.end")}
+    assert {"database_row.updated", "comment_thread.created", "message.created"} <= seen_by_author
+    for stream in streams.open:
+        await stream.close()
+
+    # Everyone was mentioned in the page and in the row while they were open.
+    sent = await _mails(company, db, monkeypatch)
+    for name, mails in sent.items():
+        look("mail", name, " ".join(map(repr, mails)))
+    assert sent["owner"]
+    assert not sent["editor"]
+    assert not leaks, told(leaks)
+
+
+async def _counted(company: LeakWorld, people: tuple[str, ...]) -> dict[tuple, str]:
+    """What the routes that count, list or order content answer."""
+    found = {}
+    for path in leak_routes.COUNTED:
+        for values, params in leak_routes.requests(company, path):
+            url = path.format(**values)
+            for name in people:
+                response = await company.readers[name].get(url, params=params)
+                assert response.status_code != 422, response.text
+                text = re.sub(r'"refresh_after_ms": ?\d+', "", response.text)
+                found[url, json.dumps(params), name] = text
+    return found
+
+
+async def _mails(
+    company: LeakWorld, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> dict[str, list]:
+    outbox: list = []
+
+    async def send(message: object) -> None:
+        outbox.append(message)
+
+    monkeypatch.setattr(email.mail, "configured", lambda: True)
+    monkeypatch.setattr(email.mail, "deliverable", lambda _: True)
+    monkeypatch.setattr(email.mail, "send", send)
+    yesterday = datetime.now(UTC) - timedelta(days=1)
+    await db.execute(update(Notification).values(created_at=yesterday, emailed_at=None))
+    await db.commit()
+    sent = {}
+    for name, actor in company.people.items():
+        outbox.clear()
+        about = select(Notification.source_type, Notification.source_id).distinct()
+        sources = await db.execute(about.where(Notification.user_id == actor.id))
+        for source in sources.all():
+            await email._send(db, actor.id, *source)
+            await db.commit()
+        sent[name] = list(outbox)
+    return sent
