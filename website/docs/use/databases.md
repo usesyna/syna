@@ -31,6 +31,21 @@ Limits:
 - You cannot limit the rows while some of them hold whiteboards or databases. Move those out of the rows first.
 - The setting is changed in the app by a signed-in person, not with an access token. The change is recorded in the audit log.
 
+### Keep a database for some people of the project
+
+A project admin can keep a whole database for some people. Open the database, choose **Share**, then **People**, and under **Who in the project can open it** pick **Only the people I choose**. The admins of the project always read it. For everyone else it disappears with its rows, the pages in them, their chats and their files: from the sidebar, search, Ask Syna, relations and rollups of other databases, notifications and connected agents. **Everyone in the project** opens it again.
+
+If the rows are also limited to the people named in them, both hold: a row is read only by people of the database whom the row names.
+
+Limits:
+
+- You can choose only people who have the project and the clearance for the level of the database.
+- People outside the project the database was shared with have to be removed first, and nobody outside can be added while it is kept for some people.
+- Its public link is revoked, and its forms take no answers until you open it again. It cannot be moved to another project or duplicated.
+- You cannot keep it for some people while its rows hold whiteboards or databases.
+- A file that a page outside the database shows too stays with that page. What a synced database copies from a source keeps, in the memory, the readers of the source.
+- It is changed in the app by a signed-in person, not with an access token, and it is recorded in the audit log as `database.change_people`.
+
 ### Share a database with someone outside the project
 
 Open the database, choose **Share**, then **People**, and pick a person under **Share with one person**. You can choose a member of the workspace who does not have the project, or a [guest](../admin/guests.md#share-a-page-with-a-guest). They find the database under **Shared with you** in the sidebar, to read, or to read and comment.
