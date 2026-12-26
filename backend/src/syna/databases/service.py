@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import change_history, events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
-from syna.databases import formula, pull_requests, query, row_access, views
+from syna.databases import formula, invited, pull_requests, query, row_access, views
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -1268,7 +1268,12 @@ async def convert_property(
         found.page.workspace_id,
         active_only=type is T.PERSON,
     )
-    names_for_render = members.names if old.type is T.PERSON else {}
+    waiting = (
+        await invited.labels(session, found.page.workspace_id)
+        if T.PERSON in (old.type, type)
+        else {}
+    )
+    names_for_render = {**waiting, **members.names} if old.type is T.PERSON else {}
 
     new = Property(old.id, old.name, type, on_page=old.on_page)
     makes_options = (
@@ -1300,7 +1305,9 @@ async def convert_property(
     previous = old if carried is not None else None
     new.config = await _complete_config(session, principal, found, schema, new, config, previous)
 
-    resolved = clean_conversion_mapping(old, new, mapping, members.names) if mapping else {}
+    resolved = (
+        clean_conversion_mapping(old, new, mapping, {**waiting, **members.names}) if mapping else {}
+    )
 
     def transformed(stored: Any) -> tuple[Any, bool, bool]:
         if resolved:

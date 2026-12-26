@@ -19,6 +19,7 @@ from syna.databases import (
     carrying,
     csvio,
     formula,
+    invited,
     merging,
     places,
     presets,
@@ -127,6 +128,7 @@ from syna.permissions import (
     require_workspace_role,
 )
 from syna.workspaces.models import Role
+from syna.workspaces.schemas import InvitedPerson
 
 
 async def _conflict_on_deadlock() -> AsyncIterator[None]:
@@ -433,6 +435,23 @@ async def create_database_from_preset(
     found = await presets.create_from_database_preset(session, principal, access, payload)
     await session.commit()
     return await _database_out(session, principal, found.id)
+
+
+@router.get("/workspaces/{workspace_id}/invited-people")
+async def list_invited_people(
+    access: AsWorkspaceMember,
+    session: SessionDep,
+    ids: Annotated[
+        list[uuid.UUID] | None,
+        Query(max_length=200, description="Ids found in person properties, to know who they are."),
+    ] = None,
+) -> list[InvitedPerson]:
+    """People who are invited and have not joined yet: a person property takes their id like the
+    one of a member, and names the account once they join.
+
+    Without `ids`, the people to choose from: only who can see the invitations gets them, and
+    the others an empty list."""
+    return await invited.people(session, access, ids)
 
 
 @router.get("/workspaces/{workspace_id}/databases")
@@ -993,7 +1012,10 @@ async def _run_query(
             row["automation_suggestions"] = pending[row["id"]]
     return DatabaseQueryResult(
         rows=result.rows,
-        users=[{"id": user, "name": name} for user, name in result.users.items()],
+        users=[
+            {"id": user, "name": name, "invited": user in result.invited}
+            for user, name in result.users.items()
+        ],
         total=result.total,
         next_cursor=result.next_cursor,
         groups=result.groups,

@@ -352,6 +352,11 @@ class DatabaseFormulaCheckResult(BaseModel):
 class DatabaseUser(BaseModel):
     id: uuid.UUID
     name: str
+    invited: bool = Field(
+        default=False,
+        description="Invited to the workspace and not joined yet: `id` is the "
+        "one of the invitation.",
+    )
 
 
 class DatabaseRowAgent(BaseModel):

@@ -82,6 +82,7 @@ from syna.ask.schemas import (
 from syna.audiences.preview import people_readers
 from syna.auth.models import User
 from syna.databases.access import get_database
+from syna.databases.invited import INVITED, invited_among
 from syna.databases.models import Database, DatabaseForm, DatabaseRow, DatabaseView
 from syna.databases.properties import (
     OPTION_TYPES,
@@ -948,6 +949,8 @@ async def _named_values(
         )
     )
     by_id = dict(members.tuples().all())
+    waiting = await invited_among(session, set(people.values()) - by_id.keys())
+    by_id |= dict.fromkeys(waiting, INVITED)
     names.update((given, by_id[id_]) for given, id_ in people.items() if id_ in by_id)
     read = await session.execute(
         pages.visible_pages(principal)

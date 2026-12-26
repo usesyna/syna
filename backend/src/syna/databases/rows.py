@@ -53,7 +53,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import change_history, events, limits, permissions, realtime
 from syna.audiences.service import list_audience_members
-from syna.databases import formula, row_access, shifting
+from syna.databases import formula, invited, row_access, shifting
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -151,15 +151,17 @@ async def check_references(
     principal: Principal,
     workspace_id: uuid.UUID,
     schema: Schema,
-    cleaned: Mapping[str, Any],
+    cleaned: dict[str, Any],
     *,
     project_id: uuid.UUID,
     held: Mapping[str, Any] | None = None,
 ) -> None:
-    """People must be members of the workspace; files and related rows readable by the caller,
-    and pages standalone pages of the project of the database (``project_id``) it can read.
+    """People must be members of the workspace or invited to it; files and related rows
+    readable by the caller, and pages standalone pages of the project of the database
+    (``project_id``) it can read.
     A person the same property has in ``held``, the values this write starts from, stays also
-    once they left the workspace."""
+    once they left the workspace. An invitation accepted meanwhile is replaced, in
+    ``cleaned``, by the account that accepted it."""
     await check_all_references(
         session,
         principal,
@@ -176,7 +178,7 @@ async def check_all_references(
     principal: Principal,
     workspace_id: uuid.UUID,
     schema: Schema,
-    cleaned_rows: Sequence[Mapping[str, Any]],
+    cleaned_rows: Sequence[dict[str, Any]],
     *,
     project_id: uuid.UUID,
     held: Mapping[str, Any] = MappingProxyType({}),
@@ -186,6 +188,7 @@ async def check_all_references(
     wanted: dict[str, set[uuid.UUID]] = {}
     people: set[uuid.UUID] = set()
     named: set[uuid.UUID] = set()
+    assigned: dict[str, set[uuid.UUID]] = {}
     for cleaned in cleaned_rows:
         for property_id, value in cleaned.items():
             prop = schema.get(property_id)
@@ -196,6 +199,8 @@ async def check_all_references(
                 named.update(_uuids(value))
                 continue
             kept = _ids(held.get(prop.id)) if prop.type is T.PERSON else []
+            if prop.type is T.PERSON:
+                assigned.setdefault(property_id, set()).update(uuid.UUID(item) for item in value)
             wanted.setdefault(property_id, set()).update(
                 uuid.UUID(item) for item in value if item not in kept
             )
@@ -203,7 +208,7 @@ async def check_all_references(
     for property_id, ids in wanted.items():
         prop = schema.require(property_id)
         found: set[uuid.UUID] = set()
-        ordered = sorted(ids)
+        ordered = sorted(assigned.get(property_id, ids))
         for start in range(0, len(ordered), REFERENCE_CHUNK):
             chunk = ordered[start : start + REFERENCE_CHUNK]
             if prop.type is T.PERSON:
@@ -236,9 +241,17 @@ async def check_all_references(
                     reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
                 )
             found.update(await session.scalars(statement))
+        if others := assigned.get(property_id, set()) - found:
+            waiting, joined = await invited.settle(session, workspace_id, others)
+            found |= waiting | joined.keys()
+            if joined:
+                renamed = {str(old): str(new) for old, new in joined.items()}
+                for cleaned in cleaned_rows:
+                    if cleaned.get(property_id):
+                        cleaned[property_id] = invited.renamed(cleaned[property_id], renamed)
         if ids - found:
             what = {
-                T.PERSON: "a person who is not a member of this workspace",
+                T.PERSON: "a person who is neither a member of this workspace nor invited to it",
                 T.FILES: "a file that was not found",
                 T.RELATION: "a related row that was not found",
                 T.PAGE: "a page of this project that was not found",
@@ -2190,10 +2203,14 @@ async def read_row(
 
 async def row_detail(session: AsyncSession, found: RowAccess) -> DatabaseRowDetail:
     row, users = await read_row(session, found.principal, found, include_revision=True)
+    waiting = await invited.invited_among(session, [uuid.UUID(user) for user in users])
     return DatabaseRowDetail(
         **row,
         role=found.access.role,
-        users=[{"id": user, "name": name} for user, name in users.items()],
+        users=[
+            {"id": user, "name": name, "invited": uuid.UUID(user) in waiting}
+            for user, name in users.items()
+        ],
     )
 
 

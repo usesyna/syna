@@ -24,6 +24,7 @@ from syna.databases.compute import (
     row_from,
 )
 from syna.databases.formula import FormulaError, Value, format_value
+from syna.databases.invited import INVITED, invited_among
 from syna.databases.models import Database, DatabaseView
 from syna.databases.properties import (
     OPTION_TYPES,
@@ -436,6 +437,8 @@ class Cells:
             self.names |= dict.fromkeys(unknown, "") | await content.user_names(
                 self.session, unknown
             )
+            missing = {person for person in unknown if not self.names[person]}
+            self.names |= dict.fromkeys(await invited_among(self.session, missing), INVITED)
             return [
                 SiteCell(text=name)
                 if (name := self.names.get(person))

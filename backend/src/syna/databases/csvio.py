@@ -144,7 +144,9 @@ async def _rows_csv(
             cell = await computer.text(row, schema, prop)
             if prop.type is T.PERSON and members is not None:
                 ids = fitting_value(row, prop) or []
-                cell = _person_cell(prop, cell, ids, members)
+                # Someone invited reads so, also where the name of a member would be an id.
+                if not any(str(person) in ids for person in computer.invited):
+                    cell = _person_cell(prop, cell, ids, members)
             elif prop.type is T.MENTION and members is not None:
                 cell = _mention_cell(await computer.mentions(fitting_value(row, prop)), members)
             elif prop.type is T.PAGE:

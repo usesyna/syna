@@ -65,10 +65,11 @@ from sqlalchemy.orm import aliased
 
 from syna.auth.models import User
 from syna.change_history import stamp
-from syna.databases import charts, formula
+from syna.databases import charts, formula, invited
 from syna.databases.access import DatabaseAccess, Reader, not_found, readable_subpage
 from syna.databases.compute import Computer, RowData, Used, _uuids, row_from, rows_select
 from syna.databases.formula import FormulaError
+from syna.databases.invited import INVITED
 from syna.databases.models import (
     ROW_POSITION,
     Database,
@@ -91,7 +92,7 @@ from syna.pages.models import Page, PageKind
 from syna.pages.schemas import cover_of
 from syna.permissions import Principal
 from syna.storage.models import Attachment
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Invite, Workspace
 from syna.workspaces.settings import get_settings
 
 T = PropertyType
@@ -1113,7 +1114,15 @@ def _sort_keys(
                 else cast(Page.created_by_id if kind is T.CREATED_BY else Page.updated_by_id, Text)
             )
             # The names are read once for the statement, not looked up for every row.
-            names = select(func.jsonb_object_agg(cast(User.id, Text), func.lower(User.name)))
+            people = select(cast(User.id, Text).label("id"), func.lower(User.name).label("name"))
+            if kind is T.PERSON:
+                people = people.union_all(
+                    select(cast(Invite.id, Text), literal(INVITED.lower())).where(
+                        Invite.accepted_at.is_(None)
+                    )
+                )
+            named = people.subquery()
+            names = select(func.jsonb_object_agg(named.c.id, named.c.name))
             expression = names.scalar_subquery().op("->>", return_type=Text())(person)
             type_ = String()
         keys.append(_Key(expression, descending, type_))
@@ -1473,6 +1482,8 @@ class QueryResult:
     files: frozenset[uuid.UUID] = frozenset()
     chart: charts.ChartResult | None = None
     filter_revision: int | None = None
+    # Those of ``users`` who have not joined yet.
+    invited: frozenset[str] = frozenset()
 
 
 def _agent_of(
@@ -1565,6 +1576,21 @@ async def plan(
     )
 
 
+async def _joined(session: AsyncSession, schema: Schema, tree: Any) -> dict[str, str]:
+    """The accounts of the invitations a filter names that were accepted since: filters kept
+    out of the views, in a page or by a client, still say who was invited."""
+    named = {
+        uuid.UUID(leaf["value"])
+        for leaf in _leaves(tree)
+        if (prop := schema.get(leaf["property"])) is not None
+        and prop.type is T.PERSON
+        and isinstance(leaf.get("value"), str)
+        and leaf["value"] != "me"
+    }
+    found = await invited.joined_among(session, named)
+    return {str(old): str(new) for old, new in found.items()}
+
+
 async def plan_for_reader(
     session: AsyncSession,
     reader: Reader,
@@ -1640,6 +1666,8 @@ async def plan_for_reader(
         if spec.narrow:
             filters.append(clean_filter({"and": [*spec.narrow]}, schema))
     tree = {"and": filters} if filters else None
+    if tree and (joined := await _joined(session, schema, tree)):
+        tree = invited.renamed(tree, joined)
     nowhere = False
     if tree is not None and any(_stands_for_page(leaf, schema) for leaf in _leaves(tree)):
         page_id = spec.page_id or (owner.id if owner is not None else None)
@@ -1934,6 +1962,7 @@ async def query(
     return QueryResult(
         rows=output,
         users={str(user): name for user, name in computer.users.items()},
+        invited=frozenset(str(user) for user in computer.invited),
         total=total,
         next_cursor=next_cursor,
         groups=groups,

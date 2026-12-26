@@ -246,6 +246,23 @@ class InviteOut(BaseModel):
     expires_at: datetime
 
 
+class InviteAssignments(BaseModel):
+    count: int = Field(description="Rows assigned to the invited person that the caller can read.")
+
+
+class InvitedPerson(BaseModel):
+    """Who a person property names with the id of an invitation instead of an account."""
+
+    id: uuid.UUID
+    state: Literal["pending", "expired", "invited", "joined"] = Field(
+        description="`joined`: read `user_id` in its place. `invited`: they have not joined yet; "
+        "whether the invitation is `pending` or `expired`, and its `email`, is only for who can "
+        "see the invitations."
+    )
+    email: str | None = None
+    user_id: uuid.UUID | None = None
+
+
 class InviteCreated(InviteOut):
     token: str = Field(description="Shown only once: it is stored hashed.")
     link: str = Field(description="Invitation link, `<public base URL>/invite/<token>`.")

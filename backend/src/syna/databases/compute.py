@@ -44,6 +44,7 @@ from syna.auth.models import User
 from syna.databases import formula, pull_requests
 from syna.databases.access import Reader, readable_subpage
 from syna.databases.formula import Failed, FormulaError
+from syna.databases.invited import INVITED, invited_among
 from syna.databases.models import Database, DatabaseRow
 from syna.databases.properties import (
     COMPUTED,
@@ -423,6 +424,8 @@ class Computer:
         self.database_places: dict[uuid.UUID, tuple[uuid.UUID, int] | None] = {}
         self.schemas: dict[uuid.UUID, Schema] = {}
         self.users: dict[uuid.UUID, str] = {}
+        # Those of ``users`` who have not joined yet, named without their address.
+        self.invited: set[uuid.UUID] = set()
         self.files: dict[uuid.UUID, dict[str, Any] | None] = {}
         self.subpages: dict[uuid.UUID, list[Any]] = {}
         # Standalone pages named by page cells: readable ones, None for the others.
@@ -517,6 +520,11 @@ class Computer:
                 select(User.id, User.name).where(User.id.in_(missing))
             )
             self.users.update({row.id: row.name for row in rows})
+            waiting = await invited_among(
+                self.session, [user_id for user_id in missing if user_id not in self.users]
+            )
+            self.invited |= waiting
+            self.users.update(dict.fromkeys(waiting, INVITED))
 
     async def load_files(self, ids: Iterable[uuid.UUID]) -> None:
         missing = list({file_id for file_id in ids if file_id not in self.files})
