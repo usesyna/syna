@@ -43,7 +43,10 @@ export function WritingButton({
   const { t: tPages } = useTranslation('pages')
   const [open, setOpen] = useState(false)
   const [request, setRequest] = useState('')
+  // The text changed after the proposal, here or on another device.
+  const [stale, setStale] = useState(false)
   const write = useMutation({
+    onMutate: () => setStale(false),
     mutationFn: async (wish: Wish) => {
       const text = read()
       const found = await unwrap(
@@ -66,9 +69,11 @@ export function WritingButton({
   const state = write.data?.state
   const problem = write.isError
     ? errorMessage(write.error)
-    : state && state !== 'ready'
-      ? t(`writing.state.${state}`)
-      : null
+    : stale
+      ? t('writing.changed')
+      : state && state !== 'ready'
+        ? t(`writing.state.${state}`)
+        : null
   const action = (name: (typeof REWRITES)[number] | (typeof LANGUAGES)[number]) => (
     <Button
       key={name}
@@ -114,12 +119,13 @@ export function WritingButton({
               )}
             </div>
             <div className="flex items-center gap-2 border-t border-border pt-2">
-              {state === 'ready' ? (
+              {state === 'ready' && !stale ? (
                 <Button
                   size="sm"
                   variant="primary"
                   className="max-[760px]:h-11"
                   onClick={() => {
+                    if (read() !== write.data!.from) return setStale(true)
                     replace(write.data!.text)
                     change(false)
                   }}

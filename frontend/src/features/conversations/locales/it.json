@@ -918,6 +918,7 @@
     }
   },
   "writing": {
+    "changed": "Il testo è cambiato nel frattempo. Riprova per lavorare su quello nuovo.",
     "open": "Migliora il testo",
     "ask": "Di' cosa cambiare",
     "go": "Vai",

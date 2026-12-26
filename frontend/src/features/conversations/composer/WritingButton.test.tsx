@@ -21,6 +21,7 @@ function show(answer: object) {
     }),
   )
   const replace = vi.fn()
+  const draft = { text: 'thx' }
   render(
     <QueryClientProvider client={new QueryClient()}>
       <TooltipProvider>
@@ -28,13 +29,13 @@ function show(answer: object) {
           conversationId="c1"
           me="u1"
           disabled={false}
-          read={() => 'thx'}
+          read={() => draft.text}
           replace={replace}
         />
       </TooltipProvider>
     </QueryClientProvider>,
   )
-  return { sent, replace }
+  return { sent, replace, draft }
 }
 
 it('proposes the text in another tone and changes it only when asked to', async () => {
@@ -60,4 +61,20 @@ it('takes a request in the words of the person, and says when nothing can be sen
     expect(sent).toEqual([{ action: 'custom', request: 'With more energy', text: 'thx' }]),
   )
   expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull()
+})
+
+it('never replaces a text that changed after it was proposed', async () => {
+  const { sent, replace, draft } = show({ state: 'ready', text: 'Thank you' })
+  await userEvent.click(screen.getByRole('button', { name: 'Improve the text' }))
+  await userEvent.click(screen.getByRole('button', { name: 'More formal' }))
+  await screen.findByText('Thank you')
+  draft.text = 'thx, see you on Monday'
+  await userEvent.click(screen.getByRole('button', { name: 'Replace' }))
+  expect(replace).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert')).toHaveTextContent(/changed in the meantime/)
+  expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Replace' }))
+  expect(sent.at(-1)).toEqual({ action: 'formal', text: 'thx, see you on Monday' })
+  expect(replace).toHaveBeenCalledWith('Thank you')
 })

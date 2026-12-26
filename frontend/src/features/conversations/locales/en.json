@@ -918,6 +918,7 @@
     }
   },
   "writing": {
+    "changed": "The text changed in the meantime. Try again to work on the new one.",
     "open": "Improve the text",
     "ask": "Say what to change",
     "go": "Go",
