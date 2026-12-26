@@ -112,13 +112,10 @@ test('an agent starts from an example, off, and writes only once allowed', async
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('button', { name: /^Writes by itself\s*General/ })).toBeVisible()
 
-  await page.getByRole('button', { name: /^When mentioned/ }).click()
+  // Answering in channels brings the reading of channels with it.
   await page.getByRole('switch', { name: 'People can start it with @' }).click()
-  await expect(page.getByText('In channels it answers only if it may read channels.')).toBeVisible()
-  await page.getByRole('button', { name: /^What it uses/ }).click()
-  await page.getByRole('checkbox', { name: 'reads channels' }).check()
-  await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('In channels it answers only if it may read channels.')).toBeHidden()
+  await expect(page.getByRole('switch', { name: 'People can start it with @' })).toBeChecked()
+  await expect(page.getByRole('button', { name: /^What it uses.*reads channels/ })).toBeVisible()
 
   await page.getByRole('switch', { name: 'Off' }).click()
   await expect(page.getByRole('switch', { name: 'On' })).toBeChecked()

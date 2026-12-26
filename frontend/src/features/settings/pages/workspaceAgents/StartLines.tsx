@@ -12,7 +12,7 @@ import { timeZones } from '@/features/notifications/preferences'
 import { usePage } from '@/features/pages/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import type { AgentEvent, AgentSchedule } from '@/features/workspaceAgents/api'
-import { eventTarget } from '@/features/workspaceAgents/setup'
+import { eventTarget, toggleAbility } from '@/features/workspaceAgents/setup'
 import { formatDateTime } from '@/lib/format'
 import { Choices, Help } from '../../lines/controls'
 import { OwnLine } from '../../lines/Line'
@@ -280,18 +280,22 @@ export function MentionLine({ agent, setup }: SetupProps) {
       id="agent.mention"
       name={t('mention.name')}
       value={t(agent.on_mention ? 'mention.on' : 'mention.off')}
-      why={agent.on_mention && !reads ? t('mention.needs') : undefined}
-    >
-      <div className="grid justify-items-start gap-2">
+      why={t(agent.on_mention && !reads ? 'mention.needs' : 'mention.help')}
+      end={
         <Switch
           className="min-h-8 max-[760px]:min-h-11"
-          label={t('mention.switch')}
+          aria-label={t('mention.switch')}
           checked={agent.on_mention}
           disabled={saving}
-          onCheckedChange={(on_mention) => save({ on_mention }, { keepOpen: true })}
+          onCheckedChange={(on_mention) =>
+            save(
+              on_mention
+                ? { on_mention, abilities: toggleAbility(setup.abilities, 'conversations', true) }
+                : { on_mention },
+            )
+          }
         />
-        <Help>{t('mention.help')}</Help>
-      </div>
-    </OwnLine>
+      }
+    />
   )
 }

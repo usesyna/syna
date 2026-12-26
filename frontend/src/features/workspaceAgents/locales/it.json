@@ -59,14 +59,14 @@
     "back": "Agenti",
     "on": "Acceso",
     "off": "Spento",
-    "start": "Avvia ora",
+    "start": "Fai un giro ora",
     "stop": "Ferma",
     "reach": "Cosa raggiunge",
     "starts": "Quando parte",
     "limits": "Limiti"
   },
   "idle": {
-    "text": "È acceso, ma niente lo fa partire: lavora solo quando premi Avvia ora.",
+    "text": "È acceso, ma niente lo fa partire: lavora solo quando premi Fai un giro ora.",
     "answer": "Permetti di chiamarlo con @"
   },
   "who": {
