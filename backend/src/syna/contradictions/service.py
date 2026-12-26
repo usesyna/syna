@@ -891,6 +891,33 @@ async def known(
     return {(row[1].id, row[2].id): _pair(row) for row in rows}
 
 
+async def deciders(
+    session: AsyncSession, principal: Principal, item_ids: Collection[uuid.UUID]
+) -> list[tuple[uuid.UUID, uuid.UUID, uuid.UUID]]:
+    """The decisions about these sources that still hold, as (one, the other, who decided):
+    only of the pairs the principal reads both sides of, none restricted to some people."""
+    if not item_ids:
+        return []
+    stmt, first, second, _ = _visible(principal)
+    rows = await session.execute(
+        _filtered(stmt, first, second, Status.RESOLVED)
+        .where(
+            or_(first.id.in_(list(item_ids)), second.id.in_(list(item_ids))),
+            first.audience_id.is_(None),
+            second.audience_id.is_(None),
+            FactContradiction.decided_by_id.is_not(None),
+            # Said to be no conflict: nothing was decided.
+            or_(
+                FactContradiction.resolution != Resolution.BOTH,
+                FactContradiction.first_context.is_not(None),
+                FactContradiction.second_context.is_not(None),
+            ),
+        )
+        .with_only_columns(first.id, second.id, FactContradiction.decided_by_id)
+    )
+    return [(row[0], row[1], row[2]) for row in rows]
+
+
 async def _audited_pair(
     _session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, _include_deleted: bool
 ) -> ColumnElement[bool]:
