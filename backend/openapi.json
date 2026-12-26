@@ -3107,7 +3107,7 @@
             ]
           },
           "sides": {
-            "description": "Two, the older source first.",
+            "description": "Two, the older source first when it is known which one is.",
             "items": {
               "$ref": "#/components/schemas/AskDisagreementSide"
             },
@@ -4248,6 +4248,12 @@
       "AskSourceOut": {
         "description": "A readable source of an answer. A summary flagged as needing a redo or possibly stale\nis cited as unverified and possibly outdated; `derived_from` lists the sources it was\nwritten from that the asker reads.",
         "properties": {
+          "changed_since": {
+            "default": false,
+            "description": "Its text changed after the answer: `excerpt` and `dated_at` are of the version the answer used, and the date is null when it is not known.",
+            "title": "Changed Since",
+            "type": "boolean"
+          },
           "chunk_id": {
             "anyOf": [
               {
@@ -4530,6 +4536,7 @@
           "occurred_at",
           "dated_at",
           "from_scan",
+          "changed_since",
           "excerpt"
         ],
         "title": "AskSourceOut",
@@ -7481,17 +7488,10 @@
       "AutomationWaitingAsk": {
         "properties": {
           "latest": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The rule works on this many of the waiting items, the latest first. Null: on all. 0: on none, they go back to waiting.",
-            "title": "Latest"
+            "description": "The rule works on this many of the waiting items, the latest first: never on more than the person was told. 0: on none, they go back to waiting.",
+            "minimum": 0.0,
+            "title": "Latest",
+            "type": "integer"
           }
         },
         "required": [
@@ -13013,7 +13013,7 @@
             "title": "Effective On"
           },
           "facts": {
-            "description": "The older fact first.",
+            "description": "In the order they came to Syna: `dated_at` says which one is later.",
             "items": {
               "$ref": "#/components/schemas/ContradictionFact"
             },
@@ -45084,9 +45084,16 @@
             "type": "string"
           },
           "newer": {
-            "description": "The other fact was written later and ranks before this hit: it may hold.",
-            "title": "Newer",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The other fact is dated later and ranks before this hit: it may hold. Null when it is not certain which of the two is later.",
+            "title": "Newer"
           },
           "relation": {
             "description": "contradict: both cannot be true; update: one is a newer version of the other.",
@@ -62972,7 +62979,7 @@
     },
     "/api/v1/automation-rules/{rule_id}/waiting-items": {
       "delete": {
-        "description": "Leave the waiting items alone: the rule works on one of them only if it changes.",
+        "description": "Leave the waiting items alone: the rule works on one of them, by itself or in a run\nasked by hand, only once its text changes.",
         "operationId": "leave_waiting_items",
         "parameters": [
           {

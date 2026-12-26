@@ -1409,7 +1409,8 @@ export interface paths {
     post?: never
     /**
      * Leave Waiting Items
-     * @description Leave the waiting items alone: the rule works on one of them only if it changes.
+     * @description Leave the waiting items alone: the rule works on one of them, by itself or in a run
+     *     asked by hand, only once its text changes.
      */
     delete: operations['leave_waiting_items']
     options?: never
@@ -14962,7 +14963,7 @@ export interface components {
       resolution: components['schemas']['Resolution'] | null
       /**
        * Sides
-       * @description Two, the older source first.
+       * @description Two, the older source first when it is known which one is.
        */
       sides: components['schemas']['AskDisagreementSide'][]
       /**
@@ -15438,6 +15439,12 @@ export interface components {
      *     written from that the asker reads.
      */
     AskSourceOut: {
+      /**
+       * Changed Since
+       * @description Its text changed after the answer: `excerpt` and `dated_at` are of the version the answer used, and the date is null when it is not known.
+       * @default false
+       */
+      changed_since: boolean
       /** Chunk Id */
       chunk_id: string | null
       /**
@@ -16662,9 +16669,9 @@ export interface components {
     AutomationWaitingAsk: {
       /**
        * Latest
-       * @description The rule works on this many of the waiting items, the latest first. Null: on all. 0: on none, they go back to waiting.
+       * @description The rule works on this many of the waiting items, the latest first: never on more than the person was told. 0: on none, they go back to waiting.
        */
-      latest: number | null
+      latest: number
     }
     /** AutomationWebhookCreate */
     AutomationWebhookCreate: {
@@ -19020,7 +19027,7 @@ export interface components {
       effective_on: string | null
       /**
        * Facts
-       * @description The older fact first.
+       * @description In the order they came to Syna: `dated_at` says which one is later.
        */
       facts: components['schemas']['ContradictionFact'][]
       /** First Context */
@@ -32582,9 +32589,9 @@ export interface components {
       item_id: string
       /**
        * Newer
-       * @description The other fact was written later and ranks before this hit: it may hold.
+       * @description The other fact is dated later and ranks before this hit: it may hold. Null when it is not certain which of the two is later.
        */
-      newer: boolean
+      newer: boolean | null
       /**
        * Relation
        * @description contradict: both cannot be true; update: one is a newer version of the other.
