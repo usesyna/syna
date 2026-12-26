@@ -16,7 +16,8 @@ Nothing else writes these tables. The rules:
   limited to some projects, the end of one closes the workspace until then.
 
 A change locks the memberships it touches first, in the order of their ids, as
-``permissions.lock_readers`` does. Whoever joins holds the lock of the workspace instead.
+``permissions.lock_readers`` does; a change of a group, or of a project that groups open,
+the groups before them. Whoever joins holds the lock of the workspace instead.
 """
 
 import uuid
@@ -26,7 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, delete, func, insert, or_, select, update
+from sqlalchemy import ColumnElement, and_, delete, func, insert, or_, select, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
@@ -167,11 +168,20 @@ async def take_from_projects(
 # --- Groups -------------------------------------------------------------------
 
 
+async def _hold_groups(session: AsyncSession, which: ColumnElement[bool]) -> None:
+    """What a group gives depends on its people and on whether its projects are open: a change
+    of either locks the group first, and sees the one before it."""
+    await session.execute(
+        select(Group.id).where(which).order_by(Group.id).with_for_update(key_share=True)
+    )
+
+
 async def set_group_people(
     session: AsyncSession, group: Group, user_ids: Collection[uuid.UUID]
 ) -> None:
     """Make these the people of the group, in this order. Who stays keeps their end and their
     charge in it."""
+    await _hold_groups(session, Group.id == group.id)
     before = set(
         await session.scalars(select(GroupMember.user_id).where(GroupMember.group_id == group.id))
     )
@@ -206,6 +216,7 @@ async def set_group_people(
 
 async def remove_group(session: AsyncSession, group: Group) -> None:
     """Delete a group: its people keep what they have by other ways."""
+    await _hold_groups(session, Group.id == group.id)
     people = await session.scalars(
         select(GroupMember.user_id).where(GroupMember.group_id == group.id)
     )
@@ -218,7 +229,9 @@ async def remove_group(session: AsyncSession, group: Group) -> None:
 
 async def hold_group_people(session: AsyncSession, project_id: uuid.UUID) -> list[uuid.UUID]:
     """Who is in a group that opens the project, their memberships locked: before the project
-    is, as any change of access does."""
+    is, as any change of access does. The groups are locked too, and get nobody meanwhile."""
+    opening = select(GroupProject.group_id).where(GroupProject.project_id == project_id)
+    await _hold_groups(session, Group.id.in_(opening))
     stmt = (
         select(WorkspaceMember.user_id)
         .join(

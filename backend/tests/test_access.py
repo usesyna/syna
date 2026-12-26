@@ -28,11 +28,12 @@ from syna.workspaces.models import (
     MembershipStatus,
     Project,
     ProjectMember,
+    ProjectVisibility,
     Role,
     WorkspaceMember,
 )
 
-from .conftest import BACKEND_DIR, Actor, Api, World
+from .conftest import BACKEND_DIR, Actor, Api, World, wait_until_blocked
 from .migration_support import run_migration
 from .test_derived_text_readers import _place
 from .test_derived_text_readers import model as writing_model  # noqa: F401
@@ -243,6 +244,33 @@ async def test_a_group_keeps_its_people_in_a_project_closed_and_opened_again(
     assert opened.is_success, opened.text
     # The least of the two no longer counts.
     assert (await reach(world, editor))[world.general][0] is Role.EDITOR
+
+
+@pytest.mark.parametrize("first", ["group", "project"])
+async def test_a_group_gets_somebody_while_its_project_closes(world: World, first: str) -> None:
+    editor, general, acme = world.editor, uuid.UUID(world.general), uuid.UUID(world.acme)
+    group_id = await group_of(world, "g", projects={world.general: Role.VIEWER})
+    async with SessionLocal() as session:
+        if first == "group":
+            group = await session.get_one(Group, group_id)
+            await access.set_group_people(session, group, [editor.id])
+            other = asyncio.create_task(
+                world.owner.client.patch(
+                    f"/projects/{world.general}", json={"visibility": "private"}
+                )
+            )
+        else:
+            await access.hold_group_people(session, general)
+            project = await session.get_one(Project, general, with_for_update=True)
+            project.visibility = ProjectVisibility.PRIVATE
+            await session.flush()
+            people = await access.hold_group_people(session, general)
+            await access.settle(session, acme, people, reason="group")
+            other = asyncio.create_task(set_people(group_id, editor))
+        await wait_until_blocked(other)
+        await session.commit()
+    await other
+    assert (await reach(world, editor))[world.general][0] is Role.VIEWER
 
 
 # --- Ends ---------------------------------------------------------------------
