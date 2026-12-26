@@ -226,6 +226,19 @@ def _issued(refresh_token: str) -> _Issued | None:
     return _Issued(body[:_FAMILY_LENGTH], int(generation, 16))
 
 
+def _retried(grant: OAuthGrant, refresh_token: str) -> bool:
+    """Whether this is the token just before the current one of the link of another server,
+    which asks again because the answer was lost. Each retry moves the grant on, so a token
+    is taken back once. Never for a client of the MCP server."""
+    issued = _issued(refresh_token)
+    return (
+        grant.scopes == [LINK_SCOPE]
+        and issued is not None
+        and grant.family_hash == hash_token(issued.family)
+        and grant.generation == issued.generation + 1
+    )
+
+
 def _tokens(access: str, refresh: str, scopes: list[str]) -> OAuthToken:
     return OAuthToken(
         access_token=access,
@@ -494,7 +507,8 @@ class SynaProvider:
         A refresh token Syna issued to the grant before, recognised by the hash kept at its
         replacement or by its signature and generation, was spent: it is refused, and unless
         it was replaced less than :data:`REFRESH_REUSE_GRACE` ago (a retry after a lost
-        response), it was copied and the grant is revoked. A value Syna never issued, or
+        response), it was copied and the grant is revoked. For the link of another Syna
+        server such a retry is answered, once (:func:`_retried`). A value Syna never issued, or
         another client presenting a spent token, changes nothing.
         """
         presented = hash_token(refresh_token)
@@ -522,8 +536,10 @@ class SynaProvider:
                 await session.execute(
                     select(
                         OAuthSpentRefreshToken.rotated_at,
+                        OAuthGrant,
                         OAuthGrant.token_id,
                         PersonalAccessToken.user_id,
+                        PersonalAccessToken.expires_at,
                     )
                     .join(OAuthGrant, OAuthGrant.id == OAuthSpentRefreshToken.grant_id)
                     .join(PersonalAccessToken, PersonalAccessToken.id == OAuthGrant.token_id)
@@ -535,7 +551,15 @@ class SynaProvider:
             ).one_or_none()
             if spent is not None:
                 if datetime.now(UTC) - spent.rotated_at <= REFRESH_REUSE_GRACE:
-                    return None
+                    if not _retried(spent.OAuthGrant, refresh_token):
+                        return None
+                    return RefreshToken(
+                        token=refresh_token,
+                        client_id=client.client_id,
+                        scopes=spent.OAuthGrant.scopes,
+                        expires_at=int(spent.expires_at.timestamp()) if spent.expires_at else None,
+                        resource=spent.OAuthGrant.resource,
+                    )
             else:
                 issued = _issued(refresh_token)
                 if issued is None:
@@ -571,9 +595,17 @@ class SynaProvider:
             raise TokenError("invalid_target", "The grant was issued for another resource")
         presented = hash_token(refresh_token.token)
         async with SessionLocal() as session:
+            recent = (
+                select(OAuthSpentRefreshToken.grant_id)
+                .where(
+                    OAuthSpentRefreshToken.token_hash == presented,
+                    OAuthSpentRefreshToken.rotated_at >= datetime.now(UTC) - REFRESH_REUSE_GRACE,
+                )
+                .scalar_subquery()
+            )
             token_id = await session.scalar(
                 select(OAuthGrant.token_id).where(
-                    OAuthGrant.refresh_hash == presented,
+                    or_(OAuthGrant.refresh_hash == presented, OAuthGrant.id == recent),
                     OAuthGrant.client_id == _client_id(client),
                 )
             )
@@ -588,10 +620,13 @@ class SynaProvider:
             # A concurrent refresh with the same token rotated it first.
             grant = await session.scalar(
                 select(OAuthGrant)
-                .where(OAuthGrant.token_id == token_id, OAuthGrant.refresh_hash == presented)
+                .where(OAuthGrant.token_id == token_id)
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
+            retried = grant is not None and _retried(grant, refresh_token.token)
+            if grant is not None and grant.refresh_hash != presented and not retried:
+                grant = None
             if pat is None or grant is None or await principal_of_token(session, pat.id) is None:
                 raise TokenError("invalid_grant", "refresh token does not exist")
             access = new_token(OAUTH_ACCESS_PREFIX)
@@ -616,9 +651,12 @@ class SynaProvider:
                     OAuthSpentRefreshToken.rotated_at < now - REFRESH_REUSE_GRACE,
                 )
             )
-            session.add(
-                OAuthSpentRefreshToken(grant_id=grant.id, token_hash=presented, rotated_at=now)
-            )
+            # The token a retry takes the place of was never received. It gets no grace: should
+            # anyone bring it, two hold this grant.
+            if not retried:
+                session.add(
+                    OAuthSpentRefreshToken(grant_id=grant.id, token_hash=presented, rotated_at=now)
+                )
             grant.refresh_hash = hash_token(refresh)
             grant.access_expires_at = now + ACCESS_TOKEN_LIFETIME
             await session.execute(

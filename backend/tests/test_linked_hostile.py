@@ -125,6 +125,52 @@ async def test_a_worker_that_stops_while_renewing_does_not_block_the_link(
 
 
 @pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        (http_answer(b'{"error": "invalid_grant"}', status="400 Bad"), "linked.ended"),
+        (http_answer(b'{"error": "invalid_client"}', status="401 No"), "linked.ended"),
+        (http_answer(b'{"error": "invalid_target"}', status="400 Bad"), "linked.invalid"),
+        (http_answer(b'{"error": "login_required"}', status="401 No"), "linked.invalid"),
+        (http_answer(b"<h1>Sign in</h1>", status="401 No", content_type="text/html"),
+         "linked.invalid"),
+        (http_answer(b"", status="503 Later"), "linked.unreachable"),
+    ],
+)  # fmt: skip
+async def test_a_link_ends_only_when_that_server_says_so(
+    world: World, hostile: Hostile, linked: str, answer: bytes, code: str
+) -> None:
+    async with SessionLocal() as session:
+        server = await session.get_one(LinkedServer, uuid.UUID(linked.rsplit("/", 1)[1]))
+        server.access_expires_at = server.created_at
+        await session.commit()
+    hostile.answers["/api/v1/oauth/token"] = answer
+    hostile.json("/api/v1/workspaces", [])
+    editor = world.editor.client
+    assert (await editor.get(f"{linked}/workspaces")).json()["code"] == code
+    ended = code == "linked.ended"
+    [server] = (await editor.get("/linked-servers")).json()
+    assert server["state"] == ("ended" if ended else "linked")
+    async with SessionLocal() as session:
+        given_back = list(await session.scalars(select(LinkedServerRevocation.client_id)))
+    # Whatever is left of it there ends too.
+    assert given_back == (["home"] if ended else [])
+    if not ended:
+        hostile.json("/api/v1/oauth/token", hostile.tokens("two"))
+        assert (await editor.get(f"{linked}/workspaces")).status_code == 200
+
+
+async def test_a_refusal_in_front_of_that_server_is_not_the_end_of_the_link(
+    world: World, hostile: Hostile, linked: str
+) -> None:
+    hostile.answers["/api/v1/workspaces"] = http_answer(b"", status="401 No")
+    hostile.answers[f"/api/v1/attachments/{FILE}/content"] = http_answer(b"", status="401 No")
+    editor = world.editor.client
+    for path in ("workspaces", f"files/{FILE}"):
+        assert (await editor.get(f"{linked}/{path}")).json()["code"] == "linked.invalid"
+    assert (await editor.get("/linked-servers")).json()[0]["state"] == "linked"
+
+
+@pytest.mark.parametrize(
     ("answer", "told"),
     [
         (http_answer(b"", status="200 OK"), True),

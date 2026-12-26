@@ -425,6 +425,64 @@ async def test_a_link_ended_there_says_so_and_can_be_made_again(home: World, the
     assert (await editor.get(f"/linked-servers/{server_id}/workspaces")).status_code == 200
 
 
+async def _expired(server_id: str, **values: object) -> None:
+    async with SessionLocal() as session:
+        await session.execute(
+            update(LinkedServer)
+            .where(LinkedServer.id == uuid.UUID(server_id))
+            .values(access_expires_at=datetime.now(UTC), **values)
+        )
+        await session.commit()
+
+
+async def _refreshed(there: There, client_id: str, refresh: str) -> httpx.Response:
+    async with there.server.client() as http:
+        return await http.post(
+            "/oauth/token",
+            data={
+                "grant_type": "refresh_token", "refresh_token": refresh, "client_id": client_id,
+                "resource": f"{there.origin}/api/v1",
+            },
+        )  # fmt: skip
+
+
+async def test_a_link_goes_on_after_a_renewal_whose_answer_was_lost(
+    home: World, there: There
+) -> None:
+    ann = await there.server.person("Ann", there.workspace)
+    server_id = await link(home.editor, ann, there.origin)
+    server = await stored(server_id)
+    assert server is not None
+    client_id, first = server.client_id, crypto.decrypt(server.refresh_token)
+    lost = _ok(await _refreshed(there, client_id, first))
+    # Here nobody read that answer: the token of before is all there is.
+    await _expired(server_id)
+    url = f"/linked-servers/{server_id}/workspaces"
+    assert (await home.editor.client.get(url)).status_code == 200
+
+    # Once: whoever comes again with the same token gets nothing.
+    again = await _refreshed(there, client_id, first)
+    assert (again.status_code, again.json()["error"]) == (400, "invalid_grant")
+    assert (await home.editor.client.get(url)).status_code == 200
+    # The answer that was lost was not: two hold the tokens of one link, and it ends.
+    stolen = await _refreshed(there, client_id, lost["refresh_token"])
+    assert (stolen.status_code, stolen.json()["error"]) == (400, "invalid_grant")
+    assert (await home.editor.client.get(url)).json()["code"] == "linked.ended"
+
+
+async def test_a_renewal_is_not_repeated_after_its_time(home: World, there: There) -> None:
+    ann = await there.server.person("Ann", there.workspace)
+    email = await _email(ann)
+    server = await stored(await link(home.editor, ann, there.origin))
+    assert server is not None
+    first = crypto.decrypt(server.refresh_token)
+    _ok(await _refreshed(there, server.client_id, first))
+    there.server.sql("UPDATE oauth_spent_refresh_tokens SET rotated_at = now() - interval '61 s'")
+    late = await _refreshed(there, server.client_id, first)
+    assert (late.status_code, late.json()["error"]) == (400, "invalid_grant")
+    assert _grants(there, email) == 0
+
+
 # --- Leaving ------------------------------------------------------------------
 
 

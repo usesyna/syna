@@ -552,11 +552,12 @@ async def _renew(link: Link, client_id: str, refresh: str) -> str:
             "resource": f"{link.origin}/api/v1",
         },
     )
-    if answer.status in (400, 401):
-        await _end(link, refresh)
+    if _oauth_error(answer) in ("invalid_grant", "invalid_client"):
+        await _end(link, client_id, refresh)
         raise failure("ended")
     if answer.status != 200:
-        raise LinkFailure("unreachable")
+        # Not a word on the link: it is tried again the next time.
+        raise LinkFailure("invalid" if 400 <= answer.status < 429 else "unreachable")
     tokens = _tokens(answer)
     async with SessionLocal() as session:
         kept = await session.execute(
@@ -575,7 +576,7 @@ async def _renew(link: Link, client_id: str, refresh: str) -> str:
     return tokens.access
 
 
-async def _end(link: Link, refresh: str) -> None:
+async def _end(link: Link, client_id: str, refresh: str) -> None:
     """The other server ended the link: forget its tokens, keep its name for the person."""
     async with SessionLocal() as session:
         server = await session.scalar(
@@ -585,6 +586,8 @@ async def _end(link: Link, refresh: str) -> None:
         )
         if server is None:
             return
+        # Should anything of it be left there, it ends too.
+        await give_back(session, link.origin, client_id, refresh)
         server.access_token = server.refresh_token = None
         server.ended_at = datetime.now(UTC)
         await _record(session, "linked_server.end", server)
@@ -626,8 +629,7 @@ _CODE = re.compile(r"[a-z0-9_]{1,40}\.[a-z0-9_]{1,60}")
 
 
 def refusal(code: int, body: Any = None) -> ApiError | LinkFailure:
-    if code == 401:
-        return failure("ended")
+    # Also 401, with a token just renewed: something in front of it refuses, not the link.
     if code not in (403, 404, 409, 413, 422, 429):
         return LinkFailure("unreachable" if code >= 500 else "invalid")
     reason = body.get("code") if isinstance(body, dict) else None
