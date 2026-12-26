@@ -198,7 +198,8 @@ async def create_synced_block(
     the page. The caller must edit the page. 409 `synced_block.blocks_missing` when the
     page no longer holds `anchor_id` or `replace_ids` side by side, `synced_block.
     blocks_changed` when those hold other text than the one given, `synced_block.
-    derived_text` when some of those are text unsynced from another page: nothing is made."""
+    derived_text` when some of those are text unsynced from another page, or written by the
+    assistant or an agent from other content: nothing is made."""
     found, container_id = await service.create(
         session,
         principal,

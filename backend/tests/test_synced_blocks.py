@@ -27,6 +27,7 @@ from .conftest import Actor, Api, World
 from .database_support import create_database, create_row
 from .mcp_support import call as call_tool
 from .mcp_support import connect, ok
+from .test_ask_proposals import _apply, _conversation, _propose
 from .test_exports import build, download, request
 from .test_page_memory import mirror_of, run_job
 from .test_pages import create
@@ -1266,3 +1267,32 @@ async def test_agents_read_and_change_a_block_with_the_access_of_their_token(
     async with connect(created["token"]) as client:
         hidden = await call_tool(client, "get_synced_block", id=block["id"])
         assert hidden.error["code"] == "synced_block.not_found"
+
+
+async def test_text_the_assistant_wrote_from_a_source_is_refused_as_what_it_is(
+    world: World, db: AsyncSession, enabled: None
+) -> None:
+    editor = world.editor
+    source = await create(editor, world.general, "Source")
+    host = await create(editor, world.general, "Plan")
+    conversation = await _conversation(db, editor, world.acme)
+    proposed = await _propose(
+        editor,
+        conversation,
+        "update_page",
+        {"id": host["id"], "markdown": SECRET, "mode": "append"},
+        [(Page, uuid.UUID(source["id"]))],
+    )
+    applied = await _apply(editor, conversation, proposed.proposal.id)
+    assert applied.status_code == 200, applied.text
+    [block_id] = [
+        node["attrs"]["id"]
+        for node in document.top_level_nodes(await stored_json(db, host["id"]))
+        if SECRET in str(node)
+    ]
+    refused = await editor.client.post(
+        f"/pages/{host['id']}/synced-blocks",
+        json={"title": "", "lines": [SECRET], "replace_ids": [block_id]},
+    )
+    assert (refused.status_code, refused.json()["code"]) == (409, "synced_block.derived_text")
+    assert "written from it by the assistant or an agent" in refused.json()["detail"]

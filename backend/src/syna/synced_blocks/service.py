@@ -247,9 +247,11 @@ def _document(found: pages.PageAccess) -> None:
 async def _derived(
     session: AsyncSession, page_id: uuid.UUID, doc: Any, replace_ids: list[str]
 ) -> bool:
-    """Whether some of the blocks, or of those nested in them, are text unsynced from another
-    page (:func:`detach`): a withdrawal of that page takes them out of this one, which it
-    could no longer do once they became a synced block, read wherever it is shown."""
+    """Whether some of the blocks, or of those nested in them, are text that comes from other
+    content: unsynced from another page (:func:`detach`), or written by the assistant or an
+    agent from what it read. A withdrawal of that content takes them out of this page, which
+    it could no longer do once they became a synced block, read wherever it is shown. A
+    record does not say which of the two it is, so the answer names both."""
     taken = document.nested_block_ids(doc, replace_ids)
     if not taken:
         return False
@@ -307,7 +309,8 @@ async def create(
             raise ApiError(
                 409,
                 "synced_block.derived_text",
-                "Text unsynced from another page cannot become a synced block",
+                "Text that comes from other content, unsynced from another page or written "
+                "from it by the assistant or an agent, cannot become a synced block",
             )
         try:
             if replace_ids:
