@@ -23,7 +23,10 @@ vi.mock('../groups', () => ({ useMentionGroups: () => ({ data: [] }) }))
 vi.mock('@/features/snippets/api', () => ({ useFindSnippets: () => async () => [] }))
 vi.mock('../message/Translation', () => ({ useLanguageTools: () => false }))
 vi.mock('@/features/files/useUploadLimit', () => ({ useUploadLimit: () => 25 * 1024 * 1024 }))
-vi.mock('@/features/workspaceAgents/api', () => ({ useCallableAgents: () => [] }))
+vi.mock('@/features/workspaceAgents/api', () => ({
+  useAgents: () => ({ isLoading: false }),
+  useCallableAgents: () => [],
+}))
 vi.mock('@/features/bots/api', () => ({ useConversationBots: () => ({ data: [] }) }))
 vi.mock('../people', () => ({ usePeopleDirectory: () => ({ name: () => 'Andrea Rossi' }) }))
 

@@ -32,6 +32,11 @@ test('an admin makes a group, and mentioning it reaches its people', async ({ pa
   await expect(listed).toContainText('Grace Hopper')
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-settings.png` })
 
+  // Groups that arrive after the first letters still find their place in the menu.
+  await page.route('**/mention-groups', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2_000))
+    await route.continue()
+  })
   await page.goto(`/messages/${channel.id}`)
   await page.getByRole('textbox', { name: /^Message #launch/ }).click()
   await page.keyboard.type('@desi')
