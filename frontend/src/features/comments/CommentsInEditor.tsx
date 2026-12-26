@@ -6,6 +6,7 @@ import { modKeyLabel } from '@/components/ui/Kbd'
 import {
   ANCHOR_ATTRIBUTE,
   COMMENT_EVENT,
+  cursorTouches,
   selectedCommentBlock,
   selectedPassage,
   threadsAtCursor,
@@ -55,6 +56,8 @@ export function CommentsInEditor() {
     return editor.onSelectionChange(() => {
       if (!editor.prosemirrorView?.hasFocus()) return
       const block = selectedCommentBlock(editor)
+      // The active thread is not left while the cursor is still against its passage.
+      if (!block && activeId && cursorTouches(editor, activeId)) return
       const here = block
         ? Array.from(blockAnchors ?? [])
             .filter(([, id]) => id === block)

@@ -74,6 +74,19 @@ export function threadsAtCursor(editor: AnyEditor): string[] {
     .map((mark) => mark.attrs.threadId as string)
 }
 
+/**
+ * Whether the cursor is in the passage of a thread or against one of its ends. An anchor
+ * does not hold its end, which is where the cursor is left when a passage is commented.
+ */
+export function cursorTouches(editor: AnyEditor, threadId: string): boolean {
+  const { selection } = editor.prosemirrorState
+  if (!selection.empty) return false
+  const { nodeBefore, nodeAfter } = selection.$from
+  return [nodeBefore, nodeAfter].some((node) =>
+    node?.marks.some((mark) => mark.type.name === ANCHOR_MARK && mark.attrs.threadId === threadId),
+  )
+}
+
 /** Every anchored thread in document order, each with the first position of its passage. */
 export function anchorsInOrder(editor: AnyEditor): Map<string, number> {
   const found = new Map<string, number>()
