@@ -343,6 +343,15 @@ def _tokens(answer: Answer) -> _Tokens:
     return _Tokens(access, refresh, datetime.now(UTC) + timedelta(seconds=seconds))
 
 
+def _oauth_error(answer: Answer) -> str | None:
+    """What a server that speaks OAuth says went wrong (RFC 6749 5.2); None for any other
+    refusal, such as that of a proxy in front of it."""
+    if answer.status not in (400, 401) or not isinstance(answer.body, dict):
+        return None
+    error = answer.body.get("error")
+    return error if isinstance(error, str) else None
+
+
 async def complete(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -707,8 +716,9 @@ async def settle(revocation_id: uuid.UUID) -> bool:
                 REVOKE_PATH,
                 form={"token": crypto.decrypt(stored), "client_id": client_id},
             )
-            # 401: it no longer knows this server at all.
-            done = answer.status in (200, 401)
+            # It no longer knows this server at all. Any other 401 is of something in front
+            # of it, and says nothing of the grant.
+            done = answer.status == 200 or _oauth_error(answer) == "invalid_client"
         except LinkFailure:
             done = False
         except crypto.DecryptionError:

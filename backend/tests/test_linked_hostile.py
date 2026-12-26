@@ -14,6 +14,7 @@ import uuid
 from collections.abc import AsyncIterator
 
 import pytest
+from sqlalchemy import select
 
 from syna import net
 from syna.config import get_settings
@@ -21,7 +22,7 @@ from syna.db import SessionLocal
 from syna.linked import client
 from syna.linked import router as linked_router
 from syna.linked.document import MAX_DEPTH, safe_document
-from syna.linked.models import LinkedServer
+from syna.linked.models import LinkedServer, LinkedServerRevocation
 
 from .conftest import BACKEND_DIR, World
 from .linked_support import (
@@ -118,6 +119,32 @@ async def test_a_worker_that_stops_while_renewing_does_not_block_the_link(
     hostile.json("/api/v1/workspaces", [])
     assert (await world.editor.client.get(f"{linked}/workspaces")).status_code == 200
     assert hostile.seen[-1][2]["authorization"] == "Bearer access-token-two"
+
+
+# --- Ending -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("answer", "told"),
+    [
+        (http_answer(b"", status="200 OK"), True),
+        (http_answer(b'{"error": "invalid_client"}', status="401 No"), True),
+        # A proxy in front of it that asks for a password of its own.
+        (http_answer(b"<h1>Sign in</h1>", status="401 No", content_type="text/html"), False),
+        (http_answer(b'{"error": "login_required"}', status="401 No"), False),
+        (http_answer(b"<h1>Sign in</h1>", content_type="text/html"), False),
+    ],
+)
+async def test_a_grant_is_given_back_when_that_server_says_so(
+    world: World, hostile: Hostile, linked: str, answer: bytes, told: bool
+) -> None:
+    hostile.answers["/api/v1/oauth/revoke"] = answer
+    gone = await world.editor.client.delete(linked)
+    assert gone.json() == {"told": told}
+    async with SessionLocal() as session:
+        waiting = list(await session.scalars(select(LinkedServerRevocation.attempts)))
+    # What was not confirmed is tried again.
+    assert waiting == ([] if told else [1])
 
 
 # --- Answers ------------------------------------------------------------------
