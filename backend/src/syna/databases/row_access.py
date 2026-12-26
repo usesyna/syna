@@ -75,6 +75,7 @@ async def set_restricted(
     permissions.ensure_browser_session(found.principal)
     permissions.ensure_role(found.access, Role.ADMIN)
     database = await load_database(session, found.id, for_update=True)
+    await _hold_kept(session, found.page.workspace_id)
     if property_ids is not None:
         schema = Schema(database.properties)
         property_ids = list(dict.fromkeys(property_ids))
@@ -112,6 +113,7 @@ async def set_people(
     # No page is made in the database, or moved, until its readers are settled.
     await pages.lock_tree(session, found.page.project_id)
     database = await load_database(session, found.id, for_update=True)
+    await _hold_kept(session, found.page.workspace_id)
     page = await session.get_one(Page, found.id, populate_existing=True)
     people = None if user_ids is None else sorted(str(user_id) for user_id in set(user_ids))
     if people == database.restricted_to:
@@ -150,6 +152,14 @@ async def set_people(
     await sync_people(session, page.id)
     if people is None:
         await _check_opened(session, page)
+
+
+async def _hold_kept(session: AsyncSession, workspace_id: uuid.UUID) -> None:
+    """Before any row is locked: a change of people holds the pages kept for some first, and
+    then works out the rows of the databases in them."""
+    from syna.pages import new_readers
+
+    await new_readers.hold(session, workspace_id)
 
 
 async def _check_opened(session: AsyncSession, page: Page) -> None:
@@ -891,6 +901,7 @@ async def _on_content(session: AsyncSession, event: events.Event) -> None:
 
 async def _on_people(session: AsyncSession, event: events.Event) -> None:
     # Who reads changes, not what the rows hold: their files stay where they are.
+    await _hold_kept(session, event.workspace_id)
     for database_id, limited in (
         await session.execute(
             select(Database.id, Database.restricted_to.is_not(None))

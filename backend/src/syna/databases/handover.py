@@ -80,6 +80,8 @@ async def hold_writers(session: AsyncSession, *workspace_ids: uuid.UUID) -> None
     none is waited for while holding another: when one is taken, everything is let go and
     asked for again. After a while it waits in line, as any other change does.
     """
+    from syna.pages import new_readers
+
     ids = sorted(workspace_ids)
     if not ids:
         return
@@ -102,6 +104,9 @@ async def hold_writers(session: AsyncSession, *workspace_ids: uuid.UUID) -> None
                             key_share=True, nowait=nowait and column is not Workspace.id
                         )
                     )
+            # Then the pages kept for some, as a change of people does.
+            for workspace_id in ids:
+                await new_readers.hold(session, workspace_id)
             return
         except DBAPIError as error:
             if not nowait or getattr(error.orig, "sqlstate", None) != "55P03":

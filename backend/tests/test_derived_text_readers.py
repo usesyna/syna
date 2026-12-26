@@ -2,6 +2,7 @@
 when it is a person whose access changes and not the content."""
 
 import asyncio
+import contextlib
 import json
 import uuid
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
+from syna.databases import row_access
 from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
@@ -688,6 +690,42 @@ async def test_a_kept_database_that_a_property_limits_follows_the_people(
         await place.limit(viewer, *projects)
         for page in (database, row):
             assert (await viewer.client.get(f"/pages/{page['id']}")).status_code == status
+
+
+async def test_two_databases_in_a_kept_page_are_opened_at_once(
+    place: Place, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, owner = place.world, place.world.owner
+    made = await create(owner, place.alpha, "Made from Beta", level_rank=0)
+    databases = []
+    for title in ("One", "Two"):
+        database = await create_database(owner, place.alpha, title, parent_id=made["id"])
+        prop = (await add_property(owner, database, "Owner", "person"))["id"]
+        await create_row(owner, database, "Row", values={prop: [str(world.viewer.id)]})
+        limited = await owner.client.patch(
+            f"/databases/{database['id']}", json={"restricted_by": [prop]}
+        )
+        assert limited.is_success, limited.text
+        databases.append(database)
+    await _record(db, place, "page", made["id"])
+    await _joins(place)
+    # Both have written their rows before either looks at the others.
+    both, check = asyncio.Barrier(2), row_access._check_opened
+
+    async def together(*args) -> None:
+        with contextlib.suppress(TimeoutError, asyncio.BrokenBarrierError):
+            await asyncio.wait_for(both.wait(), 1)
+        await check(*args)
+
+    monkeypatch.setattr(row_access, "_check_opened", together)
+    done = await asyncio.gather(
+        *(
+            actor.client.patch(f"/databases/{database['id']}", json={"restricted_by": None})
+            for actor, database in zip((owner, world.admin), databases, strict=True)
+        ),
+        return_exceptions=True,
+    )
+    assert [getattr(response, "status_code", response) for response in done] == [200, 200]
 
 
 async def test_two_changes_of_people_at_once_keep_the_readers_right(
