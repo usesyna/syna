@@ -192,6 +192,21 @@ export function useLinkedRows(
   })
 }
 
+/** A row as it is now, asked for when a change to the version in hand was refused. */
+export function useLinkedRowNow(serverId: string, row: LinkedRow, enabled: boolean) {
+  return useQuery({
+    ...once,
+    queryKey: [...linkedKeys.of(serverId), 'row', row.id, row.version],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/linked-servers/{server_id}/rows/{row_id}', {
+          params: { path: { ...at(serverId), row_id: row.id } },
+        }),
+      ),
+    enabled,
+  })
+}
+
 export function useUpdateLinkedRow(serverId: string, row: LinkedRow) {
   const queryClient = useQueryClient()
   return useMutation({

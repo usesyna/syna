@@ -44,7 +44,8 @@ export function LinkedDatabase() {
     // The first view is known with the database: its filter and order hold from the start.
     enabled: database.data !== undefined,
   })
-  const [open, setOpen] = useState<string | null>(null)
+  // The row itself: it stays open also when it leaves the list.
+  const [open, setOpen] = useState<LinkedRow | null>(null)
   const href = useAddressThere(server, database.data, databaseId)
   const title = database.data ? database.data.title || t('untitled') : ''
   usePageTitle({ label: server.name, href: linkedPaths.home(server.id) }, title)
@@ -61,7 +62,6 @@ export function LinkedDatabase() {
   const titleName = database.data.properties.find((property) => property.type === 'title')?.name
   const properties = database.data.properties.filter((property) => property.type !== 'title')
   const all = rows.data?.pages.flatMap((page) => page.rows) ?? []
-  const shown = all.find((row) => row.id === open)
   return (
     <>
       <h1 className="font-display text-3xl leading-tight font-bold tracking-display text-balance wrap-anywhere">
@@ -124,7 +124,7 @@ export function LinkedDatabase() {
                     <TableCell>
                       <button
                         type="button"
-                        onClick={() => setOpen(row.id)}
+                        onClick={() => setOpen(row)}
                         className="block max-w-72 min-w-32 cursor-pointer truncate rounded-xs py-2 text-left font-semibold hover:underline"
                       >
                         {row.icon ? <span className="mr-1.5">{row.icon}</span> : null}
@@ -163,11 +163,11 @@ export function LinkedDatabase() {
           </div>
         </>
       )}
-      {shown ? (
+      {open ? (
         <RowDialog
-          key={shown.id}
+          key={open.id}
           server={server}
-          row={shown}
+          row={open}
           properties={database.data.properties}
           canEdit={can_edit}
           onClose={() => setOpen(null)}

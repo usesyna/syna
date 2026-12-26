@@ -1,8 +1,8 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
-import { showLinked } from './testLinked'
+import { refusal, showLinked } from './testLinked'
 
 const database = {
   id: 'd1',
@@ -65,4 +65,29 @@ it('shows no row of one view under the name of another', async () => {
   expect(screen.queryByRole('button', { name: 'Plot 1' })).not.toBeInTheDocument()
   done(rows(row('r2', 'Plot 2')))
   expect(await screen.findByRole('button', { name: 'Plot 2' })).toBeInTheDocument()
+})
+
+it('keeps what was typed when the row changed there and left the list', async () => {
+  let list = rows(row('r1', 'Plot 1'))
+  showLinked('databases/d1', {
+    'GET linked-servers/s1/databases/d1': database,
+    [ROWS]: () => list,
+    'PATCH linked-servers/s1/rows/r1': () => {
+      list = rows()
+      return refusal(409, 'linked.refused')
+    },
+    'GET linked-servers/s1/rows/r1': row('r1', 'Plot 1, leeks', 2),
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Plot 1' }))
+  const dialog = screen.getByRole('dialog')
+  const title = within(dialog).getByRole('textbox', { name: 'Name' })
+  await userEvent.clear(title)
+  await userEvent.type(title, 'Plot 1, beans')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await screen.findByText('No rows')
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Plot 1, beans')
+  const now = await screen.findByRole('button', { name: 'See the row as it is now' })
+  await waitFor(() => expect(now).toBeEnabled())
+  await userEvent.click(now)
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Plot 1, leeks')
 })

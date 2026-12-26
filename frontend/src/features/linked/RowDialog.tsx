@@ -15,7 +15,7 @@ import {
 import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
 import { useToast } from '@/lib/toast'
-import { troubleOf, useUpdateLinkedRow } from './api'
+import { troubleOf, useLinkedRowNow, useUpdateLinkedRow } from './api'
 import type { LinkedProperty, LinkedRow, LinkedServer } from './api'
 import { changesOf, draftOf, editableHere } from './cells'
 import type { Draft } from './cells'
@@ -28,7 +28,7 @@ import { linkedPaths } from './paths'
  */
 export function RowDialog({
   server,
-  row: current,
+  row: opened,
   properties,
   canEdit,
   onClose,
@@ -42,12 +42,13 @@ export function RowDialog({
   const { t } = useTranslation('linked')
   const notify = useToast()
   // The row as it was when it was opened: the version its changes are for.
-  const [row, setRow] = useState(current)
+  const [row, setRow] = useState(opened)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [wrong, setWrong] = useState<string | null>(null)
   const update = useUpdateLinkedRow(server.id, row)
   const editing = canEdit && properties.some((property) => editableHere(property, row))
   const trouble = update.error ? troubleOf(update.error) : null
+  const now = useLinkedRowNow(server.id, row, trouble === 'changed')
   const save = () => {
     const changes = changesOf(properties, row, drafts)
     if ('wrong' in changes) return setWrong(changes.wrong)
@@ -81,12 +82,17 @@ export function RowDialog({
             {trouble === 'changed' ? (
               <div className="grid justify-items-start gap-2">
                 <FormAlert>{t('row.changed')}</FormAlert>
+                {now.isError ? (
+                  <FormAlert>
+                    {t(`trouble.${troubleOf(now.error)}.title`, { name: server.name })}
+                  </FormAlert>
+                ) : null}
                 <Button
                   size="sm"
-                  // The new version arrives by itself after the refusal.
-                  disabled={current.version === row.version}
+                  disabled={!now.data}
                   onClick={() => {
-                    setRow(current)
+                    if (!now.data) return
+                    setRow(now.data)
                     setDrafts({})
                     update.reset()
                   }}
