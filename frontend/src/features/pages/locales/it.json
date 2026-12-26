@@ -325,6 +325,7 @@
     "restoreLevel": "Aumenta il livello di riservatezza della pagina per ripristinare questo contenuto.",
     "alreadyCurrent": "Questo contenuto è già nella versione attuale.",
     "blockUnavailable": "Questo blocco non è disponibile per il ripristino.",
+    "workspaceAgentLabel": "Scritta dall'agente {{name}}",
     "agentLabel": "Scritta da un agente tramite MCP ({{name}})",
     "agentLabelNameless": "Scritta da un agente tramite MCP",
     "assistantLabel": "Scritta da Chiedi a Syna, con la conferma della persona",

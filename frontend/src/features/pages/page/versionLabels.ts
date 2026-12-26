@@ -3,6 +3,8 @@ import type { PageRevision } from '../api'
 
 /** How the server labels the versions agents write. */
 const AGENT_LABEL = /^Written by an agent through MCP \((.+)\)$/
+/** The versions an agent of the workspace writes, signed by its name. */
+const WORKSPACE_AGENT_LABEL = /^Written by the agent (.+)$/
 const ASSISTANT_LABEL = 'Written by Ask Syna, as confirmed by the person'
 
 type RevisionWriter = Pick<
@@ -45,6 +47,8 @@ export function versionName(revision: PageRevision, t: TFunction<'pages'>) {
   if (revision.agent === 'mcp' && revision.label === CLAUDE_CODE_LABEL) {
     return t('versions.claudeCodeLabel')
   }
+  const own = revision.agent === 'mcp' && revision.label?.match(WORKSPACE_AGENT_LABEL)?.[1]
+  if (own) return t('versions.workspaceAgentLabel', { name: revision.agent_client ?? own })
   const cut = revision.agent === 'mcp' ? revision.label?.match(AGENT_LABEL_CUT)?.[1] : undefined
   if (cut) {
     const client = revision.agent_client ?? cut
