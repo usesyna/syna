@@ -338,6 +338,8 @@ def make_engine(pool_size: int, max_overflow: int) -> AsyncEngine:
         pool_size=pool_size,
         max_overflow=max_overflow,
         pool_timeout=10,
+        # The connection used last: its statements are prepared already.
+        pool_use_lifo=True,
     )
     sqlalchemy_event.listen(engine.sync_engine, "commit", _note_commit_sent)
     sqlalchemy_event.listen(engine.sync_engine, "connect", _set_up)
