@@ -56,6 +56,7 @@ A database has exactly one `title` property, which is the title of each row's pa
 | `formula` | A value computed from the other properties of the row. |
 | `created_time`, `created_by`, `last_edited_time`, `last_edited_by` | Filled in by Syna. |
 | `unique_id` | A number given to each row, with an optional prefix of 1 to 10 letters or digits (`INC-42`). |
+| `pull_requests` | The pull requests that name the row. See [Pull requests of a row](#pull-requests-of-a-row). |
 
 When an agent connected with an access token created a row for a person, `created_by` shows the person followed by the agent, for example "Maya Rossi via Claude Code". When an agent made the last change, `last_edited_by` shows it the same way; a later change by hand shows the person alone. The agent is named by its client, else by its token. Rows an agent created before this was recorded show it only when their creation through `create_rows` is still in the audit log.
 
@@ -81,6 +82,14 @@ It needs a model set up for the workspace, it makes paid model calls, and it obe
 What the cells say is read as data: a sentence in a cell never makes Ask do anything. The conversation is saved in Ask with the others.
 
 The button is there when the workspace has a chat model that accepts tools (see [Models and usage](../admin/models-and-usage.md)). The model reads only what the workspace's external processing ceiling allows.
+
+### Pull requests of a row
+
+When a [GitHub connection](../connectors/github.md) brings pull requests into the workspace, a **Pull requests** property shows on each row those that write its ID in the title, the branch or the description: `TASK-12`, also in small letters and inside a branch such as `ada/task-12-login`. Each shows its number, its title and whether it is open, a draft, merged or closed, and opens on GitHub. The database needs an ID property with a prefix; the dialog adds one if there is none.
+
+The property can also move a status or select property: choose it under **Move a column**, then the value **When one opens** and **When one merges**. A row moves once for each pull request that opens (a draft counts) and once when it merges, so you can change the status by hand after. What opened or merged before you chose it moves nothing. The change is made as the person who chose it, and stops when that person can no longer edit the row.
+
+Each person sees only the pull requests they can read in the workspace's memory. A row moves only for a pull request of its own project, open to everyone in it and at most at the row's level, so that a status never tells of one its readers cannot see. The property cannot be filtered or sorted. Two databases with the same prefix both show a pull request that names both.
 
 ### Change a property's type
 

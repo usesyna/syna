@@ -419,7 +419,8 @@
     "last_edited_by": "Modificato da",
     "unique_id": "ID",
     "button": "Pulsante",
-    "place": "Luogo"
+    "place": "Luogo",
+    "pull_requests": "Pull request"
   },
   "subpages": {
     "description": "Le pagine dentro ogni riga, con + per crearne una.",
@@ -1317,5 +1318,23 @@
     },
     "question": "Domanda",
     "rate": "Troppe domande in poco tempo: riprova tra un momento."
+  },
+  "pulls": {
+    "description": "Quelle che nominano l’ID della riga, come TASK-12.",
+    "prefixHelp": "Una pull request nomina una riga con il suo ID, come TASK-12. Così si aggiunge la colonna ID.",
+    "moves": "Sposta una colonna",
+    "movesHelp": "Una volta sola, quando una pull request che nomina la riga si apre o viene unita.",
+    "movesNothing": "Nessuna",
+    "when": {
+      "opened": "Quando si apre",
+      "merged": "Quando viene unita"
+    },
+    "keep": "Lascia com’è",
+    "state": {
+      "open": "Aperta",
+      "draft": "Bozza",
+      "merged": "Unita",
+      "closed": "Chiusa"
+    }
   }
 }

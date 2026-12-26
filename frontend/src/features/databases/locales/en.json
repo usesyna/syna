@@ -419,7 +419,8 @@
     "last_edited_by": "Last edited by",
     "unique_id": "ID",
     "button": "Button",
-    "place": "Place"
+    "place": "Place",
+    "pull_requests": "Pull requests"
   },
   "subpages": {
     "description": "The pages inside each row. Use + to create one.",
@@ -1317,5 +1318,23 @@
     },
     "question": "Question",
     "rate": "Too many questions in a short time: try again in a moment."
+  },
+  "pulls": {
+    "description": "Those that name the ID of the row, such as TASK-12.",
+    "prefixHelp": "A pull request names a row by its ID, such as TASK-12. This adds the ID column.",
+    "moves": "Move a column",
+    "movesHelp": "Once, when a pull request that names the row opens or merges.",
+    "movesNothing": "None",
+    "when": {
+      "opened": "When one opens",
+      "merged": "When one merges"
+    },
+    "keep": "Leave as it is",
+    "state": {
+      "open": "Open",
+      "draft": "Draft",
+      "merged": "Merged",
+      "closed": "Closed"
+    }
   }
 }

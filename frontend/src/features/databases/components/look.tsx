@@ -9,6 +9,7 @@ import {
   Clock,
   FileText,
   Fingerprint,
+  GitPullRequest,
   Files,
   Hash,
   Link,
@@ -58,6 +59,7 @@ export const TYPE_ICONS: Record<PropertyType, LucideIcon> = {
   last_edited_time: Clock,
   last_edited_by: UserPen,
   unique_id: Fingerprint,
+  pull_requests: GitPullRequest,
 }
 
 export function TypeIcon({ type, className }: { type: PropertyType; className?: string }) {

@@ -81,7 +81,7 @@ Code is large, changes on every commit and is rarely what people look for in Syn
 | Item | Identifier | Notes |
 | --- | --- | --- |
 | Issue | `<repository id>#<number>` | State, labels, assignees and milestone are kept. |
-| Pull request | `<repository id>#<number>` | The same, plus merged and draft. |
+| Pull request | `<repository id>#<number>` | The same, plus merged and draft, and the branch when a webhook sent it. |
 | Comment | `<repository id>#comment-<comment id>` | Child of its issue or pull request. |
 | File | `<repository id>:file:<path>` | Type `document`, or `code` for source files. One item per file. |
 | Release | `<repository id>:release:<release id>` | Name, tag, notes, publication date and link. Drafts are left out. |
@@ -134,6 +134,10 @@ Every request is verified against its `X-Hub-Signature-256` signature and refuse
 A push to the branch in use updates the files it added, modified, removed or renamed, with the same cap and size limit as a sync, at the cost of one listing of the tree. Pushes to other branches are ignored, and so is a push to the default branch when you chose another branch. A push that cannot be applied at once, such as a forced push, is left to the next sync.
 
 Releases are imported when published, updated when edited, and removed when deleted or turned back into drafts. When a repository is deleted or turns private under `restricted` or `skip`, everything it left (issues, pull requests, comments, files and releases) is removed immediately. Under `restricted` the next sync stores it again as restricted. A repository made public, or renamed, is picked up by the next sync. After a rename, also update the name in the connection, because events are matched by name.
+
+## Pull requests on the rows of a database
+
+A pull request that writes the ID of a row, such as `TASK-12`, shows on that row and can move its status. See [Pull requests of a row](../use/databases.md#pull-requests-of-a-row). It needs no other permission. The name of the branch comes only with the `Pull requests` event of the webhook: without a webhook, write the ID in the title or the description.
 
 ## Deletions
 

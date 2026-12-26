@@ -329,6 +329,7 @@ export function cellText(prop: Property, value: unknown, ctx: CellContext): stri
     case 'relation':
     case 'page':
     case 'sub_pages':
+    case 'pull_requests':
       return Array.isArray(value)
         ? (value as RelationValue[])
             .map((item) => item.title)

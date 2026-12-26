@@ -44,6 +44,7 @@ import type {
 import { formatNumber } from '../model/values'
 import { FilterBuilder } from '../view/FilterBuilder'
 import { FormulaEditor } from './FormulaEditor'
+import { uniquePropertyName } from './names'
 
 /** Types with settings beyond their name. */
 export const CONFIGURABLE: ReadonlySet<PropertyType> = new Set<PropertyType>([
@@ -57,6 +58,7 @@ export const CONFIGURABLE: ReadonlySet<PropertyType> = new Set<PropertyType>([
   'rollup',
   'formula',
   'unique_id',
+  'pull_requests',
 ])
 
 /** Types that cannot be created without settings. */
@@ -64,6 +66,7 @@ export const NEEDS_SETUP: ReadonlySet<PropertyType> = new Set<PropertyType>([
   'relation',
   'rollup',
   'formula',
+  'pull_requests',
 ])
 
 interface PropertyDialogProps {
@@ -93,6 +96,11 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
       : defaultConfig(type, 'relationId' in target ? target.relationId : undefined),
   )
   const [relatedName, setRelatedName] = useState(database.title || t('untitled'))
+  const identifier = database.properties.find((prop) => prop.type === 'unique_id')
+  const needsPrefix =
+    type === 'pull_requests' &&
+    !database.properties.some((prop) => prop.type === 'unique_id' && prop.config.prefix)
+  const [prefix, setPrefix] = useState('TASK')
   const [formulaValid, setFormulaValid] = useState(type !== 'formula')
   const [saving, setSaving] = useState(false)
   const set = (patch: Record<string, unknown>) => setConfig((current) => ({ ...current, ...patch }))
@@ -100,6 +108,7 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
   const config = draftConfig
   const ready =
     name.trim().length > 0 &&
+    (!needsPrefix || prefix.length > 0) &&
     (type !== 'formula' || formulaValid) &&
     (type !== 'relation' || Boolean(config.database_id)) &&
     (type !== 'rollup' ||
@@ -121,6 +130,20 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
       setSaving(false)
       if (saved) onClose()
       return
+    }
+    if (needsPrefix) {
+      // What a pull request names a row by comes first.
+      const ready = identifier
+        ? await actions.updateProperty(identifier, { config: { prefix } })
+        : await actions.addProperty({
+            name: uniquePropertyName(t('types.unique_id'), database.properties),
+            type: 'unique_id',
+            config: { prefix },
+          })
+      if (!ready) {
+        setSaving(false)
+        return
+      }
     }
     const created = await actions.addProperty({
       name: name.trim(),
@@ -208,6 +231,22 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
                   onChange={(event) => set({ label: event.target.value })}
                 />
               </FormField>
+            ) : null}
+            {type === 'pull_requests' ? (
+              <>
+                {needsPrefix ? (
+                  <FormField label={t('property.prefix')} help={t('pulls.prefixHelp')}>
+                    <Input
+                      value={prefix}
+                      maxLength={10}
+                      onChange={(event) =>
+                        setPrefix(event.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase())
+                      }
+                    />
+                  </FormField>
+                ) : null}
+                <PullRequestSettings config={config} set={set} />
+              </>
             ) : null}
             {type === 'unique_id' ? (
               <FormField label={t('property.prefix')} help={t('property.prefixHelp')} optional>
@@ -306,6 +345,59 @@ function NumberSettings({ config, set }: SettingsProps) {
         </Select>
       </FormField>
       <LookSettings config={config} set={set} />
+    </div>
+  )
+}
+
+/** The status a pull request moves when it opens or merges, if any. */
+function PullRequestSettings({ config, set }: SettingsProps) {
+  const { t } = useTranslation('databases')
+  const { database } = useDatabaseContext()
+  const targets = database.properties.filter(
+    (prop) => (prop.type === 'status' || prop.type === 'select') && !prop.synced,
+  )
+  const target = targets.find((prop) => prop.id === config.status_property_id)
+  if (!targets.length) return null
+  return (
+    <div className="grid gap-4">
+      <FormField label={t('pulls.moves')} help={t('pulls.movesHelp')}>
+        <Select
+          value={target?.id ?? ''}
+          onChange={(event) =>
+            set({
+              status_property_id: event.target.value || null,
+              opened_option_id: null,
+              merged_option_id: null,
+            })
+          }
+        >
+          <option value="">{t('pulls.movesNothing')}</option>
+          {targets.map((prop) => (
+            <option key={prop.id} value={prop.id}>
+              {prop.name}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      {target ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {(['opened', 'merged'] as const).map((moment) => (
+            <FormField key={moment} label={t(`pulls.when.${moment}`)}>
+              <Select
+                value={String(config[`${moment}_option_id`] ?? '')}
+                onChange={(event) => set({ [`${moment}_option_id`]: event.target.value || null })}
+              >
+                <option value="">{t('pulls.keep')}</option>
+                {optionsOf(target).map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          ))}
+        </div>
+      ) : null}
     </div>
   )
 }

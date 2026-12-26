@@ -15,12 +15,14 @@ import type {
   DateValue,
   FileValue,
   Property,
+  PullRequestValue,
   RelationValue,
   RowAgent,
   SelectOption,
   WrapLimit,
 } from '../model/types'
 import { CheckboxGlyph, OptionPill } from './look'
+import { PullRequestLink } from './PullRequestLink'
 
 interface CellDisplayProps {
   prop: Property
@@ -320,6 +322,16 @@ export const CellDisplay = memo(function CellDisplay({
           ))}
         </ChipList>
       )
+    }
+    case 'pull_requests': {
+      const pulls = Array.isArray(value) ? (value as PullRequestValue[]) : []
+      return pulls.length ? (
+        <span className={cn('flex min-w-0 gap-x-2 gap-y-1', wrap && 'flex-wrap', className)}>
+          {pulls.map((pull) => (
+            <PullRequestLink key={pull.id} pull={pull} />
+          ))}
+        </span>
+      ) : null
     }
     case 'files': {
       const files = Array.isArray(value) ? (value as FileValue[]) : []

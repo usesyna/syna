@@ -19,6 +19,7 @@ const DEFAULT_WIDTHS: Record<PropertyType, number> = {
   relation: 220,
   page: 220,
   sub_pages: 280,
+  pull_requests: 240,
   rollup: 150,
   formula: 170,
   created_time: 180,

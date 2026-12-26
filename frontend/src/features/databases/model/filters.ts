@@ -62,6 +62,7 @@ const COMPUTED_OPS = [
 export const OPERATORS: Record<PropertyType, string[]> = {
   title: TEXT_OPS,
   button: [],
+  pull_requests: [],
   text: TEXT_OPS,
   url: TEXT_OPS,
   email: TEXT_OPS,

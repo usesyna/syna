@@ -6,6 +6,7 @@ import { useCanEditView, useDatabaseContext } from '../context'
 import { PICKABLE_TYPES } from '../model/types'
 import type { Property, PropertyType } from '../model/types'
 import { ViewControlsContext } from '../viewContext'
+import { uniquePropertyName } from './names'
 import { NEEDS_SETUP } from './PropertyDialog'
 
 /** Where a property new in the database goes in a view that keeps its own order. */
@@ -38,15 +39,6 @@ interface AddPropertyProps {
   onDone: (prop: Property | null) => void
   /** Relations, rollups and formulas continue in the settings dialog. */
   onSetup: (setup: PropertySetup) => void
-}
-
-export function uniquePropertyName(base: string, properties: Property[]): string {
-  const taken = new Set(properties.map((prop) => prop.name.toLocaleLowerCase()))
-  if (!taken.has(base.toLocaleLowerCase())) return base
-  for (let index = 2; ; index += 1) {
-    const candidate = `${base} ${index}`
-    if (!taken.has(candidate.toLocaleLowerCase())) return candidate
-  }
 }
 
 /** Name a property and pick its type; types that need settings continue in a dialog. */
@@ -134,9 +126,13 @@ export function AddProperty({
                 <TypeIcon type={type} />
                 <span>
                   {t(`types.${type}`)}
-                  {type === 'sub_pages' || type === 'page' ? (
+                  {type === 'sub_pages' || type === 'page' || type === 'pull_requests' ? (
                     <span className="block text-xs font-normal text-fg-subtle">
-                      {t(type === 'page' ? 'pageType.description' : 'subpages.description')}
+                      {type === 'page'
+                        ? t('pageType.description')
+                        : type === 'pull_requests'
+                          ? t('pulls.description')
+                          : t('subpages.description')}
                     </span>
                   ) : null}
                 </span>

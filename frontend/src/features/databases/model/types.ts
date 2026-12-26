@@ -350,6 +350,16 @@ export function subItemsOf(prop: Property | undefined, properties: Property[]): 
   return properties.find((item) => item.id === prop.config.related_property_id) ?? null
 }
 
+/** A pull request that names a row, as its cell shows it. */
+export interface PullRequestValue {
+  id: string
+  title: string
+  number: number | null
+  repository: string | null
+  state: 'open' | 'draft' | 'merged' | 'closed'
+  url: string | null
+}
+
 export const DATE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
   'date',
   'created_time',
@@ -361,6 +371,7 @@ export const NOT_SORTABLE: ReadonlySet<PropertyType> = new Set<PropertyType>([
   'page',
   'files',
   'button',
+  'pull_requests',
 ])
 
 /** The order the type picker lists them in. */
@@ -389,6 +400,7 @@ export const PICKABLE_TYPES: PropertyType[] = [
   'last_edited_time',
   'last_edited_by',
   'unique_id',
+  'pull_requests',
 ]
 
 /** Whether people write its values: not those computed, nor those filled from a source. */
