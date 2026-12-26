@@ -55,10 +55,24 @@ const person = (user_id: string, name: string, role: string) => ({
   joined_at: '2026-01-01T00:00:00Z',
 })
 
+const luca = {
+  id: 'i1',
+  email: 'luca@partner.example',
+  role: 'editor',
+  clearance_rank: 10,
+  projects: [],
+  all_projects: true,
+  conversation_ids: [],
+  invited_by_name: 'Ada Neri',
+  created_at: '2026-01-01T00:00:00Z',
+  expires_at: '2026-01-08T00:00:00Z',
+}
+
 interface Sent {
   method: string
   path: string
   body: unknown
+  search?: string
 }
 
 function show({
@@ -67,6 +81,7 @@ function show({
   limited = false,
   guest = false,
   refuse,
+  assigned,
 }: {
   role?: Workspace['role']
   path?: string
@@ -74,6 +89,8 @@ function show({
   guest?: boolean
   /** The code every change is refused with. */
   refuse?: string
+  /** Someone invited, with this many rows assigned. */
+  assigned?: number
 } = {}) {
   const sent: Sent[] = []
   const asked: string[] = []
@@ -91,11 +108,11 @@ function show({
     own_role: null,
   })
   const answer = async (request: Request): Promise<unknown> => {
-    const { pathname } = new URL(request.url)
+    const { pathname, search } = new URL(request.url)
     if (request.method !== 'GET') {
       const text = await request.text()
       const body = text ? JSON.parse(text) : null
-      sent.push({ method: request.method, path: pathname, body })
+      sent.push({ method: request.method, path: pathname, body, ...(search && { search }) })
       if (!pathname.endsWith('/bulk')) return {}
       return {
         skipped: [],
@@ -110,6 +127,8 @@ function show({
       }
     }
     asked.push(pathname)
+    if (assigned !== undefined && pathname.endsWith('/invites')) return [luca]
+    if (pathname.endsWith('/assignments')) return { count: assigned }
     if (pathname.endsWith('/projects')) return projects
     if (pathname.endsWith('/levels')) return levels
     if (pathname.endsWith('/members')) return members
@@ -357,4 +376,46 @@ it('shows who manages nothing only names, and their own projects', async () => {
   expect(screen.queryByRole('radio')).toBeNull()
   // The server refuses these to them.
   expect(asked.filter((path) => /(access|invites|w1\/settings)$/.test(path))).toEqual([])
+})
+
+it('asks what becomes of what is assigned to somebody before withdrawing the invite', async () => {
+  const user = userEvent.setup()
+  const { sent } = show({ assigned: 12 })
+  await user.click(await screen.findByRole('button', { name: /invit/i, expanded: false }))
+  const line = await screen.findByRole('button', { name: /luca@partner.example/ })
+  expect(line).toHaveTextContent('scaduto')
+  await user.click(line)
+  await user.click(await screen.findByRole('button', { name: "Ritira l'invito" }))
+  const dialog = await screen.findByRole('dialog', { name: "Ritirare l'invito?" })
+  const choice = await within(dialog).findByRole('combobox', { name: /assegnate 12 cose/ })
+  const confirm = within(dialog).getByRole('button', { name: 'Ritira' })
+  expect(confirm).toBeDisabled()
+  expect(dialog).toHaveTextContent('anche quelli che non puoi aprire')
+  await user.selectOptions(choice, 'Bob Rossi')
+  await user.click(confirm)
+  await waitFor(() =>
+    expect(sent).toEqual([
+      {
+        method: 'DELETE',
+        path: '/api/v1/workspaces/w1/invites/i1',
+        body: null,
+        search: '?reassign_to=bob',
+      },
+    ]),
+  )
+})
+
+it('withdraws at once an invite nothing is assigned to', async () => {
+  const user = userEvent.setup()
+  const { sent } = show({ assigned: 0 })
+  await user.click(await screen.findByRole('button', { name: /invit/i, expanded: false }))
+  await user.click(await screen.findByRole('button', { name: /luca@partner.example/ }))
+  await user.click(await screen.findByRole('button', { name: "Ritira l'invito" }))
+  const dialog = await screen.findByRole('dialog', { name: "Ritirare l'invito?" })
+  expect(within(dialog).queryByRole('combobox')).toBeNull()
+  const confirm = within(dialog).getByRole('button', { name: 'Ritira' })
+  await waitFor(() => expect(confirm).toBeEnabled())
+  await user.click(confirm)
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]?.search).toBeUndefined()
 })

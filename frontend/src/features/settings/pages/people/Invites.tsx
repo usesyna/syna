@@ -1,14 +1,17 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Mail } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api, unwrap } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import { useLevels } from '@/api/hooks'
 import { Button } from '@/components/ui/Button'
-import { peopleKeys, useInvites } from '@/features/people/api'
+import { FormField } from '@/components/ui/FormField'
+import { Select } from '@/components/ui/Input'
+import { peopleKeys, useInvites, useMembers } from '@/features/people/api'
 import type { Invite } from '@/features/people/api'
 import { isOpen, seenBy } from '@/features/people/reach'
 import type { ReachProject } from '@/features/people/reach'
+import { memberLabel } from '@/features/people/rules'
 import { RegenerateDialog } from '@/features/people/RegenerateDialog'
 import { useReachProjects, useReachWords } from '@/features/people/words'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
@@ -24,6 +27,8 @@ function daysLeft(iso: string): number {
   const time = day(new Date(iso)).getTime() - day(new Date()).getTime()
   return Math.max(0, Math.round(time / 86_400_000))
 }
+
+const isExpired = (iso: string) => new Date(iso) <= new Date()
 
 /** The people invited who have not joined yet. Drawn only for who manages the workspace. */
 export function Invites() {
@@ -85,8 +90,10 @@ function InviteThing({
   const { naming, reach, limit } = useReachWords()
   const levels = useLevels(useCurrentWorkspace().id).data ?? []
   const left = daysLeft(invite.expires_at)
-  const expires =
-    left === 0
+  const expired = isExpired(invite.expires_at)
+  const expires = expired
+    ? t('wsPeople.invites.expired')
+    : left === 0
       ? t('wsPeople.invites.today')
       : left === 1
         ? t('wsPeople.invites.tomorrow')
@@ -167,21 +174,52 @@ function InviteThing({
   )
 }
 
+// What a member's id can never be.
+const LEAVE = 'leave'
+
 function Withdraw({ invite, onClose }: { invite: Invite | null; onClose: () => void }) {
   const { t } = useTranslation('settings')
   const workspace = useCurrentWorkspace()
   const queryClient = useQueryClient()
   const notify = useToast()
   const { setOpen } = usePageState()
-  const withdraw = useMutation({
-    mutationFn: (id: string) =>
+  const members = useMembers(workspace.id, invite !== null).data ?? []
+  const [choice, setChoice] = useState('')
+  const path = { workspace_id: workspace.id, invite_id: invite?.id ?? '' }
+  const assigned = useQuery({
+    queryKey: [...peopleKeys.invites(workspace.id), invite?.id, 'assignments'],
+    queryFn: ({ signal }) =>
       unwrap(
-        api.DELETE('/api/v1/workspaces/{workspace_id}/invites/{invite_id}', {
-          params: { path: { workspace_id: workspace.id, invite_id: id } },
+        api.GET('/api/v1/workspaces/{workspace_id}/invites/{invite_id}/assignments', {
+          params: { path },
+          signal,
         }),
       ),
+    enabled: invite !== null,
+    // Rows are given and taken all the time: what is asked is about those of now.
+    staleTime: 0,
+    gcTime: 0,
+  })
+  const count = assigned.data?.count
+  const withdraw = useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.DELETE('/api/v1/workspaces/{workspace_id}/invites/{invite_id}', {
+          params: {
+            path,
+            query: !choice
+              ? {}
+              : choice === LEAVE
+                ? { assignments: 'clear' }
+                : { reassign_to: choice },
+          },
+        }),
+      ),
+    // Something was assigned to them meanwhile: ask.
+    onError: () => void assigned.refetch(),
     onSuccess: async () => {
       setOpen(null)
+      setChoice('')
       onClose()
       notify({ title: t('wsPeople.invites.withdrawn') })
       await queryClient.invalidateQueries({ queryKey: peopleKeys.invites(workspace.id) })
@@ -193,16 +231,54 @@ function Withdraw({ invite, onClose }: { invite: Invite | null; onClose: () => v
       onOpenChange={(open) => {
         if (open) return
         withdraw.reset()
+        setChoice('')
         onClose()
       }}
       title={t('wsPeople.invites.question')}
       confirmLabel={t('wsPeople.invites.confirm')}
       destructive
       pending={withdraw.isPending}
-      error={withdraw.isError ? withdraw.error : undefined}
-      onConfirm={() => invite && withdraw.mutate(invite.id)}
+      disabled={count === undefined || (count > 0 && !choice)}
+      error={
+        // Refused because something was assigned meanwhile: what to do with it is asked now.
+        withdraw.isError && !(isApiError(withdraw.error, 409) && count)
+          ? withdraw.error
+          : assigned.isError
+            ? assigned.error
+            : undefined
+      }
+      onConfirm={() => invite && withdraw.mutate()}
     >
       <p>{t('wsPeople.invites.questionBody', { email: invite?.email ?? '' })}</p>
+      {count ? (
+        <>
+          <FormField label={t('wsPeople.invites.assigned', { count })}>
+            <Select value={choice} onChange={(event) => setChoice(event.target.value)}>
+              <option value="" disabled>
+                {t('wsPeople.invites.choose')}
+              </option>
+              <option value={LEAVE}>{t('wsPeople.invites.leave')}</option>
+              <optgroup label={t('wsPeople.invites.pass')}>
+                {members
+                  .filter(
+                    (member) =>
+                      member.status === 'active' &&
+                      member.account_active &&
+                      member.role !== 'guest',
+                  )
+                  .map((member) => (
+                    <option key={member.user_id} value={member.user_id}>
+                      {memberLabel(member, members)}
+                    </option>
+                  ))}
+              </optgroup>
+            </Select>
+          </FormField>
+          <p>{t('wsPeople.invites.everywhere')}</p>
+        </>
+      ) : count === 0 ? (
+        <p>{t('wsPeople.invites.unassigned')}</p>
+      ) : null}
     </Ask>
   )
 }

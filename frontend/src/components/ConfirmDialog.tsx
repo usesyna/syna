@@ -26,6 +26,8 @@ interface ConfirmDialogProps {
   /** Red confirm button, for what cannot be undone or cuts someone's access. */
   destructive?: boolean
   pending?: boolean
+  /** Something is still to be chosen above. */
+  disabled?: boolean
   /** The refusal of the last attempt, shown above the buttons. */
   error?: unknown
 }
@@ -41,6 +43,7 @@ export function ConfirmDialog({
   onConfirm,
   destructive = false,
   pending = false,
+  disabled = false,
   error,
 }: ConfirmDialogProps) {
   const { t } = useTranslation()
@@ -61,6 +64,7 @@ export function ConfirmDialog({
           <Button
             variant={destructive ? 'destructive' : 'primary'}
             loading={pending}
+            disabled={disabled}
             onClick={onConfirm}
           >
             {confirmLabel}
