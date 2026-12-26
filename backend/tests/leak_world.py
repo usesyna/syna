@@ -79,7 +79,8 @@ class Hidden:
         return found
 
     def id(self, name: str, value: str, readers: Iterable[str]) -> str:
-        self.ids[value] = (name, set(readers))
+        # What is read is compared in lower case, and the id of a property has both.
+        self.ids[value.lower()] = (name, set(readers))
         return value
 
     def plain(self, value: str, readers: Iterable[str]) -> str:
@@ -97,7 +98,7 @@ class Hidden:
     def seen(self, reader: str, text: str, *, given: str = "") -> set[str]:
         """What ``text`` tells ``reader`` beyond their access; ids in ``given`` (what was
         asked for) are no news to them."""
-        text = text.lower()
+        text, given = text.lower(), given.lower()
         found = {word for word in self.words if word in text and reader not in self.words[word]}
         for value, (name, readers) in self.ids.items():
             if value in text and reader not in readers and value not in given:
@@ -326,8 +327,9 @@ async def build_closed(world: LeakWorld) -> None:
         paragraph(link_to(at["deal_page"])),
         file_block(at["deal_file"], f"{deal_file}.txt"),
     )
-    # Not the id of the database, which the settings of a relation to it name.
-    for name in ("deals_note", "deal", "deal_page", "deal_file"):
+    # Not the ids of the database and of its property, which the settings of a relation and of
+    # a rollup name: they are random and tell nothing.
+    for name in ("deal", "deal_page", "deal_file"):
         hidden.id(name, at[name], row)
 
     await store(
