@@ -85,3 +85,25 @@ it('records the screen without a microphone, and says when the camera is refused
   await act(() => result.current.start('camera'))
   expect([result.current.state, result.current.failed]).toEqual(['idle', 'camera'])
 })
+
+it('lets go of the screen at once when closed while the microphone is asked for', async () => {
+  stub()
+  const shared = track()
+  const voice = track()
+  let allow!: (stream: object) => void
+  const asked = vi.fn(() => new Promise((resolve) => (allow = resolve)))
+  vi.stubGlobal('navigator', {
+    mediaDevices: {
+      getDisplayMedia: async () => ({ getTracks: () => [shared], getVideoTracks: () => [shared] }),
+      getUserMedia: asked,
+    },
+  })
+  const { result, unmount } = renderHook(() => useClip(1000))
+  act(() => void result.current.start('screen'))
+  await vi.waitFor(() => expect(asked).toHaveBeenCalled())
+  expect(shared.stop).not.toHaveBeenCalled()
+  unmount()
+  expect(shared.stop).toHaveBeenCalled()
+  await act(async () => allow({ getTracks: () => [voice], getAudioTracks: () => [voice] }))
+  expect(voice.stop).toHaveBeenCalled()
+})

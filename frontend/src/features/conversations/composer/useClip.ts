@@ -35,21 +35,26 @@ export function clipSeconds(maxBytes: number): number {
   )
 }
 
-async function open(source: ClipSource): Promise<{ stream: MediaStream; silent: boolean }> {
+/** Opens what is recorded. Each stream is handed to `hold` as soon as the browser gives it. */
+async function open(
+  source: ClipSource,
+  hold: (stream: MediaStream) => void,
+): Promise<{ stream: MediaStream; silent: boolean }> {
   if (source === 'camera') {
     const video = { width: { ideal: 1280 }, height: { ideal: 720 } }
-    return {
-      stream: await navigator.mediaDevices.getUserMedia({ video, audio: true }),
-      silent: false,
-    }
+    const stream = await navigator.mediaDevices.getUserMedia({ video, audio: true })
+    hold(stream)
+    return { stream, silent: false }
   }
   const stream = await navigator.mediaDevices.getDisplayMedia({
     video: { frameRate: { ideal: 15 } },
     audio: false,
   })
+  hold(stream)
   try {
     // The voice of who explains. Without a microphone the screen is recorded all the same.
     const voice = await navigator.mediaDevices.getUserMedia({ audio: true })
+    hold(voice)
     voice.getAudioTracks().forEach((track) => stream.addTrack(track))
     return { stream, silent: false }
   } catch {
@@ -70,6 +75,8 @@ export function useClip(maxBytes: number) {
   const recorder = useRef<MediaRecorder | null>(null)
   // Raised by every start and reset: an answer to an earlier request is ignored.
   const attempt = useRef(0)
+  // Stops the camera, the screen and the microphone of the current attempt.
+  const letGo = useRef<() => void>(() => {})
   const most = clipSeconds(maxBytes)
 
   const finish = useCallback(() => {
@@ -79,14 +86,20 @@ export function useClip(maxBytes: number) {
   const start = useCallback(
     async (source: ClipSource) => {
       const mine = ++attempt.current
+      letGo.current()
       setFailed(null)
       setClip(null)
       setState('asking')
-      let opened: MediaStream | null = null
-      const release = () => opened?.getTracks().forEach((track) => track.stop())
+      const held: MediaStream[] = []
+      const release = () =>
+        held.forEach((stream) => stream.getTracks().forEach((track) => track.stop()))
+      letGo.current = release
       try {
-        const found = await open(source)
-        opened = found.stream
+        const found = await open(source, (stream) => {
+          held.push(stream)
+          if (mine !== attempt.current) release()
+        })
+        const opened = found.stream
         if (mine !== attempt.current) return release()
         const mimeType = TYPES.find((type) => MediaRecorder.isTypeSupported(type))
         const next = new MediaRecorder(opened, {
@@ -145,6 +158,7 @@ export function useClip(maxBytes: number) {
   const reset = useCallback(() => {
     attempt.current += 1
     finish()
+    letGo.current()
     recorder.current = null
     setStream(null)
     setClip(null)
@@ -167,6 +181,7 @@ export function useClip(maxBytes: number) {
     () => () => {
       attempt.current += 1
       finish()
+      letGo.current()
     },
     [finish],
   )
