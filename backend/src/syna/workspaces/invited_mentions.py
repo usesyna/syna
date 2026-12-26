@@ -31,14 +31,16 @@ from sqlalchemy import (
     Uuid,
     and_,
     bindparam,
+    cast,
     exists,
     func,
     or_,
     select,
     text,
     true,
+    union,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -46,11 +48,13 @@ from syna import permissions, weblinks
 from syna.comments import targets
 from syna.comments.models import Comment, CommentThread
 from syna.databases import invited
+from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation, Message
 from syna.notifications.registry import Place
+from syna.pages import document
 from syna.pages.models import Page, PageReference, ReferenceTarget
 from syna.permissions import Principal
 from syna.workspaces.models import Invite, Project, Workspace
@@ -61,8 +65,8 @@ MAX_PLACES = 200
 _PER_PLACE = 3
 # How many places are looked up at a time.
 _BATCH = 500
-# A page is read for mentions a moment after it is written: one that comes this long after
-# the person joined still counts as waiting for them.
+# What was typed before the person joined may be saved in the page a moment later: written this
+# long after, it still counts as waiting for them.
 _LATE = timedelta(minutes=15)
 # How long a text waits while someone joins or an invitation is withdrawn.
 _PATIENCE = 2.0
@@ -217,29 +221,55 @@ async def accepted(
 async def _in_pages(
     session: AsyncSession, workspace_id: uuid.UUID, ids: Collection[uuid.UUID]
 ) -> list[Row]:
-    pages = await session.execute(
-        select(Page.id, PageReference.created_at)
-        .join(PageReference, PageReference.page_id == Page.id)
-        .where(
-            Page.workspace_id == workspace_id,
-            PageReference.target_type == ReferenceTarget.INVITE,
-            PageReference.target_id.in_(ids),
+    """The pages that mention them as they are saved now: what is known of the references of a
+    page that waits to be read is older."""
+    references = and_(
+        PageReference.target_type == ReferenceTarget.INVITE, PageReference.target_id.in_(ids)
+    )
+    candidates = await session.scalars(
+        union(
+            select(PageReference.page_id).where(references),
+            select(Page.id).where(
+                Page.workspace_id == workspace_id, Page.memory_sync_requested_at.is_not(None)
+            ),
         )
     )
-    return list(pages)
+    either = "|".join(str(id_) for id_ in ids)
+    mention = (
+        f'$.** ? (@.type == "{document.USER_MENTION}").attrs.{document.USER_ATTRIBUTE}'
+        f' ? (@ like_regex "^({either})$" flag "i")'
+    )
+    since = (
+        select(func.max(PageReference.created_at))
+        .where(PageReference.page_id == Page.id, references)
+        .scalar_subquery()
+    )
+    rows = await session.execute(
+        select(Page.id, func.coalesce(since, Page.updated_at)).where(
+            matches_ids(Page.id, candidates.all()),
+            Page.workspace_id == workspace_id,
+            func.jsonb_path_exists(Page.content_json, cast(mention, JSONPATH)),
+        )
+    )
+    return list(rows)
 
 
 async def in_page(
     session: AsyncSession, page_id: uuid.UUID, ids: Collection[uuid.UUID]
 ) -> set[uuid.UUID]:
-    """The people still invited among those a page mentions. Who joined while the page was
-    waiting to be read hears of it as if it had been read before."""
-    workspace_id = await session.scalar(select(Page.workspace_id).where(Page.id == page_id))
-    waiting, joined = await settle(session, workspace_id, ids)
+    """The people still invited among those a page mentions. Who joined a moment before the
+    page was written hears of it as if it had been read before, however late it is read."""
+    page = (
+        await session.execute(
+            select(Page.workspace_id, Page.memory_sync_requested_at).where(Page.id == page_id)
+        )
+    ).one()
+    waiting, joined = await settle(session, page.workspace_id, ids)
     if joined:
+        written_at = func.coalesce(page.memory_sync_requested_at, func.now())
         for invite in await session.scalars(
             select(Invite)
-            .where(Invite.id.in_(joined), Invite.accepted_at > func.now() - _LATE)
+            .where(Invite.id.in_(joined), Invite.accepted_at > written_at - _LATE)
             .order_by(Invite.id)
         ):
             await _add_late(session, invite, {"type": "page", "id": str(page_id)})

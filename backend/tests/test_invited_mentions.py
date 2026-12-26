@@ -262,19 +262,48 @@ async def test_closed_notices_leave_no_gap_in_the_list(api: Api, world: World) -
     assert (len(listed["items"]), listed["has_more"], listed["unread_count"]) == (2, False, 2)
 
 
-async def test_a_page_read_after_they_joined_counts_too(api: Api, world: World) -> None:
+async def test_a_page_not_read_yet_counts_as_it_is_when_they_join(api: Api, world: World) -> None:
     invited = await invite(world)
     plan = await page(world.owner, world.general, "Plan", level_rank=0)
+    before = await written(world.owner, world.general, invited, "Before", level_rank=0)
+    # One mentions them and the other no longer does, and neither was read again.
     await store(plan["id"], paragraph(person(SimpleNamespace(id=invited.id))))
+    await store(before["id"], paragraph(t("Nobody")))
     luca = await accept(api, invited)
-    assert await told(luca) == []
-    await run_due()
     [notice] = await told(luca)
     assert [place["title"] for place in notice["places"]] == ["Plan"]
     # Read again, it tells nothing new.
+    await run_due()
     await store(plan["id"], paragraph(t("More "), person(SimpleNamespace(id=invited.id))))
     await run_due()
-    assert len(await told(luca)) == 1
+    [again] = await told(luca)
+    assert again["places"] == notice["places"]
+
+
+async def _written_as_they_join(world: World, *invited: Invited) -> None:
+    """Pages saved right after they joined, with what was typed before."""
+    for one in invited:
+        made = await page(world.owner, world.general, f"Late {one.id}", level_rank=0)
+        await store(made["id"], paragraph(person(SimpleNamespace(id=one.id))))
+
+
+async def test_a_page_read_long_after_they_joined_counts_too(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    invited = await invite(world)
+    luca = await accept(api, invited)
+    await _written_as_they_join(world, invited)
+    # The job that reads the pages stood still for a while.
+    for change in (
+        "UPDATE invites SET accepted_at = accepted_at - interval '20 minutes'",
+        "UPDATE pages SET memory_sync_requested_at = memory_sync_requested_at "
+        "- interval '20 minutes'",
+    ):
+        await db.execute(text(change))
+    await db.commit()
+    await run_due()
+    [notice] = await told(luca)
+    assert notice["mentions"] == 1
 
 
 async def test_many_mentions_take_as_many_queries_as_a_few(
