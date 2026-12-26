@@ -206,6 +206,7 @@ You can group by a select, multi-select, status, person, relation, checkbox, num
 - **Freeze columns.** In the column menu, **Freeze up to this column** keeps the columns up to that one in sight while you scroll sideways. **Unfreeze columns** goes back to the title alone.
 - **Sub-items.** Turn on **Sub-items** in **View settings** to show rows under their parent. It uses a two-way relation of the database with itself; if there is none, Syna creates **Parent item** and **Sub-items**. **Add a sub-item** adds one under a row.
 - **Rows shown.** Tables and lists show 10, 25, 50, 100 or all rows at a time.
+- **People at the same table.** A cell someone else is on has a colored outline with their name. Only people who can read the row see it, and it goes away when they leave or do nothing for five minutes. What others change shows while you work: while you write in a cell, values change where they stand, and rows are added, moved or taken away only when you stop.
 
 ### Board
 

@@ -39,6 +39,7 @@ import type {
   PointerEvent,
 } from 'react'
 import { useTranslation } from 'react-i18next'
+import { identityFor } from '@/components/ui/Avatar'
 import { Checkbox } from '@/components/ui/Checkbox'
 import {
   DropdownMenu,
@@ -104,6 +105,8 @@ import { PropertyMenu } from '../properties/PropertyMenu'
 import { useDefaultTemplate } from '../useNewRow'
 import { useViewControls } from '../viewContext'
 import { useCellDrag } from './cellDrag'
+import { useCellPresence, useRowPeople } from '../cellPresence'
+import type { CellPerson } from '../cellPresence'
 import type { EditingCell } from './gridStore'
 import { GridStore, parseSlice, useGridState, useRowSlice } from './gridStore'
 import { databaseHistory, latestLocalRow, recordHistory, writeHistoryCells } from './history'
@@ -157,6 +160,18 @@ interface TableApi {
   open: (row: Row, mode?: 'peek' | 'page') => void
   toggleSelect: (row: Row, index: number, shift: boolean) => void
   toggleCheckbox: (row: number, col: number) => void
+}
+
+/** Where a row is now, the nearest to `near` when groups show it twice; null when it is gone. */
+function nearestRow(rows: Row[], id: string | undefined, near: number): number | null {
+  if (id === undefined) return null
+  if (rows[near]?.id === id) return near
+  let found: number | null = null
+  rows.forEach((row, index) => {
+    if (row.id !== id) return
+    if (found === null || Math.abs(index - near) < Math.abs(found - near)) found = index
+  })
+  return found
 }
 
 const gridTemplate = 'var(--live-cols, var(--cols))'
@@ -467,6 +482,20 @@ export function TableView({
   }, [spec])
   const pressedCell = useRef<CellPos | null>(null)
 
+  // The others at this table, and where the person is, for them.
+  useCellPresence({
+    me: me.id,
+    enabled: context.workspace.kind !== 'personal',
+    subscribe: store.subscribe,
+    where: () => {
+      const { cursor } = store.get()
+      const row = cursor && rowsRef.current[cursor.row]
+      const column = cursor && columnsRef.current[cursor.col]
+      return row && column ? { rowId: row.id, propertyId: column.prop.id } : null
+    },
+    writing: () => store.get().editing !== null,
+  })
+
   // --- Sticky header ---------------------------------------------------
 
   useLayoutEffect(() => {
@@ -518,7 +547,10 @@ export function TableView({
     [grouped, horizontalScroller, rowScrollers],
   )
 
+  const shownRows = useRef(rows)
   useLayoutEffect(() => {
+    const before = shownRows.current
+    shownRows.current = rows
     const { cursor, editing } = store.get()
     if (editing) {
       const { row: snapshotRow, prop } = editing.snapshot
@@ -551,6 +583,23 @@ export function TableView({
       })
     }
     if (!cursor) return
+    // Rows others added, moved or took away above: the cursor stays on its row, or the next
+    // key would write in another one.
+    const moved = (at: CellPos) => nearestRow(rows, before[at.row]?.id, at.row)
+    const row = moved(cursor)
+    if (row !== null && row !== cursor.row) {
+      const { anchor } = store.get()
+      const anchorRow = anchor && moved(anchor)
+      store.set({
+        cursor: { ...cursor, row },
+        // A range follows only whole.
+        anchor:
+          anchor && anchorRow !== null && anchorRow - row === anchor.row - cursor.row
+            ? { ...anchor, row: anchorRow }
+            : null,
+      })
+      return
+    }
     if (cursor.row >= rows.length || cursor.col >= columns.length) {
       store.set({
         cursor:
@@ -2088,6 +2137,30 @@ const TableRows = memo(function TableRows({
   )
 })
 
+const namesOf = (people: CellPerson[]) => people.map((person) => person.name).join(', ')
+
+/** The cursor of others on a cell: its outline and their names, across its upper edge. */
+function PeopleHere({ people, first }: { people: CellPerson[]; first: boolean }) {
+  return (
+    <span
+      aria-hidden
+      data-people-here=""
+      style={{ '--person': `var(--identity-${identityFor(people[0]!.name)})` } as CSSProperties}
+      className="pointer-events-none absolute inset-0 z-[12] shadow-[inset_0_0_0_1.5px_var(--person)]"
+    >
+      <span
+        className={cn(
+          'absolute right-0 max-w-full truncate rounded-xs bg-(--person) px-1 py-0.5 text-2xs leading-none font-semibold text-on-identity',
+          // The header would cover it on the first row.
+          first ? 'top-0' : '-top-2',
+        )}
+      >
+        {namesOf(people)}
+      </span>
+    </span>
+  )
+}
+
 const TableRow = memo(function TableRow({
   api,
   row,
@@ -2107,6 +2180,7 @@ const TableRow = memo(function TableRow({
   const tree = useContext(TreeContext)
   const simulated = useContext(AutomationPreviewContext).get(row.id)
   const slice = parseSlice(useRowSlice(api.store, index))
+  const people = useRowPeople(row.id)
   const { columns, canEdit, phone } = api
   const preview = useGridState(api.store, (state) => state.fill?.preview.get(index))
   const editor = useGridState(api.store, ({ editing }) =>
@@ -2171,6 +2245,7 @@ const TableRow = memo(function TableRow({
         const copied = slice.copied && inRange(slice.copied, index, col)
         const showHandle = canEdit && col === slice.handle
         const pinned = col === 0
+        const here = people.filter((person) => person.propertyId === prop.id)
         return (
           <div
             key={prop.id}
@@ -2179,6 +2254,9 @@ const TableRow = memo(function TableRow({
             aria-colindex={col + 1}
             aria-selected={isCursor || selectedCell || undefined}
             aria-readonly={!canEdit || !isEditable(prop) || undefined}
+            aria-description={
+              here.length ? t('cell.peopleHere', { names: namesOf(here) }) : undefined
+            }
             data-cell=""
             data-row={index}
             data-col={col}
@@ -2216,6 +2294,7 @@ const TableRow = memo(function TableRow({
             )}
             style={column.frozen ? { left: column.left } : undefined}
           >
+            {here.length ? <PeopleHere people={here} first={index === 0} /> : null}
             {pinned && tree ? <TreeToggle row={row} tree={tree} /> : null}
             {pinned && row.icon && !inline ? (
               <span aria-hidden className="shrink-0 text-sm">

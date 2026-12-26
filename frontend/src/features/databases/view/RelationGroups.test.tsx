@@ -112,6 +112,7 @@ function setup(
   }
   const context = {
     database: { id: 'db', properties, templates: [] },
+    workspace: { id: 'ws', kind: 'team' },
     project: { id: 'workspace-project' },
     canEdit,
     actions: {

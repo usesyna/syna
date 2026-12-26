@@ -8,8 +8,10 @@ import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
 import { deferred } from '@/test-utils'
 import { databaseKeys } from '../api'
+import { placePerson } from '../cellPresence'
 import { DatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
+import { showInPlace } from '../live'
 import { viewConfig } from '../model/types'
 import type { Database, Property, QueryResult, Row, RowDetail, View } from '../model/types'
 import { clearOffer, offerUndo, takeOffer } from '../undoOffer'
@@ -131,6 +133,7 @@ function setup(
   const database = { id: 'db', properties: visible } as Database
   const context = {
     database,
+    workspace: { id: 'ws', kind: 'team' },
     project: { id: 'project' },
     canEdit: true,
     propertyById: (id: string) => visible.find((property) => property.id === id),
@@ -367,6 +370,55 @@ describe('table edits during a refresh or another write', () => {
       ),
     )
     expect(cell(1, 2)).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('keeps the cursor on its row when others add one above', async () => {
+    const first = row('First', 1)
+    const second = row('Second', 2)
+    const { refresh } = setup([first, second])
+    fireEvent.mouseDown(cell(1, 1))
+    expect(cell(1, 1)).toHaveAttribute('aria-selected', 'true')
+
+    act(() => refresh([row('Zero', 0), first, second]))
+    await waitFor(() => expect(cell(2, 1)).toHaveAttribute('aria-selected', 'true'))
+    expect(cell(1, 1)).not.toHaveAttribute('aria-selected')
+  })
+
+  it('shows what others write while a cell is being written, and moves nothing', async () => {
+    const first = row('First', 1)
+    const second = row('Second', 2)
+    const { client } = setup([first, second])
+    const field = edit(0, 1).getByRole('textbox', { name: 'Points' })
+    enterText(field, '10')
+
+    get.mockImplementation((_path: string, { params }: { params: { path: { row_id: string } } }) =>
+      Promise.resolve({
+        data: {
+          ...(params.path.row_id === first.id ? first : second),
+          version: 2,
+          values: { points: params.path.row_id === first.id ? 50 : 0 },
+        },
+        response: new Response(),
+      }),
+    )
+    await act(() => showInPlace(client, 'db', new Set([first.id, second.id, 'never seen'])))
+
+    // The sort would put it first: it stays where it was, with its new value.
+    await waitFor(() => expect(cell(1, 1)).toHaveTextContent('0'))
+    expect(field).toHaveValue('10')
+    expect(field).toHaveFocus()
+  })
+
+  it('names who is on a cell, on that cell only', () => {
+    const first = row('First', 1)
+    setup([first, row('Second', 2)])
+    const event = { database_id: 'db', row_id: first.id, user_id: 'anna', name: 'Anna Neri' }
+    act(() => placePerson({ ...event, property_id: 'points' }))
+    expect(cell(0, 1)).toHaveTextContent('Anna Neri')
+    expect(cell(0, 1)).toHaveAttribute('aria-description', 'Here now: Anna Neri')
+    expect(screen.getAllByText('Anna Neri')).toHaveLength(1)
+    act(() => placePerson({ ...event, property_id: null }))
+    expect(screen.queryByText('Anna Neri')).toBeNull()
   })
 
   it('shows a conflict if the edited row drops out of the query', async () => {

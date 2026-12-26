@@ -633,6 +633,7 @@
     "rowProperty": "Una proprietà della riga collegata"
   },
   "cell": {
+    "peopleHere": "Qui ora: {{names}}",
     "showOthers_one": "Altra {{count}}",
     "showOthers_other": "Altre {{count}}",
     "showFewer": "Mostra meno",

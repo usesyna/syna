@@ -633,6 +633,7 @@
     "rowProperty": "A property of the related row"
   },
   "cell": {
+    "peopleHere": "Here now: {{names}}",
     "showOthers_one": "{{count}} more",
     "showOthers_other": "{{count}} more",
     "showFewer": "Show fewer",
