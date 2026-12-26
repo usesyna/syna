@@ -683,7 +683,10 @@ def _compared(first: type[MemoryItem], second: type[MemoryItem]) -> ColumnElemen
 
 
 def _in_use(item: type[MemoryItem]) -> ColumnElement[bool]:
-    return or_(item.kind != MemoryKind.FACT, item.review_status == ReviewStatus.APPROVED)
+    return and_(
+        or_(item.kind != MemoryKind.FACT, item.review_status == ReviewStatus.APPROVED),
+        ~access.emptied(item),
+    )
 
 
 def _reopened(first: type[MemoryItem], second: type[MemoryItem]) -> ColumnElement[bool]:
@@ -766,6 +769,9 @@ def _visible(
         .where(
             first.id.in_(readable),
             second.id.in_(readable),
+            # What an emptied one said is no longer there, in a decision either.
+            ~access.emptied(first),
+            ~access.emptied(second),
             first.workspace_id == second.workspace_id,
             FactContradiction.relation.is_not(None),
         )
@@ -1224,7 +1230,11 @@ async def report(
         for item in await session.scalars(
             select(MemoryItem)
             .join(scope, access.readable(principal, scope))
-            .where(MemoryItem.id.in_(ids), MemoryItem.source_type != access.PERSONAL_SOURCE_TYPE)
+            .where(
+                MemoryItem.id.in_(ids),
+                MemoryItem.source_type != access.PERSONAL_SOURCE_TYPE,
+                ~access.emptied(),
+            )
         )
     }
     edited = set(

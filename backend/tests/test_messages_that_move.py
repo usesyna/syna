@@ -4,18 +4,25 @@ from the day stays, until a message is changed or fewer people may read it."""
 import json
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.automations import gradual
+from syna.automations.models import AutomationRule
 from syna.comments.models import Comment, CommentThread
+from syna.contradictions import service as contradictions
+from syna.contradictions.models import FactContradiction, Relation, Resolution, Status
 from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.models import FactOrigin, MemoryItem
 from syna.messaging import expunge
 from syna.messaging.models import Conversation
 from syna.pages import dependencies
+from syna.permissions import Principal
+from syna.search import service as search_service
 
 from .ask_support import ask, install_models
 from .automation_support import (
@@ -29,8 +36,9 @@ from .automation_support import (
 from .conftest import World
 from .database_support import add_property, create_database, create_row, get_row
 from .messaging import add_member, create_channel, post
-from .search_support import run_jobs, search
+from .search_support import note, run_jobs, search
 from .test_automations_living import add_block, citations, content
+from .test_contradictions import listed
 from .test_messaging_memory import items, mirror_now
 from .test_pages import create as create_page
 from .test_pages import write
@@ -206,6 +214,77 @@ async def test_a_rule_reads_the_thread_and_not_the_day_left_empty(
     thread = (await items(db, channel))["thread"]
     assert [job["args"].get("item_id") for job in await waiting_jobs()] == [str(thread.id)]
     assert rule["enabled"]
+
+
+async def test_the_day_left_empty_is_in_no_disagreement_and_waits_for_no_rule(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_model(monkeypatch)
+    await only_defaults(world.acme)
+    channel = await create_channel(world.owner, world.general, "birds", level_rank=0)
+    said = await post(world.owner, channel, SAID)
+    await mirror_now(channel)
+    day = (await items(db, channel))["day"]
+    other = await note(
+        db, world.owner, world.general, "Contract", "The kestrel supplier is on time."
+    )
+    await run_jobs()
+    created = await create_rule(
+        world.owner,
+        world.acme,
+        name="Summaries",
+        trigger={"type": "memory_item", "events": ["created"]},
+        action={"type": "summarise"},
+    )
+    rule = await db.get_one(AutomationRule, uuid.UUID(created["id"]))
+    await gradual.hold(db, rule, day.id, asked=True)
+    said_by = {day.id: SAID, other.id: other.body}
+    first, second = sorted(said_by)
+    revisions = dict(
+        (await db.execute(select(MemoryItem.id, contradictions.text_revision()))).tuples().all()
+    )
+    db.add(
+        FactContradiction(
+            first_id=first,
+            second_id=second,
+            first_revision=revisions[first],
+            second_revision=revisions[second],
+            relation=Relation.CONTRADICT,
+            reason=f"{said_by[first]}\n{said_by[second]}",
+            status=Status.RESOLVED,
+            resolution=Resolution.BOTH,
+            first_context="In March",
+            decided_by_id=world.owner.id,
+            decided_at=datetime.now(UTC),
+        )
+    )
+    await db.commit()
+
+    async def told() -> tuple[int, dict | None, list]:
+        found = await listed(world.owner, status="resolved")
+        now = (await world.owner.client.get(f"/automation-rules/{rule.id}")).json()
+        async with SessionLocal() as session:
+            principal = Principal(world.owner.id)
+            decided = await contradictions.deciders(session, principal, [day.id, other.id])
+        return len(found), now["waiting"] and now["waiting"]["asked"], decided
+
+    assert await told() == (1, 1, [(first, second, world.owner.id)])
+    await post(world.viewer, channel, "On Friday, then", thread_root_id=said["id"])
+    await mirror_now(channel)
+    assert await told() == (0, None, [])
+    assert await gradual.release(db) == 0
+    # Its words are found in the thread alone.
+    async with SessionLocal() as session:
+        found = await search_service.retrieve(
+            session,
+            Principal(world.owner.id),
+            "kestrel late",
+            workspace_ids=[uuid.UUID(world.acme)],
+            k=10,
+            within_ceiling=False,
+            lexical_only=True,
+        )
+    assert day.id not in {passage.item_id for passage in found}
 
 
 LOSSES = {

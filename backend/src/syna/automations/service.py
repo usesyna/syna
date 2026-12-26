@@ -75,7 +75,7 @@ from syna.connections.models import Connection
 from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.memory import access as memory_access
-from syna.memory.access import ReferenceState, readable_items, resolve_references
+from syna.memory.access import ReferenceState, emptied, readable_items, resolve_references
 from syna.memory.models import MemoryItem
 from syna.messaging import access as conversation_access
 from syna.messaging.models import Conversation, ConversationKind
@@ -468,7 +468,11 @@ async def rules_out(
 
 
 def _readable_ids(principal: Principal, workspace_id: uuid.UUID):
-    return readable_items(principal, workspace_id=workspace_id).with_only_columns(MemoryItem.id)
+    return (
+        readable_items(principal, workspace_id=workspace_id)
+        .where(~emptied())
+        .with_only_columns(MemoryItem.id)
+    )
 
 
 def rule_out(

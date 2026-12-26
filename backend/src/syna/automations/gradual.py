@@ -34,6 +34,7 @@ from syna.automations.schemas import ITEM_ACTIONS, MODEL_ACTIONS
 from syna.contradictions.service import text_revision
 from syna.files.extract import ExtractionState
 from syna.files.models import MemoryFile
+from syna.memory.access import emptied
 from syna.memory.models import MemoryItem
 from syna.workspaces.models import Workspace
 
@@ -279,6 +280,7 @@ async def release(session: AsyncSession) -> int:
                     held.rule_id == rule.id,
                     held.asked_at.is_not(None),
                     MemoryItem.trashed_at.is_(None),
+                    ~emptied(),
                     ~being_read(),
                     or_(
                         MemoryItem.project_id.is_(None),
