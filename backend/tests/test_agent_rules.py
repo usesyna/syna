@@ -4,15 +4,23 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.automations import triggers
+from syna.automations.models import AutomationOutboundWrite
+from syna.memory import service as memory
+from syna.memory.content import SourceItem
+from syna.memory.models import MemoryItem
 from syna.pages import document
 from syna.pages.markdown import markdown_to_page_content
 from syna.pages.realtime import rooms
 
 from .agents_support import call, create_agent, run_now
-from .automation_support import only_defaults, run_due, runs_of
+from .agents_support import runs_of as agent_runs
+from .automation_support import create_rule, only_defaults, run_due, runs_of
 from .conftest import World
+from .connection_fakes import install
 from .database_support import add_property, create_database, create_row, update_row
 from .messaging import create_channel, post
 from .test_agent_writes import before_write, text_now, undo  # noqa: F401
@@ -25,6 +33,7 @@ from .test_automations_webhooks import (  # noqa: F401
     public_dns,
     receiver,
 )
+from .test_connections_api import create as create_connection
 from .test_workspace_agents import falcon, model, talkative  # noqa: F401
 
 
@@ -162,3 +171,58 @@ async def test_the_clock_sends_out_nothing_an_agent_wrote_last(
     await run_due()
     [sent] = receiver.bodies()
     assert "checked" in str(sent)
+
+
+async def test_messages_and_echoes_are_no_new_items(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install(monkeypatch)
+    await only_defaults(world.acme)
+    created = await create_agent(
+        world.owner, world, event={"type": "item_added", "project_id": world.general}
+    )
+    channel = await create_channel(world.owner, world.general, "birds", level_rank=0)
+    await post(world.owner, channel, "Seen it myself.")
+    await run_due()
+    assert await db.scalar(select(func.count()).where(MemoryItem.source_type == "messaging"))
+    assert await agent_runs(world.owner, created) == []
+
+    connection = await create_connection(world.admin, world.acme)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Outages",
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "OUTAGE"},
+        action={"type": "summarise"},
+    )
+    url = "https://tracker.example.com/notes/1"
+    db.add(
+        AutomationOutboundWrite(
+            workspace_id=uuid.UUID(world.acme),
+            rule_id=uuid.UUID(rule["id"]),
+            connection_id=uuid.UUID(connection["id"]),
+            url=url,
+        )
+    )
+    await db.commit()
+
+    async def imported(address: str) -> None:
+        await memory.upsert_source_item(
+            db,
+            connection_id=uuid.UUID(connection["id"]),
+            project_id=uuid.UUID(world.general),
+            level_rank=0,
+            source_type="github",
+            item=SourceItem(external_id=address, title="Note", body="A note.", url=address),
+        )
+        await db.commit()
+
+    await imported(url)
+    assert await agent_runs(world.owner, created) == []
+    await imported("https://tracker.example.com/notes/2")
+    [run] = await agent_runs(world.owner, created)
+    assert run["trigger"] == "event"

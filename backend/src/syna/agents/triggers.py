@@ -26,8 +26,9 @@ from syna.agents import credential
 from syna.agents.models import Agent, AgentRun
 from syna.agents.runner import REPLIES, TIME_LIMIT, _close, _say, unavailable
 from syna.agents.schemas import AgentSchedule
-from syna.automations.origin import written_by_rule
+from syna.automations.origin import imported_echo, written_by_rule
 from syna.comments.models import Comment
+from syna.memory.models import MemoryItem
 from syna.messaging import messages
 from syna.messaging import mirror as conversations
 from syna.messaging.models import AuthorKind, Conversation, Message
@@ -380,19 +381,30 @@ async def on_item(session: AsyncSession, event: events.Event) -> None:
         not _by_a_person(event)
         # Pages and rows have their own event; messages, answers and rules are not news.
         or metadata.get("kind") in ("page", "message", "conversation")
-        or metadata.get("source_type") in ("automation", "mcp", "ask")
+        or metadata.get("source_type") in ("automation", "mcp", "ask", conversations.SOURCE_TYPE)
         or conversations.writing_answers_alone()
     ):
         return
     assert event.workspace_id is not None
-    for agent in await _listening(session, event.workspace_id, "item_added"):
-        if agent.event and agent.event["project_id"] == str(metadata.get("project_id")):
-            source = {
-                "kind": "memory_item",
-                "ids": [event.target_id],
-                "what": "item was added to the memory",
-            }
-            await queue(session, agent, "event", source=source, delay=EVENT_DELAY)
+    assert event.target_id is not None
+    agents = [
+        agent
+        for agent in await _listening(session, event.workspace_id, "item_added")
+        if agent.event and agent.event["project_id"] == str(metadata.get("project_id"))
+    ]
+    if not agents:
+        return
+    item = await session.get(MemoryItem, uuid.UUID(event.target_id))
+    if item is None or await imported_echo(session, item):
+        # What a rule wrote in a connected source, imported back.
+        return
+    source = {
+        "kind": "memory_item",
+        "ids": [event.target_id],
+        "what": "item was added to the memory",
+    }
+    for agent in agents:
+        await queue(session, agent, "event", source=source, delay=EVENT_DELAY)
 
 
 events.subscribe(on_page, actions=["page.change_content"])
