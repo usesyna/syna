@@ -15244,7 +15244,7 @@ export interface components {
       rule_id: string
       /**
        * Skipped
-       * @description Reason to count: confidentiality (above the external processing ceiling, or not readable by every reader of the target channel), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable, channel_unavailable, connection_paused, webhook_paused.
+       * @description Reason to count: confidentiality (above the external processing ceiling, or not readable by every reader of the target channel), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable, channel_unavailable, connection_paused, webhook_paused, written_by_agent (a scheduled run sends nothing out of what an agent of the workspace wrote last).
        */
       skipped: {
         [key: string]: number
