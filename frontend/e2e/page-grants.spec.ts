@@ -195,6 +195,42 @@ test('a database goes to a member without the project, with only their rows', as
   await expect(screen.getByText('Payroll question')).toHaveCount(0)
 })
 
+test('what a person shared stops when they leave, until somebody confirms it', async ({
+  browser,
+}) => {
+  const members = `/workspaces/${workspaceId}/members`
+  const people = await api<{ user_id: string; name: string }[]>('get', members)
+  const idOf = (name: string) => people.find((one) => one.name === name)!.user_id
+  await api('patch', `${members}/${idOf(nora.name)}`, { role: 'admin' })
+  const context = await signedIn(browser, nora)
+  const shared = await context.request.put(`/api/v1/pages/${briefId}/grants/${idOf(gina.name)}`, {
+    data: { access: 'read', include_inside: false, expires_at: null },
+  })
+  expect(shared.ok(), await shared.text()).toBe(true)
+  await context.close()
+  const listed = sidebarOf(theirs).getByRole('link', { name: 'Partner brief' })
+  await expect(listed).toBeVisible()
+
+  await api('patch', `${members}/${idOf(nora.name)}`, { status: 'suspended' })
+  await expect(listed).toHaveCount(0)
+  await openShare(briefId)
+  await expect(entry(gina.name)).toContainText('Stopped')
+  await entry(gina.name)
+    .getByRole('button', { name: /^Confirm sharing/ })
+    .click()
+  await entry(gina.name).getByRole('button', { name: 'Save' }).click()
+  await expect(entry(gina.name)).not.toContainText('Stopped')
+  await expect(listed).toBeVisible()
+  await api('patch', `${members}/${idOf(nora.name)}`, { status: 'active', role: 'editor' })
+
+  // A page made private is taken back, and says so first.
+  await page.goto(`/w/${SLUG}/p/general/pages/${briefId}`)
+  await page.getByRole('button', { name: 'Page actions' }).click()
+  await page.getByRole('menuitem', { name: 'Make private' }).click()
+  await page.getByRole('button', { name: 'Preview access' }).click()
+  await expect(page.getByText(`No longer shared with: ${gina.name}.`)).toBeVisible()
+})
+
 test('a database is kept for some people of its project, and closes for the rest', async ({
   browser,
 }) => {
