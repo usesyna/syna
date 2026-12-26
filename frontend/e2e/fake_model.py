@@ -9,6 +9,7 @@ writes without calling a real provider:
 * labels: the first allowed label named in the sources, else the first one;
 * a property of a row: the option its text names, or its first sentence;
 * what someone missed: the last three messages, each citing itself, questions for the reader;
+* a text to change (no shape asked): the same text after "Changed:";
 * statements (living blocks, digests): one per source, its title, citing it.
 
     python fake_model.py <port>
@@ -94,10 +95,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
-        if not self.path.endswith("/chat/completions") or "response_format" not in body:
+        if not self.path.endswith("/chat/completions"):
             self._send(404, {"error": {"message": "unknown"}})
             return
-        content = json.dumps(answer(body))
+        if "response_format" in body:
+            content = json.dumps(answer(body))
+        else:
+            record = json.loads(body["messages"][-1]["content"])
+            content = f"Changed: {record.get('text') or record.get('passage')}"
         self._send(
             200,
             {
