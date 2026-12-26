@@ -154,6 +154,7 @@ READ_TOOLS = {
     "get_backlinks",
     "give_feedback",
     "list_databases",
+    "map_databases",
     "list_automations",
     "get_automation",
     "list_my_tasks",
@@ -728,6 +729,7 @@ async def test_no_tool_reaches_a_privilege_path(
             "list_page_visits": {"id": page_id},
             "get_page_revision": {"id": page_id, "revision_id": str(uuid.uuid4())},
             "list_databases": {},
+            "map_databases": {"project_id": world.general},
             "list_automations": {},
             "get_automation": {"id": str(uuid.uuid4())},
             "create_automation": {

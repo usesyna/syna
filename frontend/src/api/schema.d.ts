@@ -8796,6 +8796,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/projects/{project_id}/databases/map': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Database Map
+     * @description The databases of the project the caller can open, with their columns, the rows the
+     *     caller can read and the relations between them.
+     */
+    get: operations['get_database_map']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/databases/synced': {
     parameters: {
       query?: never
@@ -17983,6 +18004,21 @@ export interface components {
       /** Title */
       title: string
     }
+    /** DatabaseMap */
+    DatabaseMap: {
+      /**
+       * Databases
+       * @description Those of the project, then those of other projects they relate to.
+       */
+      databases: components['schemas']['MapDatabase'][]
+      /**
+       * Has More
+       * @description Whether the project has more databases than shown.
+       */
+      has_more: boolean
+      /** Relations */
+      relations: components['schemas']['MapRelation'][]
+    }
     /** DatabaseMerge */
     DatabaseMerge: {
       /**
@@ -22822,6 +22858,63 @@ export interface components {
       email: string
       /** Password */
       password: string
+    }
+    /** MapColumn */
+    MapColumn: {
+      /** Id */
+      id: string
+      /** Name */
+      name: string
+      type: components['schemas']['PropertyType']
+    }
+    /** MapDatabase */
+    MapDatabase: {
+      /**
+       * Columns
+       * @description Empty for a database of another project.
+       */
+      columns: components['schemas']['MapColumn'][]
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Rows
+       * @description Rows the caller can read; null for a database of another project.
+       */
+      rows: number | null
+      /** Title */
+      title: string
+    }
+    /** MapRelation */
+    MapRelation: {
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /** Property Id */
+      property_id: string
+      /**
+       * To Database Id
+       * Format: uuid
+       */
+      to_database_id: string
+      /**
+       * To Property Id
+       * @description The relation at the other end, for one that goes both ways.
+       */
+      to_property_id: string | null
     }
     /**
      * MapsInfo
@@ -62964,6 +63057,64 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['DatabaseOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_database_map: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseMap']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

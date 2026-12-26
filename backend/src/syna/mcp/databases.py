@@ -38,6 +38,7 @@ from syna.databases import (
     merging,
     places,
     presets,
+    project_map,
     rows,
     service,
     synced,
@@ -794,6 +795,68 @@ async def list_databases(call: Call, args: ListDatabases) -> Outcome:
     return Outcome(
         {"databases": out, "has_more": more},
         _lines("Databases you can open:", lines, "No database you can open here."),
+    )
+
+
+class MapDatabases(Arguments):
+    project_id: Id
+
+
+@tool(
+    "map_databases",
+    MapDatabases,
+    target="database",
+    description=(
+        "See how the databases of a project fit together in one call: each database you can "
+        "open with its columns and how many rows you can read, and the relations between "
+        "them, also towards databases of other projects. Use it before writing to a project "
+        "you do not know; get_database has the options and views of one database."
+    ),
+)
+async def map_databases(call: Call, args: MapDatabases) -> Outcome:
+    access = await permissions.require_project_access(call.session, call.principal, args.project_id)
+    found = await project_map.database_map(call.session, call.principal, access.project_id)
+    names = await Names.load(
+        call.session, {access.workspace_id}, {database.project_id for database in found.databases}
+    )
+    titles = {database.id: database.title or "(untitled)" for database in found.databases}
+    columns = {
+        (database.id, column.id): column.name
+        for database in found.databases
+        for column in database.columns
+    }
+    out = [
+        {
+            **database.model_dump(mode="json", exclude={"level_rank", "project_id", "icon"}),
+            **names.where(access.workspace_id, database.project_id),
+            "level": names.level(access.workspace_id, database.level_rank),
+            "link": content.page_link(database.id),
+            "untrusted": True,
+        }
+        for database in found.databases
+    ]
+    lines = []
+    for database in found.databases:
+        place = names.place(access.workspace_id, database.project_id)
+        if database.rows is None:
+            lines.append(f"- {titles[database.id]} [{place}] id={database.id}")
+            continue
+        shown = ", ".join(f"{column.name} ({column.type})" for column in database.columns)
+        lines.append(f"- {titles[database.id]}, {database.rows} rows, id={database.id}: {shown}")
+    lines += [
+        f"- {titles[relation.database_id]} . {columns[relation.database_id, relation.property_id]}"
+        f" {'<->' if relation.to_property_id else '->'} {titles[relation.to_database_id]}"
+        for relation in found.relations
+    ]
+    if found.has_more:
+        lines.append("(More databases than a map shows: use list_databases.)")
+    return Outcome(
+        {
+            "databases": out,
+            "relations": [relation.model_dump(mode="json") for relation in found.relations],
+            "has_more": found.has_more,
+        },
+        _lines("Databases of the project, then their relations:", lines, "No database here."),
     )
 
 

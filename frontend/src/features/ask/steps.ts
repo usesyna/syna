@@ -32,6 +32,7 @@ const KINDS: Record<string, StepKind> = {
   list_page_revisions: 'list',
   recent_changes: 'list',
   list_databases: 'list',
+  map_databases: 'list',
   query_database: 'list',
   calculate_database: 'list',
   show_rows: 'list',

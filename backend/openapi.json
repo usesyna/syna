@@ -12798,6 +12798,37 @@
         "title": "DatabaseLinkablePage",
         "type": "object"
       },
+      "DatabaseMap": {
+        "properties": {
+          "databases": {
+            "description": "Those of the project, then those of other projects they relate to.",
+            "items": {
+              "$ref": "#/components/schemas/MapDatabase"
+            },
+            "title": "Databases",
+            "type": "array"
+          },
+          "has_more": {
+            "description": "Whether the project has more databases than shown.",
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/MapRelation"
+            },
+            "title": "Relations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "databases",
+          "relations",
+          "has_more"
+        ],
+        "title": "DatabaseMap",
+        "type": "object"
+      },
       "DatabaseMerge": {
         "properties": {
           "keep_id": {
@@ -24478,6 +24509,130 @@
           "password"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "MapColumn": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/PropertyType"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type"
+        ],
+        "title": "MapColumn",
+        "type": "object"
+      },
+      "MapDatabase": {
+        "properties": {
+          "columns": {
+            "description": "Empty for a database of another project.",
+            "items": {
+              "$ref": "#/components/schemas/MapColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rows the caller can read; null for a database of another project.",
+            "title": "Rows"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "title",
+          "icon",
+          "level_rank",
+          "columns",
+          "rows"
+        ],
+        "title": "MapDatabase",
+        "type": "object"
+      },
+      "MapRelation": {
+        "properties": {
+          "database_id": {
+            "format": "uuid",
+            "title": "Database Id",
+            "type": "string"
+          },
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          },
+          "to_database_id": {
+            "format": "uuid",
+            "title": "To Database Id",
+            "type": "string"
+          },
+          "to_property_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The relation at the other end, for one that goes both ways.",
+            "title": "To Property Id"
+          }
+        },
+        "required": [
+          "database_id",
+          "property_id",
+          "to_database_id",
+          "to_property_id"
+        ],
+        "title": "MapRelation",
         "type": "object"
       },
       "MapsInfo": {
@@ -95120,6 +95275,88 @@
           }
         ],
         "summary": "Create Database From Preset",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/databases/map": {
+      "get": {
+        "description": "The databases of the project the caller can open, with their columns, the rows the\ncaller can read and the relations between them.",
+        "operationId": "get_database_map",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseMap"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Database Map",
         "tags": [
           "databases"
         ]

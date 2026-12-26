@@ -352,6 +352,7 @@ INTERNAL_TOOLS = {
     "get_page_revision",
     # Syna's own databases.
     "list_databases",
+    "map_databases",
     "list_my_tasks",
     "list_my_pages",
     "get_database",

@@ -22,6 +22,7 @@ from syna.databases import (
     merging,
     places,
     presets,
+    project_map,
     rows,
     service,
     spreadsheet,
@@ -175,6 +176,7 @@ def _row(
     return dependency
 
 
+AsProjectMember = Annotated[ProjectAccess, Depends(require_project_role(Role.VIEWER))]
 AsProjectEditor = Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))]
 AsWorkspaceMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
 ReadableDatabase = Annotated[DatabaseAccess, Depends(_database(in_trash=None))]
@@ -368,6 +370,15 @@ async def create_database(
     )
     await session.commit()
     return await _database_out(session, principal, found.id)
+
+
+@router.get("/projects/{project_id}/databases/map")
+async def get_database_map(
+    access: AsProjectMember, principal: PrincipalDep, session: SessionDep
+) -> project_map.DatabaseMap:
+    """The databases of the project the caller can open, with their columns, the rows the
+    caller can read and the relations between them."""
+    return await project_map.database_map(session, principal, access.project_id)
 
 
 @router.get("/projects/{project_id}/syncable-sources")
