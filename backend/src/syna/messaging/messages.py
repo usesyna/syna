@@ -93,6 +93,7 @@ from syna.messaging.models import (
     Notification,
     SavedMessage,
     ThreadFollower,
+    from_slack,
 )
 from syna.messaging.references import (
     mentioned_users,
@@ -520,9 +521,9 @@ def message_out(
 ) -> MessageOut:
     """``hidden``: an answer of the assistant withheld from the reader (:func:`withheld`)."""
     deleted = message.deleted_at is not None
-    from_slack = (message.integration or {}).get("source") == SLACK_SOURCE
+    imported = from_slack(message.integration)
     # Who reacted in Slack and is not a member, by emoji.
-    others = message.integration.get("reactions", {}) if from_slack and not deleted else {}
+    others = message.integration.get("reactions", {}) if imported and not deleted else {}
     reacted = {**{emoji: [] for emoji in others}, **(reactions or {})}
     return MessageOut(
         id=message.id,
@@ -536,7 +537,7 @@ def message_out(
             if message.integration and message.author_kind is AuthorKind.INTEGRATION
             else None
         ),
-        imported_from=SLACK_SOURCE if from_slack else None,
+        imported_from=SLACK_SOURCE if imported else None,
         system=SystemEventOut.model_validate(message.system_event)
         if message.system_event and message.author_kind is AuthorKind.SYSTEM
         else None,

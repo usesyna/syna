@@ -24,7 +24,7 @@ from syna.llm.settings import resolve
 from syna.messaging import groups
 from syna.messaging.access import ConversationAccess, readable_ids
 from syna.messaging.assistant import question_rank
-from syna.messaging.models import AuthorKind, Conversation, Message
+from syna.messaging.models import AuthorKind, Conversation, Message, from_slack
 from syna.messaging.references import mentioned_users, one_line, without_pages
 from syna.messaging.throttle import admit
 from syna.permissions import Principal
@@ -240,6 +240,8 @@ async def _write(
         number = len(lines) + 1
         numbered[number] = message
         author = names.get(message.author_id) or (message.integration or {}).get("name") or ""
+        if from_slack(message.integration):
+            author = f"{author} (from Slack)"
         lines.append(
             {
                 "number": number,

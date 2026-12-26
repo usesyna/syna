@@ -27,8 +27,9 @@ Nothing of a conversation with ``exclude_from_memory`` is in the memory.
 
 Text written by bots and integrations is untrusted input, like everything a
 connection imports: its lines name the author with ``(bot)`` or
-``(integration)``, and the item carries the label ``integration`` and the
-metadata ``untrusted_authors: true``.
+``(integration)``, or with ``(from Slack)`` for what a history brought in, also
+when its author is a member. The item carries the label ``integration`` and
+the metadata ``untrusted_authors: true``.
 
 What automation rules post (``syna.messaging.models.RULE_SOURCE_PREFIX``) is left
 out: it comes from the memory already, and so it never triggers a rule.
@@ -81,11 +82,11 @@ from syna.memory.models import MemoryItem
 from syna.messaging import groups
 from syna.messaging.models import (
     RULE_SOURCE_PREFIX,
-    SLACK_SOURCE,
     AuthorKind,
     Conversation,
     ConversationKind,
     Message,
+    from_slack,
 )
 from syna.messaging.references import mentioned_users, with_names, without_pages
 from syna.workspaces.models import Project, Workspace, WorkspaceMember
@@ -311,7 +312,9 @@ class _Line:
 
     @property
     def untrusted(self) -> bool:
-        return self.author_kind in (AuthorKind.BOT, AuthorKind.INTEGRATION)
+        return self.author_kind in (AuthorKind.BOT, AuthorKind.INTEGRATION) or from_slack(
+            self.integration
+        )
 
 
 def _author(line: _Line, names: dict[uuid.UUID, str]) -> str:
@@ -320,10 +323,10 @@ def _author(line: _Line, names: dict[uuid.UUID, str]) -> str:
     if line.author_kind is AuthorKind.BOT:
         return f"{name} (bot)"
     if line.author_kind is AuthorKind.INTEGRATION:
-        integration = line.integration or {}
-        origin = "from Slack" if integration.get("source") == SLACK_SOURCE else "integration"
-        return f"{integration.get('name') or 'Integration'} ({origin})"
-    return name
+        name = (line.integration or {}).get("name") or "Integration"
+    if from_slack(line.integration):
+        return f"{name} (from Slack)"
+    return f"{name} (integration)" if line.author_kind is AuthorKind.INTEGRATION else name
 
 
 async def _transcript(session: AsyncSession, conversation: Conversation, lines: list[_Line]) -> str:
@@ -428,7 +431,12 @@ async def _write(
         return
     first = lines[0]
     name = None
-    if author and first.author_id is not None and first.author_kind is AuthorKind.PERSON:
+    if (
+        author
+        and first.author_id
+        and first.author_kind is AuthorKind.PERSON
+        and not first.untrusted
+    ):
         name = await session.scalar(select(User.name).where(User.id == first.author_id))
     untrusted = any(line.untrusted for line in lines)
     await _upsert(

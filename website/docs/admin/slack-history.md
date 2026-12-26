@@ -36,7 +36,7 @@ An account belongs to whoever opened the invitation sent to its email. Send invi
 | Files | Fetched from Slack if the link in the archive still answers and the file is within the upload limit of the server. Otherwise the name of the file stays in the message. |
 | Joins, renames and other notices | Left out. |
 
-Nobody gets a notification, nothing is marked as unread, and no automation, webhook or bot starts. Search, Ask and agents find the messages with the same access rules as any other conversation.
+Nobody gets a notification, nothing is marked as unread, and no automation, webhook or bot starts. Search, Ask and agents find the messages with the same access rules as any other conversation. They read them as text from Slack, not as something the member wrote in Syna, because the words are those of the archive.
 
 A channel opens to people once all its messages are in.
 

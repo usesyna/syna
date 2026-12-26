@@ -62,6 +62,12 @@ AGENT_SOURCE_PREFIX = f"{RULE_SOURCE_PREFIX}agent:"
 SLACK_SOURCE = "slack"
 
 
+def from_slack(integration: dict[str, Any] | None) -> bool:
+    """Whether a message (by its ``integration``) came with a history of Slack. Its author, a
+    member too, is who the archive says: its text is untrusted, never the member's own words."""
+    return (integration or {}).get("source") == SLACK_SOURCE
+
+
 class AuthorKind(enum.StrEnum):
     """Who wrote a message. Text of bots and integrations is untrusted input."""
 

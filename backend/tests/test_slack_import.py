@@ -14,11 +14,13 @@ import pytest
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import StatementError
 
+from syna.auth.models import User
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.imports.archive import ArchiveRejected, Limits
 from syna.main import BODY_LIMITS
 from syna.memory.models import MemoryItem
+from syna.messaging import catch_up
 from syna.messaging.access import member_ids
 from syna.messaging.models import Conversation, ConversationMember, Message, Notification
 from syna.slack_import import export as reading
@@ -26,10 +28,11 @@ from syna.slack_import import run, service
 from syna.slack_import.convert import Context, emoji_of, to_markdown
 from syna.storage.models import Attachment
 
+from .ask_support import install_models
 from .automation_support import create_rule, due_now, install_model, waiting_jobs
 from .conftest import World
 from .documents import PNG, make_zip
-from .messaging import history, my_conversations, post
+from .messaging import create_channel, history, my_conversations, post
 from .search_support import run_jobs
 from .slack_support import (
     ANNA,
@@ -160,6 +163,41 @@ async def test_nobody_is_told(world, db, monkeypatch):
     await post(world.editor, {"id": channel(found, GENERAL)["conversation_id"]}, "news")
     await remember()
     assert len(await waiting_jobs()) == 1
+
+
+async def test_models_read_what_the_archive_says_as_from_slack(world, db, monkeypatch):
+    """Whoever made the archive chose the words: no model takes them for the member's own."""
+    fake = install_models(monkeypatch)
+    catch_up._requests.clear()
+    found = await bring_in(world.owner, world.acme, export(), **everything(world))
+    general = {"id": channel(found, GENERAL)["conversation_id"]}
+    hello = (await history(world.owner, general))["items"][0]
+    await remember()
+    owner = await db.scalar(select(User.name).where(User.id == world.owner.id))
+    items = list(await db.scalars(select(MemoryItem).where(MemoryItem.body.contains(owner))))
+    assert items
+    for item in items:
+        assert item.author_name is None, item.body
+        assert f"**{owner} (from Slack)**" in item.body
+        assert f"**{owner}**" not in item.body
+        assert item.labels == ["integration"]
+        assert item.meta["untrusted_authors"] is True
+
+    fake._text = lambda body: json.dumps({"sentences": []})
+    await world.editor.client.post(
+        f"/global-messages/conversations/{general['id']}/catch-up", json={"since": hello["id"]}
+    )
+    lines = json.loads(fake.requests[-1]["messages"][-1]["content"])["messages"]
+    assert lines[0]["from"] == f"{owner} (from Slack)"
+    assert all(line["from"].endswith("(from Slack)") for line in lines)
+
+    # Nor do those who read a quote of it.
+    other = await create_channel(world.owner, world.general, "elsewhere", level_rank=30)
+    sent = await world.owner.client.post(
+        f"/messages/{hello['id']}/forward", json={"conversation_id": other["id"]}
+    )
+    assert sent.status_code == 201, sent.text
+    assert sent.json()["forwarded"]["author_name"] == f"{owner} (Slack)"
 
 
 async def remember() -> None:
