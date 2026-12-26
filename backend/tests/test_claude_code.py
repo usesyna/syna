@@ -1347,6 +1347,28 @@ async def test_task_alerts_are_personal_and_recheck_tracker_access(
     assert [item["source"] for item in still_visible.json()["items"]] == [notice["source"]]
 
 
+async def test_task_alerts_go_from_who_the_tracker_is_not_kept_for(
+    api: Api, world: World, db, streams: Streams
+):
+    actor = world.editor
+    channel = await create_channel(actor, world.general, "task-alerts", level_rank=0)
+    grant = await prepare(actor, world.general, ["tasks"], level_rank=0, channel_id=channel["id"])
+    token = await redeem_confirmed(api, actor, grant)
+    response = await credential(api, token.text).post(
+        f"{PREFIX}/hooks/tasks", json={"session_id": "one", "tasks": ["Update labels"]}
+    )
+    assert response.status_code == 204, response.text
+    assert (await world.viewer.client.get("/notifications")).json()["items"]
+    tracker = await db.scalar(select(Page.parent_id).where(Page.title == "Update labels"))
+    live = await streams.connect(world.viewer)
+    kept = await world.owner.client.patch(
+        f"/databases/{tracker}", json={"restricted_to": [str(actor.id)]}
+    )
+    assert kept.status_code == 200, kept.text
+    assert (await live.expect("notification.invalidated"))["data"] == {}
+    assert (await world.viewer.client.get("/notifications")).json()["items"] == []
+
+
 async def test_task_alerts_follow_access_to_each_reported_batch(
     api: Api, world: World, db, streams: Streams
 ):

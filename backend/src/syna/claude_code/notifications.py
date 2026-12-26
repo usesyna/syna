@@ -141,5 +141,11 @@ async def _invalidate_task_alerts(session: AsyncSession, event: events.Event) ->
 
 events.subscribe(
     _invalidate_task_alerts,
-    actions={"page.change_level", "page.move", "page.trash", "page.restore"},
+    actions={
+        "page.change_level",
+        "page.change_privacy",
+        "page.move",
+        "page.trash",
+        "page.restore",
+    },
 )
