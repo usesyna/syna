@@ -80,8 +80,6 @@ async def hold_writers(session: AsyncSession, *workspace_ids: uuid.UUID) -> None
     none is waited for while holding another: when one is taken, everything is let go and
     asked for again. After a while it waits in line, as any other change does.
     """
-    from syna.pages import new_readers
-
     ids = sorted(workspace_ids)
     if not ids:
         return
@@ -104,9 +102,6 @@ async def hold_writers(session: AsyncSession, *workspace_ids: uuid.UUID) -> None
                             key_share=True, nowait=nowait and column is not Workspace.id
                         )
                     )
-            # Then the pages kept for some, as a change of people does.
-            for workspace_id in ids:
-                await new_readers.hold(session, workspace_id)
             return
         except DBAPIError as error:
             if not nowait or getattr(error.orig, "sqlstate", None) != "55P03":
@@ -420,8 +415,11 @@ async def accepted(session: AsyncSession, invite: Invite, user: User) -> list[uu
     same address, which it closes; returns the rows. One as a guest closes no other: who
     invites guests holds its link, and need not be an admin. Call it once they are a member, before
     ``invite.accept`` settles who reads the rows limited to their people."""
+    from syna.pages import new_readers
+
     invite.accepted_by_id = user.id
-    await session.flush()
+    # After their membership and before the rows, as in any change of people.
+    await new_readers.hold(session, invite.workspace_id)
     closed = (
         []
         if invite.role is Role.GUEST
@@ -638,6 +636,8 @@ async def withdraw(
     """Take what is assigned to an invitation from it, before it is withdrawn, and lock it as
     an acceptance does; returns its address. Refused, with the number of rows the caller can
     read, when there are some and the caller did not say what becomes of them."""
+    from syna.pages import new_readers
+
     await hold_writers(session, workspace_id)
     email = await session.scalar(
         select(Invite.email)
@@ -665,6 +665,7 @@ async def withdraw(
             "unassigned",
             params={"count": count},
         )
+    await new_readers.hold(session, workspace_id)
     changed = await replace(session, workspace_id, [invite_id], reassign_to, withdrawn=True)
     if reassign_to is not None:
         for database_id in sorted(changed):

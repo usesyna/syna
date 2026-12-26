@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
-from syna.databases import row_access
+from syna.databases import handover, row_access
 from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
@@ -20,6 +20,7 @@ from syna.messaging.models import Message
 from syna.pages import dependencies
 from syna.pages.models import ContentDependency, Page, PageKind
 from syna.workspaces import access
+from syna.workspaces.models import WorkspaceMember
 
 from .automation_support import FakeModel, create_rule, install_model, only_defaults, run_due
 from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
@@ -388,6 +389,35 @@ async def test_a_whole_page_is_kept_by_who_reads_its_sources(
     await place.limit(place.world.viewer, place.alpha)
     assert (await place.world.viewer.client.get(url)).status_code == 404
     assert (await owner.client.get(url)).status_code == 200
+
+
+async def test_who_joins_does_not_cross_a_change_of_their_access(
+    place: Place, db: AsyncSession
+) -> None:
+    """Who accepts an invitation keeps the writers out before their membership is taken."""
+    world, owner, viewer = place.world, place.world.owner, place.world.viewer
+    made = await create(owner, place.alpha, "Made from Beta", level_rank=0)
+    await _record(db, place, "page", made["id"])
+    await _joins(place)
+    acme = uuid.UUID(world.acme)
+
+    async def joins() -> None:
+        async with SessionLocal() as session:
+            await handover.hold_writers(session, acme)
+            await session.scalar(
+                select(WorkspaceMember.id)
+                .where(WorkspaceMember.workspace_id == acme, WorkspaceMember.user_id == viewer.id)
+                .with_for_update()
+            )
+            await session.commit()
+
+    async with SessionLocal() as session:
+        await access.take_from_projects(session, acme, viewer.id, [uuid.UUID(place.beta)])
+        joining = asyncio.create_task(joins())
+        await wait_until_blocked(joining)
+        await access.announce(session, acme, [viewer.id])
+        await session.commit()
+    await joining
 
 
 async def test_a_page_kept_for_some_follows_the_people(place: Place, db: AsyncSession) -> None:
