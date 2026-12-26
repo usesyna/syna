@@ -815,9 +815,15 @@ async def _replace_projects(
             .with_for_update(of=ProjectMember)
         )
     }
-    if before is not None and {entry.project_id: entry.role for entry in before.projects} != {
-        project_id: row.given_role for project_id, row in current.items()
-    }:
+    if before is not None and (
+        {entry.project_id: entry.role for entry in before.projects}
+        != {project_id: row.given_role for project_id, row in current.items()}
+        or any(
+            entry.ends_on != ends.last_day(current[entry.project_id].ends_at, zone)
+            for entry in before.projects
+            if "ends_on" in entry.model_fields_set
+        )
+    ):
         raise _projects_changed()
     until = {
         project_id: ends.moved(row.ends_at if (row := current.get(project_id)) else None, day, zone)
