@@ -87,7 +87,11 @@ jobs:
           prune-cache: true
       - run: uv sync --locked
       - name: CI script tests
-        run: python3 -m unittest discover -s .github/scripts -p test_ci.py
+        run: |
+          python3 -m unittest discover -s .github/scripts -p test_ci.py
+          python3 -m unittest discover -s .github/scripts -p test_licences.py
+      - name: Licences of the dependencies
+        run: uv run --no-sync python .github/scripts/licences.py python
       - name: Lint
         run: make lint
         env:
@@ -225,6 +229,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - name: Licences of the dependencies
+        run: |
+          set -o pipefail
+          pnpm licenses list --json | python3 ../.github/scripts/licences.py node
       # Side by side, each on one CPU; the output of a check that fails is printed whole.
       - name: Format, lint, types and build
         run: |

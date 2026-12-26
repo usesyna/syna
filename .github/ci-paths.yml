@@ -7,6 +7,7 @@ backend:
     - '.github/scripts/release_files.sh'
     - 'docker-compose.prod.yml'
     - '.env.production.example'
+    - '.github/scripts/licences.py'
     - '.github/scripts/test_*.py'
     - 'Makefile'
   - &python
