@@ -1,5 +1,14 @@
 """The map of the databases of a project: what it draws, and for whom."""
 
+import uuid
+
+import pytest
+from sqlalchemy import update
+
+from syna.databases.project_map import database_map
+from syna.db import SessionLocal
+from syna.pages.models import Page
+
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row
 from .mcp_support import call, connect, ok
@@ -121,3 +130,33 @@ async def test_rows_limited_to_people_are_counted_for_each(world: World) -> None
 
     for actor, rows in ((world.owner, 2), (world.viewer, 1)):
         assert by_title(await read_map(actor, world.general))["Deals"]["rows"] == rows
+
+
+@pytest.mark.parametrize("moved", ["Accounts", "Deals"])
+async def test_a_database_that_leaves_meanwhile_takes_only_its_own_count(
+    world: World, moved: str
+) -> None:
+    ids = {}
+    for title in ("Accounts", "Deals"):
+        database = await create_database(world.owner, world.general, title, level_rank=0)
+        await create_row(world.owner, database, "Row", level_rank=0)
+        ids[title] = uuid.UUID(database["id"])
+
+    async with SessionLocal() as session, SessionLocal() as other:
+        execute = session.execute
+
+        async def after_the_move(statement, *args, **kwargs):
+            if "count(" in str(statement):
+                # To a project the reader does not open, after the databases were listed.
+                await other.execute(
+                    update(Page)
+                    .where((Page.id == ids[moved]) | (Page.parent_id == ids[moved]))
+                    .values(project_id=uuid.UUID(world.secret))
+                )
+                await other.commit()
+            return await execute(statement, *args, **kwargs)
+
+        session.execute = after_the_move
+        found = await database_map(session, world.viewer.principal, uuid.UUID(world.general))
+    counts = {database.title: database.rows for database in found.databases}
+    assert counts == {"Accounts": 1, "Deals": 1} | {moved: 0}

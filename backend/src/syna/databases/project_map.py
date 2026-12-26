@@ -104,7 +104,6 @@ async def database_map(
             .order_by(Page.title, Page.id)
         )
     }
-    # All in one project, so what the reader reaches is the same for the rows of each.
     counts: dict[uuid.UUID, int] = {}
     if own:
         counted = await session.execute(
@@ -113,7 +112,7 @@ async def database_map(
                 Page.parent_id.in_(own),
                 Page.kind == PageKind.ROW,
                 Page.trashed_at.is_(None),
-                reader.rows_visible(next(iter(own))),
+                reader.project_rows_visible(project_id),
             )
             .group_by(Page.parent_id)
         )

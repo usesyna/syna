@@ -11,7 +11,17 @@ from dataclasses import dataclass
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import ColumnElement, and_, exists, false, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    ScalarSelect,
+    Uuid,
+    and_,
+    exists,
+    false,
+    literal,
+    or_,
+    select,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -110,13 +120,23 @@ class Reader:
     ) -> ColumnElement[bool]:
         """:meth:`page_visible` for the rows of one database, all in its project: whether the
         reader reaches that project, and up to which level, is read once for the statement."""
+        holder = aliased(Page)
+        project = select(holder.project_id).where(holder.id == database_id)
+        return self._visible_in(project.scalar_subquery(), page)
+
+    def project_rows_visible(self, project_id: uuid.UUID) -> ColumnElement[bool]:
+        """:meth:`rows_visible` for the rows of several databases of one project, and of those
+        only: a database that left it since they were listed has none here."""
+        project = select(literal(project_id, Uuid)).scalar_subquery()
+        return and_(Page.project_id == project_id, self._visible_in(project, Page))
+
+    def _visible_in(self, project_id: ScalarSelect[uuid.UUID], page: Any) -> ColumnElement[bool]:
         if self.principal is None or self.scope is None:
             return self.page_visible(page.id, page.project_id, page.level_rank, page.audience_id)
-        holder = aliased(Page)
         visible = permissions.content_visible_in(
             self.principal,
             self.scope,
-            select(holder.project_id).where(holder.id == database_id).scalar_subquery(),
+            project_id,
             page.project_id,
             page.level_rank,
             audience_id=page.audience_id,
