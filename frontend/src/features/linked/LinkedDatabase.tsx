@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { ListLoading } from '@/components/ListLoading'
@@ -168,6 +169,9 @@ export function LinkedDatabase() {
   )
 }
 
+// An option of the other server; a colour it has and this one does not is drawn plain.
+type PillOption = ComponentProps<typeof OptionPill>['option']
+
 /** A value to read. An address is a link only when it is one of the web. */
 export function Cell({
   property,
@@ -184,7 +188,7 @@ export function Cell({
         {optionsOf(property, cell).map((option) => (
           <OptionPill
             key={option.id}
-            option={{ ...option, group: option.group ?? undefined } as never}
+            option={{ ...option, group: option.group ?? undefined } as PillOption}
             status={property.type === 'status'}
           />
         ))}
