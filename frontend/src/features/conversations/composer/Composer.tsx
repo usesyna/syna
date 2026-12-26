@@ -256,6 +256,7 @@ function ComposerEditor({
   const lastTyping = useRef(0)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const fileInput = useRef<HTMLInputElement>(null)
+  const field = useRef<HTMLDivElement>(null)
 
   const [initialContent] = useState(() => {
     const blocks = startBlocks(editing, saved)
@@ -552,6 +553,11 @@ function ComposerEditor({
 
   function onKeyDownCapture(event: KeyboardEvent) {
     if (event.nativeEvent.isComposing || event.key === 'Process') return
+    // The windows the composer opens are drawn elsewhere, and their keys still pass here.
+    const target = event.target as Node
+    if (!event.currentTarget.contains(target)) return
+    // A button beside the text keeps its keys, but Escape.
+    if (event.key !== 'Escape' && !field.current?.contains(target)) return
     const menuOpen = editor.getExtension(SuggestionMenu)?.shown() ?? false
     if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
       if (menuOpen && menuCount.current > 0) return
@@ -645,7 +651,7 @@ function ComposerEditor({
         />
       ) : null}
       {formatting ? <FormatBar editor={editor} disabled={locked} /> : null}
-      <div className="max-h-[40dvh] overflow-y-auto px-3 pt-3">
+      <div ref={field} className="max-h-[40dvh] overflow-y-auto px-3 pt-3">
         <EditorColorScheme>
           <BlockNoteView
             editor={editor}

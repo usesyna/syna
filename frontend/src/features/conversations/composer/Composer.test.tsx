@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { rememberSignedInAccount } from '@/api/accountHistory'
 import { TooltipProvider } from '@/components/ui/Tooltip'
@@ -14,7 +15,8 @@ import { blocksToMarkdown, markdownToBlocks } from './markdown'
 import type { Block } from './markdown'
 import type { MessageEditor } from './schema'
 
-const { schedule, runCommand, uploadAttachment } = vi.hoisted(() => ({
+const { schedule, runCommand, uploadAttachment, tools } = vi.hoisted(() => ({
+  tools: { model: false },
   schedule: vi.fn(),
   runCommand: vi.fn(),
   uploadAttachment: vi.fn(),
@@ -43,7 +45,11 @@ vi.mock('@/features/shell/WorkspaceContext', () => ({
   useCurrentWorkspace: () => ({ role: 'guest' }),
 }))
 vi.mock('@/lib/toast', () => ({ useToast: () => () => {} }))
-vi.mock('../message/Translation', () => ({ useLanguageTools: () => false }))
+vi.mock('../message/Translation', () => ({ useLanguageTools: () => tools.model }))
+// Its window is drawn elsewhere in the page, and is still a child of the composer for React.
+vi.mock('./WritingButton', () => ({
+  WritingButton: () => createPortal(<input aria-label="Say what to change" />, document.body),
+}))
 vi.mock('@/features/files/useUploadLimit', () => ({ useUploadLimit: () => 25 * 1024 * 1024 }))
 vi.mock('./menus', () => ({ ComposerMenus: () => null }))
 vi.mock('../emoji/EmojiPicker', () => ({
@@ -106,6 +112,7 @@ function seedDraft(key: string, text: string, filename: string) {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  tools.model = false
   localStorage.clear()
 })
 
@@ -290,4 +297,19 @@ it('keeps later edits when a slash command completes', async () => {
   await act(async () => finish({ kind: 'done' }))
 
   expect(screen.getByRole('textbox')).toHaveValue('The next draft')
+})
+
+it('sends on Enter from the text only, not from a window or a button of the composer', () => {
+  tools.model = true
+  const onSend = vi.fn()
+  render(composer('first', { onSend }))
+  typeMessage('Not yet')
+  const asking = screen.getByRole('textbox', { name: 'Say what to change' })
+  expect(fireEvent.keyDown(asking, { key: 'Enter' })).toBe(true)
+  expect(fireEvent.keyDown(asking, { key: 'Enter', shiftKey: true })).toBe(true)
+  const attach = screen.getByRole('button', { name: /attach/i })
+  expect(fireEvent.keyDown(attach, { key: 'Enter' })).toBe(true)
+  expect(onSend).not.toHaveBeenCalled()
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message' }), { key: 'Enter' })
+  expect(onSend).toHaveBeenCalledOnce()
 })
