@@ -20,11 +20,13 @@ from syna import permissions
 from syna.auth.models import User
 from syna.automations import envelope
 from syna.automations.models import AutomationRule
+from syna.databases import invited
 from syna.errors import ApiError
 from syna.mcp.tools import (
     Arguments,
     Call,
     Id,
+    McpActor,
     Names,
     Outcome,
     PageIcon,
@@ -42,7 +44,7 @@ from syna.templates.models import SavedProjectTemplate
 from syna.templates.projects import apply_project_template
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import FactReviewMode, Project, ProjectVisibility
-from syna.workspaces.schemas import ProjectOut, UseProjectTemplate
+from syna.workspaces.schemas import InvitedPerson, ProjectOut, UseProjectTemplate
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
@@ -76,7 +78,10 @@ class ListMembers(Arguments):
     description=(
         "Give exactly one workspace_id or project_id to list active members by user id, display "
         "name and role. A project lists the people who can access it and their effective project "
-        "roles. Use the user ids in person properties when creating or updating database rows."
+        "roles. Use the user ids in person properties when creating or updating database rows. "
+        "For who can see the invitations of the workspace, workspace_id also lists the people "
+        "invited who have not joined yet (status invited): their ids work in person properties "
+        "too, and become the account when they join."
     ),
 )
 async def list_members(call: Call, args: ListMembers) -> Outcome:
@@ -86,6 +91,7 @@ async def list_members(call: Call, args: ListMembers) -> Outcome:
             "request.invalid",
             "Give exactly one workspace_id or project_id",
         )
+    waiting: list[InvitedPerson] = []
     if args.project_id is not None:
         access = await permissions.require_project_access(
             call.session, call.principal, args.project_id
@@ -99,15 +105,23 @@ async def list_members(call: Call, args: ListMembers) -> Outcome:
             call.session, call.principal, args.workspace_id
         )
         members = await pickable_members(call.session, access.workspace_id)
+        waiting = await invited.people(call.session, access)
+    # What the assistant is given can end up in an answer read by others: no address there.
+    told = isinstance(call.actor, McpActor)
+    names = {person.id: (told and person.email) or invited.INVITED for person in waiting}
     return Outcome(
         {
             "members": [
-                {"id": user_id, "name": name, "role": role} for user_id, name, role in members
+                *({"id": user_id, "name": name, "role": role} for user_id, name, role in members),
+                *({"id": id_, "name": name, "status": "invited"} for id_, name in names.items()),
             ]
         },
         _lines(
             "Members:",
-            [f"- {name} id={user_id} role={role}" for user_id, name, role in members],
+            [
+                *(f"- {name} id={user_id} role={role}" for user_id, name, role in members),
+                *(f"- {name} id={id_} status=invited" for id_, name in names.items()),
+            ],
             "No members are available.",
         ),
     )
