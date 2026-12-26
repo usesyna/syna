@@ -312,10 +312,15 @@ def _laid_out(block: XmlElement, blocks: list[Json], digest: str) -> tuple[list[
 
     Columns written one after the other are not the content that has them side by side: a
     block moved in or out of a column is written again even when its answer is the same.
+    Neither layout has the plain ``digest``: a block that carries it was written before the
+    layout was told, in a place nobody knows, and is written once more.
     """
-    if not _in_column(block) or all(node["type"] != document.COLUMN_LIST for node in blocks):
+    if all(node["type"] != document.COLUMN_LIST for node in blocks):
         return blocks, digest
-    return _without_columns(blocks), hashlib.sha256(f"{digest}:stacked".encode()).hexdigest()
+    stacked = _in_column(block)
+    layout = "stacked" if stacked else "beside"
+    identity = hashlib.sha256(f"{digest}:{layout}".encode()).hexdigest()
+    return _without_columns(blocks) if stacked else blocks, identity
 
 
 def holds(state: bytes | None, rule_id: uuid.UUID, blocks: list[Json], digest: str) -> bool:

@@ -5,10 +5,11 @@ import json
 import uuid
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.automations import living, shapes
-from syna.automations.models import AutomationRule
+from syna.automations.models import AutomationPageBlock, AutomationRule
 from syna.db import SessionLocal
 from syna.pages import document
 from syna.pages.markdown import page_content, page_content_to_markdown
@@ -516,6 +517,39 @@ async def test_the_same_answer_is_laid_out_again_when_its_block_changes_place(
         assert body.count("column") == columns
         assert body.count("bulletListItem") == 2
         assert "unchanged" in await tried()
+
+
+async def test_a_block_stacked_before_layouts_were_told_is_laid_out_again_outside_its_column(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Vendors")
+    await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    rule = await add_block(world.editor, page, shape="columns")
+    assert await living._write(uuid.UUID(page["id"]), move_into_a_column) is True
+    model.replies.append(said("columns"))
+    await run_due()
+    binding = select(AutomationPageBlock.content_hash).where(
+        AutomationPageBlock.rule_id == uuid.UUID(rule["id"])
+    )
+    async with SessionLocal() as session:
+        plain = await session.scalar(binding)
+
+    def as_before_then_out(doc) -> bool:
+        document.living_block_elements(doc)[0].attributes["contentHash"] = plain
+        return move_out_of_the_column(doc)
+
+    assert await living._write(uuid.UUID(page["id"]), as_before_then_out) is True
+    for _ in range(2):
+        model.replies.append(said("columns"))
+        await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+        await run_due()
+    [block] = living_blocks((await content(world.editor, page))["content"])
+    assert kinds(json.loads(block["body"])).count("column") == 2
+    # Once: the second refresh finds it as it left it.
+    *_, before, latest = await runs_of(rule["id"])
+    assert "unchanged" in latest.skipped
+    assert "unchanged" not in before.skipped
 
 
 async def test_detaching_columns_moved_into_a_column_leaves_no_columns_in_it(
