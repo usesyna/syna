@@ -188,7 +188,6 @@ export function useLinkedRows(
       ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next_cursor ?? undefined,
-    placeholderData: (previous) => previous,
     enabled,
   })
 }

@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { showLinked } from './testLinked'
@@ -48,4 +49,20 @@ it('asks for the rows of the view it says it shows', async () => {
     .filter((call) => call.path.endsWith('/rows'))
     .map((c) => c.query.get('view_id'))
   expect(views).toEqual(['v1'])
+})
+
+it('shows no row of one view under the name of another', async () => {
+  let done: (answer: unknown) => void = () => {}
+  showLinked('databases/d1', {
+    'GET linked-servers/s1/databases/d1': database,
+    [ROWS]: (url: URL) =>
+      url.searchParams.get('view_id') === 'v2'
+        ? new Promise((resolve) => (done = resolve))
+        : rows(row('r1', 'Plot 1')),
+  })
+  await screen.findByRole('button', { name: 'Plot 1' })
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'View' }), 'v2')
+  expect(screen.queryByRole('button', { name: 'Plot 1' })).not.toBeInTheDocument()
+  done(rows(row('r2', 'Plot 2')))
+  expect(await screen.findByRole('button', { name: 'Plot 2' })).toBeInTheDocument()
 })
