@@ -46,7 +46,8 @@ const PLAIN: Record<string, string> = {
   bot: 'create update deactivate reactivate events_configure events_rotate_secret events_disable events_resume commands_update events_pause',
   bot_token: 'create rotate revoke',
   automation_webhook: 'create update delete rotate_secret resume pause',
-  database: 'create create_from_preset update export import follow_source unfollow_source',
+  database:
+    'create create_from_preset update export import follow_source unfollow_source change_people',
   database_row:
     'duplicate bulk_update bulk_trash bulk_restore click_button confirm_automation dismiss_automation undo_automation automate',
   database_property: 'create update move delete restore convert undo_conversion',

@@ -504,6 +504,7 @@ export const WORKSPACE_ACTIONS = [
   'conversation.change_visibility',
   'conversation.archive',
   'database.change_row_access',
+  'database.change_people',
   'page.change_level',
   'page.share_with_person',
   'page.change_person_access',
