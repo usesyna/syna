@@ -413,10 +413,10 @@ async def test_an_export_requested_while_a_page_of_the_requester_is_mirrored(
     holding, go_on = asyncio.Event(), asyncio.Event()
     mirror_now = page_mirror._mirror
 
-    async def held(session: AsyncSession, row) -> None:
+    async def held(session: AsyncSession, row, writer) -> None:
         holding.set()
         await go_on.wait()
-        await mirror_now(session, row)
+        await mirror_now(session, row, writer)
 
     monkeypatch.setattr(page_mirror, "_mirror", held)
     job = asyncio.create_task(page_tasks.sync_memory.func(page_id=page["id"]))

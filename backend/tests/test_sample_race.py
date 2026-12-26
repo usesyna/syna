@@ -80,10 +80,10 @@ async def test_a_page_mirrored_while_its_sample_is_removed_does_not_deadlock(
     holding, go_on = asyncio.Event(), asyncio.Event()
     mirror_now = page_mirror._mirror
 
-    async def held(session: AsyncSession, page) -> None:
+    async def held(session: AsyncSession, page, writer) -> None:
         holding.set()
         await go_on.wait()
-        await mirror_now(session, page)
+        await mirror_now(session, page, writer)
 
     monkeypatch.setattr(page_mirror, "_mirror", held)
     job = asyncio.create_task(page_tasks.sync_memory.func(page_id=str(page_id)))
