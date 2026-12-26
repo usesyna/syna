@@ -13,6 +13,7 @@ from syna.automations.models import AutomationMeetingTask, AutomationOnboardingP
 from syna.automations.schemas import RuleDefinition, RuleRowScope, RuleTrigger
 from syna.databases import rows
 from syna.databases.access import DatabaseAccess, get_database
+from syna.databases.invited import invited_among
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import PropertyType, Schema
 from syna.errors import ApiError
@@ -201,9 +202,13 @@ async def _notify(
     *,
     channel_id: uuid.UUID | None = None,
 ) -> None:
-    readers = await actions.notify(
-        ctx, item, row=(page.id, [uuid.UUID(str(id)) for id in recipients]), row_channel=channel_id
-    )
+    people = [uuid.UUID(str(id)) for id in recipients]
+    # Nobody to tell yet: who is invited reads nothing before they join.
+    waiting = await invited_among(ctx.session, people)
+    people = [person for person in people if person not in waiting]
+    if not people and channel_id is None:
+        return
+    readers = await actions.notify(ctx, item, row=(page.id, people), row_channel=channel_id)
     if not ctx.dry_run and readers:
         notice = registry.Notice(
             kind="database_reminder",
