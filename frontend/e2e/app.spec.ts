@@ -149,6 +149,8 @@ async function createInvite(email: string): Promise<string> {
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('textbox', { name: 'Email' }).fill(email)
   await dialog.getByRole('radio', { name: 'Write' }).click()
+  // The dialog grows as the projects and the levels arrive: the button must not move.
+  await page.waitForLoadState('networkidle')
   await dialog.getByRole('button', { name: 'Send the invite' }).click()
   const link = await dialog.getByRole('textbox', { name: `Link for ${email}` }).inputValue()
   await dialog.getByRole('button', { name: 'Done' }).click()
