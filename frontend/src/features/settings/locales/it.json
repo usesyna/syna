@@ -584,7 +584,8 @@
       "agents": "Agenti",
       "slack": "Storia di Slack",
       "retention": "Per quanto si tengono i messaggi",
-      "legalHold": "Conservazione legale"
+      "legalHold": "Conservazione legale",
+      "teams": "Gruppi di persone"
     },
     "server": {
       "accounts": "Account",
@@ -904,7 +905,8 @@
       "removePrivate": "Il progetto è privato: non potrà più aprirlo. Quello che ha scritto resta.",
       "removeLimited": "Vede solo i progetti scelti per nome: non potrà più aprirlo. Quello che ha scritto resta.",
       "helpOpen": "Gli altri entrano lo stesso, e fanno quello che fanno nello spazio.",
-      "helpPrivate": "Entrano solo loro, più chi amministra lo spazio."
+      "helpPrivate": "Entrano solo loro, più chi amministra lo spazio.",
+      "inGroups": "Nel gruppo {{groups}}"
     },
     "startLevel": {
       "read_one": "Le legge una persona.",
@@ -1485,7 +1487,9 @@
       "unassigned": "Quello che è assegnato a questa persona nei database dello spazio di lavoro, anche quelli che non puoi aprire, resta senza nessuno.",
       "confirm": "Ritira",
       "withdrawn": "Invito ritirato.",
-      "linkCopied": "Link nuovo copiato. Vale {{days}} giorni."
+      "linkCopied": "Link nuovo copiato. Vale {{days}} giorni.",
+      "groups": "Entrerà in {{groups}}, e aprirà anche quello che apre il gruppo.",
+      "external": "È una persona esterna: vedrà solo le persone dei suoi progetti."
     },
     "guests": {
       "off": "Nessuno",
@@ -1658,7 +1662,8 @@
       "why": {
         "manages": "Amministra, apre ogni progetto",
         "all": "Vede tutti i progetti aperti",
-        "last": "È il suo unico progetto"
+        "last": "È il suo unico progetto",
+        "group": "Perché è in {{groups}}"
       },
       "choose": "Scegli i suoi progetti",
       "chooseFor": "Scegli i progetti di {{name}}",
@@ -1667,6 +1672,134 @@
       "add": "Aggiungi",
       "addFor": "Aggiungi {{name}} a {{project}}",
       "settings": "Impostazioni del progetto"
+    },
+    "ends": {
+      "add": "Fino al…",
+      "addTo": "Metti una data di fine: {{of}}",
+      "change": "{{of}}: {{until}}. Cambia",
+      "until": "fino al {{date}}",
+      "untilVowel": "fino all'{{date}}",
+      "field": "Ultimo giorno: {{of}}",
+      "clear": "Senza fine",
+      "wrong": "Scegli oggi o un giorno dopo.",
+      "title": "Fino a quando",
+      "never": "Senza una fine",
+      "help": "Dal giorno dopo non può più entrare. Una settimana prima lo diciamo a chi amministra e alla persona."
+    },
+    "external": {
+      "title": "Da fuori azienda",
+      "label": "È una persona esterna",
+      "tag": "esterna",
+      "on": "Vede solo le persone dei suoi progetti e delle sue conversazioni, ovunque compaiano nomi.",
+      "off": "Se la segni come esterna, vedrà solo le persone dei suoi progetti e delle sue conversazioni.",
+      "first": "Prima scegli quali progetti vede: una persona esterna non li apre tutti.",
+      "invite": "Ha un account suo e lavora solo nei progetti che scegli. Lì vedrà chi c'è, altrove non saprà chi lavora qui.",
+      "open": "In un progetto aperto a tutti vedrà i nomi di tutti quelli che lo aprono.",
+      "answer": "Vedrà solo le persone di quei progetti e delle sue conversazioni."
+    },
+    "origin": {
+      "title": "Perché li apre",
+      "titleGroups": "In quali gruppi è",
+      "does": {
+        "admin": "Amministra",
+        "editor": "Scrive",
+        "viewer": "Legge",
+        "owner": "Amministra"
+      },
+      "group": "perché è in {{groups}}",
+      "open": "aperto a tutti",
+      "by": "glielo ha aperto {{name}}",
+      "hand": "scelto per nome",
+      "groupOpen": "Apri {{group}}",
+      "see": "Vedi",
+      "responsible": "Se ne occupa",
+      "roleBy": "Scrive, perché è in {{groups}}.",
+      "limitBy": "Con i suoi gruppi {{sentence}}.",
+      "kept_one": "{{projects}} resta aperto: glielo apre un gruppo.",
+      "kept_other": "{{projects}} restano aperti: glieli apre un gruppo.",
+      "more_one": "Mostra un altro progetto",
+      "more_other": "Mostra gli altri {{count}} progetti"
+    },
+    "groups": {
+      "title": "Gruppi",
+      "count_one": "{{count}} gruppo",
+      "count_other": "{{count}} gruppi",
+      "none": "Nessuno",
+      "empty": "Un gruppo apre gli stessi progetti a più persone. Chi entra nel gruppo li vede, chi esce non li vede più.",
+      "new": "Nuovo gruppo",
+      "name": "Nome",
+      "nameExample": "Per esempio: Vendite",
+      "nameHelp": "Nei messaggi si menziona con una parola sola, come @vendite.",
+      "mention": "Nei messaggi è @{{name}}.",
+      "people": "Chi ne fa parte",
+      "choose": "Scegli le persone",
+      "nothingYet": "All'inizio non apre niente: scegli dopo quali progetti.",
+      "create": "Crea il gruppo",
+      "opensNothing": "non apre progetti",
+      "opensTitle": "Che cosa apre",
+      "unknown_one": "Più un progetto che tu non apri.",
+      "unknown_other": "Più {{count}} progetti che tu non apri.",
+      "add": "Aggiungi una persona",
+      "addProject": "Aggiungi un progetto",
+      "remove": "Togli",
+      "removeNamed": "Togli {{name}} da {{group}}",
+      "suspended": "In sospeso: per ora non riceve niente",
+      "leads": "Se ne occupa",
+      "leadOn": "Affida il gruppo a {{name}}",
+      "leadOff": "{{name}} non se ne occupa più",
+      "leadHelp": "La stella dice chi se ne occupa: può aggiungere e togliere persone, non cambiare che cosa apre il gruppo.",
+      "noPeople": "Per ora nessuno.",
+      "can": "Che cosa si può fare in {{project}}",
+      "space": "In tutto lo spazio",
+      "spaceNone": "Niente in più",
+      "spaceEditor": "Scrive",
+      "spaceHelp": {
+        "none": "Ognuno fa quello che fa già.",
+        "editor": "Chi è nel gruppo scrive in tutti i progetti che apre, non solo in questi."
+      },
+      "limit": "Cose riservate",
+      "limitNone": "Niente in più",
+      "limitHelp": {
+        "none": "Ognuno legge fino al suo limite.",
+        "some": "Chi è nel gruppo legge almeno fino a {{level}}, in tutti i progetti che apre, non solo in questi."
+      },
+      "check": "Controllo che cosa cambia…",
+      "same": "Nessuno vedrà di più o di meno.",
+      "again": "Nel frattempo è cambiato qualcosa. Rileggi qui sopra, poi salva.",
+      "effect": {
+        "project": {
+          "more_one": "{{who}} aprirà {{projects}} e potrà {{able}}.",
+          "more_other": "{{who}} apriranno {{projects}} e potranno {{able}}.",
+          "less_one": "{{who}} non aprirà più {{projects}}.",
+          "less_other": "{{who}} non apriranno più {{projects}}."
+        },
+        "role_in_project": {
+          "more_one": "In {{projects}} {{who}} potrà anche {{able}}.",
+          "more_other": "In {{projects}} {{who}} potranno anche {{able}}.",
+          "less_one": "In {{projects}} {{who}} potrà solo {{able}}.",
+          "less_other": "In {{projects}} {{who}} potranno solo {{able}}."
+        },
+        "role": {
+          "more_one": "{{who}} potrà {{able}} in tutti i progetti che apre.",
+          "more_other": "{{who}} potranno {{able}} in tutti i progetti che aprono.",
+          "less_one": "{{who}} nello spazio potrà solo {{able}}.",
+          "less_other": "{{who}} nello spazio potranno solo {{able}}."
+        },
+        "clearance": {
+          "more_one": "{{who}} leggerà fino a {{level}}.",
+          "more_other": "{{who}} leggeranno fino a {{level}}.",
+          "less_one": "{{who}} leggerà solo fino a {{level}}.",
+          "less_other": "{{who}} leggeranno solo fino a {{level}}."
+        }
+      },
+      "delete": "Elimina il gruppo",
+      "deleteTitle": "Eliminare {{group}}?",
+      "deleteBody": "Nessuno perde l'accesso a qualcosa.",
+      "deleteAfter": "Nei messaggi già scritti @{{name}} resta, ma non avvisa nessuno.",
+      "deleted": "Gruppo eliminato.",
+      "invite": "In quali gruppi",
+      "inviteHint": "Aprirà anche quello che apre il gruppo.",
+      "opens": "apre {{projects}}"
     }
   },
   "youNotifications": {

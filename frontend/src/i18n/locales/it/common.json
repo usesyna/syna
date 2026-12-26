@@ -357,7 +357,22 @@
     "agentNotFound": "Questo agente non esiste più.",
     "agentRunNotFound": "Non puoi più leggere questa attività.",
     "agentRunRunning": "L'agente sta ancora lavorando. Prima fermalo.",
-    "agentChangedSince": "Qualcuno l'ha cambiato dopo l'agente, quindi è rimasto com'è."
+    "agentChangedSince": "Qualcuno l'ha cambiato dopo l'agente, quindi è rimasto com'è.",
+    "groupChanged": "Qualcuno ha cambiato il gruppo nel frattempo. Riguardalo, poi riprova.",
+    "groupConfirm": "Con questo cambio qualcuno vede di più o di meno. Rileggi chi, poi conferma.",
+    "groupPeopleOnly": "Puoi solo aggiungere e togliere persone. Il resto lo cambia chi amministra lo spazio.",
+    "groupNotYourself": "Nessuno può mettersi da solo in un gruppo o allungare il proprio accesso. Chiedilo a un'altra persona che amministra.",
+    "groupUnknownProject": "Uno dei progetti scelti non c'è più. Ricarica la pagina.",
+    "groupExternalResponsible": "Una persona esterna non può occuparsi di un gruppo.",
+    "groupNotAMember": "Una delle persone scelte non è più nello spazio. Ricarica la pagina.",
+    "mentionGroupOpens": "Questo gruppo apre dei progetti: si cambia in Impostazioni, Persone.",
+    "accessNotYourself": "Nessuno può allungare il proprio accesso. Chiedilo a un'altra persona che amministra.",
+    "accessInvalidEnd": "Scegli oggi o un giorno dopo, entro dieci anni.",
+    "memberOwnerEnd": "Chi ha la proprietà dello spazio non può avere una data di fine.",
+    "memberExternalLimited": "Una persona esterna vede solo i progetti scelti per lei: scegline alcuni, non tutti.",
+    "memberExternalResponsible": "Questa persona si occupa di un gruppo o di un progetto. Prima affidalo a qualcun altro.",
+    "inviteExternalLimited": "Una persona esterna può solo leggere o scrivere, nei progetti che scegli.",
+    "inviteUnknownGroup": "Uno dei gruppi scelti non c'è più. Ricarica la pagina."
   },
   "load": {
     "chunk": "Impossibile caricare questa parte dell’app.",

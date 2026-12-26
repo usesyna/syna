@@ -9,15 +9,19 @@ import { isOpen } from '@/features/people/reach'
 import type { Grant, ReachProject } from '@/features/people/reach'
 import { ProjectMark } from '@/features/people/ReachFields'
 import { useReachWords } from '@/features/people/words'
+import { useUntilWords } from '@/features/people/ends'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { settingsPaths } from '@/lib/paths'
 import { useSaveLine } from '../../lines/context'
 import { Thing } from '../../lines/Line'
+import type { AccessGroup } from '../../api'
 import { Item, Items, touch } from '../pieces'
 import { isIn, useRefreshPeople } from './data'
 import type { Person } from './data'
 
 const FIRST = 8
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 const grantIn = (person: Person, projectId: string) =>
   person.access?.projects.find((grant) => grant.project_id === projectId)
@@ -26,10 +30,12 @@ const grantIn = (person: Person, projectId: string) =>
 export function ProjectList({
   people,
   projects,
+  groups,
   onChoose,
 }: {
   people: Person[]
   projects: ReachProject[]
+  groups: AccessGroup[]
   /** Leads to the choice of projects of somebody. */
   onChoose: (userId: string) => void
 }) {
@@ -72,7 +78,13 @@ export function ProjectList({
               </span>
             }
           >
-            <ProjectPanel project={project} inside={inside} out={out} onChoose={onChoose} />
+            <ProjectPanel
+              project={project}
+              inside={inside}
+              out={out}
+              groups={groups}
+              onChoose={onChoose}
+            />
           </Thing>
         )
       })}
@@ -84,11 +96,13 @@ function ProjectPanel({
   project,
   inside,
   out,
+  groups,
   onChoose,
 }: {
   project: ReachProject
   inside: Person[]
   out: Person[]
+  groups: AccessGroup[]
   onChoose: (userId: string) => void
 }) {
   const { t } = useTranslation('settings')
@@ -96,11 +110,14 @@ function ProjectPanel({
   const refresh = useRefreshPeople()
   const { save, saving } = useSaveLine(`project:${project.id}`)
 
-  const add = async (userId: string, role: Grant['role']) => {
+  const { join } = useReachWords()
+  const until = useUntilWords()
+
+  const add = async (userId: string, role: Grant['role'], ends_on: string | null = null) => {
     await unwrap(
       api.POST('/api/v1/projects/{project_id}/members', {
         params: { path: { project_id: project.id } },
-        body: { user_id: userId, role },
+        body: { user_id: userId, role, ends_on },
       }),
     )
     await refresh(userId, project.id)
@@ -119,51 +136,61 @@ function ProjectPanel({
       <Group title={t('wsPeople.project.opens')} people={inside}>
         {(person) => {
           const { member } = person
-          const own = grantIn(person, project.id)?.own_role ?? null
+          const grant = grantIn(person, project.id)
+          const own = grant?.own_role ?? null
+          const through = groups
+            .filter((group) => grant?.group_ids?.includes(group.id))
+            .map((group) => group.name)
           const role = own === 'admin' || own === 'editor' || own === 'viewer' ? own : null
           const manages = member.role === 'owner' || member.role === 'admin'
           const everywhere = !manages && isOpen(project) && member.all_projects
+          // Only a group opens it to them: out of the group, out of here.
+          const grouped = through.length > 0 && !grant?.added
           const last = !member.all_projects && person.access?.projects.length === 1
           const why = manages
             ? t('wsPeople.project.why.manages')
             : everywhere
               ? t('wsPeople.project.why.all')
-              : last
-                ? t('wsPeople.project.why.last')
-                : null
+              : through.length
+                ? t('wsPeople.project.why.group', { groups: join(through) })
+                : last
+                  ? t('wsPeople.project.why.last')
+                  : null
           const job =
             role && !manages && role !== member.role ? t(`wsPeople.project.job.${role}`) : null
+          const ends = grant?.ends_on ? capital(until(grant.ends_on)) : null
           return {
-            sub: [why, job].filter(Boolean).join('. ') || undefined,
-            end: manages ? null : why ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                className={touch}
-                aria-label={t('wsPeople.project.chooseFor', { name: member.name })}
-                onClick={() => onChoose(member.user_id)}
-              >
-                {t('wsPeople.project.choose')}
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                className={touch}
-                disabled={saving}
-                aria-label={t('wsPeople.project.removeFor', {
-                  name: member.name,
-                  project: project.name,
-                })}
-                onClick={() =>
-                  void save(() => remove(member.user_id), {
-                    undo: () => add(member.user_id, role),
-                    keepOpen: true,
-                  })
-                }
-              >
-                {t('wsPeople.project.remove')}
-              </Button>
-            ),
+            sub: [why, job, ends].filter(Boolean).join('. ') || undefined,
+            end:
+              manages || grouped ? null : everywhere || last ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className={touch}
+                  aria-label={t('wsPeople.project.chooseFor', { name: member.name })}
+                  onClick={() => onChoose(member.user_id)}
+                >
+                  {t('wsPeople.project.choose')}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  className={touch}
+                  disabled={saving}
+                  aria-label={t('wsPeople.project.removeFor', {
+                    name: member.name,
+                    project: project.name,
+                  })}
+                  onClick={() =>
+                    void save(() => remove(member.user_id), {
+                      undo: () => add(member.user_id, role, grant?.ends_on),
+                      keepOpen: true,
+                    })
+                  }
+                >
+                  {t('wsPeople.project.remove')}
+                </Button>
+              ),
           }
         }}
       </Group>

@@ -6,14 +6,17 @@ import { isAdminRole, queryKeys, useMe } from '@/api/hooks'
 import type { Role } from '@/api/hooks'
 import { peopleKeys, useMembers } from '@/features/people/api'
 import type { Member } from '@/features/people/api'
+import { groupsKey } from '@/features/people/groups'
 import { isOpen, reachOf } from '@/features/people/reach'
 import type { Grant, Reach } from '@/features/people/reach'
 import { useReachProjects } from '@/features/people/words'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { settingsKeys, useAccess } from '../../api'
-import type { AccessMember } from '../../api'
+import type { AccessGroup, AccessMember } from '../../api'
 
-export type Access = Pick<AccessMember, 'all_projects' | 'projects'>
+/** The part about groups and ends is known only to who manages the workspace. */
+export type Access = Pick<AccessMember, 'all_projects' | 'projects'> &
+  Partial<Omit<AccessMember, 'all_projects' | 'projects'>>
 
 export interface Person {
   member: Member
@@ -24,6 +27,8 @@ export interface Person {
 /** An account and a membership that both work. */
 export const isIn = (member: Pick<Member, 'status' | 'account_active'>) =>
   member.status === 'active' && member.account_active
+
+const NO_GROUPS: AccessGroup[] = []
 
 export type MemberReach = Schemas['MemberReach']
 
@@ -41,8 +46,13 @@ export const reachRead = ({ access }: Person): MemberReach => ({
     .map((grant) => ({
       project_id: grant.project_id,
       role: grant.own_role as Grant['role'],
+      ends_on: grant.ends_on,
     })),
 })
+
+/** The projects they open, by hand or through a group. */
+export const openedBy = <P extends { id: string }>({ access }: Person, projects: P[]): P[] =>
+  projects.filter((project) => access?.projects.some((grant) => grant.project_id === project.id))
 
 export const firstName = (name: string) => name.split(' ')[0] || name
 
@@ -77,6 +87,9 @@ export function usePeople() {
         role: project.role,
         added: !member.all_projects || !isOpen(project),
         own_role: project.role === member.role ? null : project.role,
+        added_by: null,
+        ends_on: null,
+        group_ids: [],
       })),
     })
     return members.data
@@ -92,7 +105,15 @@ export function usePeople() {
       }))
   }, [members.data, projects.data, access.data, manager, me])
 
-  return { workspace, manager, me, people, projects: projects.data, failed }
+  return {
+    workspace,
+    manager,
+    me,
+    people,
+    projects: projects.data,
+    groups: access.data?.groups ?? NO_GROUPS,
+    failed,
+  }
 }
 
 /** The answers of a person as the choice of projects shows them. */
@@ -110,6 +131,7 @@ export function useRefreshPeople() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: peopleKeys.members(workspace.id) }),
         queryClient.invalidateQueries({ queryKey: settingsKeys.access(workspace.id) }),
+        queryClient.invalidateQueries({ queryKey: groupsKey(workspace.id) }),
         projectId
           ? queryClient.invalidateQueries({ queryKey: settingsKeys.projectMembers(projectId) })
           : null,

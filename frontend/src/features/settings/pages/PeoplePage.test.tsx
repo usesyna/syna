@@ -68,6 +68,35 @@ const luca = {
   expires_at: '2026-01-08T00:00:00Z',
 }
 
+const group = (all: boolean) => ({
+  id: 'g1',
+  name: 'Vendite',
+  mention: 'vendite',
+  people: [
+    { user_id: 'bob', name: 'Bob Rossi', is_responsible: true, ends_on: null, has_access: true },
+  ],
+  role: null,
+  clearance_rank: null,
+  projects: [],
+  revision: 'r1',
+  manages: all ? 'all' : 'people',
+})
+const gain = {
+  people: 1,
+  confirm: 'shown',
+  effects: [
+    {
+      gains: true,
+      what: 'project',
+      project_id: 'p3',
+      project_name: 'Contracts',
+      role: 'viewer',
+      clearance_rank: null,
+      user_ids: ['bob'],
+    },
+  ],
+}
+
 interface Sent {
   method: string
   path: string
@@ -80,6 +109,7 @@ function show({
   path = '/people',
   limited = false,
   guest = false,
+  grouped = false,
   refuse,
   assigned,
 }: {
@@ -87,6 +117,8 @@ function show({
   path?: string
   limited?: boolean
   guest?: boolean
+  /** With a group, Bob in charge of it. */
+  grouped?: boolean
   /** The code every change is refused with. */
   refuse?: string
   /** Someone invited, with this many rows assigned. */
@@ -113,6 +145,7 @@ function show({
       const text = await request.text()
       const body = text ? JSON.parse(text) : null
       sent.push({ method: request.method, path: pathname, body, ...(search && { search }) })
+      if (pathname.endsWith('/preview')) return gain
       if (!pathname.endsWith('/bulk')) return {}
       return {
         skipped: [],
@@ -131,6 +164,7 @@ function show({
     if (pathname.endsWith('/assignments')) return { count: assigned }
     if (pathname.endsWith('/projects')) return projects
     if (pathname.endsWith('/levels')) return levels
+    if (pathname.endsWith('/w1/groups')) return grouped ? [group(role === 'owner')] : []
     if (pathname.endsWith('/members')) return members
     if (pathname.endsWith('/access'))
       return {
@@ -226,6 +260,8 @@ it('invites somebody into only the projects chosen, and says so before', async (
     clearance_rank: 10,
     all_projects: false,
     projects: [{ project_id: 'p2', role: null }],
+    group_ids: [],
+    is_external: false,
   })
   await user.keyboard('{Escape}')
   await waitFor(() => expect(router.state.location.search).toBe(''))
@@ -418,4 +454,32 @@ it('withdraws at once an invite nothing is assigned to', async () => {
   await user.click(confirm)
   await waitFor(() => expect(sent).toHaveLength(1))
   expect(sent[0]?.search).toBeUndefined()
+})
+
+it('says what a group will open before saving it, and sends back what was shown', async () => {
+  const user = userEvent.setup()
+  const { sent } = show({ path: '/people?open=group:g1', grouped: true })
+  const line = (await screen.findByText('In tutto lo spazio')).closest<HTMLElement>('[data-line]')!
+  await user.selectOptions(
+    within(line).getByRole('combobox', { name: 'Aggiungi un progetto' }),
+    'Contracts',
+  )
+  expect(await within(line).findByText('Bob Rossi aprirà Contracts e potrà leggere.')).toBeVisible()
+  await user.click(within(line).getByRole('button', { name: 'Salva' }))
+  await waitFor(() => expect(sent.some((one) => one.method === 'PUT')).toBe(true))
+  expect(sent.at(-1)?.body).toMatchObject({
+    projects: [{ project_id: 'p3', role: 'viewer' }],
+    people: [{ user_id: 'bob', is_responsible: true, ends_on: null }],
+    revision: 'r1',
+    confirm: 'shown',
+  })
+})
+
+it('leaves to who is responsible for a group only its people', async () => {
+  show({ role: 'editor', path: '/people?open=group:g1', grouped: true })
+  const line = (await screen.findByText('Chi ne fa parte')).closest<HTMLElement>('[data-line]')!
+  expect(within(line).getByRole('combobox', { name: 'Aggiungi una persona' })).toBeVisible()
+  expect(within(line).queryByText('In tutto lo spazio')).toBeNull()
+  expect(within(line).queryByRole('button', { name: 'Elimina il gruppo' })).toBeNull()
+  expect(within(line).queryByRole('button', { name: /^Togli Bob/ })).toBeNull()
 })

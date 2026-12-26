@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -40,6 +41,54 @@ export function Items({ label, children }: { label?: string; children: ReactNode
     <ul aria-label={label} className="divide-y divide-border">
       {children}
     </ul>
+  )
+}
+
+/** Items beyond these are shown when asked for. */
+const FIRST = 8
+
+/** A list that may be long: the first ones, and a button for the others. */
+export function LongItems<T>({
+  label,
+  of,
+  more,
+  children,
+}: {
+  label: string
+  of: T[]
+  /** What the others are. */
+  more: 'people' | 'projects'
+  children: (item: T) => ReactNode
+}) {
+  const { t } = useTranslation('settings')
+  const [all, setAll] = useState(false)
+  const shown = all || of.length <= FIRST + 2 ? of : of.slice(0, FIRST)
+  const count = of.length - shown.length
+  return (
+    <div>
+      <Items label={label}>{shown.map(children)}</Items>
+      {count ? (
+        <button
+          type="button"
+          onClick={() => setAll(true)}
+          className="min-h-9 cursor-pointer rounded-xs text-sm font-semibold text-fg-muted outline-none hover:text-fg focus-visible:shadow-focus max-[760px]:min-h-11"
+        >
+          {t(more === 'people' ? 'wsPeople.people.more' : 'wsPeople.origin.more', { count })}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+/** Inside a line that uses the whole width: a name on the left, what it holds on the right. */
+export function Pair({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-x-4 gap-y-1.5 min-[761px]:@min-[701px]/settings:grid-cols-[var(--line-name)_minmax(0,1fr)]">
+      <p className="pt-0.5 text-sm font-semibold empty:hidden min-[761px]:@min-[701px]/settings:pl-8.5 min-[761px]:@min-[701px]/settings:empty:block">
+        {title}
+      </p>
+      <div className="grid min-w-0 content-start gap-1.5">{children}</div>
+    </div>
   )
 }
 

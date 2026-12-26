@@ -584,7 +584,8 @@
       "agents": "Agents",
       "slack": "History of Slack",
       "retention": "How long messages are kept",
-      "legalHold": "Legal hold"
+      "legalHold": "Legal hold",
+      "teams": "Groups of people"
     },
     "server": {
       "accounts": "Accounts",
@@ -904,7 +905,8 @@
       "removePrivate": "The project is private: they will no longer be able to open it. What they wrote stays.",
       "removeLimited": "They only see the projects chosen by name: they will no longer be able to open it. What they wrote stays.",
       "helpOpen": "The others get in anyway, and do what they do in the workspace.",
-      "helpPrivate": "Only they get in, plus whoever manages the workspace."
+      "helpPrivate": "Only they get in, plus whoever manages the workspace.",
+      "inGroups": "In the group {{groups}}"
     },
     "startLevel": {
       "read_one": "One person reads them.",
@@ -1485,7 +1487,9 @@
       "unassigned": "Anything assigned to this person in the databases of the workspace, also those you can't open, stays unassigned.",
       "confirm": "Withdraw",
       "withdrawn": "Invite withdrawn.",
-      "linkCopied": "New link copied. It works for {{days}} days."
+      "linkCopied": "New link copied. It works for {{days}} days.",
+      "groups": "They will join {{groups}}, and also open what the group opens.",
+      "external": "This person is external: they will see only the people of their projects."
     },
     "guests": {
       "off": "Nobody",
@@ -1658,7 +1662,8 @@
       "why": {
         "manages": "Manages, opens every project",
         "all": "Sees all open projects",
-        "last": "It is their only project"
+        "last": "It is their only project",
+        "group": "Because they are in {{groups}}"
       },
       "choose": "Choose their projects",
       "chooseFor": "Choose the projects of {{name}}",
@@ -1667,6 +1672,134 @@
       "add": "Add",
       "addFor": "Add {{name}} to {{project}}",
       "settings": "Project settings"
+    },
+    "ends": {
+      "add": "Until…",
+      "addTo": "Set an end date: {{of}}",
+      "change": "{{of}}: {{until}}. Change",
+      "until": "until {{date}}",
+      "untilVowel": "until {{date}}",
+      "field": "Last day: {{of}}",
+      "clear": "No end",
+      "wrong": "Choose today or a later day.",
+      "title": "Until when",
+      "never": "No end date",
+      "help": "From the day after they can no longer come in. A week before, we tell them and whoever manages the workspace."
+    },
+    "external": {
+      "title": "Outside the company",
+      "label": "This person is external",
+      "tag": "external",
+      "on": "They see only the people of their projects and conversations, wherever names appear.",
+      "off": "Marked as external, they see only the people of their projects and conversations.",
+      "first": "First choose which projects they see: an external person does not open them all.",
+      "invite": "They have an account of their own and work only in the projects you choose. There they see who is in, elsewhere they do not learn who works here.",
+      "open": "In a project open to everyone they see the names of everybody who opens it.",
+      "answer": "They will see only the people of those projects and of their conversations."
+    },
+    "origin": {
+      "title": "Why they open them",
+      "titleGroups": "Which groups they are in",
+      "does": {
+        "admin": "Manages",
+        "editor": "Writes",
+        "viewer": "Reads",
+        "owner": "Manages"
+      },
+      "group": "because they are in {{groups}}",
+      "open": "open to everyone",
+      "by": "opened by {{name}}",
+      "hand": "chosen by name",
+      "groupOpen": "Open {{group}}",
+      "see": "See",
+      "responsible": "Looks after it",
+      "roleBy": "Writes, because they are in {{groups}}.",
+      "limitBy": "With their groups, {{sentence}}.",
+      "kept_one": "{{projects}} stays open: a group opens it.",
+      "kept_other": "{{projects}} stay open: a group opens them.",
+      "more_one": "Show one more project",
+      "more_other": "Show {{count}} more projects"
+    },
+    "groups": {
+      "title": "Groups",
+      "count_one": "{{count}} group",
+      "count_other": "{{count}} groups",
+      "none": "None",
+      "empty": "A group opens the same projects to several people. Whoever joins the group sees them, whoever leaves no longer does.",
+      "new": "New group",
+      "name": "Name",
+      "nameExample": "For example: Sales",
+      "nameHelp": "In messages it is mentioned with a single word, such as @sales.",
+      "mention": "In messages it is @{{name}}.",
+      "people": "Who is in it",
+      "choose": "Choose the people",
+      "nothingYet": "It opens nothing at first: choose the projects afterwards.",
+      "create": "Create the group",
+      "opensNothing": "opens no projects",
+      "opensTitle": "What it opens",
+      "unknown_one": "Plus one project you do not open.",
+      "unknown_other": "Plus {{count}} projects you do not open.",
+      "add": "Add a person",
+      "addProject": "Add a project",
+      "remove": "Remove",
+      "removeNamed": "Remove {{name}} from {{group}}",
+      "suspended": "Suspended: receives nothing for now",
+      "leads": "Looks after it",
+      "leadOn": "Put {{name}} in charge of the group",
+      "leadOff": "{{name}} no longer looks after it",
+      "leadHelp": "The star says who looks after the group: they can add and remove people, not change what the group opens.",
+      "noPeople": "Nobody yet.",
+      "can": "What they can do in {{project}}",
+      "space": "In the whole workspace",
+      "spaceNone": "Nothing more",
+      "spaceEditor": "Writes",
+      "spaceHelp": {
+        "none": "Everyone does what they already do.",
+        "editor": "Whoever is in the group writes in every project they open, not only in these."
+      },
+      "limit": "Confidential things",
+      "limitNone": "Nothing more",
+      "limitHelp": {
+        "none": "Everyone reads up to their own limit.",
+        "some": "Whoever is in the group reads at least up to {{level}}, in every project they open, not only in these."
+      },
+      "check": "Checking what changes…",
+      "same": "Nobody will see more or less.",
+      "again": "Something changed meanwhile. Read above again, then save.",
+      "effect": {
+        "project": {
+          "more_one": "{{who}} will open {{projects}} and be able to {{able}}.",
+          "more_other": "{{who}} will open {{projects}} and be able to {{able}}.",
+          "less_one": "{{who}} will no longer open {{projects}}.",
+          "less_other": "{{who}} will no longer open {{projects}}."
+        },
+        "role_in_project": {
+          "more_one": "In {{projects}} {{who}} will also be able to {{able}}.",
+          "more_other": "In {{projects}} {{who}} will also be able to {{able}}.",
+          "less_one": "In {{projects}} {{who}} will only be able to {{able}}.",
+          "less_other": "In {{projects}} {{who}} will only be able to {{able}}."
+        },
+        "role": {
+          "more_one": "{{who}} will be able to {{able}} in every project they open.",
+          "more_other": "{{who}} will be able to {{able}} in every project they open.",
+          "less_one": "{{who}} will only be able to {{able}} in the workspace.",
+          "less_other": "{{who}} will only be able to {{able}} in the workspace."
+        },
+        "clearance": {
+          "more_one": "{{who}} will read up to {{level}}.",
+          "more_other": "{{who}} will read up to {{level}}.",
+          "less_one": "{{who}} will read only up to {{level}}.",
+          "less_other": "{{who}} will read only up to {{level}}."
+        }
+      },
+      "delete": "Delete the group",
+      "deleteTitle": "Delete {{group}}?",
+      "deleteBody": "Nobody loses access to anything.",
+      "deleteAfter": "Messages already written keep @{{name}}, which reaches nobody.",
+      "deleted": "Group deleted.",
+      "invite": "Which groups",
+      "inviteHint": "They will also open what the group opens.",
+      "opens": "opens {{projects}}"
     }
   },
   "youNotifications": {

@@ -17,6 +17,7 @@ import type { LineId } from '../lines/registry'
 import { SettingsPage } from '../lines/SettingsPage'
 import { usePeople } from './people/data'
 import { Grid } from './people/Grid'
+import { Groups } from './people/Groups'
 import { GuestsLine } from './people/Guests'
 import { Invites } from './people/Invites'
 import { LevelsLine } from './people/Levels'
@@ -50,6 +51,9 @@ export default function PeoplePage() {
         {searching ? <ActionLine id="ws.invite" value="" action={invite} /> : null}
         <WhenShown id="ws.people">
           <People />
+        </WhenShown>
+        <WhenShown id="ws.teams">
+          <Groups />
         </WhenShown>
         {manager ? (
           <>
@@ -104,7 +108,7 @@ function WhenShown({ id, children }: { id: LineId; children: ReactNode }) {
 /** Who is here, by person or, for who manages it, by project. */
 function People() {
   const { t } = useTranslation('settings')
-  const { manager, me, people, projects, failed } = usePeople()
+  const { manager, me, people, projects, groups, failed } = usePeople()
   const [params, setParams] = useSearchParams()
   const byProject = manager && params.get('view') === 'projects'
 
@@ -158,10 +162,17 @@ function People() {
           <ProjectList
             people={people}
             projects={projects}
+            groups={groups}
             onChoose={(userId) => show('people', userId)}
           />
         ) : (
-          <PeopleList people={people} projects={projects} me={me} manager={manager} />
+          <PeopleList
+            people={people}
+            projects={projects}
+            groups={groups}
+            me={me}
+            manager={manager}
+          />
         )}
       </Section>
     </LineList>

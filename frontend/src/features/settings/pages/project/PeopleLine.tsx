@@ -11,6 +11,8 @@ import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Input'
 import { useMembers } from '@/features/people/api'
+import { Until } from '@/features/people/Until'
+import { useReachWords } from '@/features/people/words'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { settingsKeys, useProjectMembers } from '../../api'
 import type { ProjectMember } from '../../api'
@@ -26,7 +28,7 @@ export function PeopleLine({ project }: { project: Project }) {
   const { t } = useTranslation('settings')
   const company = useCurrentWorkspace().kind !== 'personal'
   const members = useProjectMembers(company ? project.id : undefined)
-  const different = members.data?.filter((member) => member.role !== null).length
+  const different = members.data?.filter((member) => member.by_hand && member.role !== null).length
   return (
     <Line
       id="project.people"
@@ -54,6 +56,7 @@ export function PeopleLine({ project }: { project: Project }) {
 function People({ project, members }: { project: Project; members: ProjectMember[] }) {
   const { t } = useTranslation('settings')
   const { t: tCommon } = useTranslation()
+  const { join } = useReachWords()
   const queryClient = useQueryClient()
   const everyone = useMembers(project.workspace_id)
   const { save, saving } = useSaveLine('project.people')
@@ -81,6 +84,16 @@ function People({ project, members }: { project: Project; members: ProjectMember
     )
   // Somebody opens the project only because they are in this list.
   const needsIt = (member: ProjectMember) => isPrivate || !member.all_projects
+
+  const setEnd = (member: ProjectMember, ends_on: string | null) =>
+    change(() =>
+      unwrap(
+        api.PATCH('/api/v1/projects/{project_id}/members/{user_id}', {
+          params: { path: { project_id: project.id, user_id: member.user_id } },
+          body: { role: member.role as ProjectRole | null, ends_on },
+        }),
+      ),
+    )
 
   function setRole(member: ProjectMember, role: ProjectRole | null) {
     void change(() =>
@@ -120,19 +133,34 @@ function People({ project, members }: { project: Project; members: ProjectMember
                         : t('projectPage.people.asWorkspace', { role: tCommon(`roles.${own}`) })}
                     </span>
                   ) : null}
+                  {member.groups.length ? (
+                    <span className="text-sm text-fg-muted">
+                      {t('projectPage.people.inGroups', { groups: join(member.groups) })}
+                    </span>
+                  ) : null}
                 </span>
-                <Select
-                  aria-label={t('projectPage.people.can', { name: member.name })}
-                  value={member.role ?? ''}
-                  disabled={saving}
-                  onChange={(event) =>
-                    setRole(member, (event.target.value || null) as ProjectRole | null)
-                  }
-                  className="w-46"
-                >
-                  <RoleOptions />
-                </Select>
-                {needsIt(member) ? (
+                {member.by_hand ? (
+                  <>
+                    <Until
+                      value={member.ends_on}
+                      of={member.name}
+                      disabled={saving}
+                      onChange={(day) => void setEnd(member, day)}
+                    />
+                    <Select
+                      aria-label={t('projectPage.people.can', { name: member.name })}
+                      value={member.role ?? ''}
+                      disabled={saving}
+                      onChange={(event) =>
+                        setRole(member, (event.target.value || null) as ProjectRole | null)
+                      }
+                      className="w-46"
+                    >
+                      <RoleOptions />
+                    </Select>
+                  </>
+                ) : null}
+                {member.by_hand && needsIt(member) ? (
                   <Button
                     size="sm"
                     variant="ghost"

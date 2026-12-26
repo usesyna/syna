@@ -7,7 +7,8 @@ import type { AccessMember } from '@/features/settings/api'
  * only the ones chosen for them. Pure, shared by the invite and by the panel of a person.
  */
 
-export type Grant = Schemas['InviteProject']
+/** `ends_on`: the last day of who was added until a date; an invite has none. */
+export type Grant = Schemas['MemberProject']
 export type ReachProject = Pick<
   Project,
   'id' | 'name' | 'slug' | 'icon' | 'visibility' | 'archived' | 'default_level_rank'
@@ -53,7 +54,12 @@ export function reachOf(
 ): Reach {
   const added: Grant[] = member.projects
     .filter((grant) => grant.added)
-    .map((grant) => ({ project_id: grant.project_id, role: projectRole(grant.own_role) }))
+    .map((grant) => ({
+      project_id: grant.project_id,
+      role: projectRole(grant.own_role),
+      // Kept, so that a project given back is not given for longer than it was.
+      ...(grant.ends_on ? { ends_on: grant.ends_on } : null),
+    }))
   const open = new Set(projects.filter(isOpen).map((project) => project.id))
   const plus = added.filter((grant) => grant.role || !open.has(grant.project_id))
   if (!member.all_projects) return { all: false, plus, only: added }

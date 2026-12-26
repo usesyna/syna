@@ -59,9 +59,15 @@ export function useReachWords() {
    * How far somebody reaches, in the few words that fit beside their name. `everyProject` is
    * false when `projects` are only the ones the reader opens: others may exist.
    */
-  const reach = (role: Role, value: Reach, projects: ReachProject[], everyProject = true) => {
+  const reach = (
+    role: Role,
+    value: Reach,
+    projects: ReachProject[],
+    everyProject = true,
+    /** With what their groups open too, when it is known. */
+    seen = seenBy(value, projects),
+  ) => {
     if (role === 'owner' || role === 'admin') return t(`wsPeople.reach.${role}`)
-    const seen = seenBy(value, projects)
     if (!value.all) {
       return seen.length
         ? t('wsPeople.reach.only', { count: seen.length })

@@ -20,10 +20,28 @@ function member(
     status: 'active',
     account_active: true,
     all_projects: true,
+    given_role: role,
+    given_clearance_rank: clearance,
+    is_external: false,
+    ends_on: null,
+    groups: [],
     projects,
     ...extra,
   }
 }
+
+const grant = (
+  project_id: string,
+  role: AccessMember['role'],
+): AccessMember['projects'][number] => ({
+  project_id,
+  role,
+  added: false,
+  own_role: null,
+  added_by: null,
+  ends_on: null,
+  group_ids: [],
+})
 
 const overview: AccessOverview = {
   seats: { members: 3, guests: 0 },
@@ -37,27 +55,14 @@ const overview: AccessOverview = {
     },
     { id: 'atlas', name: 'Atlas', slug: 'atlas', visibility: 'private', default_level_rank: 20 },
   ],
+  groups: [],
   members: [
-    member('ada', 'owner', UNLIMITED, [
-      { project_id: 'general', role: 'owner', added: false, own_role: null },
-      { project_id: 'atlas', role: 'owner', added: false, own_role: null },
-    ]),
-    member('bob', 'editor', 10, [
-      { project_id: 'general', role: 'editor', added: false, own_role: null },
-    ]),
-    member('cy', 'viewer', 20, [
-      { project_id: 'general', role: 'viewer', added: false, own_role: null },
-      { project_id: 'atlas', role: 'editor', added: false, own_role: null },
-    ]),
-    member(
-      'dee',
-      'editor',
-      30,
-      [{ project_id: 'general', role: 'editor', added: false, own_role: null }],
-      {
-        status: 'suspended',
-      },
-    ),
+    member('ada', 'owner', UNLIMITED, [grant('general', 'owner'), grant('atlas', 'owner')]),
+    member('bob', 'editor', 10, [grant('general', 'editor')]),
+    member('cy', 'viewer', 20, [grant('general', 'viewer'), grant('atlas', 'editor')]),
+    member('dee', 'editor', 30, [grant('general', 'editor')], {
+      status: 'suspended',
+    }),
   ],
 }
 

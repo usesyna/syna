@@ -116,6 +116,21 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'member.already_member': 'inviteeAlreadyMember',
   'member.last_owner': 'lastOwner',
   'member.projects_changed': 'memberProjectsChanged',
+  'group.changed': 'groupChanged',
+  'group.confirmation_required': 'groupConfirm',
+  'group.people_only': 'groupPeopleOnly',
+  'group.not_yourself': 'groupNotYourself',
+  'group.unknown_project': 'groupUnknownProject',
+  'group.external_responsible': 'groupExternalResponsible',
+  'mention_group.not_a_member': 'groupNotAMember',
+  'mention_group.opens_access': 'mentionGroupOpens',
+  'access.not_yourself': 'accessNotYourself',
+  'access.invalid_end': 'accessInvalidEnd',
+  'member.owner_end': 'memberOwnerEnd',
+  'member.external_limited': 'memberExternalLimited',
+  'member.external_responsible': 'memberExternalResponsible',
+  'invite.external_limited': 'inviteExternalLimited',
+  'invite.unknown_group': 'inviteUnknownGroup',
   'workspace.personal': 'personalNoMembers',
   'workspace.slug_taken': 'slugTaken',
   'workspace.creation_restricted': 'workspaceCreationRestricted',
@@ -301,6 +316,21 @@ type ErrorKey =
   | 'crossSite'
   | 'lastOwner'
   | 'memberProjectsChanged'
+  | 'groupChanged'
+  | 'groupConfirm'
+  | 'groupPeopleOnly'
+  | 'groupNotYourself'
+  | 'groupUnknownProject'
+  | 'groupExternalResponsible'
+  | 'groupNotAMember'
+  | 'mentionGroupOpens'
+  | 'accessNotYourself'
+  | 'accessInvalidEnd'
+  | 'memberOwnerEnd'
+  | 'memberExternalLimited'
+  | 'memberExternalResponsible'
+  | 'inviteExternalLimited'
+  | 'inviteUnknownGroup'
   | 'levelRankTaken'
   | 'levelNameTaken'
   | 'alreadyProjectMember'

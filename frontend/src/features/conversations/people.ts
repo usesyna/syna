@@ -45,6 +45,7 @@ function asPeople(query: { data?: Contact[]; isPending: boolean }) {
       status: 'active',
       account_active: true,
       all_projects: true,
+      is_external: false,
       // A guest adds no one to anything: no level gets in the way.
       clearance_rank: Number.MAX_SAFE_INTEGER,
       joined_at: '',

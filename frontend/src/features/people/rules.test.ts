@@ -20,6 +20,7 @@ function member(id: string, role: Member['role'], extra: Partial<Member> = {}): 
     status: 'active',
     account_active: true,
     all_projects: true,
+    is_external: false,
     joined_at: '2026-01-01T00:00:00Z',
     ...extra,
   }

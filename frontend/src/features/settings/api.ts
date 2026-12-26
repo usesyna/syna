@@ -3,6 +3,7 @@ import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 
 export type AccessOverview = Schemas['AccessOverview']
+export type AccessGroup = Schemas['AccessGroup']
 export type AccessMember = Schemas['AccessMember']
 export type AccessProject = Schemas['AccessProject']
 export type ModelSlot = Schemas['ModelSlotOut']

@@ -1,0 +1,85 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
+import { api, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
+import type { Level } from '@/api/hooks'
+import { levelName } from '@/components/LevelTag'
+import { useReachWords } from './words'
+
+export type PeopleGroup = Schemas['GroupOut']
+export type GroupChange = Schemas['GroupChange']
+/** All of a group, as a save leaves it. */
+export type GroupState = Omit<Schemas['GroupUpdate'], 'revision' | 'confirm'>
+type Effect = GroupChange['effects'][number]
+
+export const groupsKey = (workspaceId: string) => ['workspaces', workspaceId, 'groups'] as const
+
+/** All the groups for who manages the workspace; for others those they are responsible for. */
+export function useGroups(workspaceId: string, enabled = true) {
+  return useQuery({
+    queryKey: groupsKey(workspaceId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/groups', {
+          params: { path: { workspace_id: workspaceId } },
+        }),
+      ),
+    enabled,
+  })
+}
+
+/** Reads again what a group changes: who is here, what they open, whom a mention reaches. */
+export function useRefreshGroups(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useCallback(
+    () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['workspaces', workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ['projects'] }),
+        queryClient.invalidateQueries({ queryKey: ['messaging', 'mention-groups', workspaceId] }),
+      ]),
+    [queryClient, workspaceId],
+  )
+}
+
+/** Who a sentence names one by one; more people than these are a number. */
+const NAMED = 3
+
+/** What a change does, in sentences: "Sara and Luca will no longer open Prices." */
+export function useChangeWords(nameOf: (userId: string) => string | undefined, levels: Level[]) {
+  const { t } = useTranslation('settings')
+  const { t: tCommon } = useTranslation()
+  const { join, naming } = useReachWords()
+
+  return (change: GroupChange): { gains: boolean; text: string }[] => {
+    // The same thing about the same people is said once, with the projects together.
+    const told = new Map<string, Effect[]>()
+    for (const effect of change.effects) {
+      const { gains, what, role, clearance_rank, user_ids } = effect
+      const key = JSON.stringify([gains, what, role, clearance_rank, [...user_ids].sort()])
+      told.set(key, [...(told.get(key) ?? []), effect])
+    }
+    return [...told.values()].map((effects) => {
+      const { gains, what, role, clearance_rank, user_ids } = effects[0]!
+      const count = user_ids.length
+      const names = user_ids.map(nameOf)
+      const who =
+        count <= NAMED && names.every(Boolean)
+          ? join(names as string[])
+          : t('wsPeople.people.total', { count })
+      const level = levels.find((item) => item.rank === clearance_rank)
+      const text = t(`wsPeople.groups.effect.${what}.${gains ? 'more' : 'less'}`, {
+        who,
+        count,
+        projects: naming(
+          effects.map((effect) => ({ name: effect.project_name ?? '' })),
+          6,
+        ),
+        able: role ? t(`wsPeople.able.${role as 'admin' | 'editor' | 'viewer'}`) : '',
+        level: level ? levelName(level, tCommon) : '',
+      })
+      return { gains, text }
+    })
+  }
+}

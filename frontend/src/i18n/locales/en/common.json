@@ -357,7 +357,22 @@
     "agentNotFound": "This agent no longer exists.",
     "agentRunNotFound": "You can no longer read this run.",
     "agentRunRunning": "The agent is still working. Stop it first.",
-    "agentChangedSince": "Someone changed this after the agent, so it was left as it is."
+    "agentChangedSince": "Someone changed this after the agent, so it was left as it is.",
+    "groupChanged": "Somebody changed the group meanwhile. Look at it again, then retry.",
+    "groupConfirm": "With this change somebody sees more or less. Read who, then confirm.",
+    "groupPeopleOnly": "You can only add and remove people. Whoever manages the workspace changes the rest.",
+    "groupNotYourself": "Nobody can put themselves in a group or extend their own access. Ask somebody else who manages the workspace.",
+    "groupUnknownProject": "One of the chosen projects is gone. Reload the page.",
+    "groupExternalResponsible": "An external person cannot look after a group.",
+    "groupNotAMember": "One of the chosen people is no longer in the workspace. Reload the page.",
+    "mentionGroupOpens": "This group opens projects: change it in Settings, People.",
+    "accessNotYourself": "Nobody can extend their own access. Ask somebody else who manages the workspace.",
+    "accessInvalidEnd": "Choose today or a later day, within ten years.",
+    "memberOwnerEnd": "Whoever owns the workspace cannot have an end date.",
+    "memberExternalLimited": "An external person sees only the projects chosen for them: choose some, not all.",
+    "memberExternalResponsible": "This person looks after a group or a project. First put somebody else in charge.",
+    "inviteExternalLimited": "An external person can only read or write, in the projects you choose.",
+    "inviteUnknownGroup": "One of the chosen groups is gone. Reload the page."
   },
   "load": {
     "chunk": "This part of the app couldn’t load.",

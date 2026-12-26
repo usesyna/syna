@@ -272,6 +272,14 @@ export const LINES = [
     keywords:
       'membri ruoli ruolo permessi chi vede cosa accesso accessi sospendi rimuovi utenti colleghi amministratore livello può vedere progetti quali solo alcuni limitare people members roles access',
   },
+  {
+    id: 'ws.teams',
+    page: 'people',
+    list: true,
+    member: 'read',
+    company: true,
+    keywords: 'gruppo reparto team squadra progetti insieme permessi accesso group department',
+  },
   { id: 'ws.invites', page: 'people', list: true, company: true, keywords: 'pending invitations' },
   {
     id: 'ws.guests',

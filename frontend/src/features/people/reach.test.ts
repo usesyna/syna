@@ -21,6 +21,9 @@ const row = (project_id: string, added: boolean, own_role: 'admin' | null = null
   role: 'editor' as const,
   added,
   own_role,
+  added_by: null,
+  ends_on: null as string | null,
+  group_ids: [],
 })
 
 describe('reach', () => {
@@ -55,6 +58,14 @@ describe('reach', () => {
     const without = toggled(now, 'ops', false, now)
     expect(without.only).toEqual([])
     expect(sameReach(toggled(without, 'ops', true, now), now)).toBe(true)
+  })
+
+  it('gives a project back with the end it had', () => {
+    const until = { ...row('secret', true), ends_on: '2027-03-31' }
+    const now = reachOf({ all_projects: false, projects: [until] }, projects)
+    expect(now.only).toEqual([{ project_id: 'secret', role: null, ends_on: '2027-03-31' }])
+    const back = toggled(toggled(now, 'secret', false, now), 'secret', true, now)
+    expect(back.only).toEqual(now.only)
   })
 
   it('puts private projects last and finds those above a limit', () => {
