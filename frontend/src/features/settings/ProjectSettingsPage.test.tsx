@@ -20,8 +20,10 @@ const workspace = {
   kind: 'personal',
   role: 'owner',
   clearance_rank: 30,
+  duties: [],
+  role_needed: { create_projects: 'admin', export: 'guest' },
   page_display: { full_width: false, show_subpages: true, show_backlinks: true },
-} as Workspace
+} as unknown as Workspace
 
 const project = {
   id: 'p1',

@@ -16,7 +16,15 @@ function workspace(
   role: Workspace['role'],
   kind: Workspace['kind'] = 'company',
 ) {
-  return { id: `id-${slug}`, slug, name, role, kind, icon: null } as Workspace
+  return {
+    id: `id-${slug}`,
+    slug,
+    name,
+    role,
+    kind,
+    icon: null,
+    duties: [] as string[],
+  } as Workspace
 }
 
 const acme = workspace('acme', 'Acme', 'editor')
@@ -96,7 +104,7 @@ describe('the index of Settings', () => {
   it('groups the settings by who they apply to, the server only for who runs it', () => {
     const index = renderIndex('/settings/you/profile')
     expect(within(index).getByRole('heading', { name: 'You' })).toBeInTheDocument()
-    expect(within(index).getAllByRole('link')).toHaveLength(10)
+    expect(within(index).getAllByRole('link')).toHaveLength(11)
     expect(within(index).queryByRole('heading', { name: 'Administration' })).toBeNull()
     expect(within(index).getByRole('link', { name: 'Profile and appearance' })).toHaveAttribute(
       'aria-current',
@@ -107,7 +115,7 @@ describe('the index of Settings', () => {
   it('shows the server to who runs it', () => {
     const index = renderIndex('/settings/server/agents', true)
     expect(within(index).getByRole('heading', { name: 'Administration' })).toBeInTheDocument()
-    expect(within(index).getAllByRole('link')).toHaveLength(16)
+    expect(within(index).getAllByRole('link')).toHaveLength(17)
     expect(within(index).getByRole('link', { name: 'AI and agents' })).toHaveAttribute(
       'aria-current',
       'page',

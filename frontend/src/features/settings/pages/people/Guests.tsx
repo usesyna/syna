@@ -1,10 +1,10 @@
-import { useQueries, useQueryClient } from '@tanstack/react-query'
+import { useQueries } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
-import { queryKeys } from '@/api/hooks'
+import { isAdminRole } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
 import { conversationKeys, useConversations } from '@/features/conversations/api'
@@ -14,65 +14,41 @@ import { pageLink } from '@/features/grants/paths'
 import { useMembers } from '@/features/people/api'
 import type { Member } from '@/features/people/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
-import { settingsKeys, useWorkspaceSettings } from '../../api'
-import type { WorkspaceSettings } from '../../api'
 import { useSaveLine } from '../../lines/context'
-import { Choices, Help } from '../../lines/controls'
+import { Help } from '../../lines/controls'
 import { Line } from '../../lines/Line'
-import { joinNames, useLineName } from '../../lines/names'
+import { joinNames } from '../../lines/names'
 import { cn } from '@/lib/cn'
-import { Ask, Item, Items, LineFailed, touch } from '../pieces'
+import { settingsPaths } from '@/lib/paths'
+import { Ask, Item, Items, touch } from '../pieces'
 import { firstName, useRefreshPeople, useUpdateMember } from './data'
-
-type Mode = WorkspaceSettings['guests']
 
 /** Past this many channels, asking each one who is in it costs more than the answer is worth. */
 const ASKED_CHANNELS = 40
 
-/** Who may invite people from outside, and the ones there are. Only for who manages it. */
+/** The people from outside. Only for who looks after the people. */
 export function GuestsLine() {
   const { t } = useTranslation('settings')
   const workspace = useCurrentWorkspace()
-  const queryClient = useQueryClient()
-  const label = useLineName()('ws.guests')
-  const settings = useWorkspaceSettings(workspace.id)
-  const guests = useMembers(workspace.id).data?.filter((member) => member.role === 'guest') ?? []
-  const { save, saving } = useSaveLine('ws.guests')
-  if (settings.isError) return <LineFailed id="ws.guests" query={settings} />
-  const now = settings.data?.guests
-
-  const change = async (mode: Mode) => {
-    const saved = await unwrap(
-      api.PATCH('/api/v1/workspaces/{workspace_id}/settings', {
-        params: { path: { workspace_id: workspace.id } },
-        body: { guests: mode },
-      }),
-    )
-    queryClient.setQueryData(settingsKeys.settings(workspace.id), saved)
-    // The workspace carries the setting to the conversations.
-    await queryClient.invalidateQueries({ queryKey: queryKeys.me })
-  }
+  const members = useMembers(workspace.id)
+  const guests = members.data?.filter((member) => member.role === 'guest') ?? []
 
   return (
-    <Line id="ws.guests" value={now && t(`wsPeople.guests.${now}`)}>
+    <Line
+      id="ws.guests"
+      value={members.data && t('wsPeople.guests.count', { count: guests.length })}
+    >
       <div className="grid gap-3">
-        <Choices<Mode>
-          label={label}
-          value={now ?? null}
-          disabled={saving || !now}
-          onChoose={(mode) => void save(() => change(mode), { undo: now && (() => change(now)) })}
-          options={[
-            { value: 'off', label: t('wsPeople.guests.off'), hint: t('wsPeople.guests.offHint') },
-            { value: 'admins', label: t('wsPeople.guests.admins') },
-            {
-              value: 'managers',
-              label: t('wsPeople.guests.managers'),
-              hint: t('wsPeople.guests.managersHint'),
-            },
-          ]}
-        />
-        <Help>{t('wsPeople.guests.help')}</Help>
         {guests.length ? <GuestList guests={guests} /> : null}
+        <Help>
+          {t('wsPeople.guests.help')}{' '}
+          <Link
+            to={settingsPaths.workspace(workspace.slug, 'allowed', 'ws.mayGuests')}
+            className="font-semibold text-secondary-text underline-offset-3 hover:underline"
+          >
+            {t('wsPeople.guests.who')}
+          </Link>
+        </Help>
       </div>
     </Line>
   )
@@ -98,7 +74,7 @@ function GuestList({ guests }: { guests: Member[] }) {
     })),
   })
   const words = useGrantWords()
-  const grants = useWorkspaceGrants(workspace.id).data ?? []
+  const grants = useWorkspaceGrants(workspace.id, isAdminRole(workspace.role)).data ?? []
   return (
     <Items label={t('wsPeople.guests.now')}>
       {guests.map((guest) => {
@@ -212,16 +188,19 @@ function GuestItem({
           >
             {t(suspended ? 'wsPeople.person.reactivate' : 'wsPeople.person.suspend')}
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className={cn('text-danger-text', touch)}
-            disabled={saving}
-            aria-label={t('wsPeople.guests.removeNamed', { name: guest.name })}
-            onClick={() => ask('remove')}
-          >
-            {t('wsPeople.guests.remove')}
-          </Button>
+          {/* Who only looks after the people removes nobody. */}
+          {isAdminRole(workspace.role) ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn('text-danger-text', touch)}
+              disabled={saving}
+              aria-label={t('wsPeople.guests.removeNamed', { name: guest.name })}
+              onClick={() => ask('remove')}
+            >
+              {t('wsPeople.guests.remove')}
+            </Button>
+          ) : null}
           <Ask
             open={asking !== null}
             onOpenChange={(open) => (open ? null : setAsking(null))}

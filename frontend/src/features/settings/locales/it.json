@@ -551,7 +551,7 @@
       "invite": "Invita qualcuno",
       "people": "Persone",
       "invites": "Inviti",
-      "guests": "Chi può invitare ospiti",
+      "guests": "Ospiti",
       "grid": "Chi vede cosa",
       "levels": "Livelli di riservatezza",
       "requireTwoStep": "Codice dal telefono per tutti",
@@ -585,7 +585,14 @@
       "slack": "Storia di Slack",
       "retention": "Per quanto si tengono i messaggi",
       "legalHold": "Conservazione legale",
-      "teams": "Gruppi di persone"
+      "teams": "Gruppi di persone",
+      "mayProjects": "Creare progetti",
+      "mayPublish": "Pubblicare sul web",
+      "mayExport": "Esportare",
+      "mayGuests": "Invitare ospiti",
+      "maySources": "Collegare le proprie fonti",
+      "mayApps": "Collegare app AI, come Claude",
+      "mayAgents": "Creare agenti"
     },
     "server": {
       "accounts": "Account",
@@ -661,6 +668,7 @@
     "ws": {
       "general": "Generali",
       "people": "Persone e accessi",
+      "allowed": "Cosa può fare ciascuno",
       "models": "AI e consumi",
       "agents": "Agenti",
       "calls": "Chat e chiamate",
@@ -1089,7 +1097,8 @@
       "keyHelp": "Viene salvata cifrata e non si rilegge più.",
       "tools": "Può proporre modifiche, se il modello lo sa fare",
       "test": "Prova",
-      "works": "Funziona, ha risposto in {{ms}} ms"
+      "works": "Funziona, ha risposto in {{ms}} ms",
+      "approved": "Puoi scegliere tra i modelli già approvati. Uno nuovo lo aggiunge chi amministra."
     },
     "index": {
       "fine_one": "A posto, {{formatted}} contenuto",
@@ -1494,10 +1503,7 @@
       "external": "È una persona esterna: vedrà solo le persone dei suoi progetti."
     },
     "guests": {
-      "off": "Nessuno",
       "offHint": "Gli inviti ancora aperti smettono di funzionare.",
-      "admins": "Solo chi amministra",
-      "managers": "Anche chi gestisce un canale",
       "managersHint": "Può invitare solo nel suo canale, e condividere le pagine che gestisce o ha scritto.",
       "help": "Un ospite entra solo nei canali in cui lo aggiungi e legge solo le pagine condivise con lui. Chi può invitare gli ospiti può anche condividere pagine con loro.",
       "now": "Gli ospiti di adesso",
@@ -1512,7 +1518,11 @@
       "suspendBody": "Non potrà leggere né scrivere nei suoi canali finché non cambi idea. Quello che ha scritto resta.",
       "removeBody": "Perde subito i suoi canali. Quello che ha scritto resta, con il suo nome. Per tornare serve un nuovo invito.",
       "pages": "Può aprire:",
-      "untitled": "Senza titolo"
+      "untitled": "Senza titolo",
+      "count_one": "{{count}} ospite",
+      "count_other": "{{count}} ospiti",
+      "count_zero": "Nessuno, per ora",
+      "who": "Scegli chi può invitarli"
     },
     "grid": {
       "value": "Una tabella con persone e progetti",
@@ -1587,7 +1597,7 @@
       "reactivate": "Riattiva",
       "remove": "Togli dallo spazio",
       "leave": "Lascia lo spazio",
-      "onlyOwner": "Hai la proprietà solo tu. Per lasciarla, prima dalla a qualcun altro."
+      "onlyOwner": "Hai la proprietà solo tu. Conviene essere in due: se uno perde l'accesso, resta l'altro. Per lasciarla, prima dalla a qualcun altro."
     },
     "ask": {
       "manage": {
@@ -1795,6 +1805,10 @@
           "more_other": "{{who}} leggeranno fino a {{level}}.",
           "less_one": "{{who}} leggerà solo fino a {{level}}.",
           "less_other": "{{who}} leggeranno solo fino a {{level}}."
+        },
+        "action": {
+          "more": "{{who}} potrà {{action}}.",
+          "less": "{{who}} non potrà più {{action}}."
         }
       },
       "delete": "Elimina il gruppo",
@@ -1804,7 +1818,89 @@
       "deleted": "Gruppo eliminato.",
       "invite": "In quali gruppi",
       "inviteHint": "Aprirà anche quello che apre il gruppo.",
-      "opens": "apre {{projects}}"
+      "opens": "apre {{projects}}",
+      "needsOwner": "Questo gruppo dà più di quello che hai tu. Puoi togliere qualcuno, non aggiungere. Un proprietario può permettertelo.",
+      "allows": "Chi è qui può anche {{actions}}.",
+      "duty": "Chi gestisce le persone",
+      "dutyAdds": "Può aggiungere qualcuno a questo gruppo",
+      "dutyHelp": "Serve quando il gruppo apre un progetto privato, alza il limite delle cose riservate o permette qualcosa che quella persona non può fare. Lo decide un proprietario.",
+      "hiddenProject": "un progetto che non apri"
+    },
+    "duties": {
+      "title": "Compiti",
+      "people": {
+        "name": "Persone",
+        "does": "Invita, sospende, passa da Legge a Scrive e sceglie chi è nei gruppi. Non tocca chi amministra né chi ha un compito, e non dà mai più di quello che ha."
+      },
+      "ai": {
+        "name": "AI e costi",
+        "does": "Sceglie tra i modelli già approvati, vede la spesa, mette un tetto agli agenti e li ferma. Non legge domande e risposte."
+      },
+      "security": {
+        "name": "Sicurezza e registro",
+        "does": "Legge il registro, chiede il codice dal telefono, spegne le pagine pubbliche e decide cosa può leggere l'AI. Non apre contenuti che non vede."
+      }
+    }
+  },
+  "wsAllowed": {
+    "who": {
+      "off": "Nessuno",
+      "admins": "Chi amministra",
+      "managers": "Anche chi gestisce un canale",
+      "editors": "Chi scrive",
+      "everyone": "Tutti",
+      "groups": "Solo questi gruppi"
+    },
+    "now": {
+      "off": "Nessuno",
+      "admins": "Chi amministra",
+      "managers": "Anche chi gestisce un canale",
+      "editors": "Chi scrive",
+      "everyone": "Tutti",
+      "groups": "Solo alcuni gruppi"
+    },
+    "only": "Solo {{groups}}",
+    "groupsHint": "E chi amministra. Un gruppo permette la cosa, non dà il ruolo che serve.",
+    "noGroups": "Non c'è ancora nessun gruppo.",
+    "toGroups": "Creane uno",
+    "left_one": "Quello che una persona aveva già resta com'è.",
+    "left_other": "Quello che {{count}} persone avevano già resta com'è.",
+    "what": {
+      "create_projects": "creare progetti",
+      "public_links": "pubblicare sul web",
+      "export": "esportare",
+      "guests": "invitare ospiti",
+      "personal_sources": "collegare le proprie fonti",
+      "connect_apps": "collegare app AI",
+      "create_agents": "creare agenti"
+    },
+    "help": {
+      "create_projects": "Chi crea un progetto lo amministra.",
+      "public_links": "Vale per pagine, moduli e siti. Serve sempre poter modificare quello che si pubblica.",
+      "export": "Vale per i progetti e per le tabelle. Per esportare un progetto serve anche amministrarlo. Non impedisce di copiare un testo.",
+      "guests": "Un ospite entra solo nei canali in cui lo aggiungi e legge solo le pagine condivise con lui. Chi può invitarlo può anche condividere pagine con lui.",
+      "personal_sources": "Vale per quello che una persona collega per sé, come la sua posta. Le fonti di tutti le collega chi amministra.",
+      "connect_apps": "Vale per ogni app e chiave che entra con l'accesso di una persona. Non vede mai più di quella persona.",
+      "create_agents": "Un agente lavora con l'accesso di chi lo crea e consuma l'AI dello spazio."
+    },
+    "stops": {
+      "public_links_one": "C'è una cosa sul web, tra pagine, moduli e siti, pubblicata da chi da ora non può.",
+      "public_links_other": "Ci sono {{count}} cose sul web, tra pagine, moduli e siti, pubblicate da chi da ora non può.",
+      "personal_sources_one": "C'è una fonte collegata da chi da ora non può.",
+      "personal_sources_other": "Ci sono {{count}} fonti collegate da chi da ora non può.",
+      "create_agents_one": "C'è un agente che lavora per chi da ora non può averne.",
+      "create_agents_other": "Ci sono {{count}} agenti che lavorano per chi da ora non può averne.",
+      "connect_apps_one": "Le app di una persona smettono subito di entrare in questo spazio.",
+      "connect_apps_other": "Le app di {{count}} persone smettono subito di entrare in questo spazio."
+    },
+    "ask": {
+      "title": "Cosa fare di quello che c'è già?",
+      "apps": "Scollegare le app?",
+      "disconnect": "Scollega",
+      "stop": "Spegni",
+      "stopHint": "Si ferma subito.",
+      "keep": "Lascia",
+      "keepHint": "Continua com'è. Per cose nuove serve il permesso."
     }
   },
   "youNotifications": {
@@ -2033,13 +2129,9 @@
       "dataPersonal": "I tuoi dati"
     },
     "publish": {
-      "off": "Nessuno",
       "offPersonal": "Nessuno, nemmeno tu",
       "offHint": "I link di oggi si fermano subito.",
-      "admins": "Solo chi amministra",
-      "editors": "Chi può modificare la pagina",
       "editorsPersonal": "Solo tu",
-      "editorsHint": "Mai oltre quello che può vedere.",
       "serverOff": "Su questo server le pagine pubbliche sono spente: nessuno può pubblicare, qualunque cosa scegli qui.",
       "askTitle": "Fermare le pagine pubbliche?",
       "askBody_one": "Una pagina è sul web adesso. Il suo link smette subito di funzionare e non riparte da solo.",
@@ -2862,7 +2954,8 @@
     }
   },
   "wsActivity": {
-    "sentence": "Chi ha cambiato cosa in {{workspace}}, assistenti compresi."
+    "sentence": "Chi ha cambiato cosa in {{workspace}}, assistenti compresi.",
+    "notHere": "Qui non compaiono gli eventi su contenuti che non puoi aprire."
   },
   "summary": {
     "profile": {

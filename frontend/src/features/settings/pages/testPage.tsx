@@ -16,12 +16,23 @@ export const workspace = {
   kind: 'company',
   role: 'owner',
   clearance_rank: 30,
-  page_display: {},
-} as Workspace
+  page_display: { full_width: true, show_subpages: true, show_backlinks: true, page_layout: null },
+  duties: [],
+  role_needed: {
+    create_projects: 'admin',
+    public_links: 'editor',
+    export: 'guest',
+    guests: 'admin',
+    personal_sources: 'editor',
+    connect_apps: 'guest',
+    create_agents: 'admin',
+  },
+} as Partial<Workspace> as Workspace
 
 export interface Sent {
   method: string
   path: string
+  search: string
   body: unknown
 }
 
@@ -35,12 +46,12 @@ export function showPage(Page: ComponentType, answers: Record<string, Answer>, p
     'fetch',
     vi.fn<typeof fetch>().mockImplementation(async (input) => {
       const request = input as Request
-      const { pathname } = new URL(request.url)
+      const { pathname, search } = new URL(request.url)
       const text = await request.text()
       const body: unknown = text ? JSON.parse(text) : undefined
       const { method } = request
       const name = pathname.replace('/api/v1/', '')
-      if (method !== 'GET') sent.push({ method, path: name, body })
+      if (method !== 'GET') sent.push({ method, path: name, search, body })
       const answer = known[`${method} ${name}`]
       const value: unknown =
         typeof answer === 'function' ? (answer as (body: unknown) => unknown)(body) : answer

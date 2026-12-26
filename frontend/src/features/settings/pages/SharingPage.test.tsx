@@ -47,10 +47,12 @@ const answers = {
 beforeEach(() => i18n.changeLanguage('en'))
 afterEach(() => {
   workspace.role = 'owner'
+  workspace.kind = 'company'
   vi.unstubAllGlobals()
 })
 
 it('asks before the pages on the web stop', async () => {
+  workspace.kind = 'personal'
   const user = userEvent.setup()
   const { sent } = showPage(SharingPage, answers)
   await screen.findByRole('button', { name: /^Prices/ })
@@ -66,6 +68,7 @@ it('asks before the pages on the web stop', async () => {
 })
 
 it('asks also when no page of the reader is on the web', async () => {
+  workspace.kind = 'personal'
   const user = userEvent.setup()
   const { sent } = showPage(SharingPage, { ...answers, 'GET workspaces/w1/public-links': [] })
   await user.click(await screen.findByRole('button', { name: /^Who can publish/ }))

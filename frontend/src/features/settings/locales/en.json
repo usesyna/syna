@@ -551,7 +551,7 @@
       "invite": "Invite someone",
       "people": "People",
       "invites": "Invites",
-      "guests": "Who can invite guests",
+      "guests": "Guests",
       "grid": "Who sees what",
       "levels": "Confidentiality levels",
       "requireTwoStep": "Code from the phone for everyone",
@@ -585,7 +585,14 @@
       "slack": "History of Slack",
       "retention": "How long messages are kept",
       "legalHold": "Legal hold",
-      "teams": "Groups of people"
+      "teams": "Groups of people",
+      "mayProjects": "Create projects",
+      "mayPublish": "Publish on the web",
+      "mayExport": "Export",
+      "mayGuests": "Invite guests",
+      "maySources": "Connect their own sources",
+      "mayApps": "Connect AI apps, such as Claude",
+      "mayAgents": "Create agents"
     },
     "server": {
       "accounts": "Accounts",
@@ -661,6 +668,7 @@
     "ws": {
       "general": "General",
       "people": "People and access",
+      "allowed": "What each person can do",
       "models": "AI and usage",
       "agents": "Agents",
       "calls": "Chat and calls",
@@ -1089,7 +1097,8 @@
       "keyHelp": "It is stored encrypted and can't be read again.",
       "tools": "It can propose changes, if the model is able to",
       "test": "Test",
-      "works": "It works, it answered in {{ms}} ms"
+      "works": "It works, it answered in {{ms}} ms",
+      "approved": "You can choose among the models already approved. Who manages the workspace adds new ones."
     },
     "index": {
       "fine_one": "All good, {{formatted}} item",
@@ -1494,10 +1503,7 @@
       "external": "This person is external: they will see only the people of their projects."
     },
     "guests": {
-      "off": "Nobody",
       "offHint": "Open invites stop working.",
-      "admins": "Only the people who manage it",
-      "managers": "Whoever manages a channel too",
       "managersHint": "They can only invite into their own channel, and share the pages they manage or wrote.",
       "help": "A guest enters only the channels you add them to and reads only the pages shared with them. Who can invite guests can also share pages with them.",
       "now": "The guests there are now",
@@ -1512,7 +1518,11 @@
       "suspendBody": "They won't be able to read or write in their channels until you change your mind. What they wrote stays.",
       "removeBody": "They lose their channels right away. What they wrote stays, with their name. To come back they need a new invite.",
       "pages": "Can open:",
-      "untitled": "Untitled"
+      "untitled": "Untitled",
+      "count_one": "{{count}} guest",
+      "count_other": "{{count}} guests",
+      "count_zero": "None, for now",
+      "who": "Choose who can invite them"
     },
     "grid": {
       "value": "A table with people and projects",
@@ -1587,7 +1597,7 @@
       "reactivate": "Reactivate",
       "remove": "Remove from the workspace",
       "leave": "Leave the workspace",
-      "onlyOwner": "You are the only owner. To give it up, first give it to someone else."
+      "onlyOwner": "You are the only owner. Two are safer: if one loses their access, the other is still there. To give it up, first give it to someone else."
     },
     "ask": {
       "manage": {
@@ -1795,6 +1805,10 @@
           "more_other": "{{who}} will read up to {{level}}.",
           "less_one": "{{who}} will read only up to {{level}}.",
           "less_other": "{{who}} will read only up to {{level}}."
+        },
+        "action": {
+          "more": "{{who}} will be able to {{action}}.",
+          "less": "{{who}} will no longer be able to {{action}}."
         }
       },
       "delete": "Delete the group",
@@ -1804,7 +1818,89 @@
       "deleted": "Group deleted.",
       "invite": "Which groups",
       "inviteHint": "They will also open what the group opens.",
-      "opens": "opens {{projects}}"
+      "opens": "opens {{projects}}",
+      "needsOwner": "This group gives more than you have. You can take people out, not add them. An owner can let you.",
+      "allows": "The people here can also {{actions}}.",
+      "duty": "Who looks after people",
+      "dutyAdds": "Can add somebody to this group",
+      "dutyHelp": "It matters when the group opens a private project, raises the limit of confidential things or allows something that person cannot do. An owner decides.",
+      "hiddenProject": "a project you do not open"
+    },
+    "duties": {
+      "title": "Duties",
+      "people": {
+        "name": "People",
+        "does": "Invites, suspends, moves people between reading and writing and chooses who is in the groups. Never touches who manages the workspace or has a duty, and never gives more than they have."
+      },
+      "ai": {
+        "name": "AI and costs",
+        "does": "Chooses among the models already approved, sees what is spent, limits the agents and stops them. Does not read questions and answers."
+      },
+      "security": {
+        "name": "Security and activity",
+        "does": "Reads the activity, asks for the code from the phone, takes public pages offline and decides what AI can read. Opens nothing they do not already see."
+      }
+    }
+  },
+  "wsAllowed": {
+    "who": {
+      "off": "Nobody",
+      "admins": "Who manages the workspace",
+      "managers": "Whoever manages a channel too",
+      "editors": "Who can write",
+      "everyone": "Everyone",
+      "groups": "Only these groups"
+    },
+    "now": {
+      "off": "Nobody",
+      "admins": "Who manages the workspace",
+      "managers": "Whoever manages a channel too",
+      "editors": "Who can write",
+      "everyone": "Everyone",
+      "groups": "Only some groups"
+    },
+    "only": "Only {{groups}}",
+    "groupsHint": "And who manages the workspace. A group lets people do it, it does not give the role it takes.",
+    "noGroups": "There are no groups yet.",
+    "toGroups": "Create one",
+    "left_one": "What one person already had stays as it is.",
+    "left_other": "What {{count}} people already had stays as it is.",
+    "what": {
+      "create_projects": "create projects",
+      "public_links": "publish on the web",
+      "export": "export",
+      "guests": "invite guests",
+      "personal_sources": "connect their own sources",
+      "connect_apps": "connect AI apps",
+      "create_agents": "create agents"
+    },
+    "help": {
+      "create_projects": "Whoever creates a project manages it.",
+      "public_links": "For pages, forms and sites. It always takes being able to edit what is published.",
+      "export": "For projects and tables. Exporting a project also takes managing it. It does not stop anybody from copying a text.",
+      "guests": "A guest enters only the channels you add them to and reads only the pages shared with them. Who can invite guests can also share pages with them.",
+      "personal_sources": "For what a person connects for themselves, such as their mail. Who manages the workspace connects the sources of everybody.",
+      "connect_apps": "For every app and key that comes in with the access of a person. It never sees more than that person.",
+      "create_agents": "An agent works with the access of whoever creates it and uses the AI of the workspace."
+    },
+    "stops": {
+      "public_links_one": "There is one thing on the web, among pages, forms and sites, published by somebody who no longer can.",
+      "public_links_other": "There are {{count}} things on the web, among pages, forms and sites, published by people who no longer can.",
+      "personal_sources_one": "There is one source connected by somebody who no longer can.",
+      "personal_sources_other": "There are {{count}} sources connected by people who no longer can.",
+      "create_agents_one": "There is one agent working for somebody who can no longer have any.",
+      "create_agents_other": "There are {{count}} agents working for people who can no longer have any.",
+      "connect_apps_one": "The apps of one person stop entering this workspace at once.",
+      "connect_apps_other": "The apps of {{count}} people stop entering this workspace at once."
+    },
+    "ask": {
+      "title": "What about what is already there?",
+      "apps": "Disconnect the apps?",
+      "disconnect": "Disconnect",
+      "stop": "Turn off",
+      "stopHint": "It stops at once.",
+      "keep": "Leave it",
+      "keepHint": "It goes on as it is. New things take the permission."
     }
   },
   "youNotifications": {
@@ -2033,13 +2129,9 @@
       "dataPersonal": "Your data"
     },
     "publish": {
-      "off": "Nobody",
       "offPersonal": "Nobody, not even you",
       "offHint": "Today's links stop right away.",
-      "admins": "Only the people who manage it",
-      "editors": "Whoever can edit the page",
       "editorsPersonal": "Only you",
-      "editorsHint": "Never beyond what they can see.",
       "serverOff": "Public pages are off on this server: nobody can publish, whatever you choose here.",
       "askTitle": "Stop the public pages?",
       "askBody_one": "One page is on the web now. Its link stops working right away and doesn't start again by itself.",
@@ -2862,7 +2954,8 @@
     }
   },
   "wsActivity": {
-    "sentence": "Who changed what in {{workspace}}, assistants included."
+    "sentence": "Who changed what in {{workspace}}, assistants included.",
+    "notHere": "Events about content you cannot open do not appear here."
   },
   "summary": {
     "profile": {

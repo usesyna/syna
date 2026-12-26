@@ -1,4 +1,4 @@
-import type { Project, Workspace } from '@/api/hooks'
+import type { Duty, Project, Workspace } from '@/api/hooks'
 import { isAdminRole } from '@/api/hooks'
 import type { AdminSection, SettingsSection, YouSection } from '@/lib/paths'
 
@@ -29,6 +29,10 @@ interface LineShape {
   company?: true
   /** For the owners of the workspace only. */
   owner?: true
+  /** The part of the administration it belongs to: who looks after it changes the line too. */
+  duty?: Duty
+  /** Where there is nobody else: with other people, a page of its own says who may. */
+  personal?: true
   /** Words that find it, in Italian and English. Matched, never shown. */
   keywords: string
 }
@@ -261,6 +265,7 @@ export const LINES = [
     id: 'ws.invite',
     page: 'people',
     company: true,
+    duty: 'people',
     keywords: 'invitare aggiungere collega nuovo membro utente persona add people members email',
   },
   {
@@ -269,6 +274,7 @@ export const LINES = [
     list: true,
     member: 'read',
     company: true,
+    duty: 'people',
     keywords:
       'membri ruoli ruolo permessi chi vede cosa accesso accessi sospendi rimuovi utenti colleghi amministratore livello può vedere progetti quali solo alcuni limitare people members roles access',
   },
@@ -278,13 +284,22 @@ export const LINES = [
     list: true,
     member: 'read',
     company: true,
+    duty: 'people',
     keywords: 'gruppo reparto team squadra progetti insieme permessi accesso group department',
   },
-  { id: 'ws.invites', page: 'people', list: true, company: true, keywords: 'pending invitations' },
+  {
+    id: 'ws.invites',
+    page: 'people',
+    list: true,
+    company: true,
+    duty: 'people',
+    keywords: 'pending invitations',
+  },
   {
     id: 'ws.guests',
     page: 'people',
     company: true,
+    duty: 'people',
     keywords: 'esterni clienti fornitori ospite guest fuori azienda external clients',
   },
   {
@@ -292,6 +307,7 @@ export const LINES = [
     page: 'people',
     advanced: true,
     company: true,
+    duty: 'people',
     keywords: 'tabella griglia tutti insieme accessi permessi access permissions table',
   },
   {
@@ -309,12 +325,65 @@ export const LINES = [
     advanced: true,
     member: 'read',
     company: true,
+    duty: 'security',
     keywords: 'due passaggi 2fa obbligatoria sicurezza verifica two-step 2fa mandatory',
+  },
+  {
+    id: 'ws.mayProjects',
+    page: 'allowed',
+    member: 'read',
+    company: true,
+    keywords: 'nuovo progetto creare chi può permesso new project create who can permission',
+  },
+  {
+    id: 'ws.mayPublish',
+    page: 'allowed',
+    member: 'read',
+    company: true,
+    keywords:
+      'condividere pubblico link web sito modulo internet pubblicare chi può public link share web site form',
+  },
+  {
+    id: 'ws.mayExport',
+    page: 'allowed',
+    member: 'read',
+    company: true,
+    keywords: 'scaricare esporta csv copia dati backup chi può export download data',
+  },
+  {
+    id: 'ws.mayGuests',
+    page: 'allowed',
+    member: 'read',
+    company: true,
+    keywords: 'esterni clienti fornitori ospite invitare chi può guests external invite',
+  },
+  {
+    id: 'ws.maySources',
+    page: 'allowed',
+    member: 'read',
+    company: true,
+    keywords: 'posta drive calendario connettore collegare chi può mail source connector connect',
+  },
+  {
+    id: 'ws.mayApps',
+    page: 'allowed',
+    member: 'read',
+    company: true,
+    keywords:
+      'claude chatgpt cursor mcp chiave token assistente collegare chi può assistant app key connect',
+  },
+  {
+    id: 'ws.mayAgents',
+    page: 'allowed',
+    member: 'read',
+    company: true,
+    keywords: 'agente automatico creare chi può agent create automatic',
   },
   {
     id: 'ws.aiLimit',
     page: 'models',
     member: 'read',
+    duty: 'security',
     keywords:
       'limite esterna modello privacy dati riservati fuori escono openai anthropic riservatezza confidenziale ceiling privacy external processing',
   },
@@ -335,6 +404,7 @@ export const LINES = [
   {
     id: 'ws.cost',
     page: 'models',
+    duty: 'ai',
     keywords: 'consumi spesa prezzo token dollari uso richieste costo usage tokens spend',
   },
   {
@@ -342,6 +412,7 @@ export const LINES = [
     page: 'models',
     advanced: true,
     member: 'read',
+    duty: 'ai',
     keywords: 'chat claude gpt fornitore chiave api intelligenza llm provider api key',
   },
   {
@@ -349,6 +420,7 @@ export const LINES = [
     page: 'models',
     advanced: true,
     member: 'read',
+    duty: 'ai',
     keywords: 'riassunti veloce fornitore chiave api llm provider api key summary',
   },
   {
@@ -356,6 +428,7 @@ export const LINES = [
     page: 'models',
     advanced: true,
     member: 'read',
+    duty: 'ai',
     keywords: 'embedding significato fornitore chiave api embedding provider api key',
   },
   {
@@ -473,10 +546,17 @@ export const LINES = [
   {
     id: 'ws.publish',
     page: 'sharing',
+    personal: true,
     keywords:
       'condividere pubblico link web sito internet pubblicare condivisione public link share web',
   },
-  { id: 'ws.publicPages', page: 'sharing', list: true, keywords: 'public links share web site' },
+  {
+    id: 'ws.publicPages',
+    page: 'sharing',
+    list: true,
+    duty: 'security',
+    keywords: 'public links share web site',
+  },
   {
     id: 'ws.export',
     page: 'sharing',
@@ -728,7 +808,7 @@ export function isLineId(id: string): id is LineId {
 
 /** Who is looking: what they are in the workspace and the project on screen, and the server. */
 export interface Viewer {
-  workspace: Pick<Workspace, 'kind' | 'role'>
+  workspace: Pick<Workspace, 'kind' | 'role'> & Partial<Pick<Workspace, 'duties'>>
   project?: Pick<Project, 'role'>
   instanceAdmin: boolean
 }
@@ -742,7 +822,9 @@ export function lineAccess(line: LineDef, viewer: Viewer): LineAccess {
   if (workspace.role === 'guest') return 'hidden'
   if (line.owner && workspace.role !== 'owner') return 'hidden'
   if (workspace.kind === 'personal') return line.company ? 'hidden' : 'edit'
+  if (line.personal) return 'hidden'
   if (line.owner) return 'edit'
+  if (line.duty && workspace.duties?.includes(line.duty)) return 'edit'
   const manager = isAdminRole(workspace.role)
   if (scope === 'project') {
     // These belong to the workspace, whoever manages the project.
@@ -757,7 +839,11 @@ export function lineAccess(line: LineDef, viewer: Viewer): LineAccess {
 export function hiddenCount(page: PageId, viewer: Viewer): number {
   if (viewer.workspace.kind === 'personal' || viewer.workspace.role === 'guest') return 0
   return LINE_LIST.filter(
-    (line) => line.pageId === page && !line.owner && lineAccess(line, viewer) === 'hidden',
+    (line) =>
+      line.pageId === page &&
+      !line.owner &&
+      !line.personal &&
+      lineAccess(line, viewer) === 'hidden',
   ).length
 }
 
@@ -806,6 +892,7 @@ export const YOU_PAGES: YouPage[] = ['profile', 'notifications', 'security', 'to
 export const WORKSPACE_PAGES: WorkspacePage[] = [
   'general',
   'people',
+  'allowed',
   'models',
   'agents',
   'calls',
@@ -824,6 +911,18 @@ export const SERVER_PAGES: ServerPage[] = [
 const PERSONAL_PAGES: WorkspacePage[] = ['general', 'models', 'sharing']
 /** Pages somebody who manages nothing finds in the index with a lock. */
 const CLOSED_TO_MEMBERS: WorkspacePage[] = ['sharing', 'activity']
+/** The pages a part of the administration is about. */
+const PAGE_DUTY: Partial<Record<PageId, Duty>> = {
+  'ws.people': 'people',
+  'ws.models': 'ai',
+  'ws.sharing': 'security',
+  'ws.activity': 'security',
+}
+
+const looksAfter = (workspace: Viewer['workspace'], page: PageId) => {
+  const duty = PAGE_DUTY[page]
+  return isAdminRole(workspace.role) || Boolean(duty && workspace.duties?.includes(duty))
+}
 
 /** The pages of a workspace this person has in the index. */
 export function workspacePages(workspace: Viewer['workspace']): WorkspacePage[] {
@@ -836,13 +935,13 @@ export function workspacePages(workspace: Viewer['workspace']): WorkspacePage[] 
 export function pageClosed(workspace: Viewer['workspace'], page: WorkspacePage): boolean {
   if (workspace.kind === 'personal') return false
   if (workspace.role === 'guest') return true
-  return !isAdminRole(workspace.role) && CLOSED_TO_MEMBERS.includes(page)
+  return CLOSED_TO_MEMBERS.includes(page) && !looksAfter(workspace, `ws.${page}`)
 }
 
 /** Whether this person changes the page, or only reads it. */
 export function pageEditable(page: PageId, viewer: Viewer): boolean {
   if (page.startsWith('you.')) return true
   if (page.startsWith('server.')) return viewer.instanceAdmin
-  if (viewer.workspace.kind === 'personal' || isAdminRole(viewer.workspace.role)) return true
+  if (viewer.workspace.kind === 'personal' || looksAfter(viewer.workspace, page)) return true
   return page === 'project.project' && Boolean(viewer.project && isAdminRole(viewer.project.role))
 }

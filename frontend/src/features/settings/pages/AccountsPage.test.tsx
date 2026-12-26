@@ -51,7 +51,7 @@ it('asks before blocking an account', async () => {
   await userEvent.click(within(dialog).getByRole('button', { name: 'Block' }))
   await waitFor(() =>
     expect(sent).toEqual([
-      { method: 'PATCH', path: 'instance/users/u2', body: { is_active: false } },
+      { method: 'PATCH', path: 'instance/users/u2', search: '', body: { is_active: false } },
     ]),
   )
 })
@@ -73,7 +73,12 @@ it('has one switch for each company sign-in and asks before turning one off', as
   )
   await waitFor(() =>
     expect(sent).toEqual([
-      { method: 'PATCH', path: 'instance/identity-providers/p2', body: { enabled: false } },
+      {
+        method: 'PATCH',
+        path: 'instance/identity-providers/p2',
+        search: '',
+        body: { enabled: false },
+      },
     ]),
   )
 })

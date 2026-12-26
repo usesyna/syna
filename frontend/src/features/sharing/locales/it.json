@@ -125,8 +125,8 @@
   "cannot": {
     "title": "Non puoi condividere questa pagina sul web",
     "instance": "I link pubblici sono disattivati su questo server Syna. Può attivarli chi gestisce il server.",
-    "workspace": "I link pubblici sono disattivati in questo spazio di lavoro. Può attivarli un amministratore da Impostazioni, Condivisione.",
-    "workspaceAdmin": "I link pubblici sono disattivati in questo spazio di lavoro. Puoi attivarli da <a>Impostazioni, Condivisione</a>.",
+    "workspace": "In questo spazio di lavoro nessuno può pubblicare sul web. Lo può cambiare chi amministra, da Impostazioni, Cosa può fare ciascuno.",
+    "workspaceAdmin": "In questo spazio di lavoro nessuno può pubblicare sul web. Puoi cambiarlo dalle <a>Impostazioni</a>.",
     "admins": "In questo spazio di lavoro solo gli amministratori possono condividere pagine sul web. Chiedi a uno di loro.",
     "editors": "Solo chi può modificare questa pagina può condividerla sul web. Chiedi a chi modifica il progetto.",
     "clearance": "Questa pagina è sopra il tuo livello di accesso, quindi non puoi pubblicarla.",

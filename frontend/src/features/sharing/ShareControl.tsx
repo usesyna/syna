@@ -835,7 +835,10 @@ function CannotShare({ workspace, page }: { workspace: Workspace; page: SharedPa
         components={{
           a: (
             <Link
-              to={paths.settings(workspace.slug, 'sharing')}
+              to={paths.settings(
+                workspace.slug,
+                workspace.kind === 'personal' ? 'sharing' : 'allowed',
+              )}
               className="font-medium text-secondary-text hover:underline"
             />
           ),

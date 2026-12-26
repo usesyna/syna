@@ -71,7 +71,7 @@ export const paths = {
 
 /** The pages of a workspace's settings, its general settings first. */
 export type SettingsSection =
-  'general' | 'people' | 'models' | 'agents' | 'calls' | 'sharing' | 'activity'
+  'general' | 'people' | 'allowed' | 'models' | 'agents' | 'calls' | 'sharing' | 'activity'
 export type ProjectTab =
   | 'review'
   | 'memories'

@@ -125,8 +125,8 @@
   "cannot": {
     "title": "You can't share this page on the web",
     "instance": "Public links are turned off on this Syna server. The person who runs the server can turn them on.",
-    "workspace": "Public links are turned off in this workspace. A workspace admin can turn them on in Settings, Sharing.",
-    "workspaceAdmin": "Public links are turned off in this workspace. You can turn them on in <a>Settings, Sharing</a>.",
+    "workspace": "Nobody can publish on the web in this workspace. Who manages it can change that in Settings, What each person can do.",
+    "workspaceAdmin": "Nobody can publish on the web in this workspace. You can change that in <a>Settings</a>.",
     "admins": "In this workspace only admins can share pages on the web. Ask a workspace admin.",
     "editors": "Only people who can edit this page can share it on the web. Ask an editor of the project.",
     "clearance": "This page is above your clearance, so you can't publish it.",

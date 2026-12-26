@@ -21,9 +21,15 @@ function viewer(
     kind = 'company',
     project,
     instanceAdmin = false,
-  }: { kind?: Workspace['kind']; project?: Project['role']; instanceAdmin?: boolean } = {},
+    duties = [],
+  }: {
+    kind?: Workspace['kind']
+    project?: Project['role']
+    instanceAdmin?: boolean
+    duties?: Workspace['duties']
+  } = {},
 ): Viewer {
-  return { workspace: { role, kind }, project: project && { role: project }, instanceAdmin }
+  return { workspace: { role, kind, duties }, project: project && { role: project }, instanceAdmin }
 }
 const access = (id: LineId, who: Viewer) => lineAccess(lineDef(id), who)
 
@@ -43,7 +49,9 @@ describe('the lines of Settings', () => {
   })
 
   it('let the people who manage a workspace change it, and only its owner delete it', () => {
-    for (const line of LINE_LIST.filter((item) => item.id.startsWith('ws.') && !item.owner)) {
+    for (const line of LINE_LIST.filter(
+      (item) => item.id.startsWith('ws.') && !item.owner && !item.personal,
+    )) {
       expect(lineAccess(line, viewer('owner'))).toBe('edit')
       expect(lineAccess(line, viewer('admin'))).toBe('edit')
     }
@@ -79,6 +87,18 @@ describe('the lines of Settings', () => {
   it('show the server only to who runs it', () => {
     expect(access('server.palette', viewer('owner'))).toBe('hidden')
     expect(access('server.palette', viewer('editor', { instanceAdmin: true }))).toBe('edit')
+  })
+
+  it('let who has a duty change what it is about and nothing else', () => {
+    const people = viewer('editor', { duties: ['people'] })
+    expect(access('ws.invite', people)).toBe('edit')
+    expect(access('ws.publicPages', people)).toBe('hidden')
+    expect(access('ws.mayPublish', people)).toBe('read')
+    expect(access('ws.name', people)).toBe('read')
+    const security = viewer('viewer', { duties: ['security'] })
+    expect(pageClosed(security.workspace, 'activity')).toBe(false)
+    expect(access('ws.publicPages', security)).toBe('edit')
+    expect(access('ws.people', security)).not.toBe('edit')
   })
 
   it('close to members the pages with nothing for them', () => {

@@ -11,11 +11,11 @@ import { Line, SwitchLine } from '../../lines/Line'
 import { useLineName } from '../../lines/names'
 import { Ask, LineFailed } from '../pieces'
 
+/** Whether anything goes on the web, where there is only one person: see `AllowedPage`. */
 export function PublishLine() {
   const { t } = useTranslation('settings')
   const label = useLineName()('ws.publish')
   const workspace = useCurrentWorkspace()
-  const personal = workspace.kind === 'personal'
   const instance = useInstance().data
   const settings = useWorkspaceSettings(workspace.id)
   const links = useWorkspacePublicLinks(workspace.id)
@@ -27,12 +27,8 @@ export function PublishLine() {
   // Only what the reader opens is counted: sites and other people's pages stop as well.
   const live = links.isSuccess ? links.data.filter((link) => link.status === 'active').length : 0
   const mode = settings.data?.public_links
-  const nameOf = (value: PublicLinksMode) => {
-    if (!personal) return t(`wsSharing.publish.${value}`)
-    return t(
-      value === 'off' ? 'wsSharing.publish.offPersonal' : 'wsSharing.publish.editorsPersonal',
-    )
-  }
+  const nameOf = (value: PublicLinksMode) =>
+    t(value === 'off' ? 'wsSharing.publish.offPersonal' : 'wsSharing.publish.editorsPersonal')
   const change = (public_links: PublicLinksMode) => update.mutateAsync({ public_links })
   function apply(next: PublicLinksMode) {
     void save(() => change(next), {
@@ -40,8 +36,6 @@ export function PublishLine() {
       undo: mode && mode !== 'off' && next !== 'off' ? () => change(mode) : undefined,
     })
   }
-  // Alone in a workspace, whoever manages it and whoever edits are the same person.
-  const modes: PublicLinksMode[] = personal ? ['off', 'editors'] : ['off', 'admins', 'editors']
   return (
     <>
       <Line
@@ -56,18 +50,13 @@ export function PublishLine() {
         {mode ? (
           <Choices<PublicLinksMode>
             label={label}
-            value={personal && mode === 'admins' ? 'editors' : mode}
+            value={mode === 'off' ? 'off' : 'editors'}
             disabled={saving}
             onChoose={(next) => (next === 'off' ? setStopping(true) : apply(next))}
-            options={modes.map((value) => ({
+            options={(['off', 'editors'] as const).map((value) => ({
               value,
               label: nameOf(value),
-              hint:
-                value === 'off'
-                  ? t('wsSharing.publish.offHint')
-                  : value === 'editors' && !personal
-                    ? t('wsSharing.publish.editorsHint')
-                    : undefined,
+              hint: value === 'off' ? t('wsSharing.publish.offHint') : undefined,
             }))}
           />
         ) : null}
