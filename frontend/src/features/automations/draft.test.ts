@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/api/client'
-import { checkDraft, defaultAction, newDraft, problemOf } from './draft'
+import type { Rule } from './api'
+import { behaviourChanges, checkDraft, defaultAction, draftOf, newDraft, problemOf } from './draft'
 
 function refusal(code: string, params: Record<string, unknown> = {}) {
   return new ApiError(422, { code, detail: 'English words', params })
@@ -63,6 +64,33 @@ describe('a rule that sends to a webhook', () => {
     expect(problemOf(refusal('automation_rule.webhook_scope', { reason: 'level' }))).toEqual({
       part: 'action',
       key: 'webhookLevel',
+    })
+  })
+})
+
+describe('what saving a rule sends', () => {
+  const rule = (action: Rule['action']) =>
+    ({ ...newDraft(null), id: 'rule', trigger: { type: 'manual' }, action }) as unknown as Rule
+
+  it('is only what was changed here of a living block', () => {
+    const block = rule({
+      ...defaultAction('living_block'),
+      instruction: 'Vendors',
+    } as Rule['action'])
+    const draft = draftOf(block)
+    const shaped = { ...draft, action: { ...draft.action, shape: 'table' } as Rule['action'] }
+
+    expect(behaviourChanges(draft, block)).toEqual({})
+    expect(behaviourChanges(shaped, block)).toEqual({ living_block: { shape: 'table' } })
+  })
+
+  it('is the whole behaviour of any other rule', () => {
+    const summaries = rule(defaultAction('summarise') as Rule['action'])
+    const draft = draftOf(summaries)
+    expect(behaviourChanges(draft, summaries)).toEqual({
+      trigger: draft.trigger,
+      conditions: draft.conditions,
+      action: draft.action,
     })
   })
 })

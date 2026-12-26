@@ -5,7 +5,16 @@
  */
 import { ApiError } from '@/api/client'
 import type { Schemas } from '@/api/client'
-import type { Action, ActionType, Conditions, Rule, RuleCreate, Trigger, TriggerType } from './api'
+import type {
+  Action,
+  ActionType,
+  Conditions,
+  Rule,
+  RuleCreate,
+  RuleUpdate,
+  Trigger,
+  TriggerType,
+} from './api'
 import { EVENT_ONLY_ACTIONS } from './api'
 import type { Part } from './sentence'
 
@@ -128,6 +137,32 @@ export function toCreate(draft: Draft, name: string): RuleCreate {
     trigger: draft.trigger,
     conditions: cleanConditions(draft.conditions),
     action: draft.action,
+  }
+}
+
+/**
+ * What saving the draft changes in the rule it was made from. A living block is changed from
+ * other places too (its page, an agent): only the parts changed here are sent, and the server
+ * keeps the others as they are now.
+ */
+export function behaviourChanges(draft: Draft, from: Rule): Partial<RuleUpdate> {
+  const was = draftOf(from)
+  const { trigger, action } = draft
+  const conditions = cleanConditions(draft.conditions)
+  if (action.type !== 'living_block' || was.action.type !== 'living_block') {
+    return { trigger, conditions, action }
+  }
+  const before = was.action
+  const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b)
+  const parts = (['instruction', 'project_ids', 'max_statements', 'shape'] as const).filter((key) =>
+    differs(action[key], before[key]),
+  )
+  return {
+    ...(differs(trigger, was.trigger) ? { trigger } : {}),
+    ...(differs(conditions, cleanConditions(was.conditions)) ? { conditions } : {}),
+    ...(parts.length
+      ? { living_block: Object.fromEntries(parts.map((key) => [key, action[key]])) }
+      : {}),
   }
 }
 

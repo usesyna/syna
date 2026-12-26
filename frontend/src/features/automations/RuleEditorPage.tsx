@@ -30,8 +30,8 @@ import { useCreateRule, useRule, useTimeZone, useUpdateRule } from './api'
 import type { Draft, Problem } from './draft'
 import {
   behaviourChanged,
+  behaviourChanges,
   checkDraft,
-  cleanConditions,
   draftOf,
   newDraft,
   problemOf,
@@ -156,6 +156,8 @@ function Editor({
   const members = useMembers(workspace.id, workspace.kind !== 'personal').data ?? []
   const timeZone = useTimeZone(workspace)
   const requested = params.get('project')
+  // The rule the draft was made from, which may have changed since.
+  const [loaded] = useState(rule)
   const [draft, setDraft] = useState<Draft>(() =>
     rule
       ? draftOf(rule)
@@ -220,13 +222,7 @@ function Editor({
         ruleId: rule.id,
         name,
         enabled: draft.enabled,
-        ...(changedBehaviour
-          ? {
-              trigger: draft.trigger,
-              conditions: cleanConditions(draft.conditions),
-              action: draft.action,
-            }
-          : {}),
+        ...(changedBehaviour ? behaviourChanges(draft, loaded ?? rule) : {}),
       },
       {
         onSuccess: () => {
