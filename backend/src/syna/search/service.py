@@ -7,7 +7,7 @@ How a query runs
 2. Full text: the chunks matching the query (``syna.search.text``), ranked by
    ``ts_rank``, best 200. A typed search needs every word. A question
    (``match="any"``: answers, the agent server) needs any of its meaningful
-   words, ranked by coverage (:func:`_any_word_candidates`).
+   words, ranked by how rare and how frequent they are (:func:`_any_word_candidates`).
 3. Vectors: for each embedding model among the target workspaces, the query is
    embedded once through ``syna.llm.embed`` and compared, by cosine distance,
    with the chunks of those workspaces embedded by that same model and
@@ -41,7 +41,7 @@ import json
 import math
 import uuid
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import combinations
@@ -166,8 +166,11 @@ COMMON_MIN_SAMPLE = 8
 MIN_TERM_WEIGHT = 0.1
 # Chunks with the best coverage that are ranked in full.
 ANY_POOL = 1000
-RANK_WEIGHT = 0.2
-NEARNESS_WEIGHT = 0.3
+# How soon repeating a term stops adding, and how much a long chunk is worth less than a
+# short one with the same words. Measured with ``scripts/bench_search.py``.
+FREQUENCY_SATURATION = 0.25
+LENGTH_WEIGHT = 0.6
+NEARNESS_WEIGHT = 0.5
 MAX_PAIRED_TERMS = 6
 # A chunk must cover at least this share of what the best chunk covers.
 COVERAGE_FLOOR = 0.5
@@ -714,20 +717,47 @@ class _Weighted:
     common: bool
 
 
+def _holding(queries: Sequence[str], columns: Callable[[int], Sequence[ColumnElement]]) -> CTE:
+    """The chunks that hold each term, one row for each, as the text index lists them.
+
+    Found by the index alone: reading the text vector of every readable chunk instead is what
+    takes the time of a search. What the caller cannot read is in here too, so this is only
+    ever joined to the readable chunks, in the same statement.
+    """
+    return (
+        union_all(
+            *(
+                select(MemoryChunk.id.label("chunk_id"), *columns(index)).where(_matches(query))
+                for index, query in enumerate(queries)
+            )
+        )
+        .cte("holding")
+        .prefix_with("MATERIALIZED")
+    )
+
+
 async def _weighted(session: AsyncSession, base: Select, queries: list[str]) -> list[_Weighted]:
     """How rare each term is among a sample of the readable chunks, as an inverse frequency.
 
     The sample is taken from the same readable chunks as the candidates, so what
     the caller cannot read never weighs on the ranking.
     """
-    sample = base.with_only_columns(MemoryChunk.search_vector).limit(ANY_SAMPLE).subquery()
-    vector = sample.c.search_vector
+    holding = _holding(queries, lambda index: [literal(1 << index, Integer).label("term")])
+    held = (
+        select(holding.c.chunk_id, func.sum(holding.c.term).label("terms"))
+        .group_by(holding.c.chunk_id)
+        .subquery()
+    )
+    sample = base.with_only_columns(MemoryChunk.id).limit(ANY_SAMPLE).subquery()
     counts = (
         await session.execute(
             select(
                 func.count(),
-                *(func.count().filter(vector.op("@@")(_tsquery(query))) for query in queries),
-            ).select_from(sample)
+                *(
+                    func.count().filter(held.c.terms.op("&")(literal_column(str(1 << index))) != 0)
+                    for index in range(len(queries))
+                ),
+            ).select_from(sample.outerjoin(held, held.c.chunk_id == sample.c.id))
         )
     ).one()
     total, frequencies = counts[0], counts[1:]
@@ -752,52 +782,92 @@ async def _any_word_candidates(
 ) -> list[_Candidate]:
     """Chunks matching any meaningful term of a question, best coverage first.
 
-    The score adds three parts: the share of the question's term weight the chunk
-    covers (rarer terms weigh more), how close together pairs of terms are
-    (``ts_rank_cd`` over the pairs), and the usual rank of the terms (title first).
-    A chunk matching only common terms is dropped unless it matches them all, and
-    so is one covering much less of the question than the best chunk.
+    A chunk scores what the terms it holds weigh (rarer terms weigh more), each by how often
+    it is there, in the title above all, and by how long the chunk is; then how close
+    together pairs of terms are (``ts_rank_cd`` over the pairs). A chunk matching only
+    common terms is dropped unless it matches them all, and so is one covering much less of
+    the question than the best chunk.
     """
     queries = [query for query in await _term_queries(session, question.terms) if query]
     if not queries:
         return []
+    # The planner takes matching a text vector for a comparison of two numbers, and would read
+    # and unpack those of the whole table for a word that is not rare.
+    await session.execute(text("SET LOCAL cpu_operator_cost = 1"))
+    try:
+        return await _best_covering(session, base, question, queries)
+    finally:
+        if session.is_active:
+            await session.execute(text("SET LOCAL cpu_operator_cost = DEFAULT"))
+
+
+async def _best_covering(
+    session: AsyncSession, base: Select, question: QuestionTerms, queries: list[str]
+) -> list[_Candidate]:
     weighted = await _weighted(session, base, queries)
-    rare = [term.query for term in weighted if not term.common]
-    floor = _any_of(rare) if rare else _all_of(queries)
     total_weight = sum(term.weight for term in weighted)
-    coverage = sum(
-        (
-            case((_matches(term.query), literal(term.weight / total_weight)), else_=literal(0.0))
-            for term in weighted
-        ),
-        start=literal(0.0),
+    rare = [not term.common for term in weighted]
+    holding = _holding(
+        queries,
+        lambda index: [
+            literal(weighted[index].weight / total_weight, Float).label("weight"),
+            literal(rare[index], Boolean).label("rare"),
+        ],
     )
-    stmt = base.add_columns(MemoryChunk.search_vector.label("vector"), coverage.label("coverage"))
-    stmt = stmt.where(_matches(floor))
+    covered = (
+        select(holding.c.chunk_id, func.sum(holding.c.weight).label("coverage"))
+        .group_by(holding.c.chunk_id)
+        .having(func.bool_or(holding.c.rare) if any(rare) else func.count() == len(queries))
+        .subquery()
+    )
+    vector = MemoryChunk.search_vector
+    stmt = base.join(covered, covered.c.chunk_id == MemoryChunk.id).add_columns(
+        vector.label("vector"),
+        func.char_length(MemoryChunk.body).label("length"),
+        covered.c.coverage,
+    )
     if question.excluded:
         excluded = await _term_queries(session, [Term(word) for word in question.excluded])
         if any(excluded):
             stmt = stmt.where(~_matches(_any_of([query for query in excluded if query])))
-    pool = stmt.order_by(coverage.desc(), MemoryChunk.id).limit(ANY_POOL).subquery()
+    pool = stmt.order_by(covered.c.coverage.desc(), MemoryChunk.id).limit(ANY_POOL).subquery()
 
-    vector = pool.c.vector
-    rank = func.ts_rank_cd(vector, _tsquery(_any_of(queries)))
-    score = pool.c.coverage + RANK_WEIGHT * rank / (rank + 1)
+    # As BM25 does it, with the rank of PostgreSQL for the frequency: it counts the title more.
+    mean = func.greatest(func.avg(pool.c.length).over(), 1)
+    damping = FREQUENCY_SATURATION * (1 - LENGTH_WEIGHT + LENGTH_WEIGHT * pool.c.length / mean)
+    frequencies = [func.ts_rank(pool.c.vector, _tsquery(term.query)) for term in weighted]
+    score = sum(
+        (
+            literal(term.weight / total_weight, Float)
+            * (1 + FREQUENCY_SATURATION)
+            * frequency
+            / (frequency + damping)
+            for term, frequency in zip(weighted, frequencies, strict=True)
+        ),
+        start=literal(0.0, Float),
+    )
+    best = (
+        select(pool, score.label("score"))
+        .order_by(score.desc(), pool.c.chunk_id)
+        .limit(TEXT_CANDIDATES)
+        .subquery()
+    )
+    score = best.c.score
     pairs = [_all_of(pair) for pair in combinations(queries[:MAX_PAIRED_TERMS], 2)]
     if pairs:
-        nearness = func.ts_rank_cd(vector, _tsquery(_any_of(pairs)))
+        nearness = func.ts_rank_cd(best.c.vector, _tsquery(_any_of(pairs)))
         score = score + NEARNESS_WEIGHT * nearness / (nearness + 1)
     rows = (
         await session.execute(
-            select(*(pool.c[column.key] for column in _CANDIDATE_COLUMNS), pool.c.coverage)
-            .order_by(score.desc(), pool.c.chunk_id)
-            .limit(TEXT_CANDIDATES)
+            select(
+                *(best.c[column.key] for column in _CANDIDATE_COLUMNS), best.c.coverage
+            ).order_by(score.desc(), best.c.chunk_id)
         )
     ).all()
     if not rows:
         return []
-    best = max(row.coverage for row in rows)
-    return [_candidate(row) for row in rows if row.coverage >= best * COVERAGE_FLOOR]
+    covers = max(row.coverage for row in rows)
+    return [_candidate(row) for row in rows if row.coverage >= covers * COVERAGE_FLOOR]
 
 
 async def _vector_candidates(
