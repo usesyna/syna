@@ -6,7 +6,7 @@ import type { ReactElement, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useProjects } from '@/api/hooks'
 import { useConversationBots } from '@/features/bots/api'
-import { useCallableAgents } from '@/features/workspaceAgents/api'
+import { useAgents, useCallableAgents } from '@/features/workspaceAgents/api'
 import { Avatar } from '@/components/ui/Avatar'
 import { Kbd } from '@/components/ui/Kbd'
 import { Spinner } from '@/components/ui/Spinner'
@@ -181,11 +181,16 @@ export function ComposerMenus({
     [editor],
   )
 
-  const groups = useMentionGroups().data
+  const { data: groups, isLoading: groupsComing } = useMentionGroups()
   // An agent answers only in the channels it was added to.
   const callable = useCallableAgents(people.workspaceId)
   const channel = conversation.kind === 'channel'
-  const inside = useConversationBots(conversation.id, channel && callable.length > 0).data
+  const { data: inside, isLoading: botsComing } = useConversationBots(
+    conversation.id,
+    channel && callable.length > 0,
+  )
+  const agentsComing = useAgents(people.workspaceId).isLoading
+  const coming = groupsComing || botsComing || agentsComing
   const agents = useMemo(
     () => callable.filter((agent) => inside?.some((bot) => bot.id === agent.bot_id)),
     [callable, inside],
@@ -292,8 +297,11 @@ export function ComposerMenus({
           })
         }
       }
+      // The menu closes for good after a few letters that find nobody. While a list is still on
+      // its way it gets no answer: when the list arrives, the same letters are asked again.
+      const answer = () => (found.length || !coming ? found : new Promise<MenuItem[]>(() => {}))
       const text = query.trim()
-      if (!text || !references) return found
+      if (!text || !references) return answer()
       await new Promise((resolve) => setTimeout(resolve, TYPING_MS))
       try {
         const results = await suggest({ q: text, workspaceId: people.workspaceId, limit: 6 })
@@ -348,9 +356,9 @@ export function ComposerMenus({
       } catch {
         // Searching failed: people are still offered.
       }
-      return found
+      return answer()
     },
-    [people, conversation.kind, references, insert, t, typeName, assistant, groups, agents],
+    [people, conversation.kind, references, insert, t, typeName, assistant, groups, agents, coming],
   )
 
   const getChannels = useCallback(
