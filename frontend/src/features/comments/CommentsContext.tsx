@@ -113,6 +113,8 @@ interface CommentsValue {
   /** Leaves the thread for the text: the cursor goes back to its passage. */
   backToText: (threadId: string) => void
   mentionable: Mentionable[]
+  /** Somebody is about to write: the agents they may mention are read only then. */
+  startWriting: () => void
 }
 
 const CommentsContext = createContext<CommentsValue | null>(null)
@@ -482,7 +484,9 @@ export function CommentsProvider({
     [editor, blockAnchors],
   )
 
-  const agents = useCallableAgents(workspace.id)
+  const [writing, setWriting] = useState(false)
+  const startWriting = useCallback(() => setWriting(true), [])
+  const agents = useCallableAgents(writing ? workspace.id : undefined)
   const mentionable = useMemo<Mentionable[]>(
     () => [
       ...(members.data ?? [])
@@ -547,6 +551,7 @@ export function CommentsProvider({
       suggest: setSuggesting,
       backToText,
       mentionable,
+      startWriting,
     }),
     [
       page,
@@ -583,6 +588,7 @@ export function CommentsProvider({
       panelOpen,
       backToText,
       mentionable,
+      startWriting,
     ],
   )
 

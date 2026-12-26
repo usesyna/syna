@@ -11,6 +11,7 @@ vi.mock('./CommentsContext', () => ({
   useComments: () => ({
     workspace: { id: 'workspace' },
     page: { id: 'page' },
+    startWriting: () => {},
     me: { id: 'me', name: 'Me' },
     mentionable: [],
     references: { users: [], pages: [], items: [] },

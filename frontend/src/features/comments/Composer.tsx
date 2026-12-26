@@ -332,7 +332,10 @@ export function Composer({
           onKeyUp={(event) => {
             if (event.key.startsWith('Arrow') && !trigger) findTrigger()
           }}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true)
+            comments?.startWriting()
+          }}
           onBlur={() => {
             setFocused(false)
             // Leaves time for a click in the list.

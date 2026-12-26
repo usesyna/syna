@@ -7,6 +7,7 @@ vi.mock('./CommentsContext', () => ({
   useComments: () => ({
     workspace: { id: 'workspace' },
     page: { id: 'page' },
+    startWriting: () => {},
     mentionable: [
       { id: 'first', name: 'Andrea Rossi', email: 'first@example.com', canRead: true },
       { id: 'second', name: 'Andrea Rossi', email: 'second@example.com', canRead: true },
