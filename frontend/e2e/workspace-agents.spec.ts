@@ -203,6 +203,8 @@ test('people ask it in a channel and see that an agent answers', async ({ browse
   await kates.getByRole('link', { name: /Weekly summary/ }).click()
   await expect(kates.getByText('What it did')).toBeVisible()
   await expect(kates.getByRole('switch')).toHaveCount(0)
+  // The run by hand and the answer: both read a page this person reads too.
+  await expect(kates.getByRole('button', { name: /Done/ })).toHaveCount(2)
   await shot('member', kates)
   await context.close()
 })
