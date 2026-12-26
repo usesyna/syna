@@ -118,14 +118,17 @@ function AgentRow({ agent, workspace }: { agent: Agent; workspace: string }) {
         <AuthorAvatar
           author={{ kind: 'bot', name: agent.name, icon: agent.avatar, userId: agent.user_id }}
         />
-        <span className="grid min-w-0 flex-1 leading-snug">
-          <span className="truncate text-md font-semibold">{agent.name}</span>
-          {agent.description ? (
-            <span className="truncate text-sm text-fg-muted">{agent.description}</span>
-          ) : null}
-        </span>
-        <span className="max-w-[40%] shrink-0 text-right text-sm text-fg-muted">
-          {stateOf(agent)}
+        {/* On a phone the state goes under the name, which keeps the whole line. */}
+        <span className="flex min-w-0 flex-1 flex-col leading-snug sm:flex-row sm:items-center sm:gap-3">
+          <span className="grid min-w-0 flex-1">
+            <span className="truncate text-md font-semibold">{agent.name}</span>
+            {agent.description ? (
+              <span className="truncate text-sm text-fg-muted">{agent.description}</span>
+            ) : null}
+          </span>
+          <span className="text-sm text-fg-muted sm:max-w-[40%] sm:shrink-0 sm:text-right">
+            {stateOf(agent)}
+          </span>
         </span>
         <ChevronRight aria-hidden className="size-4 shrink-0 text-fg-subtle" />
       </Link>
