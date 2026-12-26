@@ -10,11 +10,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
-from syna.workspaces import ends
-from syna.workspaces.models import GroupMember, MembershipStatus
+from syna.workspaces import access, ends
+from syna.workspaces.models import GroupMember, MembershipStatus, Project
 
 from .automation_support import install_model
-from .conftest import PASSWORD, Actor, Api, World
+from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
 from .mcp_support import call, connect, ok
 from .test_access import reach
 from .test_derived_text_readers import _place
@@ -373,6 +373,21 @@ async def test_an_invitation_puts_in_groups(world: World, api: Api) -> None:
     assert await reach(world, sara) == {world.secret: ("editor", 0)}
     [group] = await groups_of(world, world.owner)
     assert [p["user_id"] for p in group["people"]] == [str(sara.id)]
+
+
+async def test_who_accepts_waits_for_a_change_of_the_group_holding_no_project(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    group = await change(world, await new_group(world, "Sales"), projects=[opens(world.secret)])
+    made = await invite(world, world.owner, "sara@example.com", group_ids=[group["id"]])
+    secret = uuid.UUID(world.secret)
+    await access.hold_group_people(db, secret)
+    joining = asyncio.create_task(accept(world, api, made.json()["token"]))
+    await wait_until_blocked(joining)
+    assert not joining.done()
+    await db.execute(select(Project.id).where(Project.id == secret).with_for_update(nowait=True))
+    await db.commit()
+    assert world.secret in await reach(world, await joining)
 
 
 async def test_an_invitation_gives_no_clearance_above_that_of_who_invites(

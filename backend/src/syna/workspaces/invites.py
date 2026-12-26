@@ -11,7 +11,7 @@ the endpoints that manage the invites of a workspace.
 
 import re
 import uuid
-from collections.abc import Awaitable, Callable, Collection, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
@@ -769,10 +769,11 @@ async def get_pending_invite(session: AsyncSession, token: str, *, lock: bool = 
         from syna.databases import handover
 
         # Before the invite: what is assigned to it is about to change hands.
-        workspace_id = await session.scalar(stmt.with_only_columns(Invite.workspace_id))
-        if workspace_id is not None:
-            await handover.hold_writers(session, workspace_id)
-        stmt = stmt.with_for_update()
+        found = await session.scalar(stmt)
+        if found is not None:
+            await hold_groups(session, [found])
+            await handover.hold_writers(session, found.workspace_id)
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     invite = await session.scalar(stmt)
     if invite is None:
         raise ApiError(
@@ -876,6 +877,16 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
         )
     # Someone joining waits for a write of the assistant that holds who reads the workspace's
     # content (``syna.ask.proposals``), or it waits for them.
+async def hold_groups(session: AsyncSession, invites: Iterable[Invite]) -> None:
+    """Before an acceptance takes the projects: who changes a group, or whether a project it
+    opens is private, takes the group first."""
+    ids = {uuid.UUID(value) for invite in invites for value in invite.group_ids}
+    if ids:
+        await session.execute(
+            select(Group.id).where(Group.id.in_(ids)).order_by(Group.id).with_for_update()
+        )
+
+
     locked = await session.scalar(
         select(Workspace.id)
         .where(Workspace.id == invite.workspace_id, Workspace.trashed_at.is_(None))

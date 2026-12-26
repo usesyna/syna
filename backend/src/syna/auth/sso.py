@@ -305,13 +305,16 @@ async def _pending_invites(session: AsyncSession, email: str) -> list[Invite]:
     from syna.databases.handover import hold_writers
 
     # Before the invites, as every acceptance does: rows assigned to them change hands.
-    held = set(await session.scalars(pending.with_only_columns(Invite.workspace_id)))
+    waiting = (await session.scalars(pending)).all()
+    held = {invite.workspace_id for invite in waiting}
+    await invites.hold_groups(session, waiting)
     await hold_writers(session, *held)
     # One sent meanwhile by another workspace keeps waiting: its link still works.
     rows = await session.scalars(
         pending.where(Invite.workspace_id.in_(held))
         .order_by(Invite.role == Role.GUEST, Invite.created_at)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     return [invite for invite in rows.all() if await invites.still_grants(session, invite)]
 
