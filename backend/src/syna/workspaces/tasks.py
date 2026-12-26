@@ -1,5 +1,6 @@
 """Expiry and recovery of workspace and project deletion, and upkeep of who has access."""
 
+import logging
 import uuid
 
 from sqlalchemy import select
@@ -9,6 +10,8 @@ from syna import jobs
 from syna.db import SessionLocal
 from syna.workspaces import access, access_check, trash
 from syna.workspaces.models import Workspace
+
+logger = logging.getLogger(__name__)
 
 
 @jobs.task("workspaces.purge_trash")
@@ -36,6 +39,10 @@ async def check_access() -> None:
     async with SessionLocal() as session:
         workspace_ids = list(await session.scalars(select(Workspace.id).order_by(Workspace.id)))
     for workspace_id in workspace_ids:
-        async with SessionLocal() as session:
-            await access_check.check(session, workspace_id)
-            await session.commit()
+        try:
+            async with SessionLocal() as session:
+                await access_check.check(session, workspace_id)
+                await session.commit()
+        except Exception:
+            # The others are checked all the same.
+            logger.exception("Checking the access of workspace %s failed", workspace_id)

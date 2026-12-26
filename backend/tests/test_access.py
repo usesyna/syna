@@ -8,6 +8,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import and_, func, select, text, update
@@ -33,6 +34,7 @@ from syna.workspaces.models import (
 from .conftest import BACKEND_DIR, Actor, Api, World
 from .test_derived_text_readers import _place
 from .test_derived_text_readers import model as writing_model  # noqa: F401
+from .test_invited_people import accept, invite
 from .test_limited_members import limit
 
 SOON = timedelta(hours=1)
@@ -425,6 +427,52 @@ async def test_the_nightly_check_says_nothing_when_all_is_well(world: World) -> 
         assert not await session.scalar(
             select(func.count()).where(AuditEvent.action == "member.correct_access")
         )
+
+
+async def test_the_nightly_check_reads_one_moment(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Somebody who joins while it reads is not a membership without a person."""
+    invited = await invite(world, projects=[{"project_id": world.secret, "role": None}])
+    execute, joined = AsyncSession.execute, []
+
+    async def then_join(self, statement, *args, **kwargs):
+        result = await execute(self, statement, *args, **kwargs)
+        # The members were read, the memberships of the projects were not.
+        if not joined and "workspace_members.given_role" in str(statement):
+            joined.append(True)
+            await accept(api, invited)
+        return result
+
+    read = access_check._read
+
+    async def reading(session: AsyncSession, workspace_id: uuid.UUID):
+        with monkeypatch.context() as patch:
+            if str(workspace_id) == world.acme:
+                patch.setattr(AsyncSession, "execute", then_join)
+            return await read(session, workspace_id)
+
+    monkeypatch.setattr(access_check, "_read", reading)
+    await asyncio.wait_for(tasks.check_access.func(), 30)
+    assert joined
+    assert "failed" not in caplog.text
+
+
+async def test_a_workspace_that_cannot_be_checked_does_not_stop_the_others(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    checked, check = [], access_check.check
+
+    async def failing(session: AsyncSession, workspace_id: uuid.UUID) -> int:
+        checked.append(str(workspace_id))
+        if len(checked) == 1:
+            raise RuntimeError("unreadable")
+        return await check(session, workspace_id)
+
+    monkeypatch.setattr(access_check, "check", failing)
+    await tasks.check_access.func()
+    assert {world.acme, world.other} <= set(checked)
+    assert checked[0] in caplog.text
 
 
 TABLES = {"WorkspaceMember", "ProjectMember", "GroupMember", "GroupProject"}

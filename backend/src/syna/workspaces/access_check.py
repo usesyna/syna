@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
+from syna.db import SessionLocal
 from syna.workspaces import access
 from syna.workspaces.models import (
     Group,
@@ -196,13 +197,16 @@ async def check(session: AsyncSession, workspace_id: uuid.UUID) -> int:
         .order_by(WorkspaceMember.id)
         .with_for_update(key_share=True)
     )
-    found = await differences(session, workspace_id)
-    if not found:
-        return 0
-    own_roles = select(WorkspaceMember.user_id, WorkspaceMember.role)
-    roles = dict(
-        (await session.execute(own_roles.where(WorkspaceMember.workspace_id == workspace_id))).all()
-    )
+    # Read as of one moment: people join, and projects are made, meanwhile.
+    async with SessionLocal() as snapshot:
+        await snapshot.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        found = await differences(snapshot, workspace_id)
+        if not found:
+            return 0
+        own_roles = select(WorkspaceMember.user_id, WorkspaceMember.role).where(
+            WorkspaceMember.workspace_id == workspace_id
+        )
+        roles = dict((await snapshot.execute(own_roles)).all())
     narrower: dict[Any, dict[str, Any] | None] = {}
     for difference in found:
         row, expected = difference.row, difference.expected
