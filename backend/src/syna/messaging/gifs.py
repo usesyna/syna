@@ -129,7 +129,8 @@ def _decodes(data: bytes, frames: int) -> bool:
 
 
 async def _check(data: bytes) -> None:
-    found = _frames(data)
+    # Millions of tiny blocks fit in one file: never on the loop.
+    found = await asyncio.to_thread(_frames, data)
     if found is None:
         raise _invalid("gif.invalid", "This file is not a GIF")
     width, height, frames = found
