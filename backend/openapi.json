@@ -114252,7 +114252,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/snippets": {
       "get": {
-        "description": "The caller's own snippets, then those of the workspace, each by name.",
+        "description": "The caller's own snippets, then those of the workspace, each by name. A token limited\nto projects reaches only those of the workspace.",
         "operationId": "list_snippets",
         "parameters": [
           {

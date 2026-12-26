@@ -128,3 +128,41 @@ async def test_agents_list_and_save_with_the_role_of_the_person(world: World, ap
         tools = {tool.name for tool in (await client.list_tools()).tools}
         assert "list_snippets" in tools
         assert "save_snippet" not in tools
+
+
+async def test_a_token_limited_to_projects_reaches_no_personal_snippet(
+    world: World, api: Api
+) -> None:
+    mine = await keep(world.editor, world, "Signature")
+    await keep(world.owner, world, "Welcome", "workspace")
+    client, created = await api.token(world.editor, project_ids=[world.general])
+    url = f"/workspaces/{world.acme}/snippets"
+    listed = await client.get(url)
+    assert [snippet["name"] for snippet in listed.json()] == ["Welcome"]
+    text = {"name": "Changed", "body": "x"}
+    for answer, status, code in (
+        (await client.post(url, json=text), 403, "permission.token_limited"),
+        (await client.put(f"{url}/{mine['id']}", json=text), 404, "snippet.not_found"),
+        (await client.delete(f"{url}/{mine['id']}"), 404, "snippet.not_found"),
+    ):
+        assert (answer.status_code, answer.json()["code"]) == (status, code)
+    async with connect(created["token"]) as agent:
+        listed = await call(agent, "list_snippets", workspace_id=world.acme)
+        assert "Signature" not in str(listed)
+        for wanted in ({}, {"snippet_id": mine["id"]}):
+            refused = await call(agent, "save_snippet", workspace_id=world.acme, **text, **wanted)
+            assert refused.error is not None
+    assert await names(world.editor, world) == [("personal", "Signature"), ("workspace", "Welcome")]
+
+
+async def test_a_token_limited_to_a_workspace_reaches_the_snippets_kept_there(
+    world: World, api: Api
+) -> None:
+    await keep(world.editor, world, "Signature")
+    made = await world.editor.client.post("/workspaces", json={"name": "Elsewhere"})
+    assert made.status_code == 201, made.text
+    client, _ = await api.token(world.editor, workspace_id=made.json()["id"])
+    assert (await client.get(f"/workspaces/{world.acme}/snippets")).status_code == 404
+    client, _ = await api.token(world.editor, workspace_id=world.acme)
+    listed = await client.get(f"/workspaces/{world.acme}/snippets")
+    assert [snippet["name"] for snippet in listed.json()] == ["Signature"]

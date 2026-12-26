@@ -12381,7 +12381,8 @@ export interface paths {
     }
     /**
      * List Snippets
-     * @description The caller's own snippets, then those of the workspace, each by name.
+     * @description The caller's own snippets, then those of the workspace, each by name. A token limited
+     *     to projects reaches only those of the workspace.
      */
     get: operations['list_snippets']
     put?: never

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.errors import ApiError, raise_on_unique
-from syna.permissions import Role, WorkspaceAccess
+from syna.permissions import Principal, Role, WorkspaceAccess
 from syna.snippets.models import Snippet
 
 MAX_BODY = 10_000
@@ -54,18 +54,25 @@ def out(access: WorkspaceAccess, snippet: Snippet) -> SnippetOut:
     )
 
 
-def _readable(access: WorkspaceAccess):
-    return (
-        Snippet.workspace_id == access.workspace_id,
-        or_(Snippet.owner_id.is_(None), Snippet.owner_id == access.user_id),
-    )
+def _reaches_personal(principal: Principal) -> bool:
+    """A person's own snippets are of no project: a token limited to some never reaches them."""
+    return principal.project_ids is None
 
 
-async def list_snippets(session: AsyncSession, access: WorkspaceAccess) -> list[SnippetOut]:
+def _readable(principal: Principal, access: WorkspaceAccess):
+    owner = Snippet.owner_id.is_(None)
+    if _reaches_personal(principal):
+        owner = or_(owner, Snippet.owner_id == access.user_id)
+    return Snippet.workspace_id == access.workspace_id, owner
+
+
+async def list_snippets(
+    session: AsyncSession, principal: Principal, access: WorkspaceAccess
+) -> list[SnippetOut]:
     """The person's own, then those of the workspace, each by name."""
     rows = await session.scalars(
         select(Snippet)
-        .where(*_readable(access))
+        .where(*_readable(principal, access))
         .order_by(Snippet.owner_id.is_(None), func.lower(Snippet.name), Snippet.id)
     )
     return [out(access, snippet) for snippet in rows]
@@ -90,10 +97,14 @@ def _body(body: str) -> str:
     return body
 
 
-async def get(session: AsyncSession, access: WorkspaceAccess, snippet_id: uuid.UUID) -> Snippet:
+async def get(
+    session: AsyncSession, principal: Principal, access: WorkspaceAccess, snippet_id: uuid.UUID
+) -> Snippet:
     """One the person may change. Someone else's personal one does not exist for them."""
     snippet = await session.scalar(
-        select(Snippet).where(Snippet.id == snippet_id, *_readable(access)).with_for_update()
+        select(Snippet)
+        .where(Snippet.id == snippet_id, *_readable(principal, access))
+        .with_for_update()
     )
     if snippet is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "snippet.not_found", "Snippet not found")
@@ -115,10 +126,18 @@ async def _emit(session: AsyncSession, snippet: Snippet, action: str) -> None:
         )
 
 
-async def create(session: AsyncSession, access: WorkspaceAccess, payload: SnippetCreate) -> Snippet:
+async def create(
+    session: AsyncSession, principal: Principal, access: WorkspaceAccess, payload: SnippetCreate
+) -> Snippet:
     owner_id = access.user_id if payload.scope == "personal" else None
     if owner_id is None:
         permissions.ensure_role(access, Role.ADMIN)
+    elif not _reaches_personal(principal):
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "permission.token_limited",
+            "A token limited to projects cannot keep personal snippets",
+        )
     kept = await session.scalar(
         select(func.count()).where(
             Snippet.workspace_id == access.workspace_id,

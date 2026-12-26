@@ -26,7 +26,7 @@ async def list_snippets(call: Call, args: ListSnippets) -> Outcome:
         call.session, call.principal, args.workspace_id
     )
     permissions.ensure_role(access, Role.VIEWER)
-    found = await service.list_snippets(call.session, access)
+    found = await service.list_snippets(call.session, call.principal, access)
     parts = [
         f"## {_one_line(snippet.name)} [{snippet.scope}] id={snippet.id}\n{snippet.body}"
         for snippet in found
@@ -66,11 +66,12 @@ async def save_snippet(call: Call, args: SaveSnippet) -> Outcome:
     if args.snippet_id is None:
         snippet = await service.create(
             call.session,
+            call.principal,
             access,
             service.SnippetCreate(name=args.name, body=args.body, scope=args.scope),
         )
     else:
-        snippet = await service.get(call.session, access, args.snippet_id)
+        snippet = await service.get(call.session, call.principal, access, args.snippet_id)
         await service.update(
             call.session, snippet, service.SnippetIn(name=args.name, body=args.body)
         )
