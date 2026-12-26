@@ -39,7 +39,7 @@ const RECENT_KEY = 'syna.icon.recent'
 
 /** On a phone the picker rises from the bottom edge, as wide as the screen allows. */
 const sheetClasses = cn(
-  'glass-modal fixed inset-x-(--shell-gap) bottom-(--shell-gap) z-(--z-modal) overflow-hidden rounded-xl pt-2 outline-none',
+  'glass-modal fixed inset-x-(--shell-gap) bottom-(--sheet-bottom) z-(--z-modal) overflow-hidden rounded-xl pt-2 outline-none',
   'before:absolute before:top-1.5 before:left-1/2 before:h-1 before:w-9 before:-translate-x-1/2 before:rounded-full before:bg-border-control',
   'data-[state=open]:anim-sheet-up data-[state=closed]:anim-sheet-up-out',
 )

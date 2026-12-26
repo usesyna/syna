@@ -35,7 +35,7 @@ export const SUGGESTIONS = [
 
 /** On a phone a dialog rises from the bottom as a sheet. */
 export const phoneDialogClasses = cn(
-  'top-auto right-(--shell-gap) bottom-(--shell-gap) left-(--shell-gap) w-auto max-w-none translate-x-0 translate-y-0',
+  'top-auto right-(--shell-gap) bottom-(--sheet-bottom) left-(--shell-gap) w-auto max-w-none translate-x-0 translate-y-0',
   'max-h-[calc(100dvh-4.5rem)] overflow-y-auto',
   'data-[state=open]:anim-sheet-up data-[state=closed]:anim-sheet-up-out',
 )

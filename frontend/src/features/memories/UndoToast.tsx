@@ -30,7 +30,7 @@ export function UndoToast({ message, onDismiss, duration = 6000 }: UndoToastProp
     <div
       key={message.id}
       role="status"
-      className="glass fixed bottom-5 left-1/2 z-(--z-toast) flex min-h-11 -translate-x-1/2 items-center gap-2 rounded-lg py-1.5 pr-1.5 pl-4 text-sm font-medium text-fg anim-pop"
+      className="glass fixed bottom-[calc(var(--space-5)+var(--bottom-inset))] left-1/2 z-(--z-toast) flex min-h-11 -translate-x-1/2 items-center gap-2 rounded-lg py-1.5 pr-1.5 pl-4 text-sm font-medium text-fg anim-pop"
     >
       <span>{message.text}</span>
       <button

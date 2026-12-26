@@ -17,7 +17,7 @@ export const overlaySheetClasses = cn(
 
 /** On a phone a panel rises as a sheet over the page, with a grabber on top. */
 export const phoneSheetClasses = cn(
-  'glass-modal fixed inset-x-(--shell-gap) top-18 bottom-(--shell-gap) z-(--z-modal) flex flex-col overflow-y-auto rounded-xl pt-2 outline-none',
+  'glass-modal fixed inset-x-(--shell-gap) top-18 bottom-(--sheet-bottom) z-(--z-modal) flex flex-col overflow-y-auto rounded-xl pt-2 outline-none',
   'before:absolute before:top-1.5 before:left-1/2 before:h-1 before:w-9 before:-translate-x-1/2 before:rounded-full before:bg-border-control',
   'data-[state=open]:anim-sheet-up data-[state=closed]:anim-sheet-up-out',
 )

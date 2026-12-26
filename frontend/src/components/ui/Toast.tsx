@@ -18,7 +18,7 @@ export function ToastViewport({
   return (
     <ToastPrimitive.Viewport
       className={cn(
-        'fixed right-4 bottom-4 z-(--z-toast) flex w-90 max-w-[calc(100vw-2rem)] flex-col gap-2 outline-none',
+        'fixed right-4 bottom-[calc(var(--space-4)+var(--bottom-inset))] z-(--z-toast) flex w-90 max-w-[calc(100vw-2rem)] flex-col gap-2 outline-none',
         className,
       )}
       {...props}

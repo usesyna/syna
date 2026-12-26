@@ -296,7 +296,7 @@ function RowsRestoreBar({ ids, onDone }: { ids: string[]; onDone: () => void }) 
     <div
       role="toolbar"
       aria-label={t('trash.selection', { count: ids.length })}
-      className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 glass rounded-lg py-1 pr-1 pl-3 text-sm motion-safe:animate-[db-rise_var(--duration-base)_var(--ease-out)]"
+      className="fixed bottom-[calc(var(--space-6)+var(--bottom-inset))] left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 glass rounded-lg py-1 pr-1 pl-3 text-sm motion-safe:animate-[db-rise_var(--duration-base)_var(--ease-out)]"
     >
       <span className="mr-2 font-semibold tabular-nums">
         {t('trash.selected', { count: ids.length })}

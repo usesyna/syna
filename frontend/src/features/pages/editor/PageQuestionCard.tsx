@@ -173,7 +173,7 @@ export function PageQuestionCard({
       ref={card}
       tabIndex={-1}
       aria-labelledby={heading}
-      className="glass fixed bottom-(--shell-gap) z-(--z-float) flex max-h-[70dvh] flex-col rounded-xl text-sm outline-none"
+      className="glass fixed bottom-[calc(var(--shell-gap)+var(--bottom-inset))] z-(--z-float) flex max-h-[70dvh] flex-col rounded-xl text-sm outline-none"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation()

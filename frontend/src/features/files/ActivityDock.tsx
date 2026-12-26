@@ -124,7 +124,7 @@ export function ActivityDock() {
       ref={setDock}
       aria-label={t('dock.label')}
       className={cn(
-        'glass fixed right-2 bottom-2 left-2 z-(--z-float) overflow-hidden rounded-lg text-fg',
+        'glass fixed right-2 bottom-[calc(var(--space-2)+var(--bottom-inset))] left-2 z-(--z-float) overflow-hidden rounded-lg text-fg',
         'min-[761px]:right-auto min-[761px]:bottom-[calc(var(--shell-gap)+var(--space-3))] min-[761px]:left-[calc(var(--sidebar-width)+2*var(--shell-gap)+var(--space-3))] min-[761px]:w-96',
         'origin-bottom-left anim-pop',
         // Under a modal layer the dock steps aside: the veil covers it anyway, and

@@ -245,7 +245,10 @@ export function InlineEditor({
   ) : null
   if (docked) {
     return createPortal(
-      <div ref={dock} className="glass fixed inset-x-0 bottom-0 z-(--z-float) rounded-t-lg p-2">
+      <div
+        ref={dock}
+        className="glass fixed inset-x-0 bottom-(--bottom-inset) z-(--z-float) rounded-t-lg p-2"
+      >
         <div className="mb-1 flex items-center justify-between gap-2 px-1 text-xs text-fg-muted">
           <span>{t('spreadsheet.editRow', { name: prop.name, row: tableRow + 1 })}</span>
           <div className="flex">
