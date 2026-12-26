@@ -2,6 +2,7 @@
 
 import logging
 import uuid
+from collections import defaultdict
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,16 +30,31 @@ async def sweep_trash(session: AsyncSession) -> int:
 @jobs.periodic("workspaces.end_access", cron="* * * * *")
 async def end_access() -> None:
     """What came to its end gives nothing already: here what is left is worked out."""
-    async with SessionLocal() as session:
-        due = await access.expired(session)
-    for workspace_id, user_ids in due.items():
-        try:
-            async with SessionLocal() as session:
-                await access.end(session, workspace_id, user_ids)
-                await session.commit()
-        except Exception:
-            # The other workspaces do not wait for this one, which is tried again in a minute.
-            logger.exception("Could not end the access of people in %s", workspace_id)
+    after = None
+    while True:
+        async with SessionLocal() as session:
+            due = await access.expired(session, after)
+        if not due:
+            return
+        after = due[-1]
+        people: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+        for workspace_id, user_id in due:
+            people[workspace_id].append(user_id)
+        for workspace_id, user_ids in people.items():
+            await _end(workspace_id, user_ids)
+
+
+async def _end(workspace_id: uuid.UUID, user_ids: list[uuid.UUID]) -> None:
+    try:
+        async with SessionLocal() as session:
+            await access.end(session, workspace_id, user_ids)
+            await session.commit()
+    except Exception:
+        # Tried again in a minute. Nobody else waits for whom it does not work out.
+        logger.exception("Could not end the access of %s people in %s", len(user_ids), workspace_id)
+        if len(user_ids) > 1:
+            for user_id in user_ids:
+                await _end(workspace_id, [user_id])
 
 
 @jobs.periodic("workspaces.tell_ends", cron="*/10 * * * *")

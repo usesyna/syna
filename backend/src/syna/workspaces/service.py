@@ -766,6 +766,7 @@ async def _ensure_not_responsible(session: AsyncSession, member: WorkspaceMember
             GroupMember.workspace_id == member.workspace_id,
             GroupMember.user_id == member.user_id,
             GroupMember.is_responsible,
+            access.not_ended(GroupMember.ends_at),
         )
         .limit(1)
     )

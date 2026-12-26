@@ -243,8 +243,9 @@ async def test_an_end_is_worked_out_once_for_many(world: World, db: AsyncSession
         .values(valid_until=past)
     )
     await db.commit()
-    assert await access.expired(db) == {uuid.UUID(world.acme): {world.editor.id, world.viewer.id}}
+    due = [(uuid.UUID(world.acme), actor.id) for actor in (world.editor, world.viewer)]
+    assert await access.expired(db) == sorted(due)
     await tasks.end_access.func()
     db.expire_all()
     assert await db.scalar(select(func.count()).select_from(GroupMember)) == 0
-    assert await access.expired(db) == {}
+    assert await access.expired(db) == []

@@ -29,7 +29,19 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, case, delete, func, insert, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    and_,
+    case,
+    delete,
+    func,
+    insert,
+    or_,
+    select,
+    tuple_,
+    union,
+    update,
+)
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
@@ -438,15 +450,30 @@ async def settle(
     return changed
 
 
-async def expired(session: AsyncSession) -> dict[uuid.UUID, set[uuid.UUID]]:
-    """The people of each workspace for whom something came to its end."""
-    due: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
-    for model in (WorkspaceMember, ProjectMember):
-        for workspace_id, user_id in await session.execute(
-            select(model.workspace_id, model.user_id).where(model.valid_until <= func.now())
-        ):
-            due[workspace_id].add(user_id)
-    return due
+# How many people have their access worked out at once after an end.
+BATCH = 100
+
+
+async def expired(
+    session: AsyncSession, after: tuple[uuid.UUID, uuid.UUID] | None = None
+) -> list[tuple[uuid.UUID, uuid.UUID]]:
+    """The next people, ``after`` one, for whom something came to its end, each with the
+    workspace: a place in a group also when the group opens nothing."""
+    due = union(
+        select(WorkspaceMember.workspace_id, WorkspaceMember.user_id).where(
+            WorkspaceMember.valid_until <= func.now()
+        ),
+        select(ProjectMember.workspace_id, ProjectMember.user_id).where(
+            or_(ProjectMember.valid_until <= func.now(), ProjectMember.ends_at <= func.now())
+        ),
+        select(GroupMember.workspace_id, GroupMember.user_id).where(
+            GroupMember.ends_at <= func.now()
+        ),
+    ).subquery()
+    stmt = select(due).order_by(due.c.workspace_id, due.c.user_id).limit(BATCH)
+    if after is not None:
+        stmt = stmt.where(tuple_(due.c.workspace_id, due.c.user_id) > after)
+    return [(workspace_id, user_id) for workspace_id, user_id in await session.execute(stmt)]
 
 
 async def end(
