@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, text, update
+from sqlalchemy import select, text, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
@@ -17,7 +17,10 @@ from syna.ask.models import AskProposal
 from syna.audit.models import AuditEvent
 from syna.auth.models import PersonalAccessToken
 from syna.db import SessionLocal
+from syna.messaging.expunge import expunge
+from syna.messaging.models import Conversation, Message
 from syna.pages.models import Page, PageRevision
+from syna.retention.models import HeldCopy
 
 from .agents_support import (
     VERIFIED,
@@ -851,6 +854,96 @@ async def test_what_is_deleted_for_good_leaves_the_log(
     assert purged.status_code == 204, purged.text
     stored = await db.get_one(AgentRun, uuid.UUID(run["id"]), populate_existing=True)
     assert (stored.answer, stored.verification, stored.sources) == (None, None, [])
+
+
+async def _expire(db: AsyncSession, channel: dict, *message_ids: str) -> None:
+    async with SessionLocal() as session:
+        conversation = await session.get(
+            Conversation, uuid.UUID(channel["id"]), with_for_update=True
+        )
+        await expunge(
+            session, conversation, [uuid.UUID(id) for id in message_ids], droppable=true()
+        )
+        await session.commit()
+
+
+@pytest.mark.parametrize("which", ["question", "answer"])
+async def test_a_message_that_expires_takes_its_text_out_of_the_log(
+    db: AsyncSession, world: World, model: ScriptedAgent, falcon: dict, which: str
+) -> None:
+    channel = await create_channel(world.owner, world.general, "birds", level_rank=0)
+    created = await talkative(world, world.owner, channel)
+    model.script = [call("get_page", id=falcon["id"]), "It nests on the north tower [1]."]
+    asked = await post(world.viewer, channel, f"[[user:{created['user_id']}]] where is the nest?")
+    await run_jobs()
+    [reply] = await replies(world.viewer, asked)
+    [run] = await runs_of(world.owner, created)
+    assert "north tower" in (await run_detail(world.owner, run))["answer"]
+    await _expire(db, channel, asked["id"] if which == "question" else reply["id"])
+
+    detail = await run_detail(world.owner, run)
+    assert (detail["answer"], detail["sources"], detail["verification"]) == (None, [], None)
+    [change] = detail["changes"]
+    undone = await world.owner.client.post(f"/agent-runs/{run['id']}/changes/0/undo")
+    if which == "question":
+        # The answer is still there, and can be taken back.
+        assert change["can_undo"]
+        assert undone.status_code == 200, undone.text
+        assert not [body for body in await db.scalars(select(Message.body)) if "tower" in body]
+    else:
+        assert not change["can_undo"]
+        assert (undone.status_code, undone.json()["code"]) == (404, "agent_change.not_found")
+
+
+async def test_what_an_agent_read_in_a_channel_leaves_its_log_when_it_expires(
+    db: AsyncSession, world: World, model: ScriptedAgent
+) -> None:
+    channel = await create_channel(world.owner, world.general, "birds", level_rank=0)
+    created = await talkative(world, world.owner, channel)
+    said = await post(world.viewer, channel, "The nest is on the south tower.")
+    model.script = [
+        call("read_conversation", conversation_id=channel["id"]),
+        "It is on the south tower [1].",
+    ]
+    run = await run_now(world.owner, created)
+    assert "south tower" in run["answer"]
+    await _expire(db, channel, said["id"])
+    stored = await db.get_one(AgentRun, uuid.UUID(run["id"]), populate_existing=True)
+    assert stored.answer is None
+
+
+async def test_a_hold_keeps_agents_their_log_and_what_they_said(
+    db: AsyncSession, world: World, model: ScriptedAgent, falcon: dict
+) -> None:
+    channel = await create_channel(world.owner, world.general, "birds", level_rank=0)
+    created = await talkative(world, world.owner, channel)
+    model.script = [call("get_page", id=falcon["id"]), "It nests on the north tower [1]."]
+    await post(world.viewer, channel, f"[[user:{created['user_id']}]] where is the nest?")
+    await run_jobs()
+    [run] = await runs_of(world.owner, created)
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"legal_hold": True}
+    )
+    assert response.is_success
+    for refused in (
+        await world.owner.client.delete(f"/agents/{created['id']}"),
+        await world.owner.client.post(f"/agent-runs/{run['id']}/changes/0/undo"),
+    ):
+        assert (refused.status_code, refused.json()["code"]) == (409, "workspace.keeps_everything")
+    assert "north tower" in (await run_detail(world.owner, run))["answer"]
+    # Turned off, it runs no more.
+    off = await world.owner.client.put(f"/agents/{created['id']}/enabled", json={"enabled": False})
+    assert off.is_success
+
+    # Its page closes: the answer leaves the log and the channel, and a copy of both stays.
+    assert (await world.owner.client.delete(f"/pages/{falcon['id']}")).is_success
+    stored = await db.get_one(AgentRun, uuid.UUID(run["id"]), populate_existing=True)
+    assert stored.answer is None
+    kept = {
+        copy.table_name: json.dumps(copy.content) for copy in await db.scalars(select(HeldCopy))
+    }
+    assert "north tower" in kept["agent_runs"]
+    assert "north tower" in kept["messages"]
 
 
 async def test_runs_are_read_over_mcp_with_the_access_of_the_token(

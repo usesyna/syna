@@ -5,16 +5,18 @@ and reads all of it now (``AgentRun.provenance``), what it changed included. An 
 workspace who does not is told that it ran, when, how it ended and what it cost; anyone else
 is not told of it at all.
 
-When something is deleted for good, the runs that read it lose their texts.
+When something is deleted for good, or a message expires, the runs that read it, answered it
+or wrote it lose their texts.
 """
 
+import itertools
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, false, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -43,6 +45,7 @@ from syna.auth.models import User
 from syna.errors import ApiError
 from syna.pages import dependencies
 from syna.permissions import Principal, Role, WorkspaceAccess
+from syna.retention import copies
 
 PAGE_SIZE = 20
 MAX_READ = 50
@@ -312,28 +315,59 @@ async def undo(session: AsyncSession, principal: Principal, run_id: uuid.UUID, i
 # --- Purges -----------------------------------------------------------------------------------
 
 
-async def forget(session: AsyncSession, ids: Sequence[str]) -> None:
-    """Drop the texts of the runs that read something deleted for good."""
-    if not ids:
-        return
-    runs = await session.scalars(
-        select(AgentRun)
-        .where(or_(*(AgentRun.provenance.contains([{"id": item_id}]) for item_id in ids)))
-        .with_for_update()
-        .execution_options(populate_existing=True)
+async def forget(
+    session: AsyncSession, ids: Sequence[str], workspace_id: uuid.UUID | None = None
+) -> None:
+    """Drop the texts of the runs that read something deleted for good, that answered it, a
+    message of ``workspace_id``, or that wrote it. A legal hold keeps a copy."""
+    for batch in itertools.batched(ids, 200):
+        await _forget(session, batch, workspace_id)
+
+
+async def _forget(
+    session: AsyncSession, ids: Sequence[str], workspace_id: uuid.UUID | None
+) -> None:
+    changed = or_(
+        *(AgentRunChange.data.contains({"id": item_id}) for item_id in ids),
+        *(AgentRunChange.data.contains({"rows": [{"id": item_id}]}) for item_id in ids),
     )
+    answered = and_(
+        AgentRun.workspace_id == workspace_id, AgentRun.source["message_id"].astext.in_(ids)
+    )
+    runs = list(
+        await session.scalars(
+            select(AgentRun)
+            .where(
+                or_(
+                    *(AgentRun.provenance.contains([{"id": item_id}]) for item_id in ids),
+                    AgentRun.id.in_(select(AgentRunChange.run_id).where(changed)),
+                    answered if workspace_id is not None else false(),
+                )
+            )
+            .order_by(AgentRun.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    if not runs:
+        return
+    for workspace, held in itertools.groupby(
+        sorted(runs, key=lambda run: run.workspace_id), key=lambda run: run.workspace_id
+    ):
+        run_ids = [run.id for run in held]
+        await copies.keep(
+            session,
+            workspace,
+            (AgentRun, AgentRun.id.in_(run_ids)),
+            (AgentRunChange, AgentRunChange.run_id.in_(run_ids)),
+        )
     for run in runs:
         run.answer = None
         run.verification = None
         run.sources = []
     changes = await session.scalars(
         select(AgentRunChange)
-        .where(
-            or_(
-                *(AgentRunChange.data.contains({"id": item_id}) for item_id in ids),
-                *(AgentRunChange.data.contains({"rows": [{"id": item_id}]}) for item_id in ids),
-            )
-        )
+        .where(changed)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
@@ -360,9 +394,17 @@ async def _on_purge(session: AsyncSession, event: events.Event) -> None:
     ids |= {str(value) for value in event.payload.get("whiteboard_ids") or ()}
     if event.target_id:
         ids.add(str(event.target_id))
-    await forget(session, sorted(ids))
+    ids |= {str(value) for value in event.payload.get("source_ids") or ()}
+    await forget(session, sorted(ids), event.workspace_id)
 
 
 events.subscribe(
-    _on_purge, actions=["memory_item.purge", "page.purge", "whiteboard.purge", "message.delete"]
+    _on_purge,
+    actions=[
+        "memory_item.purge",
+        "page.purge",
+        "whiteboard.purge",
+        "message.delete",
+        "message.expunge",
+    ],
 )

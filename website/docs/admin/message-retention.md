@@ -34,7 +34,7 @@ A conversation whose messages expire shows the period in its top bar. **Details*
 
 ## What is deleted
 
-Each message goes for good, with its earlier versions, reactions, files, notifications and reminders, and with its copies in search and in the memory. A message quoted elsewhere leaves an empty quote. Facts somebody verified stay. When a message has newer replies, it stays as a deleted message without content until the last reply goes.
+Each message goes for good, with its earlier versions, reactions, files, notifications and reminders, and with its copies in search and in the memory. A message quoted elsewhere leaves an empty quote. What an [agent](agents.md) posted follows the same rule. The log of an agent and the changes it or Ask proposed lose the text they had from the message, and such a change can no longer be confirmed or undone. Facts somebody verified stay. When a message has newer replies, it stays as a deleted message without content until the last reply goes.
 
 Backups made before keep the messages until they rotate. If your policy counts days, add the days your [backups](../reference/cli.md#backups) are kept.
 
