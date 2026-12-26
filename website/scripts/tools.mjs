@@ -22,6 +22,7 @@ export const AREAS = [
   { key: 'notifications', title: 'Notifications', file: 'notifications.py' },
   { key: 'favourites', title: 'Favourites', file: 'favourites.py' },
   { key: 'automations', title: 'Automations', file: 'automations.py' },
+  { key: 'agents', title: 'Agents of a workspace', file: 'agents.py' },
   { key: 'organisation', title: 'Organisation', file: 'organisation.py' },
   { key: 'guides', title: 'Guides', file: 'guides.py' },
   { key: 'feedback', title: 'Feedback', file: 'feedback.py' },
