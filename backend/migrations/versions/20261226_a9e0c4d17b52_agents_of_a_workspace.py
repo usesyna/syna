@@ -1,7 +1,7 @@
 """Agents of a workspace and their runs.
 
 Revision ID: a9e0c4d17b52
-Revises: c7a1e5f2048b
+Revises: d4b8f1a6c273
 """
 
 from collections.abc import Sequence
@@ -11,12 +11,13 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "a9e0c4d17b52"
-down_revision: str | Sequence[str] | None = "c7a1e5f2048b"
+down_revision: str | Sequence[str] | None = "d4b8f1a6c273"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '2s'")
     op.add_column(
         "bots",
         sa.Column("was_agent", sa.Boolean(), server_default=sa.text("false"), nullable=False),
