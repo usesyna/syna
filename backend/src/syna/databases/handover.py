@@ -1,0 +1,496 @@
+"""Putting an account where rows named the invitation it accepted (``syna.databases.invited``).
+
+:func:`accepted` runs in the transaction that adds the member, for every way to join, and
+:func:`hold_writers` keeps every write of the workspace out until then, so none is missed. It
+is not an edit: no rule or agent starts, and the rows keep their version.
+"""
+
+import asyncio
+import random
+import time
+import uuid
+from collections.abc import Collection, Mapping
+from typing import Any
+
+from fastapi import status
+from sqlalchemy import (
+    ARRAY,
+    Select,
+    Text,
+    Uuid,
+    any_,
+    cast,
+    exists,
+    func,
+    literal,
+    null,
+    or_,
+    select,
+    text,
+    true,
+    update,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from syna import permissions, realtime, weblinks
+from syna.auth.models import User
+from syna.automations.models import AutomationRowChange, AutomationRule
+from syna.databases import row_access
+from syna.databases.access import Reader
+from syna.databases.assigned import assigned_query
+from syna.databases.invited import swapped
+from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
+from syna.databases.rows import to_rows
+from syna.db import matches_ids
+from syna.errors import ApiError
+from syna.notifications import registry
+from syna.notifications.models import Notification
+from syna.pages import mirror
+from syna.pages.models import Page, PageKind
+from syna.permissions import Principal
+from syna.workspaces.models import Invite, Project, Role, Workspace, WorkspaceMember
+
+# How long an acceptance steps aside for writes under way before it waits in line.
+_PATIENCE = 5.0
+
+ASSIGNED = "invited_assignments"
+INVITE = "invite"
+
+
+# --- Locks -------------------------------------------------------------------------------
+
+
+async def hold_writers(session: AsyncSession, *workspace_ids: uuid.UUID) -> None:
+    """Wait for the writes under way in these workspaces and keep the next ones out until the
+    transaction ends. Reading goes on. Call it before taking any other lock.
+
+    A write holds the workspace, or its project, or its database, in different orders. So
+    none is waited for while holding another: when one is taken, everything is let go and
+    asked for again. After a while it waits in line, as any other change does.
+    """
+    ids = sorted(workspace_ids)
+    if not ids:
+        return
+    databases = select(Page.id).where(Page.workspace_id.in_(ids), Page.kind == PageKind.DATABASE)
+    deadline = time.monotonic() + _PATIENCE
+    while True:
+        nowait = time.monotonic() < deadline
+        try:
+            async with session.begin_nested():
+                for column, matches in (
+                    (Workspace.id, Workspace.id.in_(ids)),
+                    (Project.id, Project.workspace_id.in_(ids)),
+                    (Database.id, Database.id.in_(databases)),
+                ):
+                    await session.execute(
+                        select(column)
+                        .where(matches)
+                        .order_by(column)
+                        .with_for_update(
+                            key_share=True, nowait=nowait and column is not Workspace.id
+                        )
+                    )
+            return
+        except DBAPIError as error:
+            if not nowait or getattr(error.orig, "sqlstate", None) != "55P03":
+                raise
+        await asyncio.sleep(random.uniform(0.02, 0.08))
+
+
+# --- Putting someone in their place ------------------------------------------------------
+
+
+def _without_empty(values: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in values.items() if value != []}
+
+
+# Every list of the row that names them, so that a row met through two properties is
+# written once. An emptied value is dropped, as an update of the row does.
+_SWAP_ROWS = text(
+    """
+    WITH people AS (
+        SELECT d.id AS database_id, prop ->> 'id' AS property_id
+        FROM databases d
+        JOIN pages p ON p.id = d.id
+        CROSS JOIN LATERAL jsonb_array_elements(d.properties) prop
+        WHERE p.workspace_id = :workspace_id
+        AND (CAST(:project_id AS uuid) IS NULL OR p.project_id = :project_id)
+        AND prop ->> 'type' = 'person'
+    ), held AS (
+        SELECT DISTINCT r.id
+        FROM people
+        CROSS JOIN unnest(CAST(:old AS text[])) old(id)
+        JOIN database_rows r ON r.database_id = people.database_id
+        AND r.values @> jsonb_build_object(people.property_id, jsonb_build_array(old.id))
+    )
+    UPDATE database_rows r SET values = (
+        SELECT coalesce(jsonb_object_agg(cell.key, cell.value)
+            FILTER (WHERE cell.value IS NOT NULL), '{}'::jsonb)
+        FROM (
+            SELECT c.key, CASE
+                WHEN jsonb_typeof(c.value) = 'array' AND c.value ?| CAST(:old AS text[]) THEN (
+                    SELECT jsonb_agg(to_jsonb(one.id) ORDER BY one.place) FROM (
+                        SELECT named.id, min(named.place) AS place FROM (
+                            SELECT CASE WHEN item.id = ANY(CAST(:old AS text[]))
+                                THEN CAST(:new AS text) ELSE item.id END AS id, item.place
+                            FROM jsonb_array_elements_text(c.value)
+                                WITH ORDINALITY item(id, place)
+                        ) named WHERE named.id IS NOT NULL GROUP BY named.id
+                    ) one
+                ) ELSE c.value END AS value
+            FROM jsonb_each(r.values) c
+        ) cell
+    )
+    FROM held WHERE held.id = r.id
+    RETURNING r.id, r.database_id
+    """
+)
+
+
+async def replace(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    old: Collection[uuid.UUID],
+    new: uuid.UUID | None,
+    *,
+    project_id: uuid.UUID | None = None,
+) -> dict[uuid.UUID, list[uuid.UUID]]:
+    """Put ``new`` in the place of the invitations ``old`` in every database of the workspace,
+    or of one project, trash included; returns the rows changed, by database.
+
+    The caller holds the workspace (:func:`hold_writers`) and settles who reads the rows.
+    Without ``new`` the rows and the templates lose the person; what selects by them (filters,
+    rules) stays and finds nobody, as after a member left.
+    """
+    if not old:
+        return {}
+    ids = sorted(str(item) for item in old)
+    person = None if new is None else str(new)
+    changed: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for row_id, database_id in await session.execute(
+        _SWAP_ROWS,
+        {"workspace_id": workspace_id, "project_id": project_id, "old": ids, "new": person},
+    ):
+        changed.setdefault(database_id, []).append(row_id)
+    touched = set(changed)
+    databases = select(Page.id).where(
+        Page.workspace_id == workspace_id, Page.kind == PageKind.DATABASE
+    )
+    if project_id is not None:
+        databases = databases.where(Page.project_id == project_id)
+
+    def naming(*columns: Any) -> Any:
+        return or_(
+            *(
+                cast(column, Text).like(any_(literal([f'%"{item}"%' for item in ids], ARRAY(Text))))
+                for column in columns
+            )
+        )
+
+    locked = {"populate_existing": True}
+    templates = select(DatabaseTemplate).where(
+        DatabaseTemplate.database_id.in_(databases), naming(DatabaseTemplate.values)
+    )
+    for template in await session.scalars(templates.with_for_update().execution_options(**locked)):
+        template.values = _without_empty(swapped(template.values, ids, person))
+        touched.add(template.database_id)
+
+    undoable = select(Database.id, Database.conversion_undo).where(
+        Database.id.in_(databases), naming(Database.conversion_undo)
+    )
+    for database_id, undo in (await session.execute(undoable)).all():
+        undo = swapped(undo, ids, person)
+        for kept in ("rows", "templates"):
+            # What it wrote, as the row says it: an emptied value is no value.
+            undo[kept] = {
+                key: [None if value == [] else value for value in values]
+                for key, values in undo[kept].items()
+            }
+        await session.execute(
+            update(Database).where(Database.id == database_id).values(conversion_undo=undo)
+        )
+
+    if person is not None:
+        touched |= await _replace_in_settings(session, databases, naming, ids, person)
+        await _replace_in_rules(session, workspace_id, naming, ids, person)
+    await session.flush()
+    await mirror.mark_for_sync(session, [row_id for rows in changed.values() for row_id in rows])
+    for database_id in sorted(touched):
+        await realtime.publish(
+            session,
+            "database_rows.changed",
+            {"database_id": database_id},
+            to_rows(workspace_id, database_id, []),
+        )
+    return changed
+
+
+async def _replace_in_settings(
+    session: AsyncSession, databases: Any, naming: Any, ids: list[str], person: str
+) -> set[uuid.UUID]:
+    """The filters of rollups, and the filters, colours and groups of views, removed ones and
+    those of pages included."""
+    touched = set()
+    for database in await session.scalars(
+        select(Database)
+        .where(Database.id.in_(databases), naming(Database.properties))
+        .execution_options(populate_existing=True)
+    ):
+        database.properties = swapped(database.properties, ids, person)
+        database.schema_version += 1
+        touched.add(database.id)
+    for view in await session.scalars(
+        select(DatabaseView)
+        .where(DatabaseView.database_id.in_(databases), naming(DatabaseView.config))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ):
+        config = swapped(view.config, ids, person)
+        if config.get("filter") != view.config.get("filter"):
+            # A filter being edited on the old one is read again before it is saved.
+            view.filter_revision += 1
+        view.config = config
+        touched.add(view.database_id)
+    return touched
+
+
+async def _replace_in_rules(
+    session: AsyncSession, workspace_id: uuid.UUID, naming: Any, ids: list[str], person: str
+) -> None:
+    """What rules wait for, look for and write, and what they wrote and can be undone."""
+    for rule in await session.scalars(
+        select(AutomationRule)
+        .where(
+            AutomationRule.workspace_id == workspace_id,
+            naming(AutomationRule.trigger, AutomationRule.conditions, AutomationRule.action),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ):
+        rule.trigger = swapped(rule.trigger, ids, person)
+        rule.conditions = swapped(rule.conditions, ids, person)
+        rule.action = swapped(rule.action, ids, person)
+    for change in await session.scalars(
+        select(AutomationRowChange)
+        .join(Page, Page.id == AutomationRowChange.row_id)
+        .where(
+            Page.workspace_id == workspace_id,
+            naming(AutomationRowChange.previous, AutomationRowChange.proposed),
+        )
+        .with_for_update(of=AutomationRowChange)
+        .execution_options(populate_existing=True)
+    ):
+        change.previous = swapped(change.previous, ids, person)
+        change.proposed = swapped(change.proposed, ids, person)
+
+
+# --- Joining -----------------------------------------------------------------------------
+
+
+async def accepted(session: AsyncSession, invite: Invite, user: User) -> list[uuid.UUID]:
+    """Give the new member what was assigned to their invitation, and to the ones of the same
+    address it took the place of; returns the rows. Call it once they are a member, before
+    ``invite.accept`` settles who reads the rows limited to their people."""
+    invite.accepted_by_id = user.id
+    await session.flush()
+    earlier = await session.scalars(
+        update(Invite)
+        .where(
+            Invite.workspace_id == invite.workspace_id,
+            func.lower(Invite.email) == invite.email.lower(),
+            Invite.accepted_at.is_(None),
+            Invite.id != invite.id,
+        )
+        .values(accepted_at=func.now(), accepted_by_id=user.id)
+        .returning(Invite.id)
+        .execution_options(synchronize_session=False)
+    )
+    changed = await replace(session, invite.workspace_id, [invite.id, *earlier], user.id)
+    return [row_id for rows in changed.values() for row_id in rows]
+
+
+async def announce(
+    session: AsyncSession, invite: Invite, user: User, row_ids: Collection[uuid.UUID]
+) -> None:
+    """One notification for everything that waited for them: the open tasks they can read."""
+    if not row_ids:
+        return
+    principal = Principal(user_id=user.id, two_step_verified=True)
+    scope = permissions.access_scope_cte(principal)
+    waiting = (
+        assigned_query(principal, scope)
+        .order_by(None)
+        .where(Page.workspace_id == invite.workspace_id, matches_ids(Page.id, row_ids))
+        .with_only_columns(Page.id)
+        .subquery()
+    )
+    invite.assigned_count = await session.scalar(select(func.count()).select_from(waiting)) or 0
+    await session.flush()
+    if not invite.assigned_count:
+        return
+    created = await registry.create(
+        session,
+        registry.Notice(
+            kind=ASSIGNED,
+            workspace_id=invite.workspace_id,
+            user_ids=[user.id],
+            source=registry.Ref(INVITE, invite.id),
+            target=registry.Ref(INVITE, invite.id),
+        ),
+    )
+    await registry.publish(session, created)
+
+
+class _InviteSource:
+    """An accepted invitation, for who accepted it while they are in the workspace."""
+
+    name = INVITE
+
+    def tenancy(self) -> Select:
+        return select(Invite.id, Invite.workspace_id, cast(null(), Uuid).label("project_id"))
+
+    def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:
+        reached = permissions.workspace_scope(principal, workspace_id=workspace_id).subquery()
+        return select(Invite.id).where(
+            Invite.accepted_by_id == principal.user_id,
+            Invite.workspace_id.in_(select(reached.c.workspace_id)),
+        )
+
+    async def readers(
+        self,
+        session: AsyncSession,
+        workspace_id: uuid.UUID,
+        source_id: uuid.UUID,
+        user_ids: Collection[uuid.UUID],
+    ) -> set[uuid.UUID]:
+        found = set()
+        for user_id in user_ids:
+            principal = Principal(user_id=user_id, two_step_verified=True)
+            if await session.scalar(
+                self.readable(principal, workspace_id).where(Invite.id == source_id)
+            ):
+                found.add(user_id)
+        return found
+
+    async def silenced(
+        self, session: AsyncSession, source_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+    ) -> set[uuid.UUID]:
+        return set()
+
+    async def render(
+        self, session: AsyncSession, principal: Principal, notifications: list[Notification]
+    ) -> dict[uuid.UUID, registry.Rendered]:
+        found = {
+            invite_id: registry.Rendered(
+                place=None, excerpt=None, count=count, path=weblinks.tasks(workspace)
+            )
+            for invite_id, count, workspace in await session.execute(
+                self.readable(principal, None)
+                .add_columns(Invite.assigned_count, Workspace.slug)
+                .join(Workspace, Workspace.id == Invite.workspace_id)
+                .where(Invite.id.in_({item.source_id for item in notifications}))
+            )
+        }
+        return {item.id: found[item.source_id] for item in notifications if item.source_id in found}
+
+
+registry.register_source(_InviteSource())
+
+
+# --- Withdrawing -------------------------------------------------------------------------
+
+
+async def assignments(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, invite_id: uuid.UUID
+) -> int:
+    """How many rows the caller can read are assigned to an invitation. What they cannot read
+    is not told, not even as a number."""
+    reader = Reader(principal)
+    parent = aliased(Page)
+    prop = func.jsonb_array_elements(Database.properties).table_valued("value")
+    definition = prop.c.value.cast(JSONB)
+    held = func.jsonb_build_object(
+        definition["id"].astext, func.jsonb_build_array(str(invite_id)), type_=JSONB
+    )
+    rows = (
+        select(DatabaseRow.id)
+        .distinct()
+        .select_from(Database)
+        .join(prop, true())
+        .join(
+            DatabaseRow,
+            (DatabaseRow.database_id == Database.id) & DatabaseRow.values.contains(held),
+        )
+        .join(Page, Page.id == DatabaseRow.id)
+        .join(parent, parent.id == Database.id)
+        .where(
+            parent.workspace_id == workspace_id,
+            parent.trashed_at.is_(None),
+            Page.trashed_at.is_(None),
+            definition["type"].astext == "person",
+            definition["deleted_at"].astext.is_(None),
+            reader.can_read(parent.project_id, parent.level_rank, parent.audience_id),
+            reader.can_read(Page.project_id, Page.level_rank, Page.audience_id),
+        )
+        .subquery()
+    )
+    return await session.scalar(select(func.count()).select_from(rows)) or 0
+
+
+async def withdraw(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    invite_id: uuid.UUID,
+    *,
+    clear: bool,
+    reassign_to: uuid.UUID | None,
+) -> str:
+    """Take what is assigned to an invitation from it, before it is withdrawn, and lock it as
+    an acceptance does; returns its address. Refused, with the number of rows the caller can
+    read, when there are some and the caller did not say what becomes of them."""
+    await hold_writers(session, workspace_id)
+    email = await session.scalar(
+        select(Invite.email)
+        .where(
+            Invite.id == invite_id,
+            Invite.workspace_id == workspace_id,
+            Invite.accepted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if email is None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "invite.not_found", "Invite not found")
+    if reassign_to is not None:
+        if clear or not await session.scalar(
+            select(
+                exists().where(
+                    WorkspaceMember.workspace_id == workspace_id,
+                    WorkspaceMember.user_id == reassign_to,
+                    WorkspaceMember.role != Role.GUEST,
+                    User.id == WorkspaceMember.user_id,
+                    User.is_active,
+                )
+            )
+        ):
+            raise ApiError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "invite.reassign_to_member",
+                "Choose a member of the workspace, or leave the rows unassigned",
+            )
+    elif not clear and (count := await assignments(session, principal, workspace_id, invite_id)):
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "invite.has_assignments",
+            f"{count} rows are assigned to this person: pass them to a member or leave them "
+            "unassigned",
+            params={"count": count},
+        )
+    changed = await replace(session, workspace_id, [invite_id], reassign_to)
+    if reassign_to is not None:
+        for database_id in sorted(changed):
+            await row_access.sync(session, database_id, changed[database_id])
+    return email

@@ -57,3 +57,6 @@ from syna.databases import row_access as _row_access  # noqa: E402, F401
 
 # And the cells a model fills by itself.
 from syna.databases import ai_fill as _ai_fill  # noqa: E402, F401  # isort: skip
+
+# And what waits for people who are invited: the notification when they join.
+from syna.databases import handover as _handover  # noqa: E402, F401  # isort: skip

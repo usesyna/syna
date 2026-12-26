@@ -13,11 +13,12 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, status
-from sqlalchemy import delete, func, select
+from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy import and_, delete, exists, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna import events, jobs, mail, permissions
 from syna.auth.models import User
@@ -38,6 +39,7 @@ from syna.workspaces.models import (
     WorkspaceMember,
 )
 from syna.workspaces.schemas import (
+    InviteAssignments,
     InviteBulkCreate,
     InviteBulkResult,
     InviteCreate,
@@ -328,8 +330,8 @@ async def create_invites(
 ) -> InviteBulkResult:
     """Invite each email with the same role, clearance and projects.
 
-    Emails that already belong to a member are skipped. A new invite replaces
-    the pending ones of the same email. Guests are invited to conversations
+    Emails that already belong to a member are skipped. A new invite takes the place
+    of the one of the same email that nobody accepted. Guests are invited to conversations
     (``conversation_ids``, checked by ``syna.messaging.guests``), never to projects.
     """
     if (role is Role.GUEST) != (conversation_ids is not None) or (role is Role.GUEST and projects):
@@ -339,7 +341,7 @@ async def create_invites(
             "Guests are invited to conversations, not to projects: use the guest invitation",
         )
     # Invites of a workspace are created one transaction at a time, so a replaced
-    # pending invite is always seen and deleted by the next one.
+    # pending invite is always seen and made anew by the next one.
     workspace = await session.scalar(
         select(Workspace).where(Workspace.id == actor.workspace_id).with_for_update(key_share=True)
     )
@@ -395,25 +397,30 @@ async def create_invites(
         if email in members:
             result.skipped.append(InviteSkipped(email=email, reason="already_member"))
             continue
-        await session.execute(
-            delete(Invite).where(
-                Invite.workspace_id == actor.workspace_id, Invite.email == email, *_PENDING
+        # The invite nobody accepted is made anew and keeps its id: rows may be assigned to it.
+        invite = await session.scalar(
+            select(Invite)
+            .where(
+                Invite.workspace_id == actor.workspace_id,
+                Invite.email == email,
+                Invite.accepted_at.is_(None),
             )
-        )
+            .order_by(Invite.expires_at.desc(), Invite.id)
+            .limit(1)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ) or Invite(workspace_id=actor.workspace_id, email=email)
         token = new_token()
-        invite = Invite(
-            workspace_id=actor.workspace_id,
-            email=email,
-            role=role,
-            clearance_rank=clearance_rank,
-            all_projects=all_projects,
-            project_memberships=[entry.model_dump(mode="json") for entry in projects],
-            conversation_ids=[str(value) for value in conversation_ids or ()],
-            private_conversation_ids=[str(value) for value in private_conversation_ids],
-            token_hash=hash_token(token),
-            invited_by_id=actor.user_id,
-            expires_at=expires_at,
-        )
+        invite.role = role
+        invite.clearance_rank = clearance_rank
+        invite.all_projects = all_projects
+        invite.project_memberships = [entry.model_dump(mode="json") for entry in projects]
+        invite.conversation_ids = [str(value) for value in conversation_ids or ()]
+        invite.private_conversation_ids = [str(value) for value in private_conversation_ids]
+        invite.token_hash = hash_token(token)
+        invite.invited_by_id = actor.user_id
+        invite.expires_at = expires_at
+        invite.created_at = datetime.now(UTC)
         session.add(invite)
         await session.flush()
         await events.emit(
@@ -452,42 +459,65 @@ async def create_invites(
 
 
 async def list_pending_invites(session: AsyncSession, workspace_id: uuid.UUID) -> list[InviteOut]:
+    """The invites nobody accepted: an expired one is still there to renew or withdraw, unless
+    the address joined or was invited again otherwise."""
+    newer = aliased(Invite)
+    replaced = exists().where(
+        newer.workspace_id == workspace_id,
+        newer.email == Invite.email,
+        newer.accepted_at.is_(None),
+        tuple_(newer.expires_at, newer.id) > tuple_(Invite.expires_at, Invite.id),
+    )
+    joined = exists().where(
+        WorkspaceMember.workspace_id == workspace_id,
+        WorkspaceMember.user_id == User.id,
+        User.email == func.lower(Invite.email),
+    )
+    inviter = aliased(User)
     rows = await session.execute(
-        select(Invite, User.name)
-        .outerjoin(User, User.id == Invite.invited_by_id)
-        .where(Invite.workspace_id == workspace_id, *_PENDING)
+        select(Invite, inviter.name)
+        .outerjoin(inviter, inviter.id == Invite.invited_by_id)
+        .where(
+            Invite.workspace_id == workspace_id,
+            Invite.accepted_at.is_(None),
+            or_(Invite.expires_at > func.now(), and_(~replaced, ~joined)),
+        )
         .order_by(Invite.created_at.desc(), Invite.id)
     )
     return [_invite_out(invite, invited_by_name) for invite, invited_by_name in rows]
 
 
 async def delete_invite(
-    session: AsyncSession, workspace_id: uuid.UUID, invite_id: uuid.UUID
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    invite_id: uuid.UUID,
+    *,
+    clear: bool = False,
+    reassign_to: uuid.UUID | None = None,
 ) -> None:
+    from syna.databases import handover
+
     # Locked like an acceptance does: an invite accepted meanwhile is no longer pending.
-    invite = await session.scalar(
-        select(Invite)
-        .where(Invite.id == invite_id, Invite.workspace_id == workspace_id, *_PENDING)
-        .with_for_update()
+    email = await handover.withdraw(
+        session, principal, workspace_id, invite_id, clear=clear, reassign_to=reassign_to
     )
-    if invite is None:
-        raise ApiError(status.HTTP_404_NOT_FOUND, "invite.not_found", "Invite not found")
-    await session.delete(invite)
-    await session.flush()
+    await session.execute(delete(Invite).where(Invite.id == invite_id))
     await events.emit(
         session,
         "invite.revoke",
         workspace_id=workspace_id,
         target_type="invite",
         target_id=invite_id,
-        metadata={"email": invite.email},
+        metadata={"email": email},
     )
 
 
 async def regenerate_invite(
     session: AsyncSession, actor: WorkspaceAccess, invite_id: uuid.UUID, principal: Principal
 ) -> InviteCreated:
-    """Give a pending invite a new token and a new expiry; the previous link stops working.
+    """Give an invite nobody accepted, expired or not, a new token and a new expiry; the
+    previous link stops working.
 
     The caller must be at a browser session and able to grant what the invite grants, as
     when creating it.
@@ -496,7 +526,11 @@ async def regenerate_invite(
     # Locked like an acceptance does: an invite accepted meanwhile is no longer pending.
     invite = await session.scalar(
         select(Invite)
-        .where(Invite.id == invite_id, Invite.workspace_id == actor.workspace_id, *_PENDING)
+        .where(
+            Invite.id == invite_id,
+            Invite.workspace_id == actor.workspace_id,
+            Invite.accepted_at.is_(None),
+        )
         .with_for_update()
     )
     if invite is None:
@@ -540,6 +574,12 @@ async def get_pending_invite(session: AsyncSession, token: str, *, lock: bool = 
         *_PENDING,
     )
     if lock:
+        from syna.databases import handover
+
+        # Before the invite: what is assigned to it is about to change hands.
+        workspace_id = await session.scalar(stmt.with_only_columns(Invite.workspace_id))
+        if workspace_id is not None:
+            await handover.hold_writers(session, workspace_id)
         stmt = stmt.with_for_update()
     invite = await session.scalar(stmt)
     if invite is None:
@@ -610,8 +650,10 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
         )
         for project_id in existing
     )
+    from syna.databases import handover
+
     invite.accepted_at = datetime.now(UTC)
-    await session.flush()
+    assigned = await handover.accepted(session, invite, user)
     await events.emit(
         session,
         "invite.accept",
@@ -625,6 +667,7 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
             "clearance_rank": invite.clearance_rank,
         },
     )
+    await handover.announce(session, invite, user, assigned)
 
 
 # --- Endpoints for owners and admins ----------------------------------------
@@ -636,7 +679,8 @@ AsAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))
 
 @router.get("")
 async def list_invites(access: AsAdmin, session: SessionDep) -> list[InviteOut]:
-    """Invites that are still waiting to be accepted."""
+    """Invites that nobody accepted yet. The link of an expired one no longer works until it
+    is regenerated (`expires_at`)."""
     return await list_pending_invites(session, access.workspace_id)
 
 
@@ -685,9 +729,59 @@ async def create_invites_in_bulk(
     return result
 
 
-@router.delete("/{invite_id}", status_code=status.HTTP_204_NO_CONTENT, responses=responses(404))
-async def revoke_invite(invite_id: uuid.UUID, access: AsAdmin, session: SessionDep) -> None:
-    await delete_invite(session, access.workspace_id, invite_id)
+@router.get("/{invite_id}/assignments", responses=responses(404))
+async def count_invite_assignments(
+    invite_id: uuid.UUID, access: AsAdmin, principal: PrincipalDep, session: SessionDep
+) -> InviteAssignments:
+    """How many rows you can read are assigned to an invited person, to say before withdrawing
+    the invite. Databases you cannot open are never counted."""
+    from syna.databases import handover
+
+    known = select(Invite.id).where(
+        Invite.id == invite_id,
+        Invite.workspace_id == access.workspace_id,
+        Invite.accepted_at.is_(None),
+    )
+    if await session.scalar(known) is None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "invite.not_found", "Invite not found")
+    return InviteAssignments(
+        count=await handover.assignments(session, principal, access.workspace_id, invite_id)
+    )
+
+
+@router.delete(
+    "/{invite_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404, 409),
+)
+async def revoke_invite(
+    invite_id: uuid.UUID,
+    access: AsAdmin,
+    principal: PrincipalDep,
+    session: SessionDep,
+    assignments: Annotated[
+        Literal["clear"] | None,
+        Query(description="`clear`: leave the rows assigned to the person unassigned."),
+    ] = None,
+    reassign_to: Annotated[
+        uuid.UUID | None,
+        Query(description="Pass the rows assigned to the person to this member (a user id)."),
+    ] = None,
+) -> None:
+    """Withdraw an invite. Rows of databases can be assigned to the invited person: say what
+    becomes of them with `assignments=clear` or `reassign_to`. The choice applies to every
+    database of the workspace, also those you cannot open.
+
+    Without a choice nothing changes and the answer is 409 `invite.has_assignments`, with the
+    `count` of the rows you can read, unless there is none."""
+    await delete_invite(
+        session,
+        principal,
+        access.workspace_id,
+        invite_id,
+        clear=assignments is not None,
+        reassign_to=reassign_to,
+    )
     await session.commit()
 
 
@@ -695,7 +789,7 @@ async def revoke_invite(invite_id: uuid.UUID, access: AsAdmin, session: SessionD
 async def regenerate_invite_link(
     invite_id: uuid.UUID, access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> InviteCreated:
-    """Replace the link of a pending invite, for example when it was lost.
+    """Replace the link of an invite, for example when it was lost or it expired.
 
     The previous link stops working; the new one is shown once and the invite
     gets a new expiry. It needs a browser session, like creating it.

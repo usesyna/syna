@@ -299,12 +299,16 @@ def _display_name(claims: dict[str, Any], email: str) -> str:
 
 
 async def _pending_invites(session: AsyncSession, email: str) -> list[Invite]:
-    rows = await session.scalars(
-        select(Invite)
-        .where(Invite.email == email, Invite.accepted_at.is_(None), Invite.expires_at > func.now())
-        .order_by(Invite.created_at)
-        .with_for_update()
+    pending = select(Invite).where(
+        Invite.email == email, Invite.accepted_at.is_(None), Invite.expires_at > func.now()
     )
+    from syna.databases.handover import hold_writers
+
+    # Before the invites, as every acceptance does: rows assigned to them change hands.
+    await hold_writers(
+        session, *set(await session.scalars(pending.with_only_columns(Invite.workspace_id)))
+    )
+    rows = await session.scalars(pending.order_by(Invite.created_at).with_for_update())
     return [invite for invite in rows.all() if await invites.still_grants(session, invite)]
 
 
