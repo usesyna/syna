@@ -3446,12 +3446,19 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             + (f"\nNew blocks: {', '.join(written)}" if written else ""),
         )
 
+    async def write_draft(session: AsyncSession, draft: Doc) -> None:
+        write(draft)
+
+    # Nobody tries a failed write of an agent of the workspace again: it must leave nothing
+    # in the room that would be stored later, when the run has ended or lost its access.
+    alone = isinstance(call.actor, AgentActor)
     try:
         await _room_write(
             call,
             rooms,
             page_id,
-            write,
+            None if alone else write,
+            draft_change=write_draft if alone else None,
             workspace_id=found.page.workspace_id,
             target_type="page",
             editor_id=found.access.user_id,

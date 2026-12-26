@@ -5,10 +5,13 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from syna.agents import writing
 from syna.db import SessionLocal
+from syna.pages import service as pages
 from syna.pages.models import Page
+from syna.pages.realtime import rooms
 
 from .agents_support import after, call, create_agent, run_now
 from .conftest import World
@@ -128,6 +131,35 @@ async def test_a_row_someone_changed_meanwhile_is_not_overwritten(
 
 
 # --- A write that failed ----------------------------------------------------------------------
+
+
+async def test_a_page_write_that_failed_is_not_applied_later(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created = await create_agent(world.owner, world)
+    original, failed = pages.store_content, []
+
+    async def store(session, page_id, **fields):
+        if not failed and "up north" in fields["text"]:
+            failed.append(page_id)
+            raise OperationalError("UPDATE pages", {}, Exception("the connection was lost"))
+        return await original(session, page_id, **fields)
+
+    monkeypatch.setattr(pages, "store_content", store)
+    model.script = [
+        call("get_page", id=falcon["id"]),
+        call("update_page", id=falcon["id"], markdown="It nests up north [1].", mode="append"),
+        "It could not be written [note]",
+    ]
+    async with rooms.open(uuid.UUID(falcon["id"])):
+        run = await run_now(world.owner, created)
+        await rooms.flush(uuid.UUID(falcon["id"]))
+    assert failed
+    assert run["changes"] == [], run
+    assert "up north" not in await text_now(falcon["id"])
 
 
 # --- The record of a change -------------------------------------------------------------------
