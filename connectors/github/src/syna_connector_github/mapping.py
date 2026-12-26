@@ -115,6 +115,9 @@ def issue_item(
         merged_at = data.get("merged_at") or (data.get("pull_request") or {}).get("merged_at")
         metadata["merged"] = bool(merged_at)
         metadata["draft"] = bool(data.get("draft"))
+        # Only its own shape tells the branch it comes from.
+        if branch := (data.get("head") or {}).get("ref"):
+            metadata["branch"] = branch
     elif data.get("state_reason"):
         metadata["state_reason"] = data["state_reason"]
     return Item(

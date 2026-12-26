@@ -189,6 +189,14 @@ async def test_pull_request_event_matches_the_pulled_item():
     assert event.item == pulled.upserts[0]
 
 
+async def test_pull_request_event_tells_its_branch():
+    opened = issue(3, state="open", draft=False, head={"ref": "ada/task-12-login"})
+    pushed = await receiver().webhook(
+        delivery("pull_request", {"action": "opened", "pull_request": opened})
+    )
+    assert pushed.events[0].item.metadata["branch"] == "ada/task-12-login"
+
+
 async def test_events_outside_the_import_scope_are_ignored():
     opened = {"action": "opened", "issue": issue(1)}
     pr_comment = {
