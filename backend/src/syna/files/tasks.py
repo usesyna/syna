@@ -20,9 +20,14 @@ async def extract_text(file_id: str) -> None:
 @jobs.task(service.SCAN_TASK, retries=0)
 async def read_scan(file_id: str, until: str | None = None) -> None:
     """Not retried: the sweeper queues again what is still waiting."""
-    await service.run_scan(
-        uuid.UUID(file_id), until=datetime.fromisoformat(until) if until else None
-    )
+    if until is not None:
+        await service.run_scan(uuid.UUID(file_id), until=datetime.fromisoformat(until))
+        return
+    async with SessionLocal() as session:
+        turn = await service.next_scan(session)
+        await session.commit()
+    if turn is not None:
+        await service.run_scan(turn)
 
 
 @jobs.periodic("files.reread_scans", cron="30 0 * * *")

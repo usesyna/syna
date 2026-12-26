@@ -56,6 +56,9 @@ When a PDF has pages without text, or you upload a photo of a document, Syna rea
 
 - **It takes a while.** A page takes a few seconds, and files are read one at a time so that the server stays quick for everyone. The file can be used meanwhile, and rules wait for the whole text.
 - **It can be wrong.** A letter or a digit may be misread, above all on dirty, faded or low resolution scans. Wherever the text is used (the file, search, the sources of an answer, the review of facts) it is marked **Read from a scan**: check amounts and dates on the original. Handwriting is not read reliably.
+- **Trying again never loses text.** A new try reads only the pages still missing, and if it goes worse the text read before stays. The text of a file can be read again 5 times in an hour, and one person can ask for it 60 times.
+- **Everyone gets a turn.** The server reads the scans of one file at a time. Workspaces take turns, and so do the people of each, so many files of one person do not hold up those of the others.
+- **Rules wait for the whole text.** Summaries, facts and labels are made once the file has been read to the end.
 - **Facts taken from a scan always wait for a person** to approve them, also in projects where facts are approved by themselves.
 - **Files you already had.** At night Syna goes back over the scans and photos stored before it could read them, a few hours at a time.
 - **Google Drive.** A connection does not read scans: the imported file says so. Upload it to Syna to have it read.

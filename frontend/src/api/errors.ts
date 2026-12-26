@@ -182,6 +182,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'fact.revision_conflict': 'factRevisionConflict',
   'status.expiry_in_past': 'expiryInPast',
   'status.rate_limited': 'statusTooOften',
+  'memory_file.retry_limited': 'fileReadTooOften',
   'claude_code.https_required': 'claudeHttpsRequired',
   'claude_code.install_link_expired': 'claudeInstallUnavailable',
 }
@@ -276,6 +277,7 @@ type ErrorKey =
   | 'unknown'
   | 'invalidCredentials'
   | 'statusTooOften'
+  | 'fileReadTooOften'
   | 'claudeHttpsRequired'
   | 'claudeInstallUnavailable'
   | 'throttled'

@@ -61,6 +61,10 @@ INCOMING_WEBHOOK_MAX_BYTES = 256 * 1024
 # being read for them at a time.
 CAPTURES_PER_HOUR_PER_PERSON = 200
 CAPTURE_PENDING_FETCHES_PER_PERSON = 20
+# Times one person has the text of files read again in an hour, and that of one file: reading a
+# scan can take minutes, and the server reads one at a time (``syna.files.service``).
+FILE_RETRIES_PER_HOUR_PER_PERSON = 60
+FILE_RETRIES_PER_HOUR_PER_FILE = 5
 # Questions the assistant answers in the conversations of one workspace per day (UTC), on top
 # of the limits per person and per conversation (``syna.messaging.assistant``).
 ASSISTANT_ANSWERS_PER_DAY = 500

@@ -210,6 +210,7 @@
     "levelAboveClearance": "Non puoi scegliere un livello superiore al tuo livello di accesso.",
     "clearanceAboveOwn": "Non puoi dare a qualcuno un livello di accesso superiore al tuo.",
     "ownerOnly": "Solo un proprietario può rendere proprietario qualcuno, oppure modificare o rimuovere un altro proprietario.",
+    "fileReadTooOften": "Il testo è già stato riletto molte volte nell'ultima ora. Riprova più tardi.",
     "statusTooOften": "Hai cambiato stato molte volte in poco tempo. Riprova tra un minuto.",
     "claudeHttpsRequired": "Apri Syna tramite HTTPS per configurare Claude Code.",
     "claudeInstallUnavailable": "Questo link è scaduto, è già stato usato o appartiene a un’altra sessione del browser. Genera un nuovo link per riprovare.",

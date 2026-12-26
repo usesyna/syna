@@ -11,6 +11,7 @@ import uuid
 import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image, ImageDraw, ImageFont
@@ -21,16 +22,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.files import scan, service, tasks
-from syna.files.extract import ExtractionState, FileType
+from syna.files.extract import Extraction, ExtractionState, FileType
 from syna.files.models import MemoryFile
 from syna.files.reader import DocumentReader
 from syna.memory import dating
 from syna.memory import service as memory
 from syna.memory.models import FactOrigin, MemoryItem
+from syna.ratelimit import RateLimiter
 
-from .automation_support import default_rule, install_model, only_defaults, waiting_jobs
+from .automation_support import (
+    default_rule,
+    due_now,
+    install_model,
+    only_defaults,
+    runs_of,
+    waiting_jobs,
+)
 from .conftest import World
 from .documents import make_pdf
+from .search_support import run_jobs
 from .test_files import _extract, extract_all, file_of, storage_dir, upload_one  # noqa: F401
 
 LINES = ["Rental contract", "The rent is 850 euro", "It ends on 31 May 2026"]
@@ -69,7 +79,7 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         )
         program.chmod(program.stat().st_mode | stat.S_IEXEC)
         monkeypatch.setattr(scan, "_found", None)
-        monkeypatch.setattr(scan.shutil, "which", lambda name: str(program))
+        monkeypatch.setattr(scan, "shutil", SimpleNamespace(which=lambda name: str(program)))
 
     return install
 
@@ -77,7 +87,7 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 @pytest.fixture
 def no_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(scan, "_found", None)
-    monkeypatch.setattr(scan.shutil, "which", lambda name: None)
+    monkeypatch.setattr(scan, "shutil", SimpleNamespace(which=lambda name: None))
 
 
 def photo(lines: list[str] = LINES, kind: str = "PNG") -> bytes:
@@ -123,6 +133,15 @@ async def read_scans(db: AsyncSession) -> None:
     for file_id in list(waiting):
         await db.rollback()
         await tasks.read_scan.func(file_id=str(file_id))
+
+
+async def run_rules(db: AsyncSession) -> None:
+    """The jobs that are due, but for the reading of scans, which is long."""
+    await db.execute(
+        text("DELETE FROM procrastinate_jobs WHERE task_name = :name"), {"name": service.SCAN_TASK}
+    )
+    await db.commit()
+    await run_jobs()
 
 
 async def body_of(actor, item_id: str) -> str:
@@ -210,6 +229,65 @@ async def test_the_scans_wait_their_turn_and_the_rules_wait_for_the_whole_text(
     assert len(await waiting_jobs()) == 1
 
 
+async def test_no_rule_works_on_a_file_before_it_is_read_to_the_end(
+    world: World, db: AsyncSession, engine, monkeypatch
+) -> None:
+    model = install_model(monkeypatch)
+    rule = await default_rule(world.admin, world.acme, "summarise_long_items")
+    await only_defaults(world.acme, "summarise_long_items")
+    url = f"/automation-rules/{rule['id']}"
+    created_only = {"type": "memory_item", "events": ["created"]}
+    assert (await world.admin.client.patch(url, json={"trigger": created_only})).is_success
+    long = " ".join(["The office moves to Lyon in May, as the board decided."] * 40)
+    engine("The scanned rent is 850 euro")
+    data = join(make_pdf([long]), photo(kind="PDF"))
+    created = await upload_one(world.editor, world.general, "long.pdf", data)
+    await extract_all(db)
+    await due_now("automations.run_rule")
+    await run_rules(db)
+    # Nor a batch of a rule asked to run by hand.
+    assert (await world.admin.client.post(f"{url}/run")).status_code == 202
+    await run_rules(db)
+    assert model.bodies == []
+
+    await read_scans(db)
+    await run_rules(db)
+    assert len(model.bodies) == 1
+    assert "The scanned rent is 850 euro" in json.dumps(model.bodies[0])
+    assert (await world.admin.client.post(f"{url}/run")).status_code == 202
+    await run_rules(db)
+    runs = await runs_of(uuid.UUID(rule["id"]))
+    assert str(created["item"]["id"]) in {str(i) for run in runs for i in run.input_ids or ()}
+
+
+async def test_a_batch_finds_a_file_that_was_being_read_when_it_last_ran(
+    world: World, db: AsyncSession, engine, monkeypatch
+) -> None:
+    model = install_model(monkeypatch)
+    rule = await default_rule(world.admin, world.acme, "summarise_long_items")
+    await only_defaults(world.acme, "summarise_long_items")
+    url = f"/automation-rules/{rule['id']}"
+    daily = {"type": "schedule", "every": "daily", "time": "08:00"}
+    assert (await world.admin.client.patch(url, json={"trigger": daily})).is_success
+    long = " ".join(["The office moves to Lyon in May, as the board decided."] * 40)
+    # The scanned page gives nothing: the text stays the one of the written page.
+    engine("")
+    data = join(make_pdf([f"Archive 42. {long}"]), photo(kind="PDF"))
+    await upload_one(world.editor, world.general, "long.pdf", data)
+    await extract_all(db)
+    # Something newer moves the place the rule has reached past the file.
+    note = {"project_id": world.general, "title": "Note", "body": long}
+    assert (await world.editor.client.post("/memory/items", json=note)).status_code == 201
+    await world.admin.client.post(f"{url}/run")
+    await run_rules(db)
+    assert model.bodies
+    assert "Archive 42" not in json.dumps(model.bodies)
+    await read_scans(db)
+    await world.admin.client.post(f"{url}/run")
+    await run_rules(db)
+    assert "Archive 42" in json.dumps(model.bodies)
+
+
 async def test_a_photo_is_read_and_a_picture_says_it_holds_no_text(
     world: World, db: AsyncSession, engine
 ) -> None:
@@ -251,6 +329,98 @@ async def test_a_page_that_takes_too_long_is_left_out_and_said(
     assert await body_of(world.editor, item_id) == "Second page"
     await read_scans(db)
     assert await body_of(world.editor, item_id) == "First page\n\nSecond page"
+
+
+async def test_a_failed_retry_loses_nothing_read_before(
+    world: World, db: AsyncSession, engine, monkeypatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "scan_page_seconds", 2)
+    pages = join(photo(kind="PDF"), photo(kind="PDF"))
+    created = await upload_one(world.editor, world.general, "two.pdf", pages)
+    item_id = created["item"]["id"]
+
+    async def again() -> dict:
+        await extract_all(db)
+        await read_scans(db)
+        return (await file_of(world.editor, item_id))["extraction"]
+
+    async def retry(*said: str | None) -> dict:
+        engine(*said)
+        asked = await world.editor.client.post(f"/memory/items/{item_id}/file/extraction")
+        assert asked.status_code == 200, asked.text
+        return await again()
+
+    engine(None, "Second page")
+    await again()
+    # Nothing this time: what was read stays, and so does the page still missing.
+    found = await retry(None)
+    assert await body_of(world.editor, item_id) == "Second page"
+    assert (found["state"], found["scanned_pages"]) == ("done", 1)
+    assert found["detail"] == "1 of 2 scanned pages could not be read"
+    # Only the missing page is read again.
+    found = await retry("First page")
+    assert await body_of(world.editor, item_id) == "First page\n\nSecond page"
+    assert (found["detail"], found["scanned_pages"]) == (None, 2)
+
+    # A whole text is not given up for part of one, nor for none.
+    found = await retry(None, "Second page")
+    assert await body_of(world.editor, item_id) == "First page\n\nSecond page"
+    assert found["scanned_pages"] == 2
+    monkeypatch.setattr(scan, "_found", None)
+    monkeypatch.setattr(scan, "shutil", SimpleNamespace(which=lambda name: None))
+    asked = await world.editor.client.post(f"/memory/items/{item_id}/file/extraction")
+    assert asked.is_success
+    found = await again()
+    assert await body_of(world.editor, item_id) == "First page\n\nSecond page"
+    assert "not installed" in found["detail"]
+
+    async def unreadable(*args, **kwargs) -> Extraction:
+        return Extraction(ExtractionState.FAILED, FileType.PDF, detail="The file took too long")
+
+    monkeypatch.setattr(service, "extract_isolated", unreadable)
+    asked = await world.editor.client.post(f"/memory/items/{item_id}/file/extraction")
+    assert asked.is_success
+    found = await again()
+    assert await body_of(world.editor, item_id) == "First page\n\nSecond page"
+    assert (found["state"], found["scanned_pages"]) == ("failed", 2)
+    assert found["detail"] == "The file took too long. The text read before was kept"
+
+
+async def test_a_file_that_fails_at_night_is_tried_again_a_few_nights(
+    world: World, db: AsyncSession, no_engine, engine, monkeypatch
+) -> None:
+    created = await upload_one(world.editor, world.general, "photo.png", photo())
+    await extract_all(db)
+    engine("The rent is 850 euro")
+    file_id = await db.scalar(select(MemoryFile.id))
+    await db.rollback()
+    tonight = datetime.now(UTC) + timedelta(hours=5)
+    real = service.extract_isolated
+
+    async def fails(*args, **kwargs) -> Extraction:
+        return Extraction(ExtractionState.FAILED, FileType.IMAGE, detail="The file took too long")
+
+    async def night() -> int:
+        queued = await service.queue_rereads(db, until=tonight)
+        await db.commit()
+        await db.execute(text("DELETE FROM procrastinate_jobs"))
+        await db.commit()
+        if queued:
+            await service.run_scan(file_id, until=tonight)
+        return queued
+
+    monkeypatch.setattr(service, "extract_isolated", fails)
+    assert await night() == 1
+    monkeypatch.setattr(service, "extract_isolated", real)
+    assert await night() == 1
+    assert "850 euro" in await body_of(world.editor, created["item"]["id"])
+
+    # One that always fails does not take the place of the others forever.
+    await db.execute(update(MemoryFile).values(scanned_pages=None, scan_attempts=0))
+    await db.commit()
+    monkeypatch.setattr(service, "extract_isolated", fails)
+    assert [await night() for _ in range(4)] == [1, 1, 1, 0]
+    assert "850 euro" in await body_of(world.editor, created["item"]["id"])
 
 
 async def test_a_file_with_more_scans_than_the_limit_says_so(
@@ -325,6 +495,50 @@ async def test_without_tesseract_files_say_so_and_are_read_once_it_is_there(
         found = (await file_of(world.editor, created["item"]["id"]))["extraction"]
         assert (found["state"], found["detail"], found["scanned_pages"]) == ("done", None, 1)
     assert await service.queue_rereads(db, until=tonight) == 0
+
+
+async def test_workspaces_and_people_take_turns(db: AsyncSession, world: World, engine) -> None:
+    engine("Text")
+
+    async def add(actor, project: str, name: str) -> uuid.UUID:
+        stored = await upload_one(actor, project, name, photo())
+        file = await db.scalar(
+            select(MemoryFile).where(MemoryFile.item_id == uuid.UUID(stored["item"]["id"]))
+        )
+        await service.run_extraction(db, file.id)
+        await db.commit()
+        return file.id
+
+    many = [await add(world.editor, world.general, f"{n}.png") for n in range(3)]
+    colleague = await add(world.owner, world.general, "a.png")
+    elsewhere = await add(world.outsider, world.other_general, "b.png")
+    turns = []
+    for _ in range(5):
+        turn = await service.next_scan(db)
+        turns.append(turn)
+        file = await db.get(MemoryFile, turn, populate_existing=True)
+        file.extraction_state = ExtractionState.DONE
+        await db.commit()
+    assert turns == [many[0], elsewhere, colleague, many[1], many[2]]
+    assert await service.next_scan(db) is None
+
+
+async def test_reading_again_has_a_limit(db: AsyncSession, world: World, monkeypatch) -> None:
+    monkeypatch.setattr(service, "file_retries", RateLimiter(2, 3600))
+    monkeypatch.setattr(service, "person_retries", RateLimiter(3, 3600))
+    items = [
+        (await upload_one(world.editor, world.general, f"{n}.png", photo()))["item"]["id"]
+        for n in range(2)
+    ]
+    codes = []
+    for item_id in (items[0], items[0], items[0], items[1], items[1]):
+        await db.execute(update(MemoryFile).values(extraction_state="done"))
+        await db.commit()
+        response = await world.editor.client.post(f"/memory/items/{item_id}/file/extraction")
+        codes.append(response.status_code)
+    assert codes == [200, 200, 429, 200, 429]
+    assert response.json()["code"] == "memory_file.retry_limited"
+    assert int(response.headers["Retry-After"]) > 0
 
 
 async def test_a_scan_forgotten_by_the_queue_is_queued_again_and_one_asked_again_is_dropped(
