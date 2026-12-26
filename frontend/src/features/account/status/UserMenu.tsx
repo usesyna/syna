@@ -10,15 +10,12 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
 import { useMe } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
 import type { Identity } from '@/components/ui/Avatar'
-import { veilClasses } from '@/components/ui/Dialog'
 import { modKeyLabel } from '@/components/ui/Kbd'
 import {
   DropdownMenu,
@@ -32,10 +29,9 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-  menuItemClasses,
   menuSeparatorClasses,
 } from '@/components/ui/DropdownMenu'
-import { ModalLayer } from '@/components/ui/layer'
+import { PhoneSheet, PhoneSheetItem } from '@/components/ui/PhoneSheet'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { PresenceDot } from '@/features/conversations/presence/PresenceDot'
 import { useShell } from '@/features/shell/ShellContext'
@@ -423,41 +419,6 @@ function AccountDropdown({ menu }: { menu: AccountMenu }) {
 
 // --- On a phone: a sheet ------------------------------------------------------
 
-const sheetClasses = cn(
-  'glass-modal fixed inset-x-(--shell-gap) bottom-(--shell-gap) z-(--z-modal) flex max-h-[calc(100dvh-4.5rem)] flex-col overflow-y-auto rounded-xl p-1.5 pt-4 text-sm text-fg outline-none',
-  'before:absolute before:top-1.5 before:left-1/2 before:h-1 before:w-9 before:-translate-x-1/2 before:rounded-full before:bg-border-control',
-  'data-[state=open]:anim-sheet-up data-[state=closed]:anim-sheet-up-out',
-)
-
-const sheetItemClasses = cn(menuItemClasses, 'min-h-11 hover:bg-glass-hover')
-
-function SheetItem({
-  icon,
-  end,
-  onClick,
-  children,
-  expanded,
-}: {
-  icon?: ReactNode
-  end?: ReactNode
-  onClick: () => void
-  children: ReactNode
-  expanded?: boolean
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-expanded={expanded}
-      className={cn(sheetItemClasses, 'focus-visible:bg-glass-accent')}
-    >
-      {icon}
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-      {end ? <span className="truncate text-fg-subtle">{end}</span> : null}
-    </button>
-  )
-}
-
 function AccountSheet({
   menu,
   open,
@@ -480,111 +441,101 @@ function AccountSheet({
   }
 
   return (
-    <DialogPrimitive.Root
+    <PhoneSheet
       open={open}
       onOpenChange={(next) => {
         onOpenChange(next)
         if (!next) setSection(null)
       }}
+      title={t('menu.title')}
     >
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={veilClasses} />
-        <DialogPrimitive.Content aria-describedby={undefined} className={sheetClasses}>
-          <DialogPrimitive.Title className="sr-only">{t('menu.title')}</DialogPrimitive.Title>
-          <ModalLayer>
-            <MenuHeader menu={menu} />
-            {state.status ? (
-              <>
-                <SheetItem
-                  icon={<EmojiIcon emoji={state.status.emoji || DEFAULT_STATUS_EMOJI} />}
-                  end={state.status.expires_at ? line({ ...state.status, text: '' }) : undefined}
-                  onClick={then(() => menu.setDialog('status'))}
-                >
-                  {state.status.text || t('menu.statusSet')}
-                </SheetItem>
-                <SheetItem icon={<X aria-hidden />} onClick={then(menu.clearStatus)}>
-                  {t('status.clear')}
-                </SheetItem>
-              </>
-            ) : (
-              <SheetItem
-                icon={<Smile aria-hidden />}
-                onClick={then(() => menu.setDialog('status'))}
-              >
-                {t('menu.updateStatus')}
-              </SheetItem>
-            )}
-            <SheetItem
-              icon={<DotIcon presence={state.presence === 'active' ? 'away' : 'online'} />}
-              onClick={then(menu.toggleAway)}
-            >
-              {state.presence === 'active' ? t('menu.setAway') : t('menu.setActive')}
-            </SheetItem>
-            <SheetItem
-              icon={state.pausedUntil ? <BellOff aria-hidden /> : <Bell aria-hidden />}
-              end={state.pausedUntil ? menu.pausedText : undefined}
-              expanded={section === 'pause'}
-              onClick={() => setSection(section === 'pause' ? null : 'pause')}
-            >
-              {state.pausedUntil ? t('menu.paused') : t('menu.pause')}
-            </SheetItem>
-            {section === 'pause' ? (
-              <div className="ml-6 grid">
-                {state.pausedUntil ? (
-                  <SheetItem icon={<Bell aria-hidden />} onClick={then(menu.resume)}>
-                    {t('menu.resume')}
-                  </SheetItem>
-                ) : null}
-                {PAUSE_FOR.map((choice) => (
-                  <SheetItem key={choice} onClick={then(() => menu.pauseFor(choice))}>
-                    {t(`menu.pauseFor.${choice}`)}
-                  </SheetItem>
-                ))}
-                <SheetItem onClick={then(() => menu.setDialog('pause'))}>
-                  {t('menu.pauseFor.custom')}
-                </SheetItem>
-                <SheetItem onClick={then(menu.openNotificationSettings)}>
-                  {t('menu.notificationSettings')}
-                </SheetItem>
-              </div>
-            ) : null}
-            <SheetItem
-              icon={<SunMoon aria-hidden />}
-              expanded={section === 'theme'}
-              onClick={() => setSection(section === 'theme' ? null : 'theme')}
-            >
-              {tCommon('theme.label')}
-            </SheetItem>
-            {section === 'theme' ? (
-              <div className="grid gap-3 px-2 py-2">
-                <SegmentedControl<ThemePreference>
-                  label={tCommon('theme.label')}
-                  value={theme}
-                  onValueChange={setTheme}
-                  options={(['light', 'dark', 'system'] as const).map((value) => ({
-                    value,
-                    label: tCommon(`theme.${value}`),
-                  }))}
-                />
-              </div>
-            ) : null}
-            <div aria-hidden className={menuSeparatorClasses} />
-            {menu.onOpenSettings ? (
-              <SheetItem icon={<Settings aria-hidden />} onClick={then(menu.onOpenSettings)}>
-                {tCommon('shell.settings')}
-              </SheetItem>
-            ) : null}
-            {menu.onSignOut ? (
-              <>
-                <div aria-hidden className={menuSeparatorClasses} />
-                <SheetItem icon={<LogOut aria-hidden />} onClick={then(menu.onSignOut)}>
-                  {tCommon('shell.signOut')}
-                </SheetItem>
-              </>
-            ) : null}
-          </ModalLayer>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+      <MenuHeader menu={menu} />
+      {state.status ? (
+        <>
+          <PhoneSheetItem
+            icon={<EmojiIcon emoji={state.status.emoji || DEFAULT_STATUS_EMOJI} />}
+            end={state.status.expires_at ? line({ ...state.status, text: '' }) : undefined}
+            onClick={then(() => menu.setDialog('status'))}
+          >
+            {state.status.text || t('menu.statusSet')}
+          </PhoneSheetItem>
+          <PhoneSheetItem icon={<X aria-hidden />} onClick={then(menu.clearStatus)}>
+            {t('status.clear')}
+          </PhoneSheetItem>
+        </>
+      ) : (
+        <PhoneSheetItem icon={<Smile aria-hidden />} onClick={then(() => menu.setDialog('status'))}>
+          {t('menu.updateStatus')}
+        </PhoneSheetItem>
+      )}
+      <PhoneSheetItem
+        icon={<DotIcon presence={state.presence === 'active' ? 'away' : 'online'} />}
+        onClick={then(menu.toggleAway)}
+      >
+        {state.presence === 'active' ? t('menu.setAway') : t('menu.setActive')}
+      </PhoneSheetItem>
+      <PhoneSheetItem
+        icon={state.pausedUntil ? <BellOff aria-hidden /> : <Bell aria-hidden />}
+        end={state.pausedUntil ? menu.pausedText : undefined}
+        expanded={section === 'pause'}
+        onClick={() => setSection(section === 'pause' ? null : 'pause')}
+      >
+        {state.pausedUntil ? t('menu.paused') : t('menu.pause')}
+      </PhoneSheetItem>
+      {section === 'pause' ? (
+        <div className="ml-6 grid">
+          {state.pausedUntil ? (
+            <PhoneSheetItem icon={<Bell aria-hidden />} onClick={then(menu.resume)}>
+              {t('menu.resume')}
+            </PhoneSheetItem>
+          ) : null}
+          {PAUSE_FOR.map((choice) => (
+            <PhoneSheetItem key={choice} onClick={then(() => menu.pauseFor(choice))}>
+              {t(`menu.pauseFor.${choice}`)}
+            </PhoneSheetItem>
+          ))}
+          <PhoneSheetItem onClick={then(() => menu.setDialog('pause'))}>
+            {t('menu.pauseFor.custom')}
+          </PhoneSheetItem>
+          <PhoneSheetItem onClick={then(menu.openNotificationSettings)}>
+            {t('menu.notificationSettings')}
+          </PhoneSheetItem>
+        </div>
+      ) : null}
+      <PhoneSheetItem
+        icon={<SunMoon aria-hidden />}
+        expanded={section === 'theme'}
+        onClick={() => setSection(section === 'theme' ? null : 'theme')}
+      >
+        {tCommon('theme.label')}
+      </PhoneSheetItem>
+      {section === 'theme' ? (
+        <div className="grid gap-3 px-2 py-2">
+          <SegmentedControl<ThemePreference>
+            label={tCommon('theme.label')}
+            value={theme}
+            onValueChange={setTheme}
+            options={(['light', 'dark', 'system'] as const).map((value) => ({
+              value,
+              label: tCommon(`theme.${value}`),
+            }))}
+          />
+        </div>
+      ) : null}
+      <div aria-hidden className={menuSeparatorClasses} />
+      {menu.onOpenSettings ? (
+        <PhoneSheetItem icon={<Settings aria-hidden />} onClick={then(menu.onOpenSettings)}>
+          {tCommon('shell.settings')}
+        </PhoneSheetItem>
+      ) : null}
+      {menu.onSignOut ? (
+        <>
+          <div aria-hidden className={menuSeparatorClasses} />
+          <PhoneSheetItem icon={<LogOut aria-hidden />} onClick={then(menu.onSignOut)}>
+            {tCommon('shell.signOut')}
+          </PhoneSheetItem>
+        </>
+      ) : null}
+    </PhoneSheet>
   )
 }
