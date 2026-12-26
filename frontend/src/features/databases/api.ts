@@ -54,6 +54,8 @@ export const databaseKeys = {
   blockView: (viewId: string) => ['databases', 'block-view', viewId] as const,
   pagePicker: (databaseId: string, search: string) =>
     ['databases', databaseId, 'page-picker', search] as const,
+  mentionPicker: (workspaceId: string, databaseId: string, search: string) =>
+    ['databases', databaseId, 'mention-picker', workspaceId, search] as const,
   pageChoice: (databaseId: string, pageId: string) =>
     ['databases', databaseId, 'page-choice', pageId] as const,
 }

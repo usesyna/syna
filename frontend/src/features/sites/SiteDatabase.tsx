@@ -79,6 +79,7 @@ function columnWidth(column: SiteColumn) {
     type === 'title' ||
     type === 'relation' ||
     type === 'page' ||
+    type === 'mention' ||
     type === 'multi_select' ||
     type === 'files' ||
     type === 'person'

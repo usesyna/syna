@@ -817,7 +817,9 @@ export function TableView({
             ? ''
             : prop.type === 'checkbox'
               ? false
-              : ['multi_select', 'person', 'relation', 'page', 'files'].includes(prop.type)
+              : ['multi_select', 'person', 'relation', 'page', 'mention', 'files'].includes(
+                    prop.type,
+                  )
                 ? []
                 : null,
       })),

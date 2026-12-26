@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Command } from 'cmdk'
 import {
+  CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -19,11 +20,15 @@ import { Avatar } from '@/components/ui/Avatar'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Switch } from '@/components/ui/Checkbox'
 import { Spinner } from '@/components/ui/Spinner'
+import { PageIcon } from '@/features/pages/PageIcon'
+import { dateLabel } from '@/features/pages/editor/typedDates'
 import { uploadAttachment } from '@/features/pages/page/upload'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { databaseKeys, linkablePages, queryPickerRows } from '../api'
 import { useDatabaseContext } from '../context'
+import { useMentionChoices } from '../mentions'
+import type { MentionChoice } from '../mentions'
 import {
   addDays,
   isDayString,
@@ -37,7 +42,14 @@ import {
   addMonths,
 } from '../model/dates'
 import { optionsOf } from '../model/types'
-import type { DateValue, FileValue, Property, RelationValue, SelectOption } from '../model/types'
+import type {
+  DateValue,
+  FileValue,
+  MentionValue,
+  Property,
+  RelationValue,
+  SelectOption,
+} from '../model/types'
 import { formatDate, formatNumberInput, parseDateText, parseNumber } from '../model/values'
 import { OptionPill } from './look'
 
@@ -310,8 +322,10 @@ function PickerShell({
   children,
   footer,
   loading,
+  placeholder,
 }: {
   label: string
+  placeholder?: string
   search: string
   onSearch: (value: string) => void
   onKeyDown?: (event: KeyboardEvent) => void
@@ -329,7 +343,7 @@ function PickerShell({
           autoFocus
           value={search}
           onValueChange={onSearch}
-          placeholder={t('picker.search')}
+          placeholder={placeholder ?? t('picker.search')}
           className="h-7 min-w-16 flex-1 bg-transparent px-1 text-sm caret-accent outline-none placeholder:text-fg-subtle"
         />
         {loading ? <Spinner className="text-fg-subtle" /> : null}
@@ -767,6 +781,122 @@ export function PageEditor({
         {found.isError ? <Hint>{errorMessage(found.error)}</Hint> : null}
       </Command.Group>
     </PickerShell>
+  )
+}
+
+/** People, days, and pages, rows and databases of any project, found by what is typed. */
+export function MentionEditor({
+  prop,
+  value,
+  getCurrentValue = () => value,
+  initial,
+  onChange,
+  onClose,
+}: EditorProps) {
+  const { t } = useTranslation('databases')
+  const mentionsOf = (current: unknown) =>
+    Array.isArray(current) ? (current as MentionValue[]) : []
+  const selected = mentionsOf(value)
+  const [search, setSearch] = useState(initial?.trim().replace(/^@/, '') ?? '')
+  const { days, people, pages, loading } = useMentionChoices(search)
+  const ids = new Set(selected.map((item) => item.id))
+  const groups = [
+    { key: 'days', label: t('mention.days'), items: days },
+    { key: 'people', label: t('mention.people'), items: people },
+    { key: 'pages', label: t('mention.pages'), items: pages },
+  ].map((group) => ({ ...group, items: group.items.filter((item) => !ids.has(item.id)) }))
+  const headingClasses =
+    '[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-1.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-fg-subtle'
+
+  return (
+    <PickerShell
+      label={prop.name}
+      placeholder={t('mention.search')}
+      search={search}
+      onSearch={setSearch}
+      loading={loading}
+      onKeyDown={(event) => {
+        if (event.key === 'Backspace' && !search) {
+          const current = mentionsOf(getCurrentValue())
+          if (current.length) {
+            event.preventDefault()
+            onChange(current.slice(0, -1))
+          }
+        } else if (event.key === 'Tab') {
+          event.preventDefault()
+          onClose(event.shiftKey ? 'left' : 'right')
+        }
+      }}
+    >
+      {groups.map((group) =>
+        group.items.length ? (
+          <Command.Group key={group.key} heading={group.label} className={headingClasses}>
+            {group.items.map((item) => (
+              <Command.Item
+                key={item.id}
+                value={item.id}
+                onSelect={() => {
+                  const current = mentionsOf(getCurrentValue())
+                  const { id, kind, title, icon } = item
+                  if (!current.some((other) => other.id === id))
+                    onChange([...current, { id, kind, title, icon }])
+                  setSearch('')
+                }}
+                className={itemClasses}
+              >
+                <MentionLabel item={item} />
+              </Command.Item>
+            ))}
+          </Command.Group>
+        ) : null,
+      )}
+      {/* Out of the way while searching, so Enter never takes one away. */}
+      {selected.length && !search.trim() ? (
+        <Command.Group heading={t('mention.chosen')} className={headingClasses}>
+          {selected.map((item) => (
+            <Command.Item
+              key={item.id}
+              value={`chosen-${item.id}`}
+              aria-label={t('picker.remove', { name: item.title || t('untitled') })}
+              onSelect={() =>
+                onChange(mentionsOf(getCurrentValue()).filter((other) => other.id !== item.id))
+              }
+              className={itemClasses}
+            >
+              <MentionLabel item={item} />
+              <X aria-hidden className="size-3.5 text-fg-subtle" />
+            </Command.Item>
+          ))}
+        </Command.Group>
+      ) : null}
+      {search.trim() && !loading && groups.every((group) => !group.items.length) ? (
+        <Hint>{t('picker.noMatch')}</Hint>
+      ) : null}
+    </PickerShell>
+  )
+}
+
+function MentionLabel({ item }: { item: MentionChoice }) {
+  const { t, i18n } = useTranslation('databases')
+  return (
+    <>
+      {item.kind === 'person' ? (
+        <Avatar name={item.title} userId={item.id.slice(1)} size="xs" decorative />
+      ) : item.kind === 'date' ? (
+        <CalendarDays aria-hidden className="size-3.5 text-fg-subtle" />
+      ) : (
+        <PageIcon kind={item.kind} icon={item.icon} className="size-3.5 text-fg-subtle" />
+      )}
+      <span className="min-w-0 flex-1 truncate">
+        {item.kind === 'date' ? dateLabel(item.id, i18n.language) : item.title || t('untitled')}
+        {item.hint ? (
+          <>
+            {' '}
+            <span className="ml-0.5 text-xs font-normal text-fg-subtle">{item.hint}</span>
+          </>
+        ) : null}
+      </span>
+    </>
   )
 }
 

@@ -25,7 +25,7 @@ const ROW_COLORS = OPTION_COLORS.filter((color) => color !== 'default')
 
 /** Colors never name related rows: conditions on them only ask whether there are any. */
 function colorOperators(prop: Property): readonly string[] {
-  return ['relation', 'page', 'rollup'].includes(prop.type)
+  return ['relation', 'page', 'mention', 'rollup'].includes(prop.type)
     ? ['is_empty', 'is_not_empty']
     : OPERATORS[prop.type]
 }

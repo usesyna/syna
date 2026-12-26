@@ -26,6 +26,7 @@ import {
   UserPen,
   UserRound,
   Users,
+  Tag,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -51,6 +52,7 @@ export const TYPE_ICONS: Record<PropertyType, LucideIcon> = {
   files: Paperclip,
   relation: ArrowUpRight,
   page: FileText,
+  mention: Tag,
   sub_pages: Files,
   rollup: Sigma,
   formula: SquareFunction,

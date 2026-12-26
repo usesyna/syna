@@ -28,7 +28,7 @@ export const stepTypes = [
 
 export function writableProperties(properties: Property[]) {
   return properties.filter(
-    (prop) => isEditable(prop) && !['files', 'relation', 'page'].includes(prop.type),
+    (prop) => isEditable(prop) && !['files', 'relation', 'page', 'mention'].includes(prop.type),
   )
 }
 

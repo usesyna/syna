@@ -410,6 +410,7 @@
     "files": "File",
     "relation": "Relazione",
     "page": "Pagina",
+    "mention": "Menzioni",
     "sub_pages": "Sottopagine",
     "rollup": "Aggregazione",
     "formula": "Formula",
@@ -1176,6 +1177,15 @@
   },
   "pageType": {
     "description": "Pagine autonome di questo progetto, scelte in ogni riga."
+  },
+  "mention": {
+    "description": "Persone, pagine, righe, database e date, in qualsiasi progetto.",
+    "search": "Nome, titolo o data",
+    "days": "Date",
+    "people": "Persone",
+    "pages": "Pagine e database",
+    "chosen": "Menzionati",
+    "choose": "Scegli cosa cercare"
   },
   "feed": {
     "more": "Mostra tutto",

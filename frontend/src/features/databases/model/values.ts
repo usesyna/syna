@@ -1,5 +1,5 @@
 import { daysBetween, isDayString, parseIso, startOfDay, toIsoDay, toIsoInstant } from './dates'
-import { optionsOf } from './types'
+import { REFERENCE_TYPES, optionsOf } from './types'
 import type {
   ComputedValue,
   DateValue,
@@ -242,10 +242,7 @@ export function cellValue(row: Row, prop: Property): unknown {
 
 /** Relations, pages and files display their labels and are written as ids. */
 export function writeValueOf(prop: Property, display: unknown): unknown {
-  if (
-    (prop.type === 'relation' || prop.type === 'page' || prop.type === 'files') &&
-    Array.isArray(display)
-  ) {
+  if (REFERENCE_TYPES.has(prop.type) && Array.isArray(display)) {
     return display.map((item) => (typeof item === 'string' ? item : (item as { id: string }).id))
   }
   return display
@@ -328,6 +325,7 @@ export function cellText(prop: Property, value: unknown, ctx: CellContext): stri
         : ''
     case 'relation':
     case 'page':
+    case 'mention':
     case 'sub_pages':
     case 'pull_requests':
       return Array.isArray(value)

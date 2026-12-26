@@ -13,6 +13,7 @@ import { InlineBulkField } from '../components/BulkField'
 import {
   DateEditor,
   OptionEditor,
+  MentionEditor,
   PageEditor,
   PersonEditor,
   RelationEditor,
@@ -37,6 +38,7 @@ const BULK_TYPES = new Set([
   'person',
   'relation',
   'page',
+  'mention',
 ])
 
 /** Shown while rows are selected: change a property on all of them, or move them to the trash. */
@@ -197,6 +199,13 @@ function BulkEditor({
       return (
         <div>
           <PageEditor {...editorProps} />
+          {footer}
+        </div>
+      )
+    case 'mention':
+      return (
+        <div>
+          <MentionEditor {...editorProps} />
           {footer}
         </div>
       )

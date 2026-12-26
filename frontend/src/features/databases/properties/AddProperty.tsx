@@ -126,13 +126,18 @@ export function AddProperty({
                 <TypeIcon type={type} />
                 <span>
                   {t(`types.${type}`)}
-                  {type === 'sub_pages' || type === 'page' || type === 'pull_requests' ? (
+                  {type === 'sub_pages' ||
+                  type === 'page' ||
+                  type === 'mention' ||
+                  type === 'pull_requests' ? (
                     <span className="block text-xs font-normal text-fg-subtle">
                       {type === 'page'
                         ? t('pageType.description')
-                        : type === 'pull_requests'
-                          ? t('pulls.description')
-                          : t('subpages.description')}
+                        : type === 'mention'
+                          ? t('mention.description')
+                          : type === 'pull_requests'
+                            ? t('pulls.description')
+                            : t('subpages.description')}
                     </span>
                   ) : null}
                 </span>

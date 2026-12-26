@@ -2,7 +2,7 @@ import type { Schemas } from '@/api/client'
 import { isDayString, toIsoInstant } from './dates'
 import { parseTsv, toTsv } from './grid'
 import type { CellPos, CellRange } from './grid'
-import { isEditable } from './types'
+import { REFERENCE_TYPES, isEditable } from './types'
 import type { DateValue, Property, Row } from './types'
 import { cellText, cellValue, formatNumberInput, parseCellText, sameCellValue } from './values'
 import type { PasteContext } from './values'
@@ -153,8 +153,7 @@ export function planPaste(
   for (const { row, col, text, source } of targets) {
     const prop = props[col]!
     if (!isEditable(prop)) issues.push({ row, col, prop, reason: 'readOnly' })
-    else if (prop.type === 'relation' || prop.type === 'page' || prop.type === 'files')
-      issues.push({ row, col, prop, reason: 'unsupported' })
+    else if (REFERENCE_TYPES.has(prop.type)) issues.push({ row, col, prop, reason: 'unsupported' })
     else {
       const parsed = parsePasteCell(
         prop,
@@ -313,12 +312,7 @@ export function planFill(
       // Keep references in their own property so the server can scope their display per reader.
       if (
         from.prop.id !== prop.id &&
-        (from.prop.type === 'relation' ||
-          from.prop.type === 'page' ||
-          from.prop.type === 'files' ||
-          prop.type === 'relation' ||
-          prop.type === 'page' ||
-          prop.type === 'files')
+        (REFERENCE_TYPES.has(from.prop.type) || REFERENCE_TYPES.has(prop.type))
       ) {
         skipped += 1
         continue

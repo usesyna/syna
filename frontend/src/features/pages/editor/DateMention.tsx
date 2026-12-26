@@ -1,6 +1,5 @@
 /* A date in the text; whoever can edit the page changes it and asks for a reminder here. */
 import { createReactInlineContentSpec } from '@blocknote/react'
-import { BellRing, CalendarDays } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMe } from '@/api/hooks'
@@ -9,6 +8,7 @@ import { Switch } from '@/components/ui/Checkbox'
 import { Input } from '@/components/ui/Input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { useMembers } from '@/features/people/api'
+import { DateChip } from './DateChip'
 import { useReferences } from './references'
 import { dateLabel, fieldsOf, fromFields } from './typedDates'
 
@@ -38,21 +38,6 @@ export const dateMention = createReactInlineContentSpec(
     ),
   },
 )
-
-const chip =
-  'inline-flex max-w-full items-center gap-1 rounded-sm bg-subtle px-1 align-baseline text-fg-muted'
-
-export function DateChip({ date, remind = '' }: { date: string; remind?: string }) {
-  const { i18n } = useTranslation()
-  if (!date) return null
-  const Icon = remind ? BellRing : CalendarDays
-  return (
-    <time dateTime={date} className={chip}>
-      <Icon aria-hidden className="size-3.5 shrink-0" />
-      {dateLabel(date, i18n.language)}
-    </time>
-  )
-}
 
 function EditableDate({
   date,

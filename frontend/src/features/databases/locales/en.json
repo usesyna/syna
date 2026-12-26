@@ -410,6 +410,7 @@
     "files": "Files",
     "relation": "Relation",
     "page": "Page",
+    "mention": "Mentions",
     "sub_pages": "Sub-pages",
     "rollup": "Rollup",
     "formula": "Formula",
@@ -1176,6 +1177,15 @@
   },
   "pageType": {
     "description": "Standalone pages of this project, picked in each row."
+  },
+  "mention": {
+    "description": "People, pages, rows, databases and dates, in any project.",
+    "search": "Name, title or date",
+    "days": "Dates",
+    "people": "People",
+    "pages": "Pages and databases",
+    "chosen": "Mentioned",
+    "choose": "Choose what to look for"
   },
   "feed": {
     "more": "Show more",

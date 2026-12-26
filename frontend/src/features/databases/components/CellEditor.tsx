@@ -8,6 +8,7 @@ import {
   INLINE_TYPES,
   InlineEditor,
   OptionEditor,
+  MentionEditor,
   PageEditor,
   PersonEditor,
   RelationEditor,
@@ -84,6 +85,9 @@ export function CellEditor(props: CellEditorProps) {
       break
     case 'page':
       editor = <PageEditor prop={prop} onClose={onClose} {...rest} />
+      break
+    case 'mention':
+      editor = <MentionEditor prop={prop} onClose={onClose} {...rest} />
       break
     case 'place':
       editor = <PlaceEditor prop={prop} onClose={onClose} {...rest} />

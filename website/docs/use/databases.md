@@ -50,6 +50,7 @@ A database has exactly one `title` property, which is the title of each row's pa
 | `files` | Files attached to the row. |
 | `relation` | Rows of a database of the workspace. |
 | `page` | Standalone pages of the project, picked in each row. |
+| `mention` | People, pages, rows, databases and dates, in one cell. See [Mention anything in a column](#mention-anything-in-a-column). |
 | `sub_pages` | The pages inside each row. A database has at most one. |
 | `button` | A button that runs a rule on the row. See [Rules](rules.md). |
 | `rollup` | A value computed over the related rows of a relation. |
@@ -63,6 +64,14 @@ When an agent connected with an access token created a row for a person, `create
 A number, and a formula or rollup that gives a number, can be drawn as a bar or a ring: edit the property, set **Show as** to **Progress bar** or **Progress ring**, and **Full at** to the number that fills it (100 if you leave it).
 
 Option properties hold up to 200 options, each with a color. Property names have up to 100 characters.
+
+### Mention anything in a column
+
+A **Mentions** property names whatever a row is about, mixed in one cell: the people involved, a contract, a client's row, a whole database, a day. Open the cell and type a name, a title or a date; pages, rows and databases can be in any project of the workspace you can open. They look like the mentions in the text of a page, and a click opens them.
+
+Everyone sees only what they may read. A page you cannot open is left out of the cell, of the filters and of the exports, and nothing says it is there; when you change the cell, it stays for those who can read it. Mentioning a person in a cell does not notify them.
+
+Filter with **contains** and a person, a day or a page; **Me** finds the rows that mention whoever looks at the view. A CSV writes people as `@Name`, days as `2026-03-09` and pages as `Title (id)`, and reads them back the same way; when you write the file by hand, the title alone is enough. In the API and MCP a cell is a list: the id of a page, a row or a database, `@` followed by the id of a person, or a day.
 
 ### Fill a property with AI
 

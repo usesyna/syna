@@ -204,6 +204,7 @@ export const WRAPPABLE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>(
   'multi_select',
   'relation',
   'page',
+  'mention',
   'person',
 ])
 
@@ -321,6 +322,15 @@ export const EDITABLE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
   'files',
   'relation',
   'page',
+  'mention',
+])
+
+/** Cells that show other things by name and are written as ids. */
+export const REFERENCE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
+  'relation',
+  'page',
+  'mention',
+  'files',
 ])
 
 export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
@@ -350,6 +360,15 @@ export function subItemsOf(prop: Property | undefined, properties: Property[]): 
   return properties.find((item) => item.id === prop.config.related_property_id) ?? null
 }
 
+/** What a cell of mentions names. The id is written back: of a page, a row or a database, `@` and
+ * the id of a person, or a day. */
+export interface MentionValue {
+  id: string
+  kind: 'person' | 'date' | 'doc' | 'row' | 'database' | 'html' | 'whiteboard'
+  title: string
+  icon: string | null
+}
+
 /** A pull request that names a row, as its cell shows it. */
 export interface PullRequestValue {
   id: string
@@ -369,6 +388,7 @@ export const DATE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
 export const NOT_SORTABLE: ReadonlySet<PropertyType> = new Set<PropertyType>([
   'relation',
   'page',
+  'mention',
   'files',
   'button',
   'pull_requests',
@@ -392,6 +412,7 @@ export const PICKABLE_TYPES: PropertyType[] = [
   'files',
   'relation',
   'page',
+  'mention',
   'sub_pages',
   'rollup',
   'formula',

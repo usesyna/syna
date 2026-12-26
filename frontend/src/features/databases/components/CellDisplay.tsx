@@ -14,6 +14,7 @@ import type {
   ComputedValue,
   DateValue,
   FileValue,
+  MentionValue,
   Property,
   PullRequestValue,
   RelationValue,
@@ -22,6 +23,7 @@ import type {
   WrapLimit,
 } from '../model/types'
 import { CheckboxGlyph, OptionPill } from './look'
+import { MentionChip } from './MentionChip'
 import { PullRequestLink } from './PullRequestLink'
 
 interface CellDisplayProps {
@@ -397,6 +399,29 @@ export const CellDisplay = memo(function CellDisplay({
               )}
               <span className="truncate">{row.title || t('untitled')}</span>
             </button>
+          ))}
+        </ChipList>
+      )
+    }
+    case 'mention': {
+      const items = Array.isArray(value) ? (value as MentionValue[]) : []
+      if (!items.length) return null
+      return (
+        <ChipList
+          lineLimit={lineLimit}
+          title={
+            lineLimit !== undefined
+              ? items.map((item) => item.title || t('untitled')).join(', ')
+              : undefined
+          }
+          defaultClassName={cn(
+            'flex min-w-0 items-center gap-1.5',
+            wrap ? 'flex-wrap' : 'overflow-hidden',
+          )}
+          className={className}
+        >
+          {items.map((item) => (
+            <MentionChip key={item.id} item={item} onOpen={onOpenRelation} />
           ))}
         </ChipList>
       )

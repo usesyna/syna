@@ -76,6 +76,7 @@ export const OPERATORS: Record<PropertyType, string[]> = {
   person: LIST_OPS,
   relation: LIST_OPS,
   page: LIST_OPS,
+  mention: LIST_OPS,
   files: ['is_empty', 'is_not_empty'],
   date: DATE_OPS,
   created_time: DATE_OPS,
@@ -120,6 +121,9 @@ export function daySpan(value: unknown): { side: 'past' | 'next'; days: number }
 /** A relation condition on the page the view is shown in, whichever that is. */
 export const THIS_PAGE = 'this_page'
 
+/** A condition on the mentions of whoever looks. */
+export const MENTION_ME = '@me'
+
 export type ValueKind =
   | 'none'
   | 'text'
@@ -129,6 +133,7 @@ export type ValueKind =
   | 'person'
   | 'relation'
   | 'page'
+  | 'mention'
   | 'checkbox'
   | 'date'
   | 'dateRange'
@@ -166,6 +171,8 @@ export function valueKind(type: PropertyType, operator: string): ValueKind {
       return 'relation'
     case 'page':
       return 'page'
+    case 'mention':
+      return 'mention'
     case 'checkbox':
       return 'checkbox'
     case 'date':
@@ -190,6 +197,8 @@ function defaultValue(kind: ValueKind): unknown {
       return true
     case 'person':
       return 'me'
+    case 'mention':
+      return MENTION_ME
     case 'date':
       return 'today'
     case 'dateRange':
@@ -449,7 +458,8 @@ export function quickFilter(prop: Property, value: unknown, exclude = false): Fi
         value: first,
       }
     case 'relation':
-    case 'page': {
+    case 'page':
+    case 'mention': {
       const id = (first as { id?: string } | undefined)?.id
       return id
         ? { property: prop.id, operator: exclude ? 'does_not_contain' : 'contains', value: id }
@@ -489,6 +499,7 @@ export function isRecordId(value: unknown): value is string {
 const HIDDEN_OPERANDS: Partial<Record<PropertyType, string>> = {
   relation: '(hidden row)',
   page: '(hidden page)',
+  mention: '(hidden page)',
 }
 
 /**
@@ -547,6 +558,11 @@ export function leafFits(prop: Property | undefined, leaf: FilterLeaf): boolean 
       return value === THIS_PAGE || (typeof value === 'string' && UUID.test(value))
     case 'page':
       return typeof value === 'string' && UUID.test(value)
+    case 'mention':
+      return (
+        value === MENTION_ME ||
+        (typeof value === 'string' && (UUID.test(value.replace(/^@/, '')) || DAY.test(value)))
+      )
     case 'checkbox':
       return typeof value === 'boolean'
     case 'date':

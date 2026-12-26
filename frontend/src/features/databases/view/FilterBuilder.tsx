@@ -2,13 +2,18 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ListPlus, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { api, unwrap } from '@/api/client'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Input'
 import { memberLabel } from '@/features/people/rules'
+import { pageKeys } from '@/features/pages/api'
+import { dateLabel } from '@/features/pages/editor/typedDates'
 import { cn } from '@/lib/cn'
 import { databaseKeys, linkablePages, linkablePagesById, queryPickerRows } from '../api'
 import { useDatabaseContext } from '../context'
+import { useMentionChoices } from '../mentions'
 import {
+  MENTION_ME,
   asRootGroup,
   defaultLeaf,
   fromRootGroup,
@@ -482,6 +487,8 @@ function ValueField({
       return <RelationValue prop={prop} value={value} onChange={onChange} />
     case 'page':
       return <PageValue value={value} onChange={onChange} />
+    case 'mention':
+      return <MentionFilter value={value} onChange={onChange} />
     case 'checkbox':
       return (
         <Select
@@ -584,6 +591,78 @@ function RelationValue({
         </option>
       ))}
     </Select>
+  )
+}
+
+/** A person, a day, or a page, a row or a database, found by what is typed. */
+function MentionFilter({
+  value,
+  onChange,
+}: {
+  value: unknown
+  onChange: (value: unknown) => void
+}) {
+  const { t, i18n } = useTranslation('databases')
+  const { members } = useDatabaseContext()
+  const chosen = typeof value === 'string' ? value : ''
+  const [search, setSearch] = useState('')
+  const { days, people, pages } = useMentionChoices(search)
+  const named = useQuery({
+    queryKey: pageKeys.page(chosen),
+    queryFn: ({ signal }) =>
+      unwrap(api.GET('/api/v1/pages/{page_id}', { params: { path: { page_id: chosen } }, signal })),
+    enabled: isRecordId(chosen),
+    staleTime: 30_000,
+    retry: false,
+  })
+  const groups = [
+    { label: t('mention.days'), items: days },
+    { label: t('mention.people'), items: people },
+    { label: t('mention.pages'), items: pages },
+  ]
+  const listed = groups.some((group) => group.items.some((item) => item.id === chosen))
+  // What was chosen keeps its place while something else is searched.
+  const current = chosen.startsWith('@')
+    ? members.find((member) => `@${member.user_id}` === chosen)?.name
+    : isRecordId(chosen)
+      ? named.data && (named.data.title || t('untitled'))
+      : dateLabel(chosen, i18n.language)
+  return (
+    <div className="grid gap-1.5">
+      <input
+        type="search"
+        aria-label={t('mention.search')}
+        placeholder={t('mention.search')}
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        className={inputClasses}
+      />
+      <Select
+        aria-label={t('filter.value')}
+        value={chosen}
+        onChange={(event) => onChange(event.target.value || undefined)}
+        className={fieldClasses}
+      >
+        <option value="">{t('mention.choose')}</option>
+        <option value={MENTION_ME}>{t('filter.me')}</option>
+        {chosen && chosen !== MENTION_ME && !listed ? (
+          <option value={chosen}>
+            {current ?? (named.isFetching ? t('rows.loading') : t('filter.restrictedPage'))}
+          </option>
+        ) : null}
+        {groups.map((group) =>
+          group.items.length ? (
+            <optgroup key={group.label} label={group.label}>
+              {group.items.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {[item.title || t('untitled'), item.hint].filter(Boolean).join(' · ')}
+                </option>
+              ))}
+            </optgroup>
+          ) : null,
+        )}
+      </Select>
+    </div>
   )
 }
 

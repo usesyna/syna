@@ -18,6 +18,7 @@ const DEFAULT_WIDTHS: Record<PropertyType, number> = {
   files: 200,
   relation: 220,
   page: 220,
+  mention: 300,
   sub_pages: 280,
   pull_requests: 240,
   rollup: 150,
