@@ -27,6 +27,7 @@ def test_every_domain_is_discovered() -> None:
         "connections",
         "contradictions",
         "databases",
+        "exam",
         "exports",
         "favourites",
         "files",

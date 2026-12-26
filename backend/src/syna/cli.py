@@ -22,6 +22,9 @@
     syna demo remove [--force]           deactivate the demo accounts, remove their workspace
     syna sample top-up [--workspace ID]  add what a sample workspace lacks of the sample company,
                                          changing nothing that is there (safe to run twice)
+    syna exam [--model scripted|local|configured] [--json PATH] [--compare PATH]
+                                         ask the questions of the exam and check the answers, on
+                                         an invented company in a database of its own
     syna mail test <address>             send a test e-mail with the SMTP settings
     syna push keys                       print a new key pair for push notifications
 
@@ -55,6 +58,7 @@ from syna.config import get_settings
 from syna.crypto import SecretKeyMismatch
 from syna.db import SessionLocal, engine
 from syna.errors import ApiError
+from syna.exam import command as exam
 from syna.extensions import load_extensions
 from syna.instance import setup, users
 from syna.jobs import worker
@@ -504,6 +508,15 @@ def _parser() -> argparse.ArgumentParser:
         "--workspace", type=uuid.UUID, help="the sample workspace (default: the only one)"
     )
 
+    exam.add_arguments(
+        groups.add_parser(
+            "exam",
+            help="measure search and Ask with questions on an invented company",
+            description="Asks about 100 questions on an invented company and checks the answers. "
+            "Works in a database made for it on the same server and dropped at the end.",
+        )
+    )
+
     mail_parser = groups.add_parser("mail", help="outgoing e-mail")
     mail_commands = mail_parser.add_subparsers(dest="command", required=True)
     mail_test_parser = mail_commands.add_parser("test", help="send a test e-mail")
@@ -598,6 +611,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"SYNA_VAPID_PRIVATE_KEY={private}")
         print("SYNA_VAPID_SUBJECT=mailto:<an address of the operator>")
         return 0
+    if args.group == "exam":
+        return exam.main(args)
     try:
         if args.group == "backup":
             print(_backup(args))

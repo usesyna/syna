@@ -54,6 +54,34 @@ Asks the worker to rebuild the search index of one workspace or of every workspa
 
 Mirrors into the memory the pages that are not there yet, so that they become searchable and citable.
 
+## The exam of the answers
+
+### syna exam
+
+```bash
+syna exam [--model scripted|local|configured] [--repeat N] [--json PATH] [--compare PATH]
+```
+
+Asks about 100 questions, in Italian and in English, on an invented company, and checks the answers. Use it to know whether a new model, or a change to Syna, made the answers better or worse. It measures four things:
+
+- **Search:** whether the right source comes first, and whether it is among the first five.
+- **Ask:** whether the model was given the right sources, and whether the answer has the right facts and dates, and cites the right sources. Some questions have sources that disagree, follow an earlier question, or are about a source with hostile instructions in it.
+- **Refusals:** whether Syna says that the knowledge does not cover a question, also when the answer is in something the person may not read.
+- **Leaks:** whether anything the person may not read reached the results, the model or the answer. There must be none: with a leak the command ends with an error.
+
+The exam creates a database of its own on the same server and drops it at the end. It never reads or changes your data. The database user must be allowed to create databases.
+
+| Option | Effect |
+| --- | --- |
+| `--model scripted` | The default. A script answers in place of a model: free, and the same every time. It checks search by words, access, and what the model is given. It says nothing about how a real model answers. |
+| `--model local` | A model on your computer or network, at `--url` (an OpenAI-compatible address), named by `--chat-model` and, for search by meaning, `--embedding-model`. |
+| `--model configured` | The model in the environment of the server. It may cost money, so the command says how many calls it makes and asks first. `--yes` skips the question. |
+| `--repeat N` | How many times to ask each question: 1 with the script, 3 with a model, which does not always answer the same. |
+| `--json PATH` | Also writes the whole result to a file. |
+| `--compare PATH` | Shows what changed since an earlier result. With `--with PATH` it compares two files and asks nothing. |
+
+A model chosen in the settings of a workspace is not used: `configured` means the one in the environment. The exam covers search and Ask, not the assistant that uses tools, nor agents.
+
 ## Backups
 
 A backup is one archive with the database dump, the stored files and a manifest. The secret key is never in it. In the production stack, run these commands in a one-off container with a folder mounted for the archives: see [Back up and restore](../operate/install.md#back-up-and-restore).
