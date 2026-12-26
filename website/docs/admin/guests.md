@@ -53,7 +53,8 @@ The guest finds the page under **Shared with you** in the sidebar, and nothing e
 
 What they read is limited in these ways:
 
-- The confidentiality ceiling always holds. A page above the clearance of the guest, or above that of the person who shared it, stays closed, even inside a page shared with everything in it.
+- The confidentiality ceiling always holds. A page above the clearance of the guest, or above that of the person who shared it, stays closed, even inside a page shared with everything in it. The clearance that counts is the one they have today.
+- When the person who shared a page can no longer read it, for example because they left, the guest stops reading it too. The page shows it as **Stopped**, until somebody who may share it chooses **Confirm**.
 - A page made private stops being shared, and the preview says with whom. If it is opened again, share it again.
 - Private pages, HTML pages, whiteboards and single rows cannot be shared this way.
 - Links and mentions of what was not shared show no title, and names of people are hidden. Relations and rollups leave out what the guest does not read. Rows limited to some people never show.

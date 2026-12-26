@@ -485,6 +485,59 @@ async def test_a_page_in_a_row_is_taken_back_when_the_row_is_limited(
     assert await mine(guest) == []
 
 
+async def test_a_grant_goes_no_further_than_who_shared_it_reads_today(
+    api: Api, world: World, guest: Actor, streams: Streams
+) -> None:
+    lead = await api.join(
+        world.owner, world.acme, "lead@example.com", role="admin", clearance_rank=20
+    )
+    channel = await create_channel(world.owner, world.general, "cleared", level_rank=0)
+    cleared = await invite_guest(
+        api, world.owner, world.acme, "cleared@partner.example.com", channel, clearance_rank=0
+    )
+    async with SessionLocal() as session:
+        await session.execute(
+            update(WorkspaceMember)
+            .where(WorkspaceMember.user_id == cleared.id)
+            .values(clearance_rank=20)
+        )
+        await session.commit()
+    brief = await page(world.owner, world.general, "Brief", level_rank=0)
+    inside = await page(world.owner, world.general, "In", parent_id=brief["id"], level_rank=10)
+    await give(lead, brief["id"], cleared, include_inside=True)
+    grant = await grant_of(cleared, brief["id"])
+    assert await opens(cleared, grant, inside["id"]) is not None
+    member = f"/workspaces/{world.acme}/members/{lead.id}"
+
+    async def lead_becomes(**change) -> None:
+        response = await world.owner.client.patch(member, json=change)
+        assert response.is_success, response.text
+
+    await lead_becomes(clearance_rank=0)
+    assert await opens(cleared, grant, inside["id"]) is None
+    assert await opens(cleared, grant) is not None
+    entry = (await people_of(world.owner, brief["id"]))[str(cleared.id)]
+    assert not entry["grant"]["stopped"]
+
+    live = await streams.connect(cleared)
+    await lead_becomes(status="suspended")
+    await live.expect("access.changed")
+    assert await mine(cleared) == []
+    assert await opens(cleared, grant) is None
+    entry = (await people_of(world.owner, brief["id"]))[str(cleared.id)]
+    assert entry["grant"]["stopped"]
+    # What nobody answers for is not said to widen anything.
+    other = await page(world.owner, world.general, "Other", level_rank=0)
+    moved = await world.owner.client.post(
+        f"/pages/{other['id']}/move", json={"parent_id": brief["id"], "dry_run": True}
+    )
+    assert moved.json()["move_change"] is None
+    # Somebody else who may share it confirms it.
+    await give(world.owner, brief["id"], cleared, include_inside=True)
+    assert await opens(cleared, grant, inside["id"]) is not None
+    assert not (await people_of(world.owner, brief["id"]))[str(cleared.id)]["grant"]["stopped"]
+
+
 async def test_a_move_counts_every_grant_that_opens_the_new_place(
     world: World, guest: Actor
 ) -> None:

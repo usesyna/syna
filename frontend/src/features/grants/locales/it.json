@@ -14,6 +14,10 @@
   "insideRows": "Anche le pagine dentro le righe",
   "until": "Fino al {{date}}",
   "expired": "Finito il {{date}}",
+  "stopped": "Sospeso",
+  "stoppedHelp": "Chi l'ha condivisa non legge più questa pagina. Resta chiusa finché non confermi.",
+  "confirm": "Conferma",
+  "confirmNamed": "Conferma la condivisione con {{name}}",
   "access": {
     "read": "Può leggere",
     "comment": "Può leggere e commentare"

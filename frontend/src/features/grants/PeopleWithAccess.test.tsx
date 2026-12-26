@@ -112,6 +112,18 @@ it('shares to read, without the pages inside, unless somebody chooses more', asy
   })
 })
 
+it('asks to confirm what was shared by somebody who no longer reads the page', async () => {
+  put.mockReturnValue(answer(list))
+  const stopped = { ...guest, grant: { ...guest.grant, stopped: true } }
+  open({ ...list, people: [owner, stopped] })
+  const [first] = await screen.findAllByRole('listitem')
+  expect(first).toHaveTextContent('Stopped')
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm sharing with Gina' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(put).toHaveBeenCalledOnce())
+  expect(put.mock.calls[0]![1]).toMatchObject({ body: { access: 'read', include_inside: true } })
+})
+
 it('offers nothing to change to who may only look', async () => {
   open({ ...list, can_share_with_guests: false, can_remove: false })
   await screen.findAllByRole('listitem')

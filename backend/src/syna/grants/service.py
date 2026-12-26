@@ -12,8 +12,9 @@ Whoever may share takes back what was shared, and an admin of the project always
 A grant opens a page while all of this holds, read again at every request: the membership is
 active (with two-step verification when the workspace requires it), the grant has not expired,
 the page is where it was shared, not in the trash and not private, and its level is within the
-clearance of the person and of who shared it. A page made
-private is not shared any more: opened again, it is shared anew.
+clearance of the person and of who shared it, as they were then and as they are now. When who
+shared it does not read it any more, the grant stops until somebody who may share it saves it
+again. A page made private is not shared any more: opened again, it is shared anew.
 """
 
 import uuid
@@ -93,6 +94,13 @@ class Held:
     is_guest: bool
 
 
+def _sharer():
+    """The clearance with which who shared the page reads it now; NULL when they do not."""
+    return permissions.clearance_in_project(
+        PageGrant.created_by_id, PageGrant.workspace_id, Page.project_id
+    )
+
+
 def _running() -> list:
     return [
         or_(PageGrant.expires_at.is_(None), PageGrant.expires_at > func.clock_timestamp()),
@@ -108,7 +116,8 @@ def _running() -> list:
 def _held(principal: Principal) -> Select:
     """The one place that decides what was shared with the caller. Never for a token."""
     scope = permissions.workspace_scope(principal, guests=True).subquery()
-    ceiling = func.least(scope.c.clearance_rank, PageGrant.max_level_rank)
+    sharer = _sharer()
+    ceiling = func.least(scope.c.clearance_rank, PageGrant.max_level_rank, sharer)
     return (
         select(
             PageGrant.id,
@@ -131,6 +140,8 @@ def _held(principal: Principal) -> Select:
             PageGrant.user_id == principal.user_id,
             *_running(),
             Page.level_rank <= ceiling,
+            # LEAST leaves NULL out: without access of who shared it, nothing is open.
+            sharer.is_not(None),
         )
     )
 
@@ -470,6 +481,40 @@ async def given_on(
     return [(row.id, row.name) for row in rows]
 
 
+async def _on_sharer_change(session: AsyncSession, event: events.Event) -> None:
+    """What a person shared follows what they read: who was given it reads again."""
+    sharer = event.metadata.get("user_id") or (
+        event.target_id if event.target_type == "user" else None
+    )
+    if not sharer:
+        return
+    grants = await session.execute(
+        select(PageGrant.workspace_id, PageGrant.user_id)
+        .where(PageGrant.created_by_id == uuid.UUID(str(sharer)))
+        .distinct()
+    )
+    people: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    for workspace_id, user_id in grants:
+        if event.workspace_id in (None, workspace_id):
+            people[workspace_id].add(user_id)
+    for workspace_id, user_ids in people.items():
+        await _tell(session, workspace_id, user_ids)
+
+
+events.subscribe(
+    _on_sharer_change,
+    actions=[
+        "member.change_clearance",
+        "member.change_projects",
+        "member.change_role",
+        "member.change_status",
+        "member.remove",
+        "project_member.add",
+        "project_member.change_role",
+        "project_member.remove",
+        "user.deactivate",
+    ],
+)
 events.subscribe(
     _on_page_change,
     actions=["page.trash", "page.move", "page.change_level", "page.change_privacy"],
@@ -479,13 +524,14 @@ events.subscribe(
 # --- Who reads a page, and why ----------------------------------------------
 
 
-def _grant_out(grant: PageGrant, via: GrantVia | None = None) -> GrantOut:
+def _grant_out(grant: PageGrant, *, stopped: bool, via: GrantVia | None = None) -> GrantOut:
     return GrantOut(
         id=grant.id,
         access="comment" if grant.access.allows(GrantAccess.COMMENT) else "read",
         include_inside=grant.include_inside,
         expires_at=grant.expires_at,
         expired=grant.expires_at is not None and grant.expires_at <= datetime.now(UTC),
+        stopped=stopped,
         via=via,
     )
 
@@ -581,6 +627,8 @@ class _Cover:
     avatar_url: str | None
     role: Role
     ceiling: int
+    # Who shared it does not read the page any more: the grant opens nothing.
+    stopped: bool
     via: GrantVia | None
 
 
@@ -592,7 +640,7 @@ async def _covering(session: AsyncSession, page: Page) -> dict[uuid.UUID, list[_
     path = {
         row.id: row
         for row in await session.execute(
-            select(tree.c.id, tree.c.depth, Page.title, Page.kind, private)
+            select(tree.c.id, tree.c.depth, Page.title, Page.kind, Page.level_rank, private)
             .join(Page, Page.id == tree.c.id)
             .outerjoin(Audience, Audience.id == Page.audience_id)
         )
@@ -611,6 +659,9 @@ async def _covering(session: AsyncSession, page: Page) -> dict[uuid.UUID, list[_
                 (WorkspaceMember.role == Role.OWNER, PageGrant.max_level_rank),
                 else_=func.least(WorkspaceMember.clearance_rank, PageGrant.max_level_rank),
             ).label("ceiling"),
+            permissions.clearance_in_project(
+                PageGrant.created_by_id, PageGrant.workspace_id, literal(page.project_id)
+            ).label("sharer"),
         )
         .join(User, User.id == PageGrant.user_id)
         .join(active, active.c.user_id == PageGrant.user_id)
@@ -622,7 +673,7 @@ async def _covering(session: AsyncSession, page: Page) -> dict[uuid.UUID, list[_
         .order_by(User.name, User.id)
     )
     covers: dict[uuid.UUID, list[tuple[int, _Cover]]] = defaultdict(list)
-    for grant, name, avatar_key, role, ceiling in rows:
+    for grant, name, avatar_key, role, ceiling, sharer in rows:
         above = path[grant.page_id]
         # The rows of a database go with it, one step down.
         with_rows = (
@@ -636,7 +687,8 @@ async def _covering(session: AsyncSession, page: Page) -> dict[uuid.UUID, list[_
             name=name,
             avatar_url=avatar_url(grant.user_id, avatar_key),
             role=role,
-            ceiling=ceiling,
+            ceiling=ceiling if sharer is None else min(ceiling, sharer),
+            stopped=sharer is None or sharer < above.level_rank,
             via=via,
         )
         covers[grant.user_id].append((above.depth, cover))
@@ -665,7 +717,8 @@ async def given_to(session: AsyncSession, page_id: uuid.UUID) -> list[pages.Give
         running = [
             cover
             for cover in found
-            if cover.grant.expires_at is None or cover.grant.expires_at > now
+            if not cover.stopped
+            and (cover.grant.expires_at is None or cover.grant.expires_at > now)
         ]
         if user_id in readers or not running:
             continue
@@ -686,11 +739,13 @@ async def given_to(session: AsyncSession, page_id: uuid.UUID) -> list[pages.Give
 async def _shared_with(
     session: AsyncSession, found: PageAccess, readers: set[uuid.UUID]
 ) -> list[PersonWithAccess]:
-    """Who the page was given to and can read it, expired grants included."""
+    """Who the page was given to and can read it, grants that expired or stopped included."""
     page = found.page
     covers = []
     for user_id, found_covers in (await _covering(session, page)).items():
-        opens = [cover for cover in found_covers if cover.ceiling >= page.level_rank]
+        opens = [
+            cover for cover in found_covers if cover.stopped or cover.ceiling >= page.level_rank
+        ]
         if opens and user_id not in readers:
             covers.append(opens[0])
     if page.audience_id is not None:
@@ -705,7 +760,7 @@ async def _shared_with(
             external=cover.role is Role.GUEST,
             reason="shared",
             role=None,
-            grant=_grant_out(cover.grant, cover.via),
+            grant=_grant_out(cover.grant, stopped=cover.stopped, via=cover.via),
         )
         for cover in covers
     ]
@@ -781,6 +836,7 @@ async def workspace_grants(
             Page.icon,
             Page.kind,
             Page.project_id,
+            func.coalesce(_sharer() < Page.level_rank, True).label("stopped"),
         )
         .join(Page, Page.id == PageGrant.page_id)
         .where(PageGrant.workspace_id == workspace_id, Page.id.in_(readable))
@@ -794,7 +850,7 @@ async def workspace_grants(
             title=title,
             icon=icon,
             kind=kind,
-            grant=_grant_out(grant),
+            grant=_grant_out(grant, stopped=stopped),
         )
-        for grant, title, icon, kind, project_id in rows
+        for grant, title, icon, kind, project_id, stopped in rows
     ]

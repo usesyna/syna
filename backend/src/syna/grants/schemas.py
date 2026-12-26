@@ -35,6 +35,11 @@ class GrantOut(BaseModel):
     include_inside: bool
     expires_at: datetime | None
     expired: bool = Field(description="Past its expiry date: it opens nothing any more.")
+    stopped: bool = Field(
+        default=False,
+        description="Who shared it does not read the page any more: it opens nothing until "
+        "somebody who may share it confirms it, by saving it again.",
+    )
     via: GrantVia | None = Field(
         default=None, description="The page it was given with, when it is not this one."
     )

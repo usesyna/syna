@@ -613,6 +613,32 @@ def content_visible(
     return and_(*predicates)
 
 
+def clearance_in_project(
+    user_id: ColumnElement[uuid.UUID],
+    workspace_id: ColumnElement[uuid.UUID],
+    project_id: ColumnElement[uuid.UUID],
+) -> ColumnElement[int | None]:
+    """The clearance with which a person reads the project now, as if they asked for it signed
+    in with two-step verification if they have it; NULL when they do not reach it."""
+    verified = select(User.id).where(
+        or_(User.two_step_enabled_at.is_not(None), User.password_hash.is_(None))
+    )
+    return (
+        _reachable_projects(select(_CLEARANCE))
+        .where(
+            WorkspaceMember.user_id == user_id,
+            WorkspaceMember.workspace_id == workspace_id,
+            Project.id == project_id,
+            or_(
+                WorkspaceMember.workspace_id.not_in(_REQUIRING_TWO_STEP),
+                WorkspaceMember.user_id.in_(verified),
+            ),
+        )
+        .correlate_except(WorkspaceMember, Project, ProjectMember)
+        .scalar_subquery()
+    )
+
+
 def workspace_access_overview(workspace_id: uuid.UUID) -> Select:
     """``SELECT user_id, project_id, role, clearance_rank`` for every member with access,
     and what they were given in the project itself: ``added`` and ``own_role``."""

@@ -111,6 +111,7 @@ export function useGrantWords() {
             date: fullDate(grant.expires_at, i18n.language),
           })
         : null,
+      grant.stopped ? t('stopped') : null,
     ]
       .filter(Boolean)
       .join(' · ')
@@ -146,6 +147,9 @@ function PersonRow({
           <p className="text-sm text-fg-muted">
             {grant ? words(grant, page.kind) : t(`reason.${person.reason as Why}`)}
           </p>
+          {here && grant.stopped ? (
+            <p className="text-sm text-warning-text">{t('stoppedHelp')}</p>
+          ) : null}
           {grant?.via ? (
             <p className="text-sm text-fg-subtle">
               {t('via')}{' '}
@@ -163,10 +167,12 @@ function PersonRow({
             {canChange ? (
               <Button
                 size="sm"
-                aria-label={t('changeNamed', { name: person.name })}
+                aria-label={t(grant.stopped ? 'confirmNamed' : 'changeNamed', {
+                  name: person.name,
+                })}
                 onClick={() => setEditing(true)}
               >
-                {t('change')}
+                {t(grant.stopped ? 'confirm' : 'change')}
               </Button>
             ) : null}
             {canRemove ? (

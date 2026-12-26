@@ -14,6 +14,10 @@
   "insideRows": "Pages inside its rows too",
   "until": "Until {{date}}",
   "expired": "Ended on {{date}}",
+  "stopped": "Stopped",
+  "stoppedHelp": "Whoever shared it no longer reads this page. It stays closed until you confirm it.",
+  "confirm": "Confirm",
+  "confirmNamed": "Confirm sharing with {{name}}",
   "access": {
     "read": "Can read",
     "comment": "Can read and comment"
