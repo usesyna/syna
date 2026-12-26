@@ -72,7 +72,7 @@ A model can still be misled inside those bounds, for example into writing a wron
 
 - **Stop** ends the run in progress. What it had already written stays, and can be undone from the log.
 - The switch on its page turns it off, and stops a run in progress at once.
-- **Delete the agent** removes it with its log and takes it out of its channels. What it wrote stays. Its account cannot be used again, not even as a bot.
+- **Delete the agent** removes it with its log and takes it out of its channels. What it wrote stays. Its account cannot be used again, not even as a bot. During a [legal hold](message-retention.md#legal-hold) an agent can only be turned off.
 - Who runs the server can stop every agent of every workspace: **Administration**, **AI and agents**, **Agents of the workspaces**.
 
 What agents change is also in the [audit log](audit.md), with the agent, its run and the admin behind it.

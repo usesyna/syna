@@ -72,6 +72,7 @@ from syna.pages import service as pages
 from syna.pages.models import ContentDependency, Page, PageKind, PageRevision
 from syna.pages.realtime import DocumentTooLarge, PageGone, VersionConflict, rooms
 from syna.permissions import Principal, Role
+from syna.workspaces import hold
 
 NOTE = re.compile(r"\s*\[\s*note\s*\]", re.IGNORECASE)
 REPLY_TOOL = "reply_to_comment_thread"
@@ -1015,6 +1016,7 @@ async def _undo_words(
         raise gone()
     if not (is_admin or access.can_manage):
         raise ApiError(403, "agent_change.cannot_undo", "Only an admin can take this back")
+    await hold.ensure_not_held(session, access.conversation.workspace_id)
     await session.refresh(access.conversation, with_for_update=True)
     await messages.remove_content(session, access.conversation, message)
 

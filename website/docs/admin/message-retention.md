@@ -50,12 +50,13 @@ If you [import the history of Slack](slack-history.md) into a workspace with a r
 - things can still be moved to the trash, but the trash is not emptied and nothing in it is deleted for good;
 - a connection can be removed only by keeping what it imported, an import of Slack cannot be removed, and a saved conversation with Ask cannot be deleted;
 - snippets, templates, custom emoji and GIFs of the workspace cannot be deleted;
+- an agent can be turned off but not deleted, because its log would go with it, and what it posted cannot be taken back;
 - the workspace itself cannot be moved to the trash.
 
 Only owners and admins are told about the hold. The others see that messages are kept and, when they try to delete something, that nothing can be deleted for now. People can still edit what they wrote. Messages and pages keep their earlier versions; snippets and templates do not.
 
-Who may not read a page must not read it in an answer either. So what Ask or an automation wrote from a page, a message or a file still leaves the places it was written in when that source goes to the trash or closes to more people. During a hold Syna first keeps a copy that nobody sees in the app. Whoever runs the instance finds it in the `held_copies` table of the database, and it is deleted in the first night after the hold ends.
+Who may not read a page must not read it in an answer either. So what Ask, an agent or an automation wrote from a page, a message or a file still leaves the places it was written in when that source goes to the trash or closes to more people. During a hold Syna first keeps a copy that nobody sees in the app. Whoever runs the instance finds it in the `held_copies` table of the database, and it is deleted in the first night after the hold ends.
 
-The hold does not cover what is not in the workspace yet or only sets it up: what somebody captured and did not file belongs to that person alone, drafts and messages scheduled for later can be thrown away before they are sent, and automations, bots and webhooks can be removed.
+The hold does not cover what is not in the workspace yet or only sets it up: what somebody captured and did not file belongs to that person alone, drafts and messages scheduled for later can be thrown away before they are sent, and automations, bots and webhooks can be removed. A page can stop being shared with a person, and a person can unlink another server: Syna keeps nothing of what is there.
 
 Turning the hold on or off is recorded in the audit log, and it can be turned off only from the browser, not with an access token. When it ends, the rules and the trash go on from the next night.

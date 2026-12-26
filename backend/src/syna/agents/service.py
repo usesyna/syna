@@ -31,6 +31,7 @@ from syna.messaging.integration_models import Bot
 from syna.messaging.integration_schemas import BotCreate, BotUpdate
 from syna.pages import service as pages
 from syna.permissions import Principal, Role, WorkspaceAccess
+from syna.workspaces import hold
 from syna.workspaces.models import ConfidentialityLevel, Project
 
 # Agents one workspace may have.
@@ -337,6 +338,7 @@ async def set_enabled(
 async def delete(session: AsyncSession, principal: Principal, agent: Agent, bot: Bot) -> None:
     """Remove an agent with its log. What it wrote stays, under its name."""
     permissions.ensure_browser_session(principal)
+    await hold.ensure_not_held(session, agent.workspace_id)
     await triggers.stop_agent(session, agent.id)
     await _emit(session, "agent.delete", agent)
     await session.delete(agent)
