@@ -72,7 +72,10 @@ class SyncedBlockOut(BaseModel):
     version: int
     updated_at: datetime
     source: SyncedBlockSource = Field(description="The original page, which decides who reads it.")
-    can_edit: bool = Field(description="Whether the caller can edit the original page.")
+    can_edit: bool = Field(
+        description="Whether the caller can change it: they edit the original page, and it is "
+        "not locked."
+    )
     shown_in: list[SyncedBlockPlacement] = Field(
         description="The pages showing the block that the caller can open, the original included."
     )
@@ -186,7 +189,7 @@ async def _out(session: AsyncSession, principal: Principal, found: service.Found
 @router.post(
     "/pages/{page_id}/synced-blocks",
     status_code=status.HTTP_201_CREATED,
-    responses=responses(401, 403, 404, 409, 413, 422),
+    responses=responses(401, 403, 404, 409, 413, 422, 429),
 )
 async def create_synced_block(
     page_id: uuid.UUID, payload: SyncedBlockCreate, principal: PrincipalDep, session: SessionDep
@@ -239,11 +242,12 @@ async def get_synced_block(
     return await _out(session, principal, found)
 
 
-@router.put("/synced-blocks/{block_id}", responses=responses(403, 404, 409, 422))
+@router.put("/synced-blocks/{block_id}", responses=responses(403, 404, 409, 422, 429))
 async def update_synced_block(
     block_id: uuid.UUID, payload: SyncedBlockUpdate, principal: PrincipalDep, session: SessionDep
 ) -> SyncedBlockOut:
-    """Change the content on every page that shows it. The caller must edit the original."""
+    """Change the content on every page that shows it. The caller must edit the original,
+    which must not be locked (409 `page.locked`)."""
     found = await service.update(
         session,
         principal,
@@ -286,7 +290,7 @@ async def list_synced_block_revisions(
 
 @router.post(
     "/synced-blocks/{block_id}/revisions/{revision_id}/restore",
-    responses=responses(403, 404, 409),
+    responses=responses(403, 404, 409, 429),
 )
 async def restore_synced_block_revision(
     block_id: uuid.UUID,
@@ -313,7 +317,7 @@ async def check_synced_block_detach(
     return SyncedBlockDetach(allowed=reason is None, reason=reason)
 
 
-@router.post("/synced-blocks/{block_id}/detach", responses=responses(401, 403, 404, 409, 413))
+@router.post("/synced-blocks/{block_id}/detach", responses=responses(401, 403, 404, 409, 413, 429))
 async def detach_synced_block(
     block_id: uuid.UUID,
     payload: SyncedBlockDetachRequest,

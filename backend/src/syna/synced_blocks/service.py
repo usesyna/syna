@@ -7,7 +7,7 @@ from typing import Any, Literal
 from sqlalchemy import Select, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
+from syna import events, limits, permissions
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.files.library import _credential_holds
@@ -22,6 +22,7 @@ from syna.pages.models import (
 )
 from syna.pages.realtime import DocumentTooLarge, PageGone, document_guards, rooms
 from syna.permissions import Principal
+from syna.ratelimit import RateLimiter
 from syna.sharing.service import has_public_link, lock_audience
 from syna.sites.models import PublicSite
 from syna.synced_blocks.models import (
@@ -36,6 +37,37 @@ from syna.workspaces.models import Role
 # The most synced blocks a search returns, and the most revisions a block lists.
 MAX_CHOICES = 50
 MAX_REVISIONS = 50
+
+# Blocks made, changed, restored and unsynced by one person: each one is a revision kept, or
+# a change of a page.
+changes = RateLimiter(limit=limits.SYNCED_BLOCK_CHANGES_PER_MINUTE, window=60.0)
+
+
+def _admit_change(principal: Principal) -> None:
+    wait = changes.hit(str(principal.user_id))
+    if wait is not None:
+        raise ApiError(
+            429,
+            "synced_block.rate_limited",
+            "Too many changes of synced blocks in a short time: try again in a moment",
+            params={"retry_after": wait},
+            headers={"Retry-After": str(wait)},
+        )
+
+
+async def _audit(
+    session: AsyncSession, action: str, page: Page, block_id: uuid.UUID, **metadata: Any
+) -> None:
+    """Who changed which block, on the page it happened to: the audit log lists it only to
+    who can read that page, and never holds the text."""
+    await events.emit(
+        session,
+        action,
+        workspace_id=page.workspace_id,
+        target_type="page",
+        target_id=page.id,
+        metadata={"project_id": page.project_id, "synced_block_id": block_id, **metadata},
+    )
 
 
 def _not_found() -> ApiError:
@@ -167,6 +199,7 @@ async def _for_change(session: AsyncSession, principal: Principal, block_id: uui
     the check and the commit of the change, a sign-out or a revoked token included."""
     found = await find(session, principal, block_id)
     _editable(found)
+    _admit_change(principal)
     if not await _credential_holds(session, principal):
         raise ApiError(401, "auth.required", "Not authenticated")
     # Read before the wait: the page read again after it is the same object, refreshed.
@@ -256,6 +289,7 @@ async def create(
     require_enabled()
     source = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
     _document(source)
+    _admit_change(principal)
     block_id = uuid.uuid4()
     container = document.synced_container(block_id)
 
@@ -586,6 +620,7 @@ async def detach(
     """
     found = await find(session, principal, block_id)
     host = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
+    _admit_change(principal)
 
     async def write(locked: AsyncSession, draft: Any) -> None:
         if not await _credential_holds(locked, principal):
