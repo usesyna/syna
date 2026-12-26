@@ -9,7 +9,7 @@ from syna.audiences.service import create_audience
 from syna.files import service as files
 from syna.memory import service as memory
 from syna.memory.content import Author, SourceItem
-from syna.memory.models import FactOrigin
+from syna.memory.models import FactOrigin, MemoryItem
 from syna.sample.content import OWNER, SampleContext
 
 
@@ -79,7 +79,9 @@ async def add_ingested(context: SampleContext) -> None:
         item = result.item
         context.items[spec["key"]] = item.id
         if spec.get("summary"):
-            await memory.set_summary(session, item.id, spec["summary"].strip())
+            await memory.set_summary(
+                session, item.id, spec["summary"].strip(), of=item.content_hash
+            )
         if spec.get("audience"):
             # A direct conversation: only its participants read it, whatever their role.
             people = {context.user(persona) for persona in spec["audience"]}
@@ -90,7 +92,8 @@ async def add_ingested(context: SampleContext) -> None:
 async def add_summaries(context: SampleContext) -> None:
     """Summaries an automation would have written for long imported items."""
     for key, summary in context.data["memory"].get("summaries", {}).items():
-        await memory.set_summary(context.session, context.items[key], summary.strip())
+        item = await context.session.get_one(MemoryItem, context.items[key])
+        await memory.set_summary(context.session, item.id, summary.strip(), of=item.content_hash)
 
 
 async def add_facts(context: SampleContext) -> None:

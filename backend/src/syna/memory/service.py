@@ -1199,8 +1199,11 @@ async def update_item(
     return item
 
 
-async def set_summary(session: AsyncSession, item_id: uuid.UUID, summary: str | None) -> MemoryItem:
-    """Store the summary of an item. It lives on the item, so it has its project and level."""
+async def set_summary(
+    session: AsyncSession, item_id: uuid.UUID, summary: str | None, *, of: str | None = None
+) -> MemoryItem:
+    """Store the summary of an item. It lives on the item, so it has its project and level.
+    ``of``: the content hash the item had when it was read to write it."""
     item = await session.get(MemoryItem, item_id, with_for_update=True)
     if item is None:
         raise ItemNotFound()
@@ -1209,6 +1212,13 @@ async def set_summary(session: AsyncSession, item_id: uuid.UUID, summary: str | 
         item.summary = summary
         await session.flush()
         await _emit(session, "update", item, changed=["summary"])
+    # Apart: that the same words hold for a new text is not a change of the item.
+    await session.execute(
+        update(MemoryItem)
+        .where(MemoryItem.id == item_id, MemoryItem.summary_of.is_distinct_from(of))
+        .values(summary_of=of, updated_at=MemoryItem.updated_at)
+        .execution_options(synchronize_session=False)
+    )
     return item
 
 

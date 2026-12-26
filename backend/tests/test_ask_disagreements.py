@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.ask import conversations, disagreements
+from syna.ask import conversations, disagreements, versions
 from syna.ask import service as ask_service
 from syna.ask.schemas import AskDisagreement, AskDisagreementSide
 from syna.audit.models import AuditEvent
@@ -19,10 +19,12 @@ from syna.contradictions.service import Between, text_revision
 from syna.db import SessionLocal
 from syna.mcp import tools
 from syna.memory import service as memory
+from syna.memory.content import SourceItem
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
 from syna.search import indexing
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask, ask_stream, install_models
+from .automation_support import create_rule, install_model, only_defaults
 from .conftest import Actor, Api, World
 from .mcp_support import connect, ok
 from .search_support import imported, run_jobs
@@ -602,6 +604,51 @@ async def test_nor_when_a_tool_gave_it(
     events = await ask_stream(world.owner.client, QUESTION, workspace_id=world.acme)
     assert events[-1][1]["outcome"] == "answered"
     assert await db.scalar(select(func.count()).select_from(FactContradiction)) == 0
+
+
+async def test_a_summary_has_the_version_of_the_text_it_was_written_from(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install_model(monkeypatch).replies = [{"summary": "Alfa pays a penalty for lateness"}]
+    await only_defaults(world.acme)
+    contract, _ = await sources(db, world)
+    await create_rule(
+        world.owner,
+        world.acme,
+        name="Summaries",
+        trigger={"type": "manual"},
+        conditions={"text_contains": "two years"},
+        action={"type": "summarise", "min_chars": 0},
+    )
+    [rule] = (await world.owner.client.get(f"/workspaces/{world.acme}/automation-rules")).json()[
+        -1:
+    ]
+    await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_jobs()
+    await db.refresh(contract)
+    assert contract.summary == "Alfa pays a penalty for lateness"
+
+    async def read() -> versions.Version:
+        found = await versions.read(db, {contract.id: [contract.summary, FIVE]})
+        return found[contract.id]
+
+    [now] = await db.scalars(select(text_revision()).where(MemoryItem.id == contract.id))
+    assert (await read()).revision == now
+    assert (await read()).dated_at == JANUARY
+    # The text changed since, and nothing says that the summary still holds.
+    await memory.upsert_source_item(
+        db,
+        connection_id=contract.connection_id,
+        project_id=contract.project_id,
+        level_rank=0,
+        source_type=contract.source_type,
+        item=SourceItem(external_id=contract.external_id, title="Contract", body=f"Now. {FIVE}"),
+    )
+    await db.commit()
+    assert await read() == versions.Version("", None)
+    await db.execute(update(MemoryItem).where(MemoryItem.id == contract.id).values(summary_of=None))
+    await db.commit()
+    assert await read() == versions.Version(None, None)
 
 
 async def test_the_later_source_is_the_one_dated_later_and_unsaid_when_unknown(

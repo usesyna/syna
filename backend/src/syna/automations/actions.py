@@ -574,6 +574,7 @@ async def summarise(ctx: RunContext, item: MemoryItem) -> None:
     if not ctx.within_ceiling(item.level_rank):
         return ctx.skip("confidentiality")
     ctx.read += 1
+    read = item.content_hash
     task = (
         f"Summarise the source in at most {action.max_words} words, in the language of the "
         "source: what it is about and what matters. Plain text without Markdown. Do not add "
@@ -589,11 +590,13 @@ async def summarise(ctx: RunContext, item: MemoryItem) -> None:
     if len(words) > action.max_words:
         summary = " ".join(words[: action.max_words])
     if summary == item.summary:
+        if not ctx.dry_run:
+            await memory.set_summary(ctx.session, item.id, summary, of=read)
         return ctx.skip("unchanged")
     ctx.preview["summary"] = summary
     if not ctx.dry_run:
         with rule_writes():
-            await memory.set_summary(ctx.session, item.id, summary)
+            await memory.set_summary(ctx.session, item.id, summary, of=read)
     ctx.written += 1
 
 

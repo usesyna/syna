@@ -287,6 +287,11 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
         deferred=True,
         deferred_group="summary",
     )
+    # The content hash of the text the ``summary`` of an automation was written from. Null when
+    # that is not known.
+    summary_of: Mapped[str | None] = mapped_column(
+        String(64), deferred=True, deferred_group="summary"
+    )
     # On the mirror of a page: the mark of a stored change (``Page.memory_sync_requested_at``)
     # it took in last. A page marked otherwise has text its mirror does not show yet.
     synced_mark_at: Mapped[datetime | None] = mapped_column(

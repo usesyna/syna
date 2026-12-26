@@ -15,13 +15,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.contradictions.service import text_revision
-from syna.memory import dating
+from syna.memory import dating, derivations
 from syna.memory.models import MemoryItem
 
 
 @dataclass(frozen=True, slots=True)
 class Version:
-    #: Of its title and text; None when the words given are not those of the text there was.
+    #: Of its title and text; "" when the words given are of a text that is no longer there,
+    #: None when it is not known of which they are.
     revision: str | None
     dated_at: datetime | None
     from_scan: bool = False
@@ -45,23 +46,37 @@ async def read(
     session: AsyncSession, given: Mapping[uuid.UUID, Collection[str]]
 ) -> dict[uuid.UUID, Version]:
     """The version of each memory item now. ``given``: the passages of it found by the search,
-    which may be older than its text; none when a tool read the item itself."""
+    which may be older than its text, or be of a summary of it, which counts for the text it
+    was written from; none when a tool read the item in this very snapshot."""
     if not given:
         return {}
     dates = await dating.dates(session, given.keys())
     rows = await session.execute(
-        select(MemoryItem.id, MemoryItem.body, text_revision()).where(MemoryItem.id.in_(given))
+        select(
+            MemoryItem.id,
+            MemoryItem.body,
+            MemoryItem.summary,
+            MemoryItem.summary_of,
+            MemoryItem.content_hash,
+            text_revision(),
+        ).where(MemoryItem.id.in_(given))
     )
+    # The mirror of a page may not say yet what the page a tool read says.
+    contents = await derivations.contents(session, [id_ for id_ in given if not given[id_]])
+    behind = {item_id for item_id, (_, unmirrored) in contents.items() if unmirrored}
     found = {}
-    for item_id, body, revision in rows:
-        text = _plain(body or "") if given[item_id] else ""
-        same = all(_plain(passage) in text for passage in given[item_id])
+    for item_id, body, summary, summary_of, content_hash, revision in rows:
+        of = None if item_id in behind else revision
+        for passage in map(_plain, given[item_id]):
+            if passage in _plain(body or ""):
+                continue
+            if passage not in _plain(summary or "") or summary_of not in (None, content_hash):
+                of = ""
+                break
+            if summary_of is None:
+                of = None
         known = dates[item_id]
-        found[item_id] = (
-            Version(revision, known.latest, known.from_scan)
-            if same
-            else Version(None, None, known.from_scan)
-        )
+        found[item_id] = Version(of, known.latest if of else None, known.from_scan)
     return found
 
 
