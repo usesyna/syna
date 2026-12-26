@@ -44,8 +44,10 @@ export function MarkTile({ className }: { className?: string }) {
         className,
       )}
     >
-      {/* The tile is dark in both themes; the soft tone of the dark one would vanish on it. */}
-      <Mark className="[&_.pine]:fill-secondary-soft in-data-[theme=dark]:[&_.pine]:fill-secondary-text" />
+      {/* The tile is dark in both themes: its nodes take the tones of the dark one. */}
+      <span data-theme="dark" className="contents">
+        <Mark />
+      </span>
     </span>
   )
 }
