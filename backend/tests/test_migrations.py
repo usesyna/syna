@@ -2,6 +2,7 @@ import asyncio
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from inspect import getsource
 from io import StringIO
 
 import pytest
@@ -892,6 +893,15 @@ def test_dependency_migration_offline_sql_is_atomic(downgrade: bool) -> None:
     assert "CREATE INDEX" not in sql
     assert "DROP INDEX" not in sql
     assert sql.count("lock_timeout") == 1
+
+
+@pytest.mark.parametrize("going", ["upgrade", "downgrade"])
+def test_a_migration_does_not_make_everyone_wait_behind_a_lock(going: str) -> None:
+    """From the reading of scans on: each gives up at once on a table in use."""
+    script = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini"))
+    for revision in script.iterate_revisions("heads", "e94a1c7d2f60"):
+        source = getsource(getattr(revision.module, going))
+        assert "SET LOCAL lock_timeout" in source, revision.revision
 
 
 def test_routing_downgrade_offline_sql_refuses_before_dropping_anything() -> None:

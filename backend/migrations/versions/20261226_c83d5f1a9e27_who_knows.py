@@ -24,6 +24,7 @@ def _outcomes(allowed: str) -> None:
 
 
 def upgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '2s'")
     _outcomes(f"{BEFORE}, 'people'")
     op.create_table(
         "who_knows_preferences",
@@ -65,6 +66,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '2s'")
     op.drop_index(op.f("ix_who_knows_preferences_user_id"), table_name="who_knows_preferences")
     op.drop_table("who_knows_preferences")
     op.execute("UPDATE ask_turns SET outcome = 'not_covered' WHERE outcome = 'people'")
