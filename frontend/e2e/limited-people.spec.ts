@@ -218,21 +218,23 @@ test('a level is renamed, taken back and added', async () => {
 })
 
 test('who can invite guests is saved, and taken back', async () => {
-  await page.goto(`/settings/w/${SLUG}/people?open=ws.guests`)
-  const guests = line('ws.guests')
-  const value = guests.getByRole('button', { name: /^Who can invite guests/ })
+  await page.goto(`/settings/w/${SLUG}/allowed?open=ws.mayGuests`)
+  const guests = line('ws.mayGuests')
+  const value = guests.getByRole('button', { name: /^Invite guests/ })
   const stored = async () =>
     (
       (await (await owner.request.get(`/api/v1/workspaces/${workspaceId}/settings`)).json()) as {
         guests: string
       }
     ).guests
-  await expect(guests.getByRole('radio', { name: 'Only the people who manage it' })).toBeChecked()
+  await expect(
+    guests.getByRole('radio', { name: 'Who manages the workspace', exact: true }),
+  ).toBeChecked()
   await guests.getByRole('radio', { name: /^Whoever manages a channel too/ }).click()
   await expect(value).toContainText('Whoever manages a channel too')
   expect(await stored()).toBe('managers')
   await guests.getByRole('button', { name: 'Undo' }).click()
-  await expect(value).toContainText('Only the people who manage it')
+  await expect(value).toContainText('Who manages the workspace')
   expect(await stored()).toBe('admins')
 })
 

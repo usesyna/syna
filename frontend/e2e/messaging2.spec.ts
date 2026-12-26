@@ -474,7 +474,7 @@ test('a guest is invited to one channel, sees only that, and is tagged', async (
   await guestContext.close()
 })
 
-test('who may invite guests follows the workspace setting, chosen under People', async () => {
+test('who may invite guests follows the workspace setting, chosen under What each person can do', async () => {
   // Ten page loads for two people: longer than the default time on a CI runner.
   test.slow()
   const managed = await adaContext.request.put(
@@ -495,9 +495,9 @@ test('who may invite guests follows the workspace setting, chosen under People',
     await page.keyboard.press('Escape')
     await expect(details).toBeHidden()
   }
-  const guests = () => openLine(adaPage, 'ws.guests')
+  const guests = () => openLine(adaPage, 'ws.mayGuests')
   const choose = async (name: RegExp, saved: string) => {
-    await adaPage.goto(`/settings/w/${slug}/people`)
+    await adaPage.goto(`/settings/w/${slug}/allowed`)
     const who = await guests()
     await who.getByRole('radio', { name }).click()
     await expect(who.getByRole('status').first()).toContainText('Saved')
@@ -505,9 +505,9 @@ test('who may invite guests follows the workspace setting, chosen under People',
   }
 
   // By default only admins: Ida manages #launch but is not offered the invitation.
-  await adaPage.goto(`/settings/w/${slug}/people`)
+  await adaPage.goto(`/settings/w/${slug}/allowed`)
   await expect(
-    (await guests()).getByRole('radio', { name: /^Only the people who manage it/ }),
+    (await guests()).getByRole('radio', { name: /^Who manages the workspace/ }),
   ).toBeChecked()
   await expectInviteIn(idaPage, false)
   await expectInviteIn(adaPage, true)
@@ -519,7 +519,7 @@ test('who may invite guests follows the workspace setting, chosen under People',
   await expectInviteIn(adaPage, false)
   await expectInviteIn(idaPage, false)
 
-  await choose(/^Only the people who manage it/, 'Only the people who manage it')
+  await choose(/^Who manages the workspace/, 'Who manages the workspace')
 })
 
 test('an admin chooses what notifications show and whether links get previews', async () => {

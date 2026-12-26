@@ -574,12 +574,9 @@ test('the level dialog warns about a public link', async () => {
 })
 
 test('with the setting off, Share explains who can turn it on', async ({ browser }) => {
-  await page.goto(`/settings/w/${workspaceSlug}/sharing?open=ws.publish`)
-  const publish = page.locator('[data-line="ws.publish"]')
+  await page.goto(`/settings/w/${workspaceSlug}/allowed?open=ws.mayPublish`)
+  const publish = page.locator('[data-line="ws.mayPublish"]')
   await publish.getByRole('radio', { name: /^Nobody/ }).click()
-  const question = page.getByRole('dialog', { name: 'Stop the public pages?' })
-  await expect(question).toContainText('Every page and site that is on the web stops being visible')
-  await question.getByRole('button', { name: 'Stop the links' }).click()
   await expect(publish.getByRole('status').first()).toContainText('Saved')
   await expect(publish).toContainText('Nobody')
 
@@ -590,14 +587,14 @@ test('with the setting off, Share explains who can turn it on', async ({ browser
   const dialog = editorPage.getByRole('dialog', { name: 'Share', exact: true })
   await dialog.getByRole('tab', { name: 'On the web' }).click()
   await expect(dialog).toContainText("You can't share this page on the web")
-  await expect(dialog).toContainText('A workspace admin can turn them on')
+  await expect(dialog).toContainText('Who manages it can change that in Settings')
   await expect(dialog.getByRole('button', { name: 'Publish' })).toHaveCount(0)
   await graceContext.close()
 
-  await publish.getByRole('button', { name: /^Who can publish/ }).click()
-  await publish.getByRole('radio', { name: /^Whoever can edit the page/ }).click()
-  await expect(publish.getByRole('button', { name: /^Who can publish/ })).toContainText(
-    'Whoever can edit the page',
+  await publish.getByRole('button', { name: /^Publish on the web/ }).click()
+  await publish.getByRole('radio', { name: 'Who can write' }).click()
+  await expect(publish.getByRole('button', { name: /^Publish on the web/ })).toContainText(
+    'Who can write',
   )
 })
 
