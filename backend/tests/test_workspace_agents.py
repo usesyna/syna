@@ -609,7 +609,7 @@ async def test_rounds_time_and_rate_end_a_run_cleanly(
     model.default = call("get_page", id=falcon["id"])
     run = await run_now(world.owner, created)
     assert (run["status"], run["reason"]) == ("limited", "rounds")
-    monkeypatch.setattr(runner, "TIME_LIMIT", 0.0)
+    monkeypatch.setattr(runner, "TIME_LIMIT", 5.0)
     run = await run_now(world.owner, created)
     assert (run["status"], run["reason"]) == ("limited", "time")
     monkeypatch.setattr(triggers, "RUNS_PER_HOUR", 2)

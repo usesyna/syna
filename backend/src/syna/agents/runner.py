@@ -67,6 +67,8 @@ MAX_TOKENS = 3000
 TIME_LIMIT = 600.0
 LAST_TURN = 90.0
 STOP_POLL = 1.0
+# Seconds a write that waits at the end of the time has to be refused by itself.
+WRITE_GRACE = 15.0
 # Tokens a provider may put around a request with tools, and around each message or tool.
 _AROUND_REQUEST = 1000
 _AROUND_PART = 50
@@ -243,15 +245,24 @@ class AgentWork(AgentTurn):
             ) from None
         await self.session.rollback()
 
-    async def _watched[T](self, work: Coroutine[Any, Any, T]) -> T:
-        """Wait for the model, stopping it as soon as the run is stopped or out of time."""
+    async def _watched[T](self, work: Coroutine[Any, Any, T], *, grace: float = 0.0) -> T:
+        """Wait for the model or a tool, stopping it as soon as the run is stopped or out of
+        time. A write is left ``grace`` seconds to end by itself: it is refused if it is not
+        committed yet (``writing.Leave``, the credential), and is not cut in the middle."""
         task = asyncio.ensure_future(work)
         try:
             while True:
-                done, _ = await asyncio.wait({task}, timeout=STOP_POLL)
+                left = max(self.deadline - time.monotonic(), 0.01)
+                done, _ = await asyncio.wait({task}, timeout=min(STOP_POLL, left))
                 if done:
                     return task.result()
-                await self._going()
+                try:
+                    await self._going()
+                except Halt:
+                    done, _ = await asyncio.wait({task}, timeout=grace)
+                    if done:
+                        return task.result()
+                    raise
         finally:
             if not task.done():
                 task.cancel()
@@ -473,17 +484,21 @@ class AgentWork(AgentTurn):
             self.limit = self.limit or "actions"
             return "limit", "You made all the changes you may make in one run.", True, []
         try:
-            done = await writing.write(
-                self.session,
-                self.principal,
-                self.actor,
-                self.reach,
-                name,
-                arguments,
-                self.held,
-                self.given,
-                conversation=self._conversation,
-                turn_id=self.turn_id,
+            done = await self._watched(
+                writing.write(
+                    self.session,
+                    self.principal,
+                    self.actor,
+                    self.reach,
+                    name,
+                    arguments,
+                    self.held,
+                    self.given,
+                    writing.Leave(self.max_actions - self.actions, self.deadline),
+                    conversation=self._conversation,
+                    turn_id=self.turn_id,
+                ),
+                grace=WRITE_GRACE,
             )
         except writing.Rejected as rejected:
             await self.session.rollback()
@@ -493,7 +508,7 @@ class AgentWork(AgentTurn):
             return refused.code, f"Error {refused.code}: {refused.message}", True, []
         change = done.change or {}
         if change:
-            self.actions += 1
+            self.actions += done.counted
             await self._reach(change)
             self.written.append(_shown(name, arguments))
         proposed = "proposal_id" in change
@@ -528,7 +543,7 @@ class AgentWork(AgentTurn):
                 outcome, text, error, keys = await self._write(name, arguments)
             else:
                 try:
-                    outcome, text, error, keys, _ = await self._read(name, arguments)
+                    outcome, text, error, keys, _ = await self._watched(self._read(name, arguments))
                 except _Withheld:
                     await self.session.rollback()
                     await self._going()
@@ -636,19 +651,23 @@ class AgentWork(AgentTurn):
         tool, arguments, place = self.answering
         key = "text" if tool == "post_message" else "body"
         await self._ready()
-        done = await writing.write(
-            self.session,
-            self.principal,
-            self.actor,
-            self.reach,
-            tool,
-            {**arguments, key: text},
-            self.held,
-            self.given,
-            conversation=None,
-            turn_id=self.turn_id,
-            answering=place,
-            strict=False,
+        done = await self._watched(
+            writing.write(
+                self.session,
+                self.principal,
+                self.actor,
+                self.reach,
+                tool,
+                {**arguments, key: text},
+                self.held,
+                self.given,
+                writing.Leave(0, self.deadline),
+                conversation=None,
+                turn_id=self.turn_id,
+                answering=place,
+                strict=False,
+            ),
+            grace=WRITE_GRACE,
         )
         assert done.change is not None
         await self._reach(done.change)
@@ -828,6 +847,7 @@ async def unavailable(session: AsyncSession, workspace_id: uuid.UUID) -> str | N
 
 async def execute(run_id: uuid.UUID) -> None:
     """Do a run that :func:`syna.agents.triggers.claim` just started."""
+    started = time.monotonic()
     async with SessionLocal() as session:
         run = await session.get_one(AgentRun, run_id)
         agent = await session.get_one(Agent, run.agent_id)
@@ -851,7 +871,7 @@ async def execute(run_id: uuid.UUID) -> None:
                     await session.get_one(AgentRun, run_id, with_for_update=True),
                     reach,
                     name=name,
-                    lasts=timedelta(seconds=TIME_LIMIT + 60),
+                    lasts=timedelta(seconds=TIME_LIMIT),
                 )
                 await session.execute(
                     update(AgentRun)
@@ -881,6 +901,7 @@ async def execute(run_id: uuid.UUID) -> None:
                     instructions=agent.instructions,
                     abilities=agent.abilities,
                     max_actions=agent.max_actions,
+                    started=started,
                 )
                 start = await _start(session, principal, run, work.nonce)
                 work.question = start.request
@@ -936,7 +957,8 @@ async def _reply(work: AgentWork, answer: str, verification: dict[str, Any], hal
         agent = await work.session.get_one(Agent, work.agent_id)
         work.session.expunge_all()
         await work.session.rollback()
-        await _say(run, agent, REPLIES["audience"])
+        late = refused.code == "agent.out_of_time"
+        await _say(run, agent, REPLIES["time" if late else "audience"])
     return True
 
 

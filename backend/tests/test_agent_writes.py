@@ -581,7 +581,7 @@ async def test_the_other_side_of_a_relation_is_not_changed_where_it_only_propose
     )
     before = await get_row(world.owner, client)
     model.script = [
-        call("get_row", row_id=task["id"]),
+        call("get_row", id=task["id"]),
         call(
             "update_row",
             row_id=task["id"],

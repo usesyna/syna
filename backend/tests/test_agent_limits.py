@@ -1,25 +1,39 @@
 """The limits of an agent hold whatever happens at the same time."""
 
 import asyncio
+import time
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm
 from syna.agents import credential, runner, triggers, writing
 from syna.agents.models import Agent, AgentRun, AgentSpending
 from syna.agents.service import spent_this_month
+from syna.auth.models import PersonalAccessToken
 from syna.db import SessionLocal
+from syna.mcp import invoke
+from syna.pages.models import Page, PageKind
 
-from .agents_support import create_agent, queue_run, run_detail, run_jobs, run_now
+from .agents_support import after, call, create_agent, queue_run, run_detail, run_jobs, run_now
 from .conftest import World
+from .database_support import create_database, get_row
 from .messaging import create_channel, post
+from .test_agent_writes import text_now
 from .test_ask_agent import ScriptedAgent, agent  # noqa: F401
-from .test_workspace_agents import falcon, model, replies, talkative  # noqa: F401
+from .test_database_dependencies import _chain, _day, _plan
+from .test_workspace_agents import (  # noqa: F401
+    _has,
+    falcon,
+    model,
+    notes,
+    replies,
+    talkative,
+)
 
 
 async def working(session: AsyncSession, world: World, created: dict, run: dict):
@@ -241,3 +255,149 @@ async def test_a_person_who_asks_two_agents_at_once_is_held_and_told(
     [told] = await replies(world.viewer, asked[1])
     assert "too many times" in told["body"]
     assert await replies(world.viewer, asked[0]) == []
+
+
+# --- Changes ----------------------------------------------------------------------------------
+
+
+async def test_every_row_it_adds_is_a_change(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+) -> None:
+    database = await create_database(world.owner, world.general, "Birds", level_rank=0)
+    created = await create_agent(world.owner, world, max_actions=3)
+
+    def add(count: int):
+        rows = [{"title": f"Bird {number}"} for number in range(count)]
+        return call("create_rows", database_id=database["id"], rows=rows)
+
+    model.script = [
+        add(4),
+        after(lambda told: _has(told, "agent.too_many_changes", "3 more"), add(2)),
+        add(2),
+        after(lambda told: _has(told, "agent.too_many_changes", "1 more"), add(1)),
+        add(1),
+        "I added three birds [note]",
+    ]
+    run = await run_now(world.owner, created)
+    assert (run["status"], run["reason"], run["actions"]) == ("limited", "actions", 3), run
+    assert await db.scalar(select(func.count()).where(Page.kind == PageKind.ROW)) == 3
+
+
+async def test_the_rows_a_date_moves_are_changes(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+) -> None:
+    tasks, when, waits = await _plan(world)
+    chain = await _chain(world, tasks, when, waits)
+    created = await create_agent(world.owner, world, max_actions=2)
+    first = await get_row(world.owner, chain[0])
+    model.script = [
+        call("get_row", id=first["id"]),
+        call(
+            "update_row",
+            row_id=first["id"],
+            base_version=first["version"],
+            values={"When": _day("2026-12-01", "2026-12-04")},
+        ),
+        after(lambda told: _has(told, "agent.too_many_changes"), "I moved nothing [note]"),
+    ]
+    run = await run_now(world.owner, created)
+    assert run["changes"] == [], run
+    assert await get_row(world.owner, chain[0]) == first
+
+
+# --- Time -------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def short(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner, "TIME_LIMIT", 4.0)
+    monkeypatch.setattr(runner, "LAST_TURN", 0.0)
+    monkeypatch.setattr(runner, "WRITE_GRACE", 2.0)
+
+
+@pytest.mark.usefixtures("short")
+@pytest.mark.parametrize("tool", ["get_page", "update_page"])
+async def test_a_tool_that_waits_does_not_keep_the_run_beyond_its_time(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+) -> None:
+    created = await create_agent(world.owner, world)
+    original = invoke.invoke
+
+    async def waits(principal, actor, name, *args, **kwargs):
+        if name == tool and len(model.requests) == 2:
+            await asyncio.sleep(60)
+        return await original(principal, actor, name, *args, **kwargs)
+
+    monkeypatch.setattr(invoke, "invoke", waits)
+    write = call("update_page", id=falcon["id"], markdown="It nests [1].", mode="append")
+    model.script = [
+        call("get_page", id=falcon["id"]),
+        write if tool == "update_page" else call("get_page", id=falcon["id"]),
+    ]
+    started = time.monotonic()
+    run = await run_now(world.owner, created)
+    assert time.monotonic() - started < 30
+    assert (run["status"], run["reason"]) == ("limited", "time"), run
+    assert run["changes"] == []
+
+
+@pytest.mark.usefixtures("short")
+@pytest.mark.parametrize("tool", ["create_page", "update_page"])
+async def test_nothing_is_committed_after_the_time_is_over(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+) -> None:
+    created = await create_agent(world.owner, world)
+    before = await text_now(falcon["id"])
+    original = writing.Record._left
+
+    async def slow(self, session, data):
+        await asyncio.sleep(max(4.2 - (time.monotonic() - started), 0))
+        return await original(self, session, data)
+
+    monkeypatch.setattr(writing.Record, "_left", slow)
+    model.script = [
+        call("get_page", id=falcon["id"]),
+        notes(falcon)
+        if tool == "create_page"
+        else call("update_page", id=falcon["id"], markdown="It nests [1].", mode="append"),
+    ]
+    started = time.monotonic()
+    run = await run_now(world.owner, created)
+    assert (run["status"], run["reason"]) == ("limited", "time"), run
+    assert run["changes"] == []
+    assert await text_now(falcon["id"]) == before
+    assert await db.scalar(select(Page.id).where(Page.title == "Where falcons nest")) is None
+
+
+async def test_the_credential_ends_with_the_time_of_the_run(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created = await create_agent(world.owner, world)
+    left: list[float] = []
+    original = credential.issue
+
+    async def issue(session, *args, **kwargs):
+        principal = await original(session, *args, **kwargs)
+        token = await session.get_one(PersonalAccessToken, principal.token_id)
+        left.append((token.expires_at - datetime.now(UTC)).total_seconds())
+        return principal
+
+    monkeypatch.setattr(credential, "issue", issue)
+    await run_now(world.owner, created)
+    assert 0 < left[0] <= runner.TIME_LIMIT

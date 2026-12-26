@@ -26,6 +26,7 @@ access, as long as nobody changed the same thing since (:func:`undo`).
 
 import contextlib
 import re
+import time
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -328,6 +329,31 @@ class Actor:
 
 
 @dataclass(frozen=True, slots=True)
+class Leave:
+    """What a run may still do, held right before a change of it is committed."""
+
+    # How many more changes it may make.
+    changes: int
+    # When it must be over, on the monotonic clock.
+    until: float
+
+    def check(self, counted: int) -> None:
+        if counted > self.changes:
+            raise tools.ToolError(
+                "agent.too_many_changes",
+                f"This changes {counted} rows and you may make {self.changes} more changes in "
+                "this run: nothing was written.",
+            )
+        if time.monotonic() > self.until:
+            raise tools.ToolError("agent.out_of_time", "Your time is over: nothing was written.")
+
+
+def counted_in(tool: str, args: Mapping[str, Any]) -> int:
+    """How many changes a call is: each row it adds is one."""
+    return len(args["rows"]) if tool == "create_rows" else 1
+
+
+@dataclass(frozen=True, slots=True)
 class Written:
     # The change as the log keeps it (``AgentRunChange.data``); None when nothing changed.
     change: dict[str, Any] | None
@@ -335,6 +361,8 @@ class Written:
     text: str
     read: Provenance | None = None
     bare: str | None = None
+    # How many of the changes a run may make it took.
+    counted: int = 0
 
 
 def _unread(what: str, tool: str) -> Rejected:
@@ -434,6 +462,7 @@ async def write(
     arguments: Mapping[str, Any],
     provenance: Provenance,
     given: Given,
+    leave: Leave,
     *,
     conversation: Callable[[], Awaitable[AskConversation]] | None,
     turn_id: uuid.UUID,
@@ -469,6 +498,11 @@ async def write(
         getattr(model, "conversation_id", None),
         getattr(model, "thread_id", None),
     )
+    counted = 0 if answers else counted_in(tool, args)
+    try:
+        leave.check(counted)
+    except tools.ToolError as over:
+        raise Rejected(over.code, over.message) from None
     if not answers and (
         resolved.project_id not in reach.write
         or await _reaches_further(session, tool, model, resolved, reach)
@@ -476,7 +510,16 @@ async def write(
         if conversation is None:
             raise Rejected("agent.not_allowed", "You may not write there.")
         return await _propose(
-            session, principal, actor, await conversation(), turn_id, tool, args, stored, resolved
+            session,
+            principal,
+            actor,
+            await conversation(),
+            turn_id,
+            tool,
+            args,
+            stored,
+            resolved,
+            leave,
         )
 
     level = resolved.level_rank
@@ -499,7 +542,7 @@ async def write(
     except ProposalRefused as refused:
         raise Rejected(refused.code, refused.message) from None
     readers = await proposals._reader_ids(session, target, level)
-    record = Record(actor.run_id, tool, counted=0 if answers else 1)
+    record = Record(actor.run_id, tool, leave, counted=counted)
     await _before(session, principal, model, resolved, record)
     # Ends the transaction: the call below takes its own locks.
     await session.commit()
@@ -528,6 +571,7 @@ async def write(
         called.outcome.text,
         marked(result, await private_projects(session, principal.user_id)),
         "Done.",
+        record.counted if record.kept else 0,
     )
 
 
@@ -606,6 +650,7 @@ async def _propose(
     args: dict[str, Any],
     stored: Provenance,
     resolved: "proposals._Resolved",
+    leave: Leave,
 ) -> Written:
     try:
         proposed = await proposals.propose(
@@ -619,10 +664,15 @@ async def _propose(
         "kind": resolved.subject[0] if resolved.subject else "project",
         "id": str(resolved.subject[1] if resolved.subject else resolved.project_id),
     }
-    await keep(session, actor.run_id, change, 1)
+    counted = counted_in(tool, args)
+    await keep(session, actor.run_id, change, counted)
+    try:
+        leave.check(counted)
+    except tools.ToolError as over:
+        raise Rejected(over.code, over.message) from None
     await session.commit()
     told = "Proposed, NOT done: you may not write there by yourself. The admin behind you decides."
-    return Written(change, told)
+    return Written(change, told, counted=counted)
 
 
 # --- What a change keeps ----------------------------------------------------------------------
@@ -636,6 +686,7 @@ class Record:
 
     run_id: uuid.UUID
     tool: str
+    leave: Leave
     # How many of the changes a run may make it takes.
     counted: int = 1
     data: dict[str, Any] = field(default_factory=dict)
@@ -665,6 +716,10 @@ class Record:
         if self.dependencies:
             await session.flush()
             self.data["dependencies"] = [str(entry.id) for entry in self.dependencies]
+        if self.tool == "update_row":
+            # The rows a date moved with it are changes too.
+            self.counted = len(self.before)
+        self.leave.check(self.counted)
         self.kept = True
         await keep(session, self.run_id, self.data, self.counted)
 

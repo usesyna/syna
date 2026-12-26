@@ -133,7 +133,7 @@ async def test_the_clock_sends_out_nothing_an_agent_wrote_last(
     row = await create_row(world.editor, database, "Call", values={note: "north tower"})
     created = await create_agent(world.owner, world)
     model.script = [
-        call("get_row", row_id=row["id"]),
+        call("get_row", id=row["id"]),
         call(
             "update_row",
             row_id=row["id"],
