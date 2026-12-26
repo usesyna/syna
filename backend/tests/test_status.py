@@ -95,6 +95,29 @@ async def test_workers_queue_and_failed_jobs_with_retry(
     assert event["target_id"] == str(job_id)
 
 
+async def test_retrying_a_failed_job_whose_work_waits_already_drops_the_entry(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs.load_tasks()
+    monkeypatch.setattr(jobs.app.periodic_registry, "periodic_tasks", {})
+    job_id = await jobs.enqueue(db, failing, idempotency_key="same")
+    await db.commit()
+    await worker.run(wait=False)
+    twin_id = await jobs.enqueue(db, failing, idempotency_key="same")
+    await db.commit()
+
+    retried = await world.owner.client.post(f"/instance/status/jobs/{job_id}/retry")
+
+    assert retried.status_code == 409, retried.text
+    assert retried.json()["code"] == "job.already_queued"
+    body = (await world.owner.client.get("/instance/status")).json()
+    assert body["failed_jobs"] == []
+    assert [(q["waiting"], q["failed"]) for q in body["queue"]] == [(1, 0)]
+    assert list(await db.scalars(text("SELECT id FROM procrastinate_jobs"))) == [twin_id]
+    [event] = await api.audit(world.owner, action="job.retry")
+    assert event["target_id"] == str(job_id)
+
+
 async def test_other_domains_add_sections(world: World) -> None:
     async def backlog(session: AsyncSession) -> dict:
         return {"pending": await session.scalar(text("SELECT 3"))}

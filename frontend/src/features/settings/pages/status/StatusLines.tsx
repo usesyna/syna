@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { api, unwrap } from '@/api/client'
+import { api, ApiError, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
@@ -65,6 +65,12 @@ function FailedJob({ job }: { job: Job }) {
       ),
     onSuccess: async () => {
       notify({ title: t('serverStatus.failed.retried') })
+      await queryClient.invalidateQueries({ queryKey: adminKeys.status })
+    },
+    onError: async (error) => {
+      // The entry is gone: say why outside it, and read the list again.
+      if (!(error instanceof ApiError) || error.code !== 'job.already_queued') return
+      notify({ title: errorMessage(error) })
       await queryClient.invalidateQueries({ queryKey: adminKeys.status })
     },
   })

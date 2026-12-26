@@ -88,11 +88,24 @@ async def get_instance_status(_: InstanceAdmin, session: SessionDep) -> Instance
 
 
 @router.post(
-    "/jobs/{job_id}/retry", status_code=status.HTTP_204_NO_CONTENT, responses=responses(404)
+    "/jobs/{job_id}/retry",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404, 409),
 )
 async def retry_failed_job(job_id: int, _: InstanceAdmin, session: SessionDep) -> None:
-    """Put a failed job back in the queue."""
-    if not await overview.retry_failed_job(session, job_id):
-        raise ApiError(status.HTTP_404_NOT_FOUND, "job.not_found", "No failed job has this id")
+    """Put a failed job back in the queue. When the same work waits there already (409), the
+    failed entry is only removed."""
+    waits = False
+    try:
+        if not await overview.retry_failed_job(session, job_id):
+            raise ApiError(status.HTTP_404_NOT_FOUND, "job.not_found", "No failed job has this id")
+    except overview.AlreadyQueued:
+        waits = True
     await events.emit(session, "job.retry", target_type="job", target_id=str(job_id))
     await session.commit()
+    if waits:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "job.already_queued",
+            "This work is already waiting in the queue: the failed entry was removed",
+        )

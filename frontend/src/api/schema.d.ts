@@ -5319,7 +5319,8 @@ export interface paths {
     put?: never
     /**
      * Retry Failed Job
-     * @description Put a failed job back in the queue.
+     * @description Put a failed job back in the queue. When the same work waits there already (409), the
+     *     failed entry is only removed.
      */
     post: operations['retry_failed_job']
     delete?: never
@@ -50692,6 +50693,15 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

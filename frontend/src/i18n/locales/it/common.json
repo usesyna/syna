@@ -225,6 +225,7 @@
     "calendarAlreadyActive": "Esiste già un link al calendario. Rigeneralo se ti serve una nuova copia.",
     "embeddingProvider": "I modelli per la ricerca funzionano solo con un fornitore compatibile con OpenAI.",
     "jobNotFailed": "Questa attività non è più in errore: nel frattempo è stata riprovata o rimossa. Ricarica la pagina.",
+    "jobAlreadyQueued": "Questa attività è già in attesa nella coda, quindi la voce in errore è stata rimossa.",
     "tokenReadOnly": "Questo token di accesso può solo leggere. Per fare modifiche usa un token di lettura e scrittura.",
     "wrongPassword": "La password attuale non è corretta. Scrivila di nuovo.",
     "inviteNoProject": "Scegli almeno un progetto, oppure apri tutti quelli aperti a tutti.",

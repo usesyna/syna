@@ -76349,7 +76349,7 @@
     },
     "/api/v1/instance/status/jobs/{job_id}/retry": {
       "post": {
-        "description": "Put a failed job back in the queue.",
+        "description": "Put a failed job back in the queue. When the same work waits there already (409), the\nfailed entry is only removed.",
         "operationId": "retry_failed_job",
         "parameters": [
           {
@@ -76395,6 +76395,16 @@
               }
             },
             "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {

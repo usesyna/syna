@@ -79,6 +79,30 @@ it('opens on the failed jobs, retries one and says on each line what is wrong', 
   expect(screen.getByText('make migrate')).toBeInTheDocument()
 })
 
+it('says why a failed job went away when its work waits already', async () => {
+  let reads = 0
+  showPage(ServerStatusPage, {
+    'GET instance/status': () => {
+      reads += 1
+      return status
+    },
+    'GET instance/usage': usage,
+    'POST instance/status/jobs/7/retry': () =>
+      new Response(JSON.stringify({ detail: 'Queued', code: 'job.already_queued', params: {} }), {
+        status: 409,
+        headers: { 'content-type': 'application/json' },
+      }),
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Try again: Imports' }))
+  expect(
+    await screen.findAllByText(
+      'This work is already waiting in the queue, so the failed entry was removed.',
+    ),
+  ).not.toHaveLength(0)
+  // The list is read again.
+  await waitFor(() => expect(reads).toBe(2))
+})
+
 it('says once that the check did not answer, and still shows the costs', async () => {
   showPage(ServerStatusPage, {
     'GET instance/status': () =>

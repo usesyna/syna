@@ -3,6 +3,8 @@
 from datetime import datetime
 
 from procrastinate import sql
+from procrastinate.exceptions import UniqueViolation
+from procrastinate.manager import QUEUEING_LOCK_CONSTRAINT
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -80,6 +82,11 @@ async def failed_jobs(session: AsyncSession, *, limit: int = 50) -> list[FailedJ
     return [FailedJob.model_validate(row, from_attributes=True) for row in rows]
 
 
+class AlreadyQueued(Exception):
+    """The work of a failed job waits in the queue already: its entry was removed, in the
+    session's transaction."""
+
+
 async def retry_failed_job(session: AsyncSession, job_id: int) -> bool:
     """Put a failed job back in the queue, in the session's transaction. False if not failed."""
     status = await session.scalar(
@@ -88,14 +95,23 @@ async def retry_failed_job(session: AsyncSession, job_id: int) -> bool:
     )
     if status != "failed":
         return False
-    connection = await (await session.connection()).get_raw_connection()
-    await app.connector.execute_query_one_async_with_connection(
-        connection.driver_connection,
-        query=sql.queries["retry_job"],
-        job_id=job_id,
-        retry_at=None,
-        new_priority=None,
-        new_queue_name=None,
-        new_lock=None,
-    )
+    try:
+        # A waiting job with the same queueing lock fails the update: keep the transaction
+        # usable. The savepoint is emitted when the connection is requested inside the block.
+        async with session.begin_nested():
+            connection = await (await session.connection()).get_raw_connection()
+            await app.connector.execute_query_one_async_with_connection(
+                connection.driver_connection,
+                query=sql.queries["retry_job"],
+                job_id=job_id,
+                retry_at=None,
+                new_priority=None,
+                new_queue_name=None,
+                new_lock=None,
+            )
+    except UniqueViolation as exc:
+        if exc.constraint_name != QUEUEING_LOCK_CONSTRAINT:
+            raise
+        await session.execute(text("DELETE FROM procrastinate_jobs WHERE id = :id"), {"id": job_id})
+        raise AlreadyQueued from exc
     return True
