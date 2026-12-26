@@ -138,7 +138,7 @@ The overview lists the rules you can see with their last run and failures in the
 
 ## Living blocks
 
-A living block is a section of a page that Syna keeps up to date from the memory. You give it an instruction, such as "Open risks for the Dispatch launch" or "What Harbourline asked for this quarter", and Syna writes a short list of statements below it, each citing its sources.
+A living block is a section of a page that Syna keeps up to date from the memory. You give it an instruction, such as "Open risks for the Dispatch launch" or "What Harbourline asked for this quarter", and Syna writes a few short statements below it, each citing its sources.
 
 ### Add a living block
 
@@ -149,6 +149,24 @@ Editors of a page can add a living block to it with an instruction of 3 to 500 c
 - only on request.
 
 The block holds up to 8 statements by default. You can limit the projects it looks in.
+
+### The shape of the answer
+
+Syna lays the answer out with the blocks a page has. With **Automatic**, the default, each refresh picks the shape that suits the question. To always get the same one, choose it when you add the block, in the shape menu at the top right of the block, or in its rule:
+
+| Shape | What it is for |
+| --- | --- |
+| List | Separate points, one per line. |
+| Headings | Points grouped by topic. |
+| Callouts | A few things nobody should miss: decisions, warnings, notes. |
+| Table | Several things compared on the same aspects. |
+| To-dos | What someone has to do. One is ticked when a source says it is done, not by hand. |
+| Columns | Two or three sides next to each other, such as for and against. |
+| Numbers | Figures set large, each with what it measures. |
+
+Choosing a shape writes the block again. In every shape the sources stay next to what they support, and a statement that comes up twice is written once with the sources of both. When the answer does not fit the shape, for example a table with a single column, it is written as a list, and columns with more than three sides as headings. A block that is itself inside a column of the page writes its columns one below the other.
+
+Blocks added before shapes existed are automatic: they keep their list until a refresh picks another shape.
 
 ### What a living block can read
 
@@ -168,11 +186,11 @@ Nothing in the sources this block may use answers this yet.
 
 ### Editing around a living block
 
-The rule rewrites only its own block, and people editing the page see the change live. If nothing changed, nothing is written. You can edit the statements inside the block, but the next refresh replaces them.
+The rule rewrites only its own block, and people editing the page see the change live. If nothing changed, nothing is written. The statements inside the block are not edited by hand: to change them, change the question or turn the block into ordinary text.
 
 A block shows its state: being prepared, waiting to be refreshed, ready, empty, or failed (the earlier content stays). When one of its sources leaves the page's scope, or the page is lowered or moved to a wider audience, the block is emptied at once and waits for its refresh; editors see **Refresh**. Revisions of the page never show what a block generated.
 
-To keep what the block says as ordinary text, **detach** it: its content becomes part of the page and the rule stops writing it. Only someone who can read every source of the block can detach it. Deleting the rule detaches its blocks too. Removing the block from the page pauses its rule.
+To keep what the block says as ordinary text, **detach** it (**Turn into ordinary text** in the block's menu): its content becomes part of the page and the rule stops writing it. Only someone who can read every source of the block can detach it. Deleting the rule detaches its blocks too. Removing the block from the page pauses its rule.
 
 A [public link](../admin/public-links.md) leaves living blocks out of the published page.
 
@@ -189,7 +207,7 @@ All routes are under `/api/v1`. See [API](../develop/api.md).
 | `POST /automation-rules/{rule_id}/run` | Run now. |
 | `GET /automation-rules/{rule_id}/runs` | Run history. |
 | `POST /automation-rules/{rule_id}/take-ownership` | An admin takes over a rule. |
-| `POST /pages/{page_id}/living-blocks` | Add a living block with an `instruction`, an optional `trigger`, and `after_block_id` or `at_start`. |
+| `POST /pages/{page_id}/living-blocks` | Add a living block with an `instruction`, an optional `shape` (`auto`, `list`, `headings`, `callouts`, `table`, `todos`, `columns` or `numbers`) and `trigger`, and `after_block_id` or `at_start`. |
 | `POST /pages/{page_id}/living-blocks/{rule_id}/detach` | Detach a living block. |
 
 A schedule trigger looks like this:
