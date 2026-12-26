@@ -302,13 +302,15 @@ class AskResult:
 
 # --- Output filter ------------------------------------------------------------
 
-_MARKER = re.compile(r"\s*\[?\s*NOT[_ ]COVERED\s*\]?", re.IGNORECASE)
-_ABOUT = re.compile(r"\s*\[\s*ABOUT[_ ]YOU\s*\]", re.IGNORECASE)
-_IMAGE = re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)")
-_LINK = re.compile(r"\[([^\]\n]*)\]\([^)\n]*\)")
-_AUTOLINK = re.compile(r"<[a-zA-Z][a-zA-Z0-9+.-]*:[^>\s]*>")
-_URL = re.compile(r"\b(?:[a-zA-Z][a-zA-Z0-9+.-]*://|www\.)\S+")
-_CITATION = re.compile(r"(\s*)\[\s*(\d{1,4}(?:\s*[,;]\s*\d{1,4})*)\s*\]")
+# These run on whatever a model writes, again and again while it writes: none may look at the
+# same characters more than a few times. ``(?<!\s)\s*`` starts a run of spaces only once.
+_MARKER = re.compile(r"(?<!\s)\s*(?:\[\s*)?NOT[_ ]COVERED(?:\s*\])?", re.IGNORECASE)
+_ABOUT = re.compile(r"(?<!\s)\s*\[\s*ABOUT[_ ]YOU\s*\]", re.IGNORECASE)
+_IMAGE = re.compile(r"!\[[^\[\]\n]*\]\([^)\n]{0,1000}\)")  # A longer one goes as a link.
+_LINK = re.compile(r"\[([^\[\]\n]*)\]\([^)\n]*\)")
+_AUTOLINK = re.compile(r"<[a-zA-Z][a-zA-Z0-9+.-]*:[^<>\s]*>")
+_URL = re.compile(r"\b(?:[a-zA-Z][a-zA-Z0-9+.-]{0,40}://|www\.)\S+")
+_CITATION = re.compile(r"(?<!\s)(\s*)\[\s*(\d{1,4}(?:\s*[,;]\s*\d{1,4})*)\s*\]")
 # Runs of spaces inside a line; the indent of a nested list or a code block stays.
 _SPACES = re.compile(r"(?<=\S)[ \t]{2,}")
 # How long an open bracket may hold the stream back before it is taken as text.
@@ -323,11 +325,21 @@ class CleanAnswer:
     dropped: int
 
 
+def _unlinked(text: str) -> str:
+    """Without links but their text."""
+    lines = []
+    for line in text.split("\n"):
+        # Nothing after the last parenthesis is a link: it is not searched for one.
+        end = line.rfind(")") + 1
+        lines.append(_LINK.sub(r"\1", line[:end]) + line[end:])
+    return "\n".join(lines)
+
+
 def clean_answer(text: str, source_count: int) -> CleanAnswer:
     """What may be shown of a model's text: valid citations, no links, no images, no URLs."""
     text = _ABOUT.sub("", _MARKER.sub("", text))
     text = _IMAGE.sub("", text)
-    text = _LINK.sub(r"\1", text)
+    text = _unlinked(text)
     text = _AUTOLINK.sub("", text)
     text = _URL.sub("", text)
     cited: list[int] = []
@@ -380,6 +392,36 @@ def _stable_end(raw: str) -> int:
     if end > 0 and raw[end - 1] == "!":
         end -= 1
     return end
+
+
+class StreamedAnswer:
+    """What may be shown of an answer while the model writes it: the lines that are over are
+    cleaned once, not again with each piece that comes."""
+
+    def __init__(self) -> None:
+        self.shown = ""
+        # The cleaned text of the lines that are over, and where the others start.
+        self._over = ""
+        self._start = 0
+
+    def more(self, raw: str, source_count: int) -> str:
+        """What can be added to what is shown, of all that was written so far."""
+        end = max(_stable_end(raw), self._start)
+        text = (self._over + clean_answer(raw[self._start : end], source_count).text).lstrip()
+        new = ""
+        if text.startswith(self.shown):
+            new = text[len(self.shown) :]
+            self.shown = text
+        line = raw.rfind("\n", self._start, end)
+        if (
+            line > self._start
+            and not raw[line - 1].isspace()
+            # Not inside a citation written over two lines.
+            and raw.rfind("[", self._start, line) <= raw.rfind("]", self._start, line)
+        ):
+            self._over += clean_answer(raw[self._start : line], source_count).text
+            self._start = line
+        return new
 
 
 # --- Retrieval ----------------------------------------------------------------
@@ -963,7 +1005,7 @@ async def _generate(
         yield AskResult("provider_error", answer=None, sources=[], retryable=retryable, **base)
         return
 
-    raw, shown, decided, insufficient = "", "", False, False
+    raw, streamed, decided, insufficient = "", StreamedAnswer(), False, False
     failure: bool | None = None  # set to whether a retry may help
     try:
         async for delta in completions:
@@ -975,10 +1017,8 @@ async def _generate(
                 decided, insufficient = True, bool(_MARKER.match(head))
             if insufficient:
                 continue
-            partial = clean_answer(raw[: _stable_end(raw)], len(sources)).text.lstrip()
-            if partial.startswith(shown) and len(partial) > len(shown):
-                yield partial[len(shown) :]
-                shown = partial
+            if new := streamed.more(raw, len(sources)):
+                yield new
     except llm.ProviderError as exc:
         failure = exc.retryable or bool(raw)
     except Exception:

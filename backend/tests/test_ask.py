@@ -1,6 +1,7 @@
 """Ask Syna: grounded answers, citations, streaming, follow-ups, degraded modes, the ceiling."""
 
 import asyncio
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -9,14 +10,20 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
+from syna.agents import writing
+from syna.ask import proposals, service
 from syna.ask import router as ask_router
-from syna.ask import service
 from syna.ask.models import AskTurn
 from syna.ask.schemas import AskRequest
+from syna.automations import actions
+from syna.home import briefing
+from syna.imports import plan, tables
 from syna.llm import middleware
 from syna.llm.models import LlmUsage
 from syna.llm.types import LlmCall
 from syna.memory import service as memory
+from syna.messaging import catch_up
+from syna.pages import markdown
 from syna.workspaces import trash
 from syna.workspaces.models import Project
 
@@ -142,6 +149,64 @@ def test_the_output_filter_keeps_markdown_structure() -> None:
 
     assert cleaned.text == raw.replace("x  |", "x |")
     assert cleaned.cited == [1, 2]
+
+
+HOSTILE = [
+    " " * 20_000 + "x",
+    *(piece * 5_000 for piece in ("[", "![", "[](", "<a:", "a.", "[1,", "\n")),
+]
+
+
+@pytest.mark.parametrize("raw", HOSTILE, ids=lambda raw: repr(raw[:3]))
+def test_no_text_of_a_model_takes_long_to_clean(raw: str) -> None:
+    started = time.perf_counter()
+    service.clean_answer(raw, 2)
+    service._MARKER.match(raw)
+    service._ABOUT.match(raw)
+    service.remap_citations(raw, {1: 1})
+    # The others that run on what models and people write.
+    for expression in (
+        writing.NOTE,
+        writing._DELIMITER,
+        catch_up._MARKERS,
+        briefing._MARKERS,
+        proposals._CITATION,
+        actions._DELIMITER,
+        plan._NOTION_ID,
+        markdown._LINE_START,
+    ):
+        for text in (raw, f"-{raw}", f"<{raw}", "-" * 5_000 + "x"):
+            expression.sub("", text)
+    tables.linked_ids(raw)
+    tables.linked_ids(f"({raw}")
+    # Seconds or minutes before, a few hundredths now.
+    assert time.perf_counter() - started < 3
+
+
+@pytest.mark.parametrize("line", ["Five days [1]. ", "Five days [1].\n", "word" + " " * 40])
+def test_a_long_answer_is_not_cleaned_again_with_each_piece(line: str) -> None:
+    raw = line * (1_500 if "\n" in line else 200)
+    streamed, given = service.StreamedAnswer(), ""
+    started = time.perf_counter()
+    for end in range(0, len(raw), 20):
+        given += streamed.more(raw[:end], 1)
+    if "\n" in line:
+        assert time.perf_counter() - started < 5
+    assert service.clean_answer(raw, 1).text.startswith(given)
+    assert len(given) > len(service.clean_answer(raw, 1).text) * 0.9
+
+
+def test_what_is_streamed_is_the_beginning_of_the_answer() -> None:
+    raw = (
+        "It nests [1]\n[9] near [the tower](https://evil.example)\n\n- one [2,\n3]\n"
+        "- [NOT_COVERED] two ![x](https://evil.example/p.png)\n  - three [1; 7]\n\nEnd. [2]"
+    )
+    streamed, given = service.StreamedAnswer(), ""
+    for end in range(len(raw) + 1):
+        given += streamed.more(raw[:end], 3)
+    assert "evil" not in given
+    assert service.clean_answer(raw, 3).text.startswith(given)
+    assert "three [1]" in given
 
 
 def test_the_stream_holds_back_what_is_half_written() -> None:

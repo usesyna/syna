@@ -954,7 +954,7 @@ _MARK_ORDER = ("bold", "italic", "strike", "link")
 _MARK_DELIMITERS = {"bold": ("**", "**"), "italic": ("*", "*"), "strike": ("~~", "~~")}
 _ESCAPE = re.compile(r"([\\`*_\[\]<>~|])")
 _ENTITY = re.compile(r"&(?=#?[a-zA-Z0-9]+;)")
-_LINE_START = re.compile(r"^(\s*)([#>+=-]|:(?=::)|\d+(?=[.)]))", re.MULTILINE)
+_LINE_START = re.compile(r"^([^\S\n]*)([#>+=-]|:(?=::)|\d+(?=[.)]))", re.MULTILINE)
 
 
 def _escape(text: str) -> str:

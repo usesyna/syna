@@ -202,7 +202,7 @@ class Source:
     level_rank: int
 
 
-_DELIMITER = re.compile(r"<\s*/?\s*source", re.IGNORECASE)
+_DELIMITER = re.compile(r"<\s*(?:/\s*)?source", re.IGNORECASE)
 
 
 def _as_data(text: str) -> str:

@@ -2023,7 +2023,7 @@ def out(shown: Shown) -> AskProposalOut:
 
 # --- From a saved answer ----------------------------------------------------------------------
 
-_CITATION = re.compile(r"\s*\[\s*\d{1,4}(?:\s*[,;]\s*\d{1,4})*\s*\]")
+_CITATION = re.compile(r"(?<!\s)\s*\[\s*\d{1,4}(?:\s*[,;]\s*\d{1,4})*\s*\]")
 _ACTION_TOOLS: dict[AnswerAction, str] = {
     "save_page": "create_page",
     "create_task": "create_rows",

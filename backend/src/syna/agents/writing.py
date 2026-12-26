@@ -74,7 +74,7 @@ from syna.pages.realtime import DocumentTooLarge, PageGone, VersionConflict, roo
 from syna.permissions import Principal, Role
 from syna.workspaces import hold
 
-NOTE = re.compile(r"\s*\[\s*note\s*\]", re.IGNORECASE)
+NOTE = re.compile(r"(?<!\s)\s*\[\s*note\s*\]", re.IGNORECASE)
 REPLY_TOOL = "reply_to_comment_thread"
 # Lines this short state too little to ask for a source: labels, dates, one name.
 MIN_WORDS = 4
@@ -88,7 +88,7 @@ _INSIDE = re.compile(r"/(?![/\\])|#|syna:")
 _WORD = re.compile(r"\w+")
 _SOURCED = re.compile(r"syna://[a-z]+/|\[\[(?:page|memory|whiteboard|channel):")
 _LEAD = re.compile(r"^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s+)+")
-_DELIMITER = re.compile(r"^\|?[\s:|-]*-{2,}[\s:|-]*\|?$")
+_DELIMITER = re.compile(r"^(?:(?!--)[\s:|-])*--[\s:|-]*$")
 _ID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 
 

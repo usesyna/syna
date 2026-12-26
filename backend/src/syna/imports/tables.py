@@ -40,8 +40,9 @@ _EMAIL = re.compile(r"[^\s@,]+@[^\s@,]+\.[^\s@,]+")
 # A time written with its zone.
 _ZONED = re.compile(r"\d(?:Z|[+-]\d{2}:?\d{2})$")
 _INSTANT = "%Y-%m-%dT%H:%M:%SZ"
-# One entry of a relation: its title, then where it points in brackets.
-_LINKED = re.compile(r"\s*(?P<title>.*?)\s*\([^()\s]*(?P<id>[0-9a-f]{32})[^()\s]*\)")
+# Where an entry of a relation points, in brackets after its title, and the id in it.
+_LINKED = re.compile(r"\(([^()\s]*)\)")
+_LINKED_ID = re.compile(r".*([0-9a-f]{32})")
 
 
 @dataclass
@@ -104,9 +105,12 @@ def linked_ids(cell: str) -> list[tuple[str, str]] | None:
     """The ``(title, id)`` of each entry of a relation; None when the cell is not one."""
     found, end = [], 0
     for match in _LINKED.finditer(cell):
-        found.append((match["title"].lstrip(", "), match["id"]))
-        if cell[end : match.start()].strip(", "):
+        if (target := _LINKED_ID.match(match[1])) is None:
+            continue
+        title = cell[end : match.start()].strip().lstrip(", \n")
+        if "\n" in title:
             return None
+        found.append((title, target[1]))
         end = match.end()
     return found if found and not cell[end:].strip(", ") else None
 

@@ -66,7 +66,7 @@ MAX_TITLE_LENGTH = 255
 _FRONT_MATTER_MAX = 64 * 1024
 _PROPERTY_MAX = 500
 
-_NOTION_ID = re.compile(r"\s+([0-9a-f]{32})$")
+_NOTION_ID = re.compile(r"(?<!\s)\s+([0-9a-f]{32})$")
 _NOTION_URL = re.compile(r"notion\.(?:so|site)/.*?([0-9a-f]{32})(?:[?#]|$)")
 _FRONT_MATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 _TITLE_LINE = re.compile(r"\A\s*#[ \t]+(.+?)[ \t#]*(?:\r?\n|\Z)")

@@ -79,7 +79,7 @@ _SCHEMA = {
     "required": ["sentences"],
     "additionalProperties": False,
 }
-_MARKERS = re.compile(r"\s*\[\d+(?:\s*,\s*\d+)*\]")
+_MARKERS = re.compile(r"(?<!\s)\s*\[\d+(?:\s*,\s*\d+)*\]")
 
 
 class BriefingCite(BaseModel):

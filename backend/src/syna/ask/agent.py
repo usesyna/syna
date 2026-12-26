@@ -98,7 +98,7 @@ from syna.ask.service import (
     AskSource,
     AskStart,
     HistoryTurn,
-    _stable_end,
+    StreamedAnswer,
     clean_answer,
     remap_citations,
     source_verification,
@@ -1048,7 +1048,7 @@ class AgentTurn:
                 yield self._withheld()
                 return
             await session.rollback()
-            written = ""
+            streamed = StreamedAnswer()
             try:
                 completions = await llm.stream(
                     messages,
@@ -1084,11 +1084,8 @@ class AgentTurn:
                         )
                     if insufficient or (action is not None and not self._acted):
                         continue
-                    partial = clean_answer(raw[: _stable_end(raw)], len(self.sources))
-                    text = partial.text.lstrip()
-                    if text.startswith(written) and len(text) > len(written):
-                        yield text[len(written) :]
-                        written = text
+                    if new := streamed.more(raw, len(self.sources)):
+                        yield new
             except llm.ToolsUnsupported:
                 unsupported = True
             except llm.ProviderError as exc:
