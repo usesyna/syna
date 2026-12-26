@@ -747,7 +747,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
                 home={guestSidebar ? undefined : paths.workspace(navWs)}
                 search={guest ? undefined : paths.search(ws)}
                 // As in the sidebar: one workspace's conversations, or those of all of them.
-                chat={solo || guest ? paths.conversations(ws) : paths.allMessages()}
+                chat={solo ? paths.conversations(ws) : paths.allMessages()}
                 unreadChats={contents.threads.filter((thread) => thread.unread > 0).length}
                 notifications={paths.notifications(ws)}
               />

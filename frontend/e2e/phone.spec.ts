@@ -23,7 +23,7 @@ let graceContext: BrowserContext
 let page: Page
 let problems: string[]
 let base: string
-let ids: { page: string; database: string; channel: string }
+let ids: { workspace: string; page: string; database: string; channel: string }
 
 async function create(request: APIRequestContext, path: string, data: object) {
   const response = await request.post(`/api/v1/${path}`, { data })
@@ -77,7 +77,7 @@ test.beforeAll(async ({ browser }) => {
   await create(request, `databases/${database.id}/properties`, { name: 'City', type: 'text' })
   await create(request, `databases/${database.id}/rows`, { title: 'Calder Glass' })
   const channel = await create(request, `projects/${project.id}/channels`, { name: 'quay' })
-  ids = { page: guide.id, database: database.id, channel: channel.id }
+  ids = { workspace: workspace.id, page: guide.id, database: database.id, channel: channel.id }
 
   graceContext = await signedIn(browser, grace)
   await create(graceContext.request, `conversations/${channel.id}/join`, {})
@@ -225,6 +225,30 @@ test('no main page scrolls sideways', async () => {
     await expectNoSidewaysScroll(name)
   }
   expect(problems).toEqual([])
+})
+
+test('a guest finds all their conversations behind Chat, as its count says', async ({
+  browser,
+}) => {
+  const gil = { name: 'Gil Amelio', email: 'gil@example.com', password: 'harbour-guest-1' }
+  const invited = await adaContext.request.post(`/api/v1/workspaces/${ids.workspace}/guests`, {
+    data: { emails: [gil.email], conversation_ids: [ids.channel] },
+  })
+  expect(invited.ok(), await invited.text()).toBe(true)
+  const { invites } = (await invited.json()) as { invites: { token: string }[] }
+  const context = await browser.newContext()
+  const { token } = invites[0]!
+  await create(context.request, `auth/invites/${token}/accept`, {
+    name: gil.name,
+    password: gil.password,
+  })
+  const guest = await context.newPage()
+  await guest.goto(`/w/harbour/c/${ids.channel}`)
+  await expect(guest.getByText('The crane is free after nine.')).toBeVisible()
+  await expect(
+    guest.getByRole('navigation', { name: 'Main places' }).getByRole('link', { name: /^Chat/ }),
+  ).toHaveAttribute('href', '/messages')
+  await context.close()
 })
 
 test('a wide screen has no bottom bar', async ({ browser }) => {
