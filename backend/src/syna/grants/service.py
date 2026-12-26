@@ -250,9 +250,9 @@ async def share(
 ) -> None:
     """Give the page to a person, or change what they were given."""
     permissions.ensure_browser_session(found.principal)
-    # What the caller may do is read again once nobody can change it.
-    await permissions.lock_membership(session, found.principal, found.page.workspace_id)
-    found = await pages.get_page(session, found.principal, found.page.id, in_trash=False)
+    # What the caller may do, and who reads the page, are read again once nobody can change
+    # them: a page being raised, moved or closed is shared as it is afterwards.
+    found = await pages.lock_for_sharing(session, found)
     page = found.page
     allowed = await can_share(session, found)
     member = await session.scalar(

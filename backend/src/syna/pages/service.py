@@ -591,6 +591,11 @@ async def _relock(
     return await get_page(session, found.principal, found.page.id, minimum, in_trash=in_trash)
 
 
+async def lock_for_sharing(session: AsyncSession, found: PageAccess) -> PageAccess:
+    """Before giving a page to a person: wait for tree, level and reader changes, check again."""
+    return await _relock(session, found, Role.VIEWER, in_trash=False, lock_grants=True)
+
+
 async def lock_for_content(
     session: AsyncSession, found: PageAccess, *, allow_locked: bool = False
 ) -> PageAccess:

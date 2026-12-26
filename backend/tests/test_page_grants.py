@@ -6,6 +6,7 @@ look for those words: only the routes of ``syna.grants`` may show what was share
 may show anything else.
 """
 
+import asyncio
 import json
 import re
 import uuid
@@ -21,6 +22,7 @@ from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.grants.models import GrantAccess, PageGrant
 from syna.notifications.models import Notification
+from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.workspaces.models import WorkspaceMember
 
@@ -536,6 +538,27 @@ async def test_a_grant_goes_no_further_than_who_shared_it_reads_today(
     await give(world.owner, brief["id"], cleared, include_inside=True)
     assert await opens(cleared, grant, inside["id"]) is not None
     assert not (await people_of(world.owner, brief["id"]))[str(cleared.id)]["grant"]["stopped"]
+
+
+async def test_sharing_waits_for_a_change_of_who_reads_the_page(world: World, guest: Actor) -> None:
+    brief = await page(world.owner, world.general, "Brief", level_rank=0)
+    async with SessionLocal() as session:
+        await pages.lock_tree(session, uuid.UUID(world.general))
+        sharing = asyncio.create_task(
+            world.owner.client.put(
+                f"/pages/{brief['id']}/grants/{guest.id}",
+                json={"access": "read", "include_inside": False, "expires_at": None},
+            )
+        )
+        await asyncio.wait([sharing], timeout=1)
+        assert not sharing.done()
+        await session.execute(
+            update(Page).where(Page.id == uuid.UUID(brief["id"])).values(level_rank=30)
+        )
+        await session.commit()
+    refused = await sharing
+    assert (refused.status_code, refused.json()["code"]) == (422, "page_grant.clearance")
+    assert await mine(guest) == []
 
 
 async def test_a_move_counts_every_grant_that_opens_the_new_place(
