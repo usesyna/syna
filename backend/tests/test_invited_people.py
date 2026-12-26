@@ -531,6 +531,18 @@ async def test_withdrawing_asks_what_becomes_of_the_rows(
     assert await tasks(await accept(api, third)) == set()
 
 
+async def test_rows_are_passed_only_to_who_has_access_now(world: World) -> None:
+    invited = await invite(world)
+    work, owner = await table(world)
+    row = await create_row(world.owner, work, "Brief", values={owner: [invited.id]})
+    url = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    suspended = await world.owner.client.patch(url, json={"status": "suspended"})
+    assert suspended.is_success, suspended.text
+    refused = await withdraw(world.owner, world, invited, reassign_to=str(world.editor.id))
+    assert (refused.status_code, refused.json()["code"]) == (422, "invite.reassign_to_member")
+    assert (await get_row(world.owner, row))["values"][owner] == [invited.id]
+
+
 async def test_withdrawing_never_tells_of_rows_the_admin_cannot_open(world: World) -> None:
     invited = await invite(world)
     work, owner = await table(world)
