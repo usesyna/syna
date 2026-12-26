@@ -51,6 +51,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.postgresql import JSONB, distinct_on, insert
+from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -161,7 +162,11 @@ async def _lock(session: AsyncSession, message: Message) -> None:
     removed. Taken before the lock of its thread root (``delete_message``), never
     after the one of its conversation.
     """
-    await session.refresh(message, with_for_update=ROW_LOCK)
+    try:
+        await session.refresh(message, with_for_update=ROW_LOCK)
+    except InvalidRequestError:
+        # Old messages are deleted with their row.
+        raise _not_found() from None
 
 
 def _require_writable(conversation: Conversation) -> None:
@@ -1821,6 +1826,14 @@ async def set_saved(
     """Save a message for later, or forget it. Only the caller ever sees their saved list."""
     _require_live(message)
     if saved:
+        # Held until the end: a message that expires meanwhile waits, and is then kept.
+        there = await session.scalar(
+            select(Message.id)
+            .where(Message.id == message.id, Message.deleted_at.is_(None))
+            .with_for_update(read=True, key_share=True)
+        )
+        if there is None:
+            raise _not_found()
         await session.execute(
             insert(SavedMessage)
             .values(user_id=access.user_id, message_id=message.id)

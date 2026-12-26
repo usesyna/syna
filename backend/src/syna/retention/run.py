@@ -97,7 +97,15 @@ async def _batch(
     rows = (await session.execute(stmt.order_by(Message.created_at, Message.id).limit(BATCH))).all()
     if not rows:
         return 0, None
-    removed = await expunge(session, conversation, [row.id for row in rows])
+    # Somebody may pin or save one meanwhile: the rows are held, and the rule asked again.
+    ids = [row.id for row in rows]
+    await session.execute(
+        select(Message.id).where(Message.id.in_(ids)).order_by(Message.id).with_for_update()
+    )
+    going = await session.scalars(
+        select(Message.id).where(Message.id.in_(ids), service.expired(rule, now), removable())
+    )
+    removed = await expunge(session, conversation, list(going))
     if removed.messages:
         await events.emit(
             session,

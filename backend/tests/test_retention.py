@@ -1,10 +1,11 @@
 """How long messages are kept: what goes, what stays, when, and what stops it."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
@@ -275,6 +276,46 @@ async def test_a_hold_turned_on_between_two_batches_stops_the_run(
     monkeypatch.setattr(run.asyncio, "sleep", hold_now)
     assert await run.run(uuid.UUID(world.acme)) == 2
     assert await bodies(world.viewer, room) == ["2", "3", "4"]
+
+
+async def test_what_is_pinned_or_saved_while_a_batch_starts_is_kept(
+    world: World, db: AsyncSession, room: dict
+) -> None:
+    await turn_on(world, db)
+    pinned, saved, gone = [await post(world.editor, room, text) for text in ("pin", "save", "go")]
+    await age(db, pinned, saved, gone)
+    async with SessionLocal() as other:
+        await other.execute(
+            update(Message)
+            .where(Message.id == uuid.UUID(pinned["id"]))
+            .values(pinned_at=datetime.now(UTC))
+        )
+        other.add(SavedMessage(user_id=world.viewer.id, message_id=uuid.UUID(saved["id"])))
+        await other.flush()
+        # The batch waits for the two rows; what it chose before is not true any more.
+        batch = asyncio.create_task(run.run(uuid.UUID(world.acme)))
+        await asyncio.sleep(0.5)
+        assert not batch.done()
+        await other.commit()
+    assert await asyncio.wait_for(batch, 20) == 1
+    assert await bodies(world.viewer, room) == ["pin", "save"]
+
+
+async def test_saving_what_was_just_deleted_is_not_found(
+    world: World, db: AsyncSession, room: dict
+) -> None:
+    await turn_on(world, db)
+    old = await post(world.editor, room, "old")
+    await age(db, old)
+    async with SessionLocal() as deleting:
+        await deleting.execute(delete(Message).where(Message.id == uuid.UUID(old["id"])))
+        asked = [
+            asyncio.create_task(world.viewer.client.put(f"/messages/{old['id']}/{what}"))
+            for what in ("saved", "pin")
+        ]
+        await asyncio.sleep(0.5)
+        await deleting.commit()
+    assert [(await answer).status_code for answer in asked] == [404, 404]
 
 
 async def test_a_conversation_has_a_rule_of_its_own(
