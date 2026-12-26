@@ -600,6 +600,45 @@ def _best[T](
     return value, None if None in ends else max(ends), True
 
 
+async def foreseen(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    *,
+    role: Role,
+    projects: Mapping[uuid.UUID, Role | None],
+    all_projects: bool,
+    group_ids: Collection[uuid.UUID],
+) -> tuple[Role, dict[uuid.UUID, Role]]:
+    """The role in the workspace and in each project of somebody who comes in with this given
+    by hand and in these groups, by the rules of :func:`_work_out`. Open projects are left out
+    when neither gives them."""
+    if role in (Role.OWNER, Role.GUEST):
+        group_ids = ()
+    raised = await session.scalars(
+        select(Group.role).where(Group.id.in_(group_ids), Group.role.is_not(None))
+    )
+    role, _, _ = _best(role, [(value, None) for value in raised], _role_order)
+    offers: dict[uuid.UUID, _Offers[Role]] = defaultdict(list)
+    open_projects = set()
+    for project_id, given, visibility in await session.execute(
+        select(GroupProject.project_id, GroupProject.role, Project.visibility)
+        .join(Project, Project.id == GroupProject.project_id)
+        .where(GroupProject.group_id.in_(group_ids), GroupProject.workspace_id == workspace_id)
+    ):
+        offers[project_id].append((given, None))
+        if visibility is ProjectVisibility.WORKSPACE:
+            open_projects.add(project_id)
+    found = {}
+    for project_id in [*projects, *(key for key in offers if key not in projects)]:
+        base = None
+        if project_id in projects:
+            base = projects[project_id] or role
+        elif all_projects and project_id in open_projects:
+            base = role
+        found[project_id], _, _ = _best(base, offers[project_id], _role_order)
+    return role, found
+
+
 def _first(*ends: datetime | None) -> datetime | None:
     return min((end for end in ends if end is not None), default=None)
 

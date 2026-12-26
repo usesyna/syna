@@ -758,7 +758,8 @@ async def inspect_invite(token: str, session: SessionDep) -> InviteInfo:
     workspace = await session.get_one(Workspace, invite.workspace_id)
     inviter = await session.get(User, invite.invited_by_id) if invite.invited_by_id else None
     # Projects deleted since the invite was sent are left out.
-    granted = await invites.opened(session, invite)
+    given = await invites.given(session, invite)
+    granted = given.projects
     names = dict(
         (
             await session.execute(
@@ -787,7 +788,7 @@ async def inspect_invite(token: str, session: SessionDep) -> InviteInfo:
         workspace_slug=workspace.slug,
         workspace_name=workspace.name,
         email=invite.email,
-        role=invite.role,
+        role=given.role,
         projects=[
             InviteInfoProject(id=entry.project_id, name=names[entry.project_id], role=entry.role)
             for entry in granted

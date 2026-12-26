@@ -12,6 +12,7 @@ the endpoints that manage the invites of a workspace.
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
@@ -29,9 +30,11 @@ from syna.errors import ApiError, raise_on_unique, responses
 from syna.permissions import WorkspaceAccess, require_workspace_role
 from syna.security import hash_token, new_token
 from syna.workspaces import access as access_changes
-from syna.workspaces import service
+from syna.workspaces import group_notices, service
+from syna.workspaces import groups as groups_module
 from syna.workspaces.models import (
     Group,
+    GroupMember,
     GroupProject,
     Invite,
     MembershipStatus,
@@ -49,6 +52,8 @@ from syna.workspaces.schemas import (
     InviteCreated,
     InviteOut,
     InviteProject,
+    InviteReach,
+    InviteReachOut,
     InviteSkipped,
 )
 
@@ -708,33 +713,70 @@ def _groups_of(invite: Invite) -> Select[tuple[uuid.UUID]]:
     return found.order_by(Group.id)
 
 
-async def opened(session: AsyncSession, invite: Invite) -> list[InviteProject]:
-    """The projects the invitation gives, by itself and with its groups."""
-    granted = [InviteProject.model_validate(entry) for entry in invite.project_memberships]
-    known = {entry.project_id for entry in granted}
-    by_group = await session.execute(
-        select(GroupProject.project_id, GroupProject.role)
-        .where(GroupProject.group_id.in_(_groups_of(invite).order_by(None)))
-        .order_by(GroupProject.project_id)
+@dataclass(frozen=True, slots=True)
+class Given:
+    """What an invitation gives to who accepts it now."""
+
+    role: Role
+    clearance_rank: int
+    projects: list[InviteProject]
+    full_group_ids: list[uuid.UUID]
+
+
+async def given(session: AsyncSession, invite: Invite) -> Given:
+    """Worked out as it will be on acceptance: by the same groups, with the same rules."""
+    joined, full = await _groups_to_join(session, invite)
+    projects = [InviteProject.model_validate(entry) for entry in invite.project_memberships]
+    role, roles = await access_changes.foreseen(
+        session,
+        invite.workspace_id,
+        role=invite.role,
+        projects={entry.project_id: entry.role for entry in projects},
+        all_projects=invite.all_projects,
+        group_ids=joined,
     )
-    best: dict[uuid.UUID, Role] = {}
-    for project_id, role in by_group.all():
-        if project_id not in known and (project_id not in best or role.at_least(best[project_id])):
-            best[project_id] = role
-    return granted + [InviteProject(project_id=key, role=role) for key, role in best.items()]
+    ranks = await session.scalars(
+        select(Group.clearance_rank).where(Group.id.in_(joined), Group.clearance_rank.is_not(None))
+    )
+    return Given(
+        role,
+        max(invite.clearance_rank, *ranks.all(), 0),
+        [
+            InviteProject(project_id=project_id, role=None if own is role else own)
+            for project_id, own in roles.items()
+        ],
+        full,
+    )
 
 
-async def _groups_to_join(session: AsyncSession, invite: Invite) -> list[uuid.UUID]:
-    """Locked, without those that were given a clearance above that of who invited since."""
-    if not invite.group_ids:
-        return []
+async def _groups_to_join(
+    session: AsyncSession, invite: Invite, *, lock: bool = False
+) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+    """The groups the person is put in, and those with no place left for them. Without those
+    that were given a clearance above that of who invited since."""
+    if not invite.group_ids or invite.role is Role.GUEST:
+        return [], []
+    if lock:
+        # Before reading them: what waited for the lock may have filled one.
+        await session.execute(_groups_of(invite).with_for_update())
     ceiling = invite.clearance_rank
     if invite.invited_by_id is not None:
         inviter = Principal(user_id=invite.invited_by_id, two_step_verified=True)
         found = await permissions.get_workspace_access(session, inviter, invite.workspace_id)
         ceiling = max(ceiling, found.clearance_rank if found else 0)
-    stmt = _groups_of(invite).where(func.coalesce(Group.clearance_rank, 0) <= ceiling)
-    return list(await session.scalars(stmt.with_for_update()))
+    people = (
+        select(func.count())
+        .where(GroupMember.group_id == Group.id, access_changes.not_ended(GroupMember.ends_at))
+        .scalar_subquery()
+    )
+    joined, full = [], []
+    for group_id, count in await session.execute(
+        _groups_of(invite)
+        .add_columns(people)
+        .where(func.coalesce(Group.clearance_rank, 0) <= ceiling)
+    ):
+        (joined if count < groups_module.MAX_PEOPLE else full).append(group_id)
+    return joined, full
 
 
 async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> None:
@@ -760,7 +802,7 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
             status.HTTP_404_NOT_FOUND, "invite.not_found", "This invitation is no longer valid"
         )
     # Before the membership, in the order a change of a group takes them.
-    groups = await _groups_to_join(session, invite)
+    groups, full = await _groups_to_join(session, invite, lock=True)
     member = await session.scalar(
         select(WorkspaceMember)
         .where(
@@ -833,6 +875,7 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
     )
     await access_changes.announce(session, invite.workspace_id, [user.id])
     await handover.announce(session, invite, user, assigned)
+    await group_notices.tell_full(session, invite, user.id, full)
 
 
 def _waiting_as_member(workspace_id: uuid.UUID, user_id: uuid.UUID) -> Select[tuple[Invite]]:
@@ -955,6 +998,33 @@ async def count_invite_assignments(
         raise ApiError(status.HTTP_404_NOT_FOUND, "invite.not_found", "Invite not found")
     return InviteAssignments(
         count=await handover.assignments(session, principal, access.workspace_id, invite_id)
+    )
+
+
+@router.post("/preview")
+async def preview_invite(
+    payload: InviteReach, access: AsAdmin, session: SessionDep
+) -> InviteReachOut:
+    """What an invitation with these projects and groups would give. Nothing is sent."""
+    await _ensure_can_put_in(session, access, payload.group_ids)
+    found = await given(
+        session,
+        Invite(
+            workspace_id=access.workspace_id,
+            role=payload.role,
+            clearance_rank=payload.clearance_rank,
+            all_projects=payload.all_projects,
+            is_external=payload.is_external,
+            project_memberships=[entry.model_dump(mode="json") for entry in payload.projects],
+            group_ids=[str(value) for value in payload.group_ids],
+            invited_by_id=access.user_id,
+        ),
+    )
+    return InviteReachOut(
+        role=found.role,
+        clearance_rank=found.clearance_rank,
+        projects=found.projects,
+        full_group_ids=found.full_group_ids,
     )
 
 

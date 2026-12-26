@@ -12856,6 +12856,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/invites/preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Preview Invite
+     * @description What an invitation with these projects and groups would give. Nothing is sent.
+     */
+    post: operations['preview_invite']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/invites/{invite_id}': {
     parameters: {
       query?: never
@@ -24938,6 +24958,52 @@ export interface components {
        */
       role?: ('admin' | 'editor' | 'viewer') | null
     }
+    /**
+     * InviteReach
+     * @description What an invitation would give, before it is sent.
+     */
+    InviteReach: {
+      /** All Projects */
+      all_projects?: boolean
+      /**
+       * Clearance Rank
+       * @description Rank of an existing level.
+       */
+      clearance_rank: number
+      /**
+       * Group Ids
+       * @description The groups the person is put in when they accept.
+       */
+      group_ids?: string[]
+      /**
+       * Is External
+       * @description An external person knows only the people of their projects and conversations: a viewer or an editor limited to some projects.
+       */
+      is_external?: boolean
+      /** Projects */
+      projects?: components['schemas']['InviteProjectInput'][]
+      role: components['schemas']['Role']
+    }
+    /**
+     * InviteReachOut
+     * @description What the person will have once in, also by the groups. The projects open to the
+     *     workspace are left out when only that opens them.
+     */
+    InviteReachOut: {
+      /** Clearance Rank */
+      clearance_rank: number
+      /**
+       * Full Group Ids
+       * @description The groups with no place left: the person comes in without them.
+       */
+      full_group_ids: string[]
+      /**
+       * Projects
+       * @description A null role is the one in the workspace, `role`.
+       */
+      projects: components['schemas']['InviteProject'][]
+      role: components['schemas']['Role']
+    }
     /** InviteSkipped */
     InviteSkipped: {
       /** Email */
@@ -29494,8 +29560,11 @@ export interface components {
        * @description The last day, in the time zone of the workspace: from the midnight after it, nothing is given any more. Null takes the end away; omit it to leave what is there.
        */
       ends_on?: string | null
-      /** Role */
-      role: ('admin' | 'editor' | 'viewer') | null
+      /**
+       * Role
+       * @description Null gives them the workspace role; omit it to leave what is there.
+       */
+      role?: ('admin' | 'editor' | 'viewer') | null
     }
     /** ProjectMergeCounts */
     ProjectMergeCounts: {
@@ -81425,6 +81494,68 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  preview_invite: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InviteReach']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['InviteReachOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

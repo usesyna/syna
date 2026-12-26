@@ -27030,6 +27030,88 @@
         "title": "InviteProject",
         "type": "object"
       },
+      "InviteReach": {
+        "description": "What an invitation would give, before it is sent.",
+        "properties": {
+          "all_projects": {
+            "title": "All Projects",
+            "type": "boolean"
+          },
+          "clearance_rank": {
+            "description": "Rank of an existing level.",
+            "title": "Clearance Rank",
+            "type": "integer"
+          },
+          "group_ids": {
+            "description": "The groups the person is put in when they accept.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Group Ids",
+            "type": "array"
+          },
+          "is_external": {
+            "description": "An external person knows only the people of their projects and conversations: a viewer or an editor limited to some projects.",
+            "title": "Is External",
+            "type": "boolean"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/InviteProjectInput"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "required": [
+          "role",
+          "clearance_rank"
+        ],
+        "title": "InviteReach",
+        "type": "object"
+      },
+      "InviteReachOut": {
+        "description": "What the person will have once in, also by the groups. The projects open to the\nworkspace are left out when only that opens them.",
+        "properties": {
+          "clearance_rank": {
+            "title": "Clearance Rank",
+            "type": "integer"
+          },
+          "full_group_ids": {
+            "description": "The groups with no place left: the person comes in without them.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Full Group Ids",
+            "type": "array"
+          },
+          "projects": {
+            "description": "A null role is the one in the workspace, `role`.",
+            "items": {
+              "$ref": "#/components/schemas/InviteProject"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "required": [
+          "role",
+          "clearance_rank",
+          "projects",
+          "full_group_ids"
+        ],
+        "title": "InviteReachOut",
+        "type": "object"
+      },
       "InviteSkipped": {
         "properties": {
           "email": {
@@ -38017,12 +38099,10 @@
                 "type": "null"
               }
             ],
+            "description": "Null gives them the workspace role; omit it to leave what is there.",
             "title": "Role"
           }
         },
-        "required": [
-          "role"
-        ],
         "title": "ProjectMemberUpdate",
         "type": "object"
       },
@@ -123913,6 +123993,98 @@
           }
         ],
         "summary": "Create Invites In Bulk",
+        "tags": [
+          "invites"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/invites/preview": {
+      "post": {
+        "description": "What an invitation with these projects and groups would give. Nothing is sent.",
+        "operationId": "preview_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteReach"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteReachOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Preview Invite",
         "tags": [
           "invites"
         ]

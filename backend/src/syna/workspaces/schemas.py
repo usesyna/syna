@@ -276,6 +276,31 @@ class InviteBulkCreate(BaseModel):
     is_external: IsExternal = False
 
 
+class InviteReach(BaseModel):
+    """What an invitation would give, before it is sent."""
+
+    role: Role
+    clearance_rank: int = Field(description="Rank of an existing level.")
+    projects: list[InviteProject] = []
+    group_ids: GroupIds = []
+    all_projects: bool = True
+    is_external: IsExternal = False
+
+
+class InviteReachOut(BaseModel):
+    """What the person will have once in, also by the groups. The projects open to the
+    workspace are left out when only that opens them."""
+
+    role: Role
+    clearance_rank: int
+    projects: list[InviteProject] = Field(
+        description="A null role is the one in the workspace, `role`."
+    )
+    full_group_ids: list[uuid.UUID] = Field(
+        description="The groups with no place left: the person comes in without them."
+    )
+
+
 class InviteOut(BaseModel):
     id: uuid.UUID
     email: str
