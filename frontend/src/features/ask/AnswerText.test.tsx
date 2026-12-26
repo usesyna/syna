@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { AnswerText } from './AnswerText'
 import type { AskSource } from './api'
 
-vi.mock('./sourceLinks', () => ({
+vi.mock('./sourceLinks', async (original) => ({
+  ...(await original<typeof import('./sourceLinks')>()),
   useSourceTargets: () => ({
     target: () => ({ kind: 'panel', itemId: 'release' }),
     place: () => 'Atlas',
@@ -23,6 +24,7 @@ const release: AskSource = {
   conversation_id: null,
   level_rank: null,
   occurred_at: '2026-05-12T12:00:00Z',
+  dated_at: '2026-06-03T12:00:00Z',
   origin: null,
   page_id: null,
   project_id: 'atlas',

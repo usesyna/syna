@@ -302,6 +302,7 @@
     "untitled": "Untitled",
     "fact": "Fact",
     "page": "Page",
+    "added": "in Syna since {{date}}",
     "openOriginal": "Open in {{source}}",
     "more": "Show more",
     "less": "Show less",

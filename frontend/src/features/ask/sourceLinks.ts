@@ -1,7 +1,9 @@
 import { useContext } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useWorkspaces } from '@/api/hooks'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { formatDate } from '@/lib/format'
 import { mirrorPath } from '@/lib/mirrors'
 import { paths } from '@/lib/paths'
 import type { AskSource } from './api'
@@ -18,6 +20,19 @@ const PERSONAL_MEMORY = 'personal'
  */
 export type SourceTarget =
   { kind: 'link'; href: string } | { kind: 'panel'; itemId: string } | { kind: 'none' }
+
+/**
+ * The date to show with a source: when it was written or last changed where it comes from.
+ * When that is not known, when it was added to Syna, said as such.
+ */
+export function useSourceDate() {
+  const { t, i18n } = useTranslation('ask')
+  return (source: Pick<AskSource, 'dated_at' | 'occurred_at'>): string | null => {
+    if (source.dated_at) return formatDate(source.dated_at, i18n.language)
+    if (!source.occurred_at) return null
+    return t('sources.added', { date: formatDate(source.occurred_at, i18n.language) })
+  }
+}
 
 /** `places` stands in for the screen's own, where the hook runs above their provider. */
 export function useSourceTargets(places?: ScopePlaces) {

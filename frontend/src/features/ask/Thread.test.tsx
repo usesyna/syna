@@ -13,7 +13,8 @@ vi.mock('@/api/hooks', async (original) => ({
   useLevels: () => ({ data: [] }),
 }))
 
-vi.mock('./sourceLinks', () => ({
+vi.mock('./sourceLinks', async (original) => ({
+  ...(await original<typeof import('./sourceLinks')>()),
   useSourceTargets: () => ({
     target: () => ({ kind: 'panel', itemId: 'item' }),
     place: () => null,

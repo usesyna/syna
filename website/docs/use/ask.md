@@ -36,6 +36,12 @@ The answer is plain text with numbered citations such as `[1]`, each pointing to
 
 Every sentence that states something must cite a source. An answer without a valid citation is not shown as an answer.
 
+### Dates, and sources that disagree
+
+Next to each source is the date it was written or last changed where it comes from, not the date it was imported. When the source does not say, you see since when it is in Syna, as "in Syna since".
+
+The model gets the same dates. When two sources disagree, the answer should give both versions with their dates instead of choosing one without telling you. The more recent one is not always the right one: open the sources and check.
+
 ### When the knowledge does not cover the question
 
 When nothing relevant is found, or the model finds that the sources do not answer the question, Syna says so in one sentence:

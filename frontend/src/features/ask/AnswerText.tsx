@@ -18,11 +18,10 @@ import { sourceInfo, sourceVars } from '@/features/memories/describe'
 import { ItemIcon, ItemLevel, useSourceName } from '@/features/memories/marks'
 import { DerivedFrom, OutdatedMark, isOutdated } from '@/features/memories/summary'
 import { cn } from '@/lib/cn'
-import { formatDate } from '@/lib/format'
 import { originalOf, sourceTitle } from './answer'
 import type { AskSource } from './api'
 import { answerPlugin, settled } from './markdown'
-import { useSourceTargets } from './sourceLinks'
+import { useSourceDate, useSourceTargets } from './sourceLinks'
 
 interface AnswerTextProps {
   text: string
@@ -259,7 +258,8 @@ function SourcePreview({
   source: AskSource
   onOpen: (source: AskSource) => void
 }) {
-  const { t, i18n } = useTranslation('ask')
+  const { t } = useTranslation('ask')
+  const dateOf = useSourceDate()
   const { place, target, isPersonal } = useSourceTargets()
   const sourceName = useSourceName()
   const sourceType = source.source_type ?? ''
@@ -281,7 +281,7 @@ function SourcePreview({
           origin: place(source) ?? '',
           kind,
           excerpt: source.excerpt?.trim() ?? '',
-          footnote: source.occurred_at ? formatDate(source.occurred_at, i18n.language) : undefined,
+          footnote: dateOf(source) ?? undefined,
         }}
         icon={<ItemIcon item={source} className={cn(iconSm, 'shrink-0')} />}
         notice={

@@ -9,13 +9,12 @@ import { iconXs } from '@/components/ui/icon'
 import { plainText } from '@/features/memories/describe'
 import { ItemIcon, useSourceName } from '@/features/memories/marks'
 import { cn } from '@/lib/cn'
-import { formatDate } from '@/lib/format'
 import { originalOf, sourceTitle } from './answer'
 import { VerificationMark } from '@/features/pages/VerificationMark'
 import { DerivedFrom, OutdatedMark, isOutdated } from '@/features/memories/summary'
 import type { AskSource } from './api'
 import { useLeavingRows } from './leaving'
-import { useSourceTargets } from './sourceLinks'
+import { useSourceDate, useSourceTargets } from './sourceLinks'
 
 /** The number every citation of a source shares, in the text and in the list. */
 export function SourceNumber({ value, active }: { value: number; active?: boolean }) {
@@ -169,7 +168,8 @@ function SourceRow({
   /** Passages: the excerpt shows under the row. */
   expanded: boolean
 }) {
-  const { t, i18n } = useTranslation('ask')
+  const { t } = useTranslation('ask')
+  const dateOf = useSourceDate()
   const sourceName = useSourceName()
   const { target, place, isPersonal } = useSourceTargets()
   const [more, setMore] = useState(false)
@@ -186,13 +186,7 @@ function SourceRow({
       : source.kind === 'page'
         ? t('sources.page')
         : sourceName(source.source_type ?? '')
-  const meta = [
-    place(source),
-    kind,
-    source.occurred_at ? formatDate(source.occurred_at, i18n.language) : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const meta = [place(source), kind, dateOf(source)].filter(Boolean).join(' · ')
 
   const titleClasses =
     'min-w-0 truncate rounded-xs text-left font-medium text-fg underline-offset-2 hover:underline focus-visible:shadow-focus focus-visible:outline-none'

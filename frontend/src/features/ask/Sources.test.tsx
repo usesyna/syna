@@ -15,7 +15,8 @@ vi.mock('@/api/hooks', () => ({
   }),
 }))
 
-vi.mock('./sourceLinks', () => ({
+vi.mock('./sourceLinks', async (original) => ({
+  ...(await original<typeof import('./sourceLinks')>()),
   useSourceTargets: () => ({
     target: () => ({ kind: 'panel', itemId: 'item' }),
     place: () => 'Atlas',
@@ -37,9 +38,29 @@ function source(number: number, title: string, level_rank: number): AskSource {
     excerpt: `Excerpt of ${title}`,
     source_type: null,
     occurred_at: null,
+    dated_at: null,
     url: null,
   } as AskSource
 }
+
+describe('the date of a source', () => {
+  const dated = (dated_at: string | null) => ({
+    ...source(1, 'Release plan', 10),
+    occurred_at: '2026-05-12T12:00:00Z',
+    dated_at,
+  })
+
+  it('is when it last changed where it comes from', () => {
+    view({ sources: [dated('2026-06-03T12:00:00Z')] })
+    expect(screen.getByText(/Jun 3, 2026|3 Jun 2026/)).toBeInTheDocument()
+    expect(screen.queryByText(/in Syna since/)).not.toBeInTheDocument()
+  })
+
+  it('is said to be that of the import when the source has none', () => {
+    view({ sources: [dated(null)] })
+    expect(screen.getByText(/in Syna since .*May.* 2026/)).toBeInTheDocument()
+  })
+})
 
 const sources = [
   source(1, 'Release plan', 10),
