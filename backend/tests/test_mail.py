@@ -30,6 +30,8 @@ from syna.pages import verification
 from syna.pages.models import Page
 from syna.palette_colors import COLOURS
 from syna.realtime.models import RealtimeConnection
+from syna.workspaces import trash
+from syna.workspaces.models import Workspace
 
 from .automation_support import install_model, only_defaults
 from .automation_support import run_due as run_automations
@@ -152,12 +154,12 @@ def test_the_template_escapes_and_loads_nothing_remote_but_the_logo() -> None:
         "Line\nbreak",
         title="<b>Title</b>",
         paragraphs=[hostile],
-        sender=(mail.Person("<i>Marco</i>", "1"), "invited you & others"),
-        band="<u>Acme</u>",
+        sender=(mail.Person("<i>Marco</i>"), "invited you & others"),
+        workspace=mail.Place("<u>Acme</u>", "<x>"),
         info=("<s>Role</s>", hostile),
         items=[
             mail.Item(
-                mail.Person("<Ann>", "2"),
+                mail.Person("<Ann>", "<!>"),
                 "said <this>",
                 time="10:42",
                 quote=hostile,
@@ -170,16 +172,24 @@ def test_the_template_escapes_and_loads_nothing_remote_but_the_logo() -> None:
         footer_links=[("<Prefs>", "https://syna.corp-mail.org/p")],
     )
     assert re.findall(r"<img [^>]*>", email.html) == [
-        f'<img src="{get_settings().public_base_url.rstrip("/")}/email-logo.png" width="24" '
-        'height="24" alt="Syna" style="display:block;border:0;">'
+        f'<img src="{get_settings().public_base_url.rstrip("/")}/email-logo.png" width="28" '
+        'height="28" alt="" style="display:block;border:0;border-radius:7px;">'
     ]
-    for raw in ("<b>Title</b>", "<i>Marco</i>", "<u>Acme</u>", "<s>Role</s>", "<Ann>", "<this>"):
+    for raw in (
+        "<b>Title</b>",
+        "<i>Marco</i>",
+        "<u>Acme</u>",
+        "<s>Role</s>",
+        "<Ann>",
+        "<x>",
+        "<!>",
+    ):
         assert raw not in email.html
     for raw in ("<Reply>", "<soon>", "<footer>", "<Prefs>"):
         assert raw not in email.html
     assert "&lt;img" in email.html
     assert "a=1&amp;b=2" in email.html
-    assert email.text.startswith("<u>Acme</u>")
+    assert email.text.startswith("<x> <u>Acme</u>")
     assert "* <Ann> said <this> (10:42)" in email.text
     assert "> " + hostile in email.text
 
@@ -198,9 +208,8 @@ def test_the_template_has_a_dark_mode_and_a_plain_text_alternative() -> None:
     assert "@media (prefers-color-scheme: dark)" in email.html
     assert '<html lang="it">' in email.html
     assert "fonts.googleapis.com" in email.html
-    assert 'alt="Syna"' in email.html
     host = urlsplit(get_settings().public_base_url).hostname
-    assert f"Syna · {host}" in email.html
+    assert f">Footer<br>{host}<" in email.html
     assert email.text == (
         f"Hello\n\nSome text\n\nOpen\nhttps://syna.corp-mail.org/x\n\n--\nFooter\nSyna · {host}\n"
     )
@@ -214,13 +223,14 @@ def test_the_test_e_mail_comes_in_both_languages() -> None:
     assert "SMTP" in italian.text
 
 
-def test_initials_keep_the_same_color_for_the_same_person() -> None:
-    def color(key: str) -> str:
-        email = mail.compose("a@b.org", "s", title="t", sender=(mail.Person("Ann", key), "x"))
-        return re.search(r'class="(em-av\d)"', email.html).group(1)
+def test_initials_have_the_colour_they_have_in_the_app() -> None:
+    def colour(name: str) -> str:
+        email = mail.compose("a@b.org", "s", title="t", sender=(mail.Person(name), "x"))
+        return re.search(r'class="em-av" style="[^"]*background:(#\w+)', email.html).group(1)
 
-    assert {color(str(uuid.UUID(int=number))) for number in range(40)} == {"em-av1", "em-av2"}
-    assert color("same") == color("same")
+    # As ``identityFor`` of Avatar.tsx: 65 % 6 is 5, the sixth colour.
+    assert colour("A") == "#4E6272"
+    assert len({colour(chr(65 + number)) for number in range(6)}) == 6
     assert [mail.initials(name) for name in ("Marco Rossi", "editor", "a b c", "")] == [
         "MR",
         "E",
@@ -313,12 +323,13 @@ async def test_an_invitation_is_in_english_by_default(
     [job] = await invitation_jobs(db)
     assert job["subject"] == "Olivia invited you to 🚀 Acme"
     assert job["from_name"] == "Olivia Owner"
-    assert "Join 🚀 Acme" in job["html"]
+    assert ">Join Acme</h1>" in job["html"]
+    assert ">🚀</div>" in job["html"]
     assert "Acme uses Syna" in job["text"]
     assert ">OO<" in job["html"]
     assert "invited you to work together" in job["text"]
     assert "You will join as an editor" in job["text"]
-    assert "Accept the invitation →" in job["html"]
+    assert ">Accept the invitation</a>" in job["html"]
     assert "Did not expect this e-mail?" in job["text"]
     assert created["link"] in job["text"]
     assert created["link"] in job["html"]
@@ -374,10 +385,10 @@ async def test_an_invitation_follows_the_invited_person_then_the_inviter(
     jobs = [job for job in await invitation_jobs(db) if "Acme" in job["subject"]]
     first, second, third, fourth = jobs
     assert first["subject"] == "Olivia ti ha invitato in 🚀 Acme"
-    assert "Entra in 🚀 Acme" in first["html"]
+    assert ">Entra in Acme</h1>" in first["html"]
     assert "ti ha invitato a lavorare insieme" in first["text"]
     assert "Entrerai come editor" in first["text"]
-    assert "Accetta l&#x27;invito →" in first["html"]
+    assert "Accetta l&#x27;invito</a>" in first["html"]
     expires = datetime.fromisoformat(created["expires_at"])
     assert f"Il link vale fino al {mail.format_date(expires, 'it')}." in first["text"]
     assert "Non ti aspettavi questa email?" in first["text"]
@@ -700,7 +711,7 @@ async def test_several_notifications_of_one_place_make_one_e_mail(
     [message] = smtp.messages
     assert message["Subject"] == "Editor mentioned you in #launch, and 2 more updates"
     assert "3 updates are waiting for you" in smtp.html()
-    assert smtp.html().count('class="em-av') == 3
+    assert smtp.html().count('class="em-av"') == 3
     assert smtp.text().count("* Editor mentioned you") == 3
     assert "We only write when something stays unread for 10 minutes." in smtp.text()
 
@@ -720,9 +731,10 @@ async def test_notification_e_mails_come_in_the_language_of_the_person(
     assert message["Subject"] == "Editor ti ha menzionato in #launch, e un'altra novità"
     body, markup = smtp.text(), smtp.html()
     assert "Ti aspettano 2 novità" in body
-    assert "🚀 Acme" in markup
+    assert ">🚀</div>" in markup
+    assert "🚀 Acme" in body
     assert "In #launch, dalle " in body
-    assert "Apri #launch →" in markup.replace("&rarr;", "→")
+    assert ">Apri #launch</a>" in markup
     assert "Rispondi" in markup
     assert "possiamo chiudere venerdì?" in markup
     assert "Ti scriviamo solo quando qualcosa resta non letto per 10 minuti." in body
@@ -766,7 +778,7 @@ async def test_names_and_excerpts_are_escaped_and_only_shown_when_the_detail_is_
     await send_due(db, rita, channel["id"])
     summary = smtp.html()
     assert "May 4" not in summary + smtp.text() + smtp.messages[-1]["Subject"]
-    assert 'class="em-quote"' not in summary
+    assert 'class="em-quote ' not in summary
     assert "The text is not in this e-mail" in smtp.text()
     assert "<b>Ed</b>" not in summary
     assert "&lt;b&gt;Ed&lt;/b&gt; &quot;&amp;&quot; Co" in summary
@@ -776,7 +788,7 @@ async def test_names_and_excerpts_are_escaped_and_only_shown_when_the_detail_is_
     full = smtp.html()
     assert '<img src="https://tracker.test' not in full
     assert "&lt;img src=&quot;https://tracker.test/x.png&quot;&gt; May 4" in full
-    assert 'class="em-quote"' in full
+    assert 'class="em-quote ' in full
     assert "The text is not in this e-mail" not in smtp.text()
     assert "> " in smtp.text()
     assert smtp.html().count("<img ") == 1
@@ -907,15 +919,16 @@ async def test_e_mails_take_the_colours_of_the_instance_palette(world: World, sm
         "ops@corp-mail.org",
         "Hello",
         title="Hello",
-        band="Acme",
-        sender=(mail.Person("Marco", "1"), "wrote"),
-        items=[mail.Item(mail.Person("Rita", "2"), "replied", quote="Hi", link=("Open", "/x"))],
+        workspace=mail.Place("Acme", "🚀"),
+        sender=(mail.Person("Marco"), "wrote"),
+        items=[mail.Item(mail.Person("Rita"), "replied", quote="Hi", link=("Open", "/x"))],
         action=("Open", "https://syna.corp-mail.org/x"),
     )
     assert await mail.send(email)
     pine = smtp.html()
     assert pine == email.html
     assert "#0D5C4B" in pine
+    colour = mail._identity("Rita")
 
     for palette in COLOURS:
         changed = await world.owner.client.patch("/instance/settings", json={"palette": palette})
@@ -925,8 +938,8 @@ async def test_e_mails_take_the_colours_of_the_instance_palette(world: World, sm
         assert COLOURS[palette]["#0D5C4B"] in painted
         assert "#0D5C4B" not in painted
         assert "#1B7F65" not in painted
-        # The coral of the second avatar is not part of the palette.
-        assert "#B93A1B" in painted
+        # The colours of the initials are not part of the palette.
+        assert colour in painted
 
     await world.owner.client.patch("/instance/settings", json={"palette": "pine"})
     assert await mail.send(email)
@@ -944,8 +957,8 @@ async def test_a_colour_written_in_a_message_is_not_taken_for_one_of_the_templat
         "Hello",
         title="Use #0D5C4B for the logo",
         paragraphs=["The button is #1b7f65 and the text #17221E"],
-        sender=(mail.Person("Marco", "1"), "wrote"),
-        items=[mail.Item(mail.Person("Rita", "2"), "replied", quote='Try style="color:#0D5C4B"')],
+        sender=(mail.Person("Marco"), "wrote"),
+        items=[mail.Item(mail.Person("Rita"), "replied", quote='Try style="color:#0D5C4B"')],
         action=("Open", "https://syna.corp-mail.org/x#1B7F65"),
     )
 
@@ -958,3 +971,50 @@ async def test_a_colour_written_in_a_message_is_not_taken_for_one_of_the_templat
     assert "https://syna.corp-mail.org/x#1B7F65" in painted
     # The colours of the template itself are those of the palette.
     assert f"background:{COLOURS[palette]['#0D5C4B']};" in painted
+
+
+async def test_e_mails_take_the_typefaces_of_the_instance(world: World, smtp: Outbox) -> None:
+    written = "font-family:Figtree, 'Bricolage Grotesque'"
+    email = mail.compose("ops@corp-mail.org", "Hello", title="Hello", paragraphs=[written])
+    seen = {}
+    for pair in ("syna", "inter", "editorial", "system"):
+        changed = await world.owner.client.patch("/instance/settings", json={"font_pair": pair})
+        assert changed.status_code == 200
+        assert await mail.send(email)
+        seen[pair] = smtp.html()
+        assert "font-family:Figtree, &#x27;Bricolage Grotesque&#x27;" in seen[pair]
+    assert seen["syna"] == email.html
+    assert "font-family:Inter," in seen["inter"]
+    assert "family=Inter:" in seen["inter"]
+    assert "font-family:Fraunces,Georgia,serif," in seen["editorial"]
+    assert "font-family:Figtree,-apple-system" in seen["editorial"]
+    assert "fonts.googleapis.com" not in seen["system"]
+    assert "font-family:-apple-system" in seen["system"]
+    for pair in ("inter", "editorial", "system"):
+        assert "font-family:'Bricolage" not in seen[pair]
+
+
+async def test_the_owners_hear_who_trashed_the_workspace_and_until_when(
+    db: AsyncSession, world: World, smtp: Outbox
+) -> None:
+    workspace = await db.get_one(Workspace, uuid.UUID(world.acme))
+    workspace.trashed_at = datetime(2026, 12, 26, 10, tzinfo=UTC)
+    sent: list[mail.Email] = []
+
+    async def keep(_session: AsyncSession, email: mail.Email) -> bool:
+        sent.append(email)
+        return True
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(mail, "enqueue", keep)
+        await trash._notice(
+            db, workspace, restored=False, except_user=uuid.UUID(str(world.editor.id))
+        )
+        await trash._notice(db, workspace, restored=True)
+    trashed, restored = sent[0], sent[-1]
+    assert trashed.subject == "Acme is in the trash"
+    assert "Editor moved the workspace to the trash" in trashed.text
+    assert "You can restore it until January 25" in trashed.text
+    assert "/settings/trash" in trashed.text
+    assert restored.subject == "Acme is back"
+    assert f"/w/{workspace.slug}" in restored.text

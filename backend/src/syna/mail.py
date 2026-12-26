@@ -13,10 +13,10 @@ Public API
   and its siblings) never do.
 * :func:`language_of` and :func:`format_date`: the language of an e-mail (English or
   Italian) and dates written in it.
-* :func:`compose`: an :class:`Email` from the one template (logo band, card with an
-  optional sender, a list of items and a button, footer), as plain text and as HTML for
-  light and dark mode. No tracking: the only remote content is the logo of the web app
-  and the web fonts.
+* :func:`compose`: an :class:`Email` from the one template (the sheet of the app on its
+  canvas: a heading, a list of items and a button, then a footer), as plain text and as HTML
+  for light and dark mode. It takes the colours and the typefaces of the instance when it is
+  sent. No tracking: the only remote content is the logo of the web app and the web fonts.
 * :func:`enqueue`: send in the background, in the transaction of the caller,
   with retries (task ``mail.send``). The message is stored encrypted until it
   is sent: it can carry an invitation link.
@@ -36,7 +36,6 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid, parseaddr
-from hashlib import sha256
 from typing import Protocol
 from urllib.parse import urlsplit
 
@@ -65,6 +64,7 @@ __all__ = [
     "send",
     "set_transport",
     "test_message",
+    "typeset",
 ]
 
 SEND_TASK = "mail.send"
@@ -188,47 +188,66 @@ _TEXT = {
     },
 }
 
-_SANS = "-apple-system,'Segoe UI',Helvetica,Arial,sans-serif"
+_SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 _DISPLAY = f"'Bricolage Grotesque',{_SANS}"
 _BODY = f"Figtree,{_SANS}"
-_FONTS = (
-    "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600"
-    "&amp;family=Figtree:wght@400;500;600&amp;display=swap"
+_FONTS = "https://fonts.googleapis.com/css2?{families}&amp;display=swap"
+_FONT_LINK = '<link href="{}" rel="stylesheet">'
+_FIGTREE = "family=Figtree:wght@400;500;600;700"
+_WEB_FONTS = _FONT_LINK.format(
+    _FONTS.format(families=f"family=Bricolage+Grotesque:opsz,wght@12..96,600..700&amp;{_FIGTREE}")
 )
 
 # The light colors are inline; these classes override them in dark mode.
 _STYLE = """
 @media (prefers-color-scheme: dark) {
-.em-bg { background: #0F1513 !important; }
-.em-card { background: #151D1A !important; border-color: #26322D !important; }
-.em-fg { color: #E6EEE9 !important; }
-.em-muted { color: #B4C2BA !important; }
-.em-subtle { color: #8FA097 !important; }
+.em-bg { background-color: #0B110F !important; background-image:
+  linear-gradient(165deg,#14342B 0%,#0B110F 45%,#0E1E19 100%) !important; }
+.em-card { background: #151D1A !important; border-color: #26322D !important;
+  box-shadow: none !important; }
+.em-head { background-color: #151D1A !important; background-image:
+  linear-gradient(180deg,#17392F 0%,#151D1A 100%) !important; }
+.em-fg { color: #E7EEE9 !important; }
+.em-muted { color: #B5C2BB !important; }
+.em-subtle { color: #8E9C95 !important; }
+.em-foot, .em-foot a { color: #A3B1AA !important; }
 .em-rule { border-color: #26322D !important; }
-.em-quote { background: #1B2622 !important; border-left-color: #1B7F65 !important;
-  color: #E6EEE9 !important; }
-.em-chip { background: #1B2622 !important; border-color: #26322D !important;
-  color: #E6EEE9 !important; }
+.em-soft { background: #1A2320 !important; border-color: #26322D !important; }
 .em-btn { background: #1B7F65 !important; }
+.em-mark { background: #13322A !important; color: #74D1B5 !important; }
 .em-link { color: #74D1B5 !important; }
-.em-av1 { background: #13322A !important; color: #74D1B5 !important; }
-.em-av2 { background: #3B1D14 !important; color: #FF8F73 !important; }
+}
+@media (max-width: 480px) {
+.em-out { padding: 24px 12px 32px !important; }
+.em-pad { padding-left: 22px !important; padding-right: 22px !important; }
+.em-title { font-size: 26px !important; }
 }
 """
 
-# The two palettes of initials, light; the dark ones are in ``_STYLE``.
-_AVATARS = (("em-av1", "#D9EAE2", "#0D5C4B"), ("em-av2", "#FCE4DC", "#B93A1B"))
+# The colours of initials, as in the app (``--identity-*``): the same in every palette.
+_IDENTITIES = ("#24735E", "#B8456F", "#8F6410", "#4F5BBF", "#A9502F", "#4E6272")
 
-_STRONG = '<b class="em-fg" style="color:#17221E;">'
-_TABLE = 'role="presentation" cellpadding="0" cellspacing="0"'
+_STRONG = '<b class="em-fg" style="font-weight:600;color:#17221E;">'
+_TABLE = 'role="presentation" cellpadding="0" cellspacing="0" border="0"'
 
 
 @dataclass(frozen=True, slots=True)
 class Person:
-    """Someone shown with their initials. ``key`` (their id) picks the color, always the same."""
+    """Someone shown with their initials, or a thing (a task, a page) shown with a ``mark``."""
 
     name: str
-    key: str = ""
+    mark: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Place:
+    """The workspace an e-mail is about, with its emoji when it has one."""
+
+    name: str
+    icon: str | None = None
+
+    def __str__(self) -> str:
+        return f"{self.icon} {self.name}" if self.icon else self.name
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,13 +271,36 @@ def initials(name: str) -> str:
     return "".join(letters).upper() or "?"
 
 
-def _avatar(person: Person, size: int, font: int) -> str:
-    cls, background, color = _AVATARS[sha256(person.key.encode()).digest()[0] & 1]
+def _identity(name: str) -> str:
+    """The colour of a name, picked as the app does (``identityFor`` in Avatar.tsx)."""
+    value = 0
+    for char in name:
+        value = (value * 31 + ord(char)) & 0xFFFFFFFF
+    return _IDENTITIES[value % len(_IDENTITIES)]
+
+
+def _box(cls: str, size: int, radius: int, font: float, style: str, content: str) -> str:
     return (
-        f'<div class="{cls}" style="width:{size}px;height:{size}px;border-radius:{size // 2}px;'
-        f"background:{background};color:{color};text-align:center;line-height:{size}px;"
-        f'font-size:{font}px;font-weight:600;">{_e(initials(person.name))}</div>'
+        f'<div class="{cls}" style="width:{size}px;height:{size}px;border-radius:{radius}px;'
+        f"text-align:center;line-height:{size}px;font-size:{round(size * font)}px;"
+        f'font-weight:700;{style}">{_e(content)}</div>'
     )
+
+
+def _avatar(person: Person, size: int) -> str:
+    if person.mark:
+        style = "background:#D9EAE2;color:#0D5C4B;"
+        return _box("em-mark", size, size // 4, 0.46, style, person.mark)
+    style = f"background:{_identity(person.name)};color:#FFFFFF;"
+    return _box("em-av", size, size, 0.4, style, initials(person.name))
+
+
+def _tile(place: Place, size: int) -> str:
+    if place.icon:
+        style = "background:#FFFFFF;box-shadow:0 0 0 1px rgba(16,38,30,.09);"
+        return _box("em-soft", size, size // 4, 0.56, style, place.icon)
+    style = f"background:{_identity(place.name)};color:#FFFFFF;"
+    return _box("em-tile", size, size // 4, 0.42, style, initials(place.name)[:1])
 
 
 def _rich(text: str, strong: str, open_tag: str) -> str:
@@ -278,41 +320,106 @@ def _host() -> str:
     return urlsplit(get_settings().public_base_url).hostname or "localhost"
 
 
-def _item_html(item: Item, last: bool) -> str:
-    rich = bool(item.quote or item.link)
-    pad = 16 if rich else 14
-    valign = "top" if rich else "middle"
-    border = "border-top:1px solid #E3EAE5;" + ("border-bottom:1px solid #E3EAE5;" if last else "")
+def _button(label: str, link: str, *, wide: bool) -> str:
+    return (
+        f"<table {_TABLE}{' width="100%"' if wide else ''}><tr>"
+        '<td class="em-btn" align="center" style="background:#0D5C4B;border-radius:6px;'
+        'box-shadow:0 1px 2px rgba(16,38,30,.22);">'
+        f'<a href="{_e(link)}" style="display:block;padding:11px 18px;font-size:15px;'
+        f'line-height:18px;font-weight:600;text-decoration:none;color:#F3FAF7;">{_e(label)}</a>'
+        "</td></tr></table>"
+    )
+
+
+def _item_html(item: Item, *, first: bool, alone: bool, opened: str | None) -> str:
+    """One row, like a message in the app. Alone, the title already says what happened and the
+    button may open the same place (``opened``)."""
+    phrase = (
+        ""
+        if alone
+        else f' <span class="em-muted" style="font-weight:400;color:#44524C;">'
+        f"{_e(item.phrase)}</span>"
+    )
     time = (
-        ' <span class="em-subtle" style="font-size:12px;color:#5C6A63;">'
-        f"&nbsp;{_e(item.time)}</span>"
+        '<span class="em-subtle" style="font-size:12.5px;font-weight:400;color:#5C6A63;'
+        f'white-space:nowrap;">&nbsp; {_e(item.time)}</span>'
         if item.time
         else ""
     )
     quote = (
-        '<div class="em-quote" style="margin:8px 0;padding:9px 12px;background:#F2F6F2;'
-        "border-left:3px solid #9FCDBD;border-radius:0 6px 6px 0;font-size:14.5px;"
-        f'line-height:1.5;color:#17221E;white-space:pre-wrap;">{_e(item.quote)}</div>'
+        '<div class="em-quote em-fg" style="margin-top:3px;font-size:15.5px;line-height:1.5;'
+        f'color:#17221E;white-space:pre-wrap;">{_e(item.quote)}</div>'
         if item.quote
         else ""
     )
     link = (
-        f'<div style="margin-top:{0 if item.quote else 6}px;">'
-        f'<a href="{_e(item.link[1])}" class="em-link" style="font-size:13px;font-weight:600;'
-        f'text-decoration:none;color:#0D5C4B;">{_e(item.link[0])}</a></div>'
-        if item.link
+        f'<div style="margin-top:7px;"><a href="{_e(item.link[1])}" class="em-link" '
+        'style="font-size:13.5px;font-weight:600;text-decoration:none;color:#0D5C4B;">'
+        f"{_e(item.link[0])}</a></div>"
+        if item.link and not (alone and item.link[1] == opened)
         else ""
     )
+    align = "top" if quote or link else "middle"
+    rule = "" if first else "border-top:1px solid #DDE5DF;"
     return (
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-        f'class="em-rule" style="{border}"><tr>'
-        f'<td style="width:32px;padding:{pad}px 0;vertical-align:{valign};">'
-        f"{_avatar(item.person, 32, 12)}</td>"
-        f'<td style="padding:{pad}px 0 {pad}px 12px;vertical-align:{valign};">'
-        f'<div class="em-fg" style="font-size:14px;line-height:1.4;color:#17221E;">'
-        f'<b>{_e(item.person.name)}</b> <span class="em-muted" style="color:#44524C;">'
-        f"{_e(item.phrase)}</span>{time}</div>{quote}{link}</td></tr></table>"
+        f'<table {_TABLE} width="100%"><tr>'
+        f'<td class="em-rule" width="36" style="{rule}padding:18px 0;vertical-align:{align};">'
+        f"{_avatar(item.person, 36)}</td>"
+        f'<td class="em-rule" style="{rule}padding:18px 0 18px 12px;vertical-align:{align};">'
+        '<div class="em-fg" style="font-size:15px;line-height:1.35;font-weight:600;'
+        f'color:#17221E;">{_e(item.person.name)}{phrase}{time}</div>{quote}{link}</td>'
+        "</tr></table>"
     )
+
+
+def _head_html(
+    title: str,
+    workspace: Place | None,
+    sender: tuple[Person, str] | None,
+    subtitle_strong: str,
+    count: int,
+) -> str:
+    """The top of the sheet: where it happened (a list) or who and which workspace, the title."""
+    parts = []
+    if workspace is not None and count:
+        where = (
+            ' &nbsp;/&nbsp; <b class="em-fg" style="font-weight:600;color:#17221E;">'
+            f"{_e(subtitle_strong)}</b>"
+            if subtitle_strong
+            else ""
+        )
+        badge = (
+            '<td align="right" style="vertical-align:middle;"><span style="display:inline-block;'
+            "min-width:22px;border-radius:22px;background:#F0593A;color:#2A0D05;"
+            f'text-align:center;font-size:12.5px;line-height:22px;font-weight:700;">{count}</span>'
+            "</td>"
+            if count > 1
+            else ""
+        )
+        parts.append(
+            f'<table {_TABLE} width="100%" style="margin:0 0 20px;"><tr>'
+            f'<td width="26" style="vertical-align:middle;">{_tile(workspace, 26)}</td>'
+            '<td class="em-muted" style="padding-left:10px;vertical-align:middle;font-size:14px;'
+            f'line-height:20px;color:#44524C;">{_e(workspace.name)}{where}</td>{badge}'
+            "</tr></table>"
+        )
+    else:
+        faces = [_avatar(sender[0], 52)] if sender is not None else []
+        if workspace is not None:
+            faces.append(_tile(workspace, 52))
+        if faces:
+            cells = "".join(f'<td style="padding-right:8px;">{face}</td>' for face in faces)
+            parts.append(f'<table {_TABLE} style="margin:0 0 20px;"><tr>{cells}</tr></table>')
+    parts.append(
+        f'<h1 class="em-fg em-title" style="margin:0;font-family:{_DISPLAY};font-size:30px;'
+        f'line-height:1.15;font-weight:700;letter-spacing:-0.025em;color:#17221E;">{_e(title)}</h1>'
+    )
+    if sender is not None:
+        parts.append(
+            '<p class="em-muted" style="margin:8px 0 0;font-size:16px;line-height:1.45;'
+            f'color:#44524C;">{_STRONG}{_e(sender[0].name)}</b> {_e(sender[1])}</p>'
+        )
+    return "".join(parts)
 
 
 def _html(
@@ -320,7 +427,7 @@ def _html(
     language: str,
     title: str,
     preheader: str,
-    band: str | None,
+    workspace: Place | None,
     sender: tuple[Person, str] | None,
     paragraphs: Sequence[str],
     info: tuple[str, str] | None,
@@ -341,92 +448,71 @@ def _html(
         if preheader
         else ""
     )
-    band_label = (
-        f'<td class="em-subtle" style="vertical-align:middle;padding-left:10px;font-size:13px;'
-        f'color:#8FA097;">{_e(band)}</td>'
-        if band
-        else ""
-    )
-    top = (
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-        f'style="background:#17221E;"><tr><td style="padding:16px 24px;">'
-        f"<table {_TABLE}><tr>"
-        f'<td style="vertical-align:middle;"><img src="{_e(base)}/email-logo.png" width="24" '
-        f'height="24" alt="Syna" style="display:block;border:0;"></td>'
-        f'<td style="vertical-align:middle;padding-left:9px;font-family:{_DISPLAY};'
-        f'font-size:16px;font-weight:600;color:#E6EEE9;">Syna</td>{band_label}'
-        f"</tr></table></td></tr></table>"
+    brand = (
+        f'<table {_TABLE}><tr><td style="vertical-align:middle;">'
+        f'<img src="{_e(base)}/email-logo.png" width="28" height="28" alt="" '
+        'style="display:block;border:0;border-radius:7px;"></td>'
+        f'<td class="em-fg" style="vertical-align:middle;padding-left:9px;font-family:{_DISPLAY};'
+        'font-size:18px;font-weight:600;letter-spacing:-0.01em;color:#17221E;">Syna</td>'
+        "</tr></table>"
     )
     parts = []
-    if sender is not None:
-        person, line = sender
+    # The line above the title already names the place.
+    if subtitle and not (workspace is not None and items and subtitle_strong):
         parts.append(
-            f'<table {_TABLE} style="margin-bottom:18px;"><tr>'
-            f'<td style="width:40px;vertical-align:middle;">{_avatar(person, 40, 14)}</td>'
-            f'<td style="padding-left:12px;vertical-align:middle;">'
-            f'<div class="em-fg" style="font-size:15px;font-weight:600;line-height:1.3;'
-            f'color:#17221E;">{_e(person.name)}</div>'
-            f'<div class="em-subtle" style="font-size:13px;line-height:1.3;color:#5C6A63;">'
-            f"{_e(line)}</div></td></tr></table>"
-        )
-    big = "26px" if sender is not None else "24px"
-    parts.append(
-        f'<h1 class="em-fg" style="margin:0 0 {"4px" if subtitle else "10px"};'
-        f"font-family:{_DISPLAY};font-size:{big};line-height:1.2;font-weight:600;"
-        f'letter-spacing:-0.015em;color:#17221E;">{_e(title)}</h1>'
-    )
-    if subtitle:
-        parts.append(
-            '<p class="em-subtle" style="margin:0 0 20px;font-size:13.5px;line-height:1.5;'
+            '<p class="em-subtle" style="margin:0 0 20px;font-size:14px;line-height:1.5;'
             f'color:#5C6A63;">{_rich(subtitle, subtitle_strong, _STRONG)}</p>'
         )
     for paragraph in paragraphs:
         parts.append(
-            f'<p class="em-muted" style="margin:0 0 20px;font-size:15px;line-height:1.55;'
+            '<p class="em-muted" style="margin:0 0 20px;font-size:15.5px;line-height:1.55;'
             f'color:#44524C;white-space:pre-wrap;">{_e(paragraph)}</p>'
         )
     if info is not None:
         parts.append(
-            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-            f'class="em-chip" style="background:#F2F6F2;border:1px solid #DDE5DF;'
-            f'border-radius:8px;margin:0 0 24px;"><tr><td style="padding:12px 14px;'
-            f'font-size:13.5px;line-height:1.45;">'
+            f'<table {_TABLE} width="100%" style="margin:0 0 22px;"><tr><td class="em-soft" '
+            'style="background:#F2F6F2;border:1px solid #DDE5DF;border-radius:8px;'
+            'padding:13px 16px;font-size:14px;line-height:1.5;">'
             f'<span class="em-fg" style="font-weight:600;color:#17221E;">{_e(info[0])}</span><br>'
-            f'<span class="em-muted" style="color:#44524C;">{_e(info[1])}</span>'
-            f"</td></tr></table>"
+            f'<span class="em-muted" style="color:#44524C;">{_e(info[1])}</span></td></tr></table>'
         )
-    parts.extend(_item_html(item, index == len(items) - 1) for index, item in enumerate(items))
+    alone = len(items) == 1
+    opened = action[1] if action is not None else None
+    parts.extend(
+        _item_html(item, first=index == 0, alone=alone, opened=opened)
+        for index, item in enumerate(items)
+    )
     if action is not None:
+        # The link of the only item opens the same place, and says better what one does there.
+        only = items[0].link if alone else None
+        label = only[0] if only and only[1] == action[1] else action[0]
         parts.append(
-            f'<table {_TABLE} style="margin:{22 if items else 0}px 0 0;"><tr>'
-            f'<td class="em-btn" style="background:#0D5C4B;border-radius:8px;">'
-            f'<a href="{_e(action[1])}" style="display:inline-block;padding:12px 20px;'
-            f"font-size:15px;font-weight:600;text-decoration:none;color:#FFFFFF;"
-            f'">{_e(action[0])}</a></td></tr></table>'
+            f'<div style="margin:{8 if items else 0}px 0 0;">'
+            f"{_button(label, action[1], wide=sender is not None)}</div>"
         )
     if note or note_link:
         fallback = (
-            f' <a href="{_e(note_link)}" class="em-link" style="color:#0D5C4B;'
-            f'word-break:break-all;">{_e(_short(note_link))}</a>'
+            f'<br><a href="{_e(note_link)}" class="em-link" style="color:#0D5C4B;'
+            f'text-decoration:none;word-break:break-all;">{_e(_short(note_link))}</a>'
             if note_link
             else ""
         )
         parts.append(
-            f'<p class="em-subtle" style="margin:14px 0 0;font-size:12.5px;line-height:1.5;'
+            '<p class="em-subtle" style="margin:16px 0 0;font-size:13px;line-height:1.55;'
             f'color:#5C6A63;">{_rich(note, note_strong, "<b>")}{fallback}</p>'
         )
-    links = " &nbsp;·&nbsp; ".join(
-        f'<a href="{_e(url)}" class="em-link" style="text-decoration:none;color:#0D5C4B;">'
+    links = " &nbsp;&nbsp; ".join(
+        f'<a href="{_e(url)}" style="font-weight:500;text-decoration:underline;color:#44524C;">'
         f"{_e(label)}</a>"
         for label, url in footer_links
     )
-    small = "<br>".join(part for part in (_e(footer).replace("\n", "<br>"), links) if part)
-    foot = (
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
-        f'<td class="em-rule em-subtle" style="border-top:1px solid #E3EAE5;'
-        f'padding:14px 28px 18px;font-size:12px;line-height:1.55;color:#5C6A63;">'
-        f"{small}</td></tr></table>"
-        if small
+    small = "<br>".join(
+        part for part in (_e(footer).replace("\n", "<br>"), links, _e(_host())) if part
+    )
+    head = _head_html(title, workspace, sender, subtitle_strong, len(items))
+    body = (
+        f'<tr><td class="em-pad" style="padding:6px 32px 32px;">{"".join(parts)}</td></tr>'
+        if parts
         else ""
     )
     return (
@@ -434,20 +520,23 @@ def _html(
         '<meta name="viewport" content="width=device-width">'
         '<meta name="color-scheme" content="light dark">'
         '<meta name="supported-color-schemes" content="light dark">'
-        f"<title>{_e(title)}</title>"
-        f'<link href="{_FONTS}" rel="stylesheet"><style>{_STYLE}</style></head>\n'
-        f'<body class="em-bg" style="margin:0;padding:0;background:#EEF3EF;font-family:{_BODY};">'
-        f"{hidden}"
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="em-bg" '
-        'style="background:#EEF3EF;"><tr><td align="center" style="padding:36px 16px 32px;">'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-        'style="max-width:520px;"><tr>'
-        '<td class="em-card" style="background:#FCFDFB;border:1px solid #DDE5DF;'
-        f'border-radius:12px;overflow:hidden;font-family:{_BODY};">{top}'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
-        f'<td style="padding:28px 28px 28px;">{"".join(parts)}</td></tr></table>{foot}</td></tr>'
-        '<tr><td class="em-subtle" style="padding:16px 8px 0;text-align:center;font-size:11.5px;'
-        f'line-height:1.5;color:#5C6A63;">Syna · {_e(_host())}</td></tr>'
+        f"<title>{_e(title)}</title>{_WEB_FONTS}<style>{_STYLE}</style></head>\n"
+        f'<body class="em-bg" style="margin:0;padding:0;background-color:#D9E5DD;'
+        f'font-family:{_BODY};">{hidden}'
+        f'<table {_TABLE} width="100%" class="em-bg" style="background-color:#D9E5DD;'
+        'background-image:linear-gradient(165deg,#F1F5F2 0%,#D9E5DD 42%,#B9D0C4 100%);"><tr>'
+        '<td align="center" class="em-out" style="padding:36px 20px 44px;">'
+        f'<table {_TABLE} width="100%" style="max-width:560px;">'
+        f'<tr><td align="left" style="padding:0 4px 18px;font-family:{_BODY};">{brand}</td></tr>'
+        '<tr><td class="em-card" align="left" style="background:#FCFDFB;border:1px solid #CBD7CE;'
+        "border-radius:16px;box-shadow:0 1px 2px rgba(16,38,30,.06),"
+        f'0 14px 32px -18px rgba(16,38,30,.3);font-family:{_BODY};">'
+        f'<table {_TABLE} width="100%"><tr><td class="em-pad em-head" style="padding:30px 32px '
+        "14px;border-radius:15px 15px 0 0;background-color:#FCFDFB;"
+        f'background-image:linear-gradient(180deg,#D9EAE2 0%,#FCFDFB 100%);">{head}</td></tr>'
+        f"{body}</table></td></tr>"
+        f'<tr><td class="em-foot" align="left" style="padding:18px 6px 0;font-family:{_BODY};'
+        f'font-size:12.5px;line-height:1.7;color:#44524C;">{small}</td></tr>'
         "</table></td></tr></table></body></html>\n"
     )
 
@@ -459,7 +548,7 @@ def compose(
     title: str,
     language: str = DEFAULT_LANGUAGE,
     preheader: str = "",
-    band: str | None = None,
+    workspace: Place | None = None,
     sender: tuple[Person, str] | None = None,
     from_name: str = "",
     paragraphs: Sequence[str] = (),
@@ -477,16 +566,18 @@ def compose(
 ) -> Email:
     """An e-mail from the one template, as plain text and as HTML for light and dark mode.
 
-    A band with the logo (and ``band``, a name next to it), the card (an optional ``sender``
-    with a line, the ``title``, a ``subtitle``, ``paragraphs``, an ``info`` box of heading and
-    text, a list of ``items``, the ``action`` button and a small ``note`` with an optional
-    fallback link), a ``footer`` with links, and the line "Syna · host". ``from_name`` is the
+    A sheet with an optional ``sender`` with a line, the ``title``, ``paragraphs``, an ``info``
+    box of heading and text, a list of ``items``, the ``action`` button and a small ``note`` with
+    an optional fallback link; below it a ``footer`` with links and the host. ``workspace`` is
+    where it happened: above a list with ``subtitle_strong`` (the channel, the page), whose
+    ``subtitle`` is then only in the plain text; otherwise next to the sender. ``from_name`` is the
     person on behalf of whom it is sent (shown as "<name> via Syna"). ``subtitle_strong`` and
     ``note_strong`` are parts of those texts shown in bold. Every value is text: it is
     escaped in the HTML. The only remote content is the logo, served by the web app, and the
     web fonts.
     """
-    text = [band, band and "", title, subtitle, ""]
+    place = str(workspace) if workspace is not None and items else None
+    text = [place, place and "", title, subtitle, ""]
     if sender is not None:
         text += [f"{sender[0].name} {sender[1]}", ""]
     text += [f"{paragraph}\n" for paragraph in paragraphs]
@@ -523,7 +614,7 @@ def compose(
             language=language_of(language),
             title=title,
             preheader=preheader,
-            band=band,
+            workspace=workspace,
             sender=sender,
             paragraphs=paragraphs,
             info=info,
@@ -643,16 +734,49 @@ def paint(html_text: str, palette: str) -> str:
     return _STYLED.sub(recolour, html_text)
 
 
-async def _palette() -> str:
+# The typefaces of the pairs an instance chooses (frontend/src/styles/fonts.css), for titles and
+# for text, with what the web fonts are asked for. Syna's pair is the template as it is.
+_PAIRS = {
+    "inter": ("Inter,", "Inter,", "family=Inter:wght@400;500;600;700"),
+    "editorial": (
+        "Fraunces,Georgia,serif,",
+        "Figtree,",
+        f"family=Fraunces:opsz,wght@9..144,600..700&amp;{_FIGTREE}",
+    ),
+    "system": ("", "", ""),
+}
+
+
+def typeset(html_text: str, pair: str) -> str:
+    """The HTML of an e-mail in the typefaces of ``pair``."""
+    chosen = _PAIRS.get(pair)
+    if chosen is None:
+        return html_text
+    display, text, families = chosen
+
+    def reset(styled: re.Match[str]) -> str:
+        return (
+            styled.group(0)
+            .replace("font-family:'Bricolage Grotesque',", f"font-family:{display}")
+            .replace("font-family:Figtree,", f"font-family:{text}")
+        )
+
+    link = _FONT_LINK.format(_FONTS.format(families=families)) if families else ""
+    return _STYLED.sub(reset, html_text).replace(_WEB_FONTS, link, 1)
+
+
+async def _look() -> tuple[str, str]:
     async with SessionLocal() as session:
-        return (await instance_settings.get_settings(session)).palette
+        settings = await instance_settings.get_settings(session)
+        return settings.palette, settings.font_pair
 
 
 async def send(email: Email) -> bool:
     """Send now. False when e-mail is off or the address never receives e-mail."""
     if not configured() or not deliverable(email.to):
         return False
-    email = replace(email, html=paint(email.html, await _palette()))
+    palette, pair = await _look()
+    email = replace(email, html=typeset(paint(email.html, palette), pair))
     await _transport.deliver(_message(email))
     return True
 

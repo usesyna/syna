@@ -304,6 +304,34 @@ async def _record(
         )
 
 
+_NOTICES = {
+    "en": {
+        "trashed": "{workspace} is in the trash",
+        "trashed_body": "{who} moved the workspace to the trash, with everything it holds.",
+        "trashed_by_nobody": "The workspace is in the trash, with everything it holds.",
+        "until": "You can restore it until {date}",
+        "after": "After that day it is deleted for good.",
+        "open_trash": "Open the trash",
+        "restored": "{workspace} is back",
+        "restored_body": "The workspace was restored from the trash and is available again.",
+        "open": "Open the workspace",
+        "footer": "You receive this e-mail because you are an owner of {workspace}.",
+    },
+    "it": {
+        "trashed": "{workspace} è nel cestino",
+        "trashed_body": "{who} ha spostato lo spazio nel cestino, con tutto quello che contiene.",
+        "trashed_by_nobody": "Lo spazio è nel cestino, con tutto quello che contiene.",
+        "until": "Puoi ripristinarlo fino al {date}",
+        "after": "Dopo quel giorno viene eliminato per sempre.",
+        "open_trash": "Apri il cestino",
+        "restored": "{workspace} è di nuovo disponibile",
+        "restored_body": "Lo spazio è stato ripristinato dal cestino, con tutto il suo contenuto.",
+        "open": "Apri lo spazio",
+        "footer": "Ricevi questa email perché sei tra i proprietari di {workspace}.",
+    },
+}
+
+
 async def _notice(
     session: AsyncSession,
     workspace: Workspace,
@@ -323,36 +351,36 @@ async def _notice(
             User.is_active,
         )
     )
+    who = await session.scalar(select(User.name).where(User.id == except_user))
     base = get_settings().public_base_url.rstrip("/")
     for owner in owners:
         if owner.id == except_user:
             continue
         language = mail.language_of(owner.language)
-        if language == "it":
-            title = "Spazio ripristinato" if restored else "Uno spazio è nel cestino"
-            body = (
-                "Lo spazio è di nuovo disponibile."
-                if restored
-                else "Puoi ripristinarlo dal cestino entro 30 giorni."
-            )
-            action = "Apri Syna"
+        text = _NOTICES[language]
+        info = None
+        if restored:
+            title, body = text["restored"], text["restored_body"]
+            link = f"{base}/w/{workspace.slug}"
         else:
-            title = "Workspace restored" if restored else "A workspace is in the trash"
-            body = (
-                "The workspace is available again."
-                if restored
-                else "You can restore it from the trash within 30 days."
+            title, body = text["trashed"], text["trashed_body" if who else "trashed_by_nobody"]
+            link = f"{base}/settings/trash"
+            until = mail.format_date(
+                (workspace.trashed_at or datetime.now(UTC)) + RETENTION, language
             )
-            action = "Open Syna"
+            info = (text["until"].format(date=until), text["after"])
         await mail.enqueue(
             session,
             mail.compose(
                 owner.email,
-                title,
-                title=title,
+                title.format(workspace=workspace.name),
+                title=title.format(workspace=workspace.name),
                 language=language,
-                paragraphs=(body,),
-                action=(action, f"{base}/settings/trash"),
+                workspace=mail.Place(workspace.name, workspace.icon),
+                paragraphs=(body.format(who=who),),
+                info=info,
+                action=(text["open" if restored else "open_trash"], link),
+                footer=text["footer"].format(workspace=workspace.name),
             ),
         )
 

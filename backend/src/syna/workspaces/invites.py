@@ -139,7 +139,7 @@ _TEXT = {
             "and to get answers with their sources cited."
         ),
         "preheader": "The team's pages, decisions and conversations, in one place.",
-        "action": "Accept the invitation →",
+        "action": "Accept the invitation",
         "note": "The link works until {date}. If the button does not work:",
         "footer": (
             "Did not expect this e-mail? You can ignore it: nothing happens unless you click."
@@ -188,7 +188,7 @@ _TEXT = {
             "e per avere risposte con le fonti citate."
         ),
         "preheader": "Pagine, decisioni e conversazioni del team, in un posto solo.",
-        "action": "Accetta l'invito →",
+        "action": "Accetta l'invito",
         "note": "Il link vale fino al {date}. Se il bottone non funziona:",
         "footer": (
             "Non ti aspettavi questa email? Puoi ignorarla: senza il tuo clic non succede niente."
@@ -251,10 +251,11 @@ def invitation_email(
         invite.email,
         text["subject_guest" if guest else "subject"].format(who=who, workspace=named),
         language=language,
-        title=text["title"].format(workspace=named),
+        title=text["title"].format(workspace=workspace.name),
+        workspace=mail.Place(workspace.name, workspace.icon),
         preheader=text["preheader"],
         sender=(
-            (mail.Person(inviter.name, str(inviter.id)), text["line_guest" if guest else "line"])
+            (mail.Person(inviter.name), text["line_guest" if guest else "line"])
             if inviter
             else None
         ),
@@ -271,7 +272,8 @@ def invitation_email(
 
 def legacy_email_token_hash(text: str) -> str | None:
     """Identify invitations queued before the worker received invitation metadata."""
-    labels = {language["action"] for language in _TEXT.values()}
+    # The label had an arrow at its end.
+    labels = {language["action"] + end for language in _TEXT.values() for end in ("", " →")}
     lines = text.splitlines()
     for index in range(len(lines) - 2, -1, -1):
         if lines[index] in labels:

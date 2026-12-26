@@ -110,8 +110,8 @@ _TEXT = {
         "subtitle_since": "In {place}, since {time}.",
         "subject_more_one": "{lead}, and 1 more update",
         "subject_more": "{lead}, and {count} more updates",
-        "open": "Open {place} →",
-        "open_conversation": "Open the conversation →",
+        "open": "Open {place}",
+        "open_conversation": "Open the conversation",
         "reply": "Reply",
         "thread": "Open the thread",
         "summary_note": "The text is not in this e-mail: open it in Syna to read it.",
@@ -143,8 +143,8 @@ _TEXT = {
         "subtitle_since": "In {place}, dalle {time}.",
         "subject_more_one": "{lead}, e un'altra novità",
         "subject_more": "{lead}, e altre {count} novità",
-        "open": "Apri {place} →",
-        "open_conversation": "Apri la conversazione →",
+        "open": "Apri {place}",
+        "open_conversation": "Apri la conversazione",
         "reply": "Rispondi",
         "thread": "Apri il thread",
         "summary_note": "Il testo non è in questa email: aprila in Syna per leggerlo.",
@@ -155,6 +155,15 @@ _TEXT = {
         "preferences": "Preferenze",
         "off": "Disattiva le email",
     },
+}
+
+# The kinds told by a thing, not by a person: its name and the mark drawn for it.
+_THINGS = {
+    "assigned_row_due": ("the_task", "✓"),
+    "page_verification_expired": ("the_page", "¶"),
+    "page_date": ("the_page", "¶"),
+    "automation_paused": ("the_automation", "!"),
+    "meeting_prep": ("the_meeting", "◷"),
 }
 
 # The link of an item: to reply where it was said, or to open the thread. Other kinds have none.
@@ -518,19 +527,13 @@ async def _send(
             if row.kind in _THREAD_KINDS
             else None
         )
-        if row.kind == "assigned_row_due":
-            who = text["the_task"]
-        elif row.kind in ("page_verification_expired", "page_date"):
-            who = text["the_page"]
-        elif row.kind == "automation_paused":
-            who = text["the_automation"]
-        elif row.kind == "meeting_prep":
-            who = text["the_meeting"]
+        if thing := _THINGS.get(row.kind):
+            who = mail.Person(text[thing[0]], thing[1])
         else:
-            who = names.get(row.actor_id, text["someone"])
+            who = mail.Person(names.get(row.actor_id, text["someone"]))
         items.append(
             mail.Item(
-                mail.Person(who, str(row.actor_id or "")),
+                who,
                 _phrase(language, row.kind),
                 time=row.created_at.astimezone(zone).strftime("%H:%M"),
                 quote=shown[row.id].excerpt if full else None,
@@ -554,7 +557,7 @@ async def _send(
         language=language,
         title=title,
         preheader=first.quote or subtitle or title,
-        band=f"{workspace.icon} {workspace.name}" if workspace.icon else workspace.name,
+        workspace=mail.Place(workspace.name, workspace.icon),
         subtitle=subtitle,
         subtitle_strong=place or "",
         items=items,

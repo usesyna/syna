@@ -193,8 +193,11 @@ const preview = (name, theme) =>
   `[data-palette-preview='${name}'][data-palette-preview][data-theme='${theme}']`
 
 /** The Python module with the colours of the e-mail template in every palette. */
-function mailColours() {
-  const used = [...new Set(readFileSync(MAIL, 'utf8').match(/#[0-9A-Fa-f]{6}\b/g) ?? [])]
+function mailColours(light) {
+  const identities = new Set([1, 2, 3, 4, 5, 6].map((n) => light.get(`--identity-${n}`)))
+  const used = [...new Set(readFileSync(MAIL, 'utf8').match(/#[0-9A-Fa-f]{6}\b/g) ?? [])].filter(
+    (value) => !identities.has(value.toLowerCase()),
+  )
   const blocks = Object.entries(PALETTES).map(([name, palette]) => {
     const pairs = used
       .map((value) => [value.toUpperCase(), hex(mapColour(parseHex(value), palette)).toUpperCase()])
@@ -251,7 +254,7 @@ async function main() {
   const source = [header, ...blocks, pine].join('\n\n') + '\n'
   const options = (await prettier.resolveConfig(OUTPUT)) ?? {}
   writeFileSync(OUTPUT, await prettier.format(source, { ...options, filepath: OUTPUT }))
-  writeFileSync(MAIL_OUTPUT, mailColours())
+  writeFileSync(MAIL_OUTPUT, mailColours(light))
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) await main()
