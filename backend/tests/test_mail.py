@@ -1031,3 +1031,12 @@ async def test_the_owners_hear_who_trashed_the_workspace_and_until_when(
     assert "/settings/trash" in trashed.text
     assert restored.subject == "Acme is back"
     assert f"/w/{workspace.slug}" in restored.text
+
+
+def test_no_kind_of_line_break_in_a_name_stops_an_e_mail() -> None:
+    for end in ("\n", "\r\n", "\x0b", "\x0c", "\x1c", "\x85", "\u2028", "\u2029"):
+        name = f"Acme{end}Bcc: z@y.org"
+        message = mail._message(mail.compose("a@corp-mail.org", name, title="t", from_name=name))
+        assert message["Subject"] == "Acme Bcc: z@y.org"
+        assert message["Bcc"] is None
+        assert len(message["From"].splitlines()) == 1

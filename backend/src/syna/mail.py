@@ -648,7 +648,7 @@ def test_message(to: str, language: str) -> Email:
 
 def _from(on_behalf_of: str) -> str:
     """The configured sender; with a name, its display name becomes "<name> via Syna"."""
-    name = re.sub(r"[\x00-\x1f\x7f<>\"\\@,;:]+", " ", on_behalf_of)
+    name = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029<>\"\\@,;:]+", " ", on_behalf_of)
     name = re.sub(r"\s+", " ", name).strip()[:60].strip()
     if not name:
         return sender()
@@ -660,7 +660,7 @@ def _message(email: Email) -> EmailMessage:
     message["From"] = _from(email.from_name)
     message["To"] = email.to
     # A subject is one line.
-    message["Subject"] = re.sub(r"[\r\n]+", " ", email.subject)[:200]
+    message["Subject"] = " ".join(email.subject.split())[:200]
     message["Message-ID"] = make_msgid(domain=parseaddr(sender())[1].rpartition("@")[2] or None)
     message["Auto-Submitted"] = "auto-generated"
     for name, value in email.headers.items():
