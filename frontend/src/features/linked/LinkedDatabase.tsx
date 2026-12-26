@@ -51,6 +51,7 @@ export function LinkedDatabase() {
     )
   if (!database.data) return <ListLoading rows={8} />
   const { views, can_edit } = database.data
+  const titleName = database.data.properties.find((property) => property.type === 'title')?.name
   const properties = database.data.properties.filter((property) => property.type !== 'title')
   const all = rows.data?.pages.flatMap((page) => page.rows) ?? []
   const shown = all.find((row) => row.id === open)
@@ -102,7 +103,7 @@ export function LinkedDatabase() {
             <Table>
               <TableHeader>
                 <tr>
-                  <TableHead>{t('rowTitle')}</TableHead>
+                  <TableHead>{titleName ?? t('rowTitle')}</TableHead>
                   {properties.map((property) => (
                     <TableHead key={property.id} numeric={property.type === 'number'}>
                       {property.name}
