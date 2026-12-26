@@ -84,7 +84,7 @@ Through the API:
 
 - List them with `GET /api/v1/workspaces/{workspace_id}/invites`. Each shows the email, role, clearance, projects, who invited, and when it expires.
 - Read how many rows are assigned to the person with `GET /api/v1/workspaces/{workspace_id}/invites/{invite_id}/assignments`. Only the rows you can read count.
-- Withdraw one with `DELETE /api/v1/workspaces/{workspace_id}/invites/{invite_id}`. Add `?reassign_to=<user id>` to pass the rows to a member who is not a guest, or `?assignments=clear` to leave them unassigned. Without either, an invitation with rows you can read is not withdrawn and the answer is `409` with the code `invite.has_assignments` and the count in `params`. If the only rows assigned are ones you cannot read, the answer never says so: the invitation is withdrawn and they are left unassigned.
+- From a browser session, withdraw one with `DELETE /api/v1/workspaces/{workspace_id}/invites/{invite_id}`. Add `?reassign_to=<user id>` to pass the rows to a member who is not a guest, or `?assignments=clear` to leave them unassigned. Without either, an invitation with rows you can read is not withdrawn and the answer is `409` with the code `invite.has_assignments` and the count in `params`. If the only rows assigned are ones you cannot read, the answer never says so: the invitation is withdrawn and they are left unassigned.
 - Replace a lost link with `POST /api/v1/workspaces/{workspace_id}/invites/{invite_id}/regenerate`. The previous link stops working, the new one is shown once, and the expiry restarts.
 - A new invitation to an address that already has a pending one replaces it.
 

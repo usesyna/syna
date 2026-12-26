@@ -12740,9 +12740,9 @@ export interface paths {
     post?: never
     /**
      * Revoke Invite
-     * @description Withdraw an invite. Rows of databases can be assigned to the invited person: say what
-     *     becomes of them with `assignments=clear` or `reassign_to`. The choice applies to every
-     *     database of the workspace, also those you cannot open.
+     * @description Withdraw an invite. It needs a browser session. Rows of databases can be assigned to the
+     *     invited person: say what becomes of them with `assignments=clear` or `reassign_to`. The
+     *     choice applies to every database of the workspace, also those you cannot open.
      *
      *     Without a choice nothing changes and the answer is 409 `invite.has_assignments`, with the
      *     `count` of the rows you can read, unless there is none.

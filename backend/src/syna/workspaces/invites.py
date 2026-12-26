@@ -516,8 +516,11 @@ async def delete_invite(
     clear: bool = False,
     reassign_to: uuid.UUID | None = None,
 ) -> None:
+    """Withdraw an invite. The caller must be at a browser session: the choice reaches also
+    rows a token does not."""
     from syna.databases import handover
 
+    permissions.ensure_browser_session(principal)
     # Locked like an acceptance does: an invite accepted meanwhile is no longer pending.
     email = await handover.withdraw(
         session, principal, workspace_id, invite_id, clear=clear, reassign_to=reassign_to
@@ -529,7 +532,11 @@ async def delete_invite(
         workspace_id=workspace_id,
         target_type="invite",
         target_id=invite_id,
-        metadata={"email": email},
+        metadata={
+            "email": email,
+            "assignments": "clear" if reassign_to is None else "reassign",
+            **({"reassign_to": str(reassign_to)} if reassign_to is not None else {}),
+        },
     )
 
 
@@ -845,9 +852,9 @@ async def revoke_invite(
         Query(description="Pass the rows assigned to the person to this member (a user id)."),
     ] = None,
 ) -> None:
-    """Withdraw an invite. Rows of databases can be assigned to the invited person: say what
-    becomes of them with `assignments=clear` or `reassign_to`. The choice applies to every
-    database of the workspace, also those you cannot open.
+    """Withdraw an invite. It needs a browser session. Rows of databases can be assigned to the
+    invited person: say what becomes of them with `assignments=clear` or `reassign_to`. The
+    choice applies to every database of the workspace, also those you cannot open.
 
     Without a choice nothing changes and the answer is 409 `invite.has_assignments`, with the
     `count` of the rows you can read, unless there is none."""

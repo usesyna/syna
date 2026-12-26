@@ -121391,7 +121391,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/invites/{invite_id}": {
       "delete": {
-        "description": "Withdraw an invite. Rows of databases can be assigned to the invited person: say what\nbecomes of them with `assignments=clear` or `reassign_to`. The choice applies to every\ndatabase of the workspace, also those you cannot open.\n\nWithout a choice nothing changes and the answer is 409 `invite.has_assignments`, with the\n`count` of the rows you can read, unless there is none.",
+        "description": "Withdraw an invite. It needs a browser session. Rows of databases can be assigned to the\ninvited person: say what becomes of them with `assignments=clear` or `reassign_to`. The\nchoice applies to every database of the workspace, also those you cannot open.\n\nWithout a choice nothing changes and the answer is 409 `invite.has_assignments`, with the\n`count` of the rows you can read, unless there is none.",
         "operationId": "revoke_invite",
         "parameters": [
           {
