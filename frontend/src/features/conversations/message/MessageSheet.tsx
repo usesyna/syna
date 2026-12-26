@@ -1,5 +1,5 @@
 import { MessageSquareText, SmilePlus } from 'lucide-react'
-import { Fragment } from 'react'
+import { Fragment, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { menuSeparatorClasses } from '@/components/ui/DropdownMenu'
 import { iconLg } from '@/components/ui/icon'
@@ -37,6 +37,7 @@ export function MessageSheet({
   onReply?: () => void
 }) {
   const { t } = useTranslation('conversations')
+  const opener = useRef<Element | null>(null)
   const change = (next: boolean) => {
     onOpenChange(next)
     if (!next) onPickingChange(false)
@@ -52,10 +53,18 @@ export function MessageSheet({
       title={t('actions.more')}
       // The sheet itself takes the focus, so that no action looks chosen.
       onOpenAutoFocus={(event) => {
+        opener.current = document.activeElement
         // Opened on the emoji from the keyboard: the search field takes it.
         if (picking) return
         event.preventDefault()
         ;(event.currentTarget as HTMLElement).focus()
+      }}
+      // Back to where it was, unless what an action has opened took it.
+      onCloseAutoFocus={(event) => {
+        event.preventDefault()
+        const at = document.activeElement
+        if (at && at !== document.body && !(event.currentTarget as Element).contains(at)) return
+        if (opener.current instanceof HTMLElement) opener.current.focus()
       }}
     >
       {picking ? (

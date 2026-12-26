@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -99,4 +99,29 @@ test('on touch the shortcut to react opens the emoji of the sheet', async () => 
   row.focus()
   await user.keyboard('+')
   expect(await screen.findByLabelText('Search emoji', { selector: 'input' })).toHaveFocus()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await waitFor(() => expect(row).toHaveFocus())
+})
+
+test('closing the sheet gives the focus back to its button', async () => {
+  const user = userEvent.setup()
+  show()
+  const more = screen.getByRole('button', { name: 'More actions' })
+  more.focus()
+  await user.keyboard('{Enter}')
+  expect(await screen.findByRole('button', { name: 'Edit' })).toBeVisible()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(more).toHaveFocus())
+})
+
+test('a dialog opened from the sheet keeps the focus', async () => {
+  const user = userEvent.setup()
+  show()
+  await user.click(screen.getByRole('button', { name: 'More actions' }))
+  await user.click(await screen.findByRole('button', { name: 'Delete' }))
+  const cancel = await screen.findByRole('button', { name: 'Cancel' })
+  await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
+  expect(screen.getByRole('dialog')).toContainElement(cancel)
+  expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
 })
