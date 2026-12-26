@@ -24,6 +24,7 @@ Each change keeps the version it left and how to go back. A person undoes it wit
 access, as long as nobody changed the same thing since (:func:`undo`).
 """
 
+import contextlib
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
@@ -503,7 +504,9 @@ async def write(
     # Ends the transaction: the call below takes its own locks.
     await session.commit()
 
-    with origin.rule_writes():
+    # The room of a page stores the edits people have not stored yet first, which are theirs:
+    # it takes the change of the agent alone for one that starts no rule.
+    with contextlib.nullcontext() if tool == "update_page" else origin.rule_writes():
         called = await invoke.invoke(
             principal,
             actor.of(stored, record),
@@ -870,6 +873,7 @@ async def _undo_page(
             base_version=change["version"],
             prepare=prepare,
             record=record,
+            store_context=origin.rule_writes,
         )
     except VersionConflict:
         raise _changed_since() from None
@@ -973,8 +977,11 @@ async def undo(
     data = change.data
     if data.get("proposal_id") or data.get("forgotten") or change.undone_at is not None:
         raise gone()
+    if data["tool"] == "update_page":
+        await _undo_page(session, principal, data, mark)
+        return
     with origin.rule_writes():
-        if data["tool"] in ("create_page", "update_page"):
+        if data["tool"] == "create_page":
             await _undo_page(session, principal, data, mark)
             return
         if data["tool"] in ("create_rows", "update_row"):

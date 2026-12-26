@@ -1171,12 +1171,16 @@ class RoomManager:
         base_version: int | None = None,
         prepare: Callable[[AsyncSession, service.PageAccess], Awaitable[None]] | None = None,
         record: Record | None = None,
+        store_context: Callable[
+            [], contextlib.AbstractContextManager[Any]
+        ] = contextlib.nullcontext,
     ) -> int:
         """Authorize and commit a restore before applying it to the live room.
 
         The recovery command passes no id to use the latest revision under the page lock.
         ``prepare`` runs under the locks, once the version is the one expected: what else goes
-        back with the content, its title for one. ``record`` is as in :meth:`write`.
+        back with the content, its title for one. ``record`` and ``store_context`` are as in
+        :meth:`write`.
         """
         page_id = found.page.id
         async with self.open(page_id) as room, SessionLocal() as session:
@@ -1205,21 +1209,24 @@ class RoomManager:
                     service.require_restorable_level(found, source)
                     if base_version is not None and room.version != base_version:
                         raise VersionConflict(room.version)
-                    if prepare is not None:
-                        await prepare(session, found)
-                    draft = document.load(room.doc.get_update())
-                    change(draft, source)
-                    if room.kind in DOCUMENT_KINDS:
-                        await dependencies.take_up(session, page_id, document.block_texts(draft))
-                    return await self._store_draft(
-                        room,
-                        session,
-                        draft,
-                        found.access.user_id if revision_id is not None else None,
-                        restored_from_id=source.id,
-                        agent_revision=service.AgentRevision.for_token(found.principal),
-                        record=record,
-                    )
+                    with store_context():
+                        if prepare is not None:
+                            await prepare(session, found)
+                        draft = document.load(room.doc.get_update())
+                        change(draft, source)
+                        if room.kind in DOCUMENT_KINDS:
+                            await dependencies.take_up(
+                                session, page_id, document.block_texts(draft)
+                            )
+                        return await self._store_draft(
+                            room,
+                            session,
+                            draft,
+                            found.access.user_id if revision_id is not None else None,
+                            restored_from_id=source.id,
+                            agent_revision=service.AgentRevision.for_token(found.principal),
+                            record=record,
+                        )
 
     async def pull(self, page_id: uuid.UUID) -> None:
         """Bring the open room of a page up to what another process stored, if any."""

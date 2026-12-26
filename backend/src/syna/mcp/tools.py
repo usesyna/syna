@@ -17,6 +17,7 @@ import dataclasses
 import hashlib
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import chain
@@ -63,6 +64,7 @@ from syna.ask import router as ask_router
 from syna.ask import service as ask_service
 from syna.auth.models import User
 from syna.auth.principal import still_valid
+from syna.automations.origin import rule_writes
 from syna.contradictions.models import Relation
 from syna.contradictions.service import (
     Disagreement,
@@ -1029,6 +1031,8 @@ async def _room_write(
         record=record,
         agent_revision=agent_revision,
         draft_change=draft_change,
+        # What an agent writes starts no rule; what people had not stored yet still does.
+        store_context=rule_writes if isinstance(call.actor, AgentActor) else nullcontext,
     )
     return version, bool(recorded)
 
