@@ -315,7 +315,9 @@ def test_the_public_sanitiser_keeps_columns_and_removes_what_it_removes_at_the_t
         )
     )
 
-    public = sharing.sanitize(snapshot, token="t", pages=set(), attachments=set(), names={})
+    public = sharing.sanitize(
+        snapshot, attachment_path=str, pages=set(), attachments=set(), names={}
+    )
 
     body = json.dumps(public)
     for hidden in (board_id, database, item, rule, "whiteboard", "databaseView", "livingBlock"):
@@ -337,7 +339,9 @@ def test_the_public_sanitiser_drops_a_column_list_left_empty_and_odd_widths() ->
         )
     )
 
-    public = sharing.sanitize(snapshot, token="t", pages=set(), attachments=set(), names={})
+    public = sharing.sanitize(
+        snapshot, attachment_path=str, pages=set(), attachments=set(), names={}
+    )
 
     [column_list] = find(public, "columnList")
     assert [column.get("attrs", {}).get("width") for column in column_list["content"]] == [
@@ -361,7 +365,9 @@ def test_a_column_left_with_only_emptied_blocks_is_dropped_from_a_public_page() 
         )
     )
 
-    public = sharing.sanitize(snapshot, token="t", pages=set(), attachments=set(), names={})
+    public = sharing.sanitize(
+        snapshot, attachment_path=str, pages=set(), attachments=set(), names={}
+    )
 
     assert column_texts(public) == [["Kept"], ["Also kept"]]
     assert "evil" not in json.dumps(public)

@@ -288,15 +288,42 @@ async def public_snapshot[T](session: AsyncSession, read: Callable[[], Awaitable
             return result
 
 
-def _database_scope(opened: service.Opened):
-    """What database views of a link may show: the publication itself. Its pages (rows not
-    served are not listed, and nothing outside is named or linked), its project and level."""
+@dataclass(frozen=True, slots=True)
+class Reading:
+    """A publication being read: through a public link, or by a person it was shared with
+    (``syna.grants``)."""
+
+    publication: content.Publication
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    attachment_path: content.AttachmentPath
+    # Whether databases show their values: not on a link confirmed before they did.
+    database_values: bool
+    workspace_name: str | None
+    # Whether cells name the people in them: only for who already sees them in the workspace.
+    names_people: bool = False
+
+
+def _reading(opened: service.Opened, token: str) -> Reading:
+    return Reading(
+        publication=opened.publication,
+        workspace_id=opened.link.workspace_id,
+        project_id=opened.link.project_id,
+        attachment_path=content.public_attachment_path(token),
+        database_values=opened.link.database_values,
+        workspace_name=opened.workspace_name,
+    )
+
+
+def _database_scope(reading: Reading):
+    """What database views may show: the publication itself. Its pages (rows not served are
+    not listed, and nothing outside is named or linked), its project and level."""
     # The site modules import this router: load them only when they are needed.
     from syna.sites import databases
 
-    publication = opened.publication
+    publication = reading.publication
     return databases.Scope(
-        project_id=opened.link.project_id,
+        project_id=reading.project_id,
         level_rank=publication.ceiling,
         nodes={
             shared.id: SiteNode(
@@ -310,6 +337,8 @@ def _database_scope(opened: service.Opened):
         },
         slug=None,
         confirmed_views=None,
+        rows_of=publication.rows_of,
+        names_people=reading.names_people,
     )
 
 
@@ -322,15 +351,15 @@ class _DatabaseParts:
 
 
 async def _database_parts(
-    session: AsyncSession, opened: service.Opened, page: content.SharedPage
+    session: AsyncSession, reading: Reading, page: content.SharedPage
 ) -> _DatabaseParts:
     """The description and first view of a database, or the properties of a row, as a site
     shows them; nothing for a link confirmed before databases showed their values."""
-    if page.kind not in (PageKind.DATABASE, PageKind.ROW) or not opened.link.database_values:
+    if page.kind not in (PageKind.DATABASE, PageKind.ROW) or not reading.database_values:
         return _DatabaseParts()
     from syna.sites import databases
 
-    scope = _database_scope(opened)
+    scope = _database_scope(reading)
     if page.kind == PageKind.DATABASE:
         description = await session.scalar(
             select(Database.description).where(Database.id == page.id)
@@ -349,16 +378,46 @@ async def _read_snapshot(
     opened = await service.open_link(session, token)
     if opened is None:
         return None
-    publication = opened.publication
-    wanted = publication.root.id if page_id is None else _uuid(page_id)
-    page = next((page for page in publication.pages if page.id == wanted), None)
+    wanted = opened.publication.root.id if page_id is None else _uuid(page_id)
+    shown = await read_page(session, _reading(opened, token), wanted)
+    return (shown, opened.link.id) if shown is not None else None
+
+
+async def read_view(
+    session: AsyncSession, reading: Reading, page_id: uuid.UUID, view_id: uuid.UUID
+) -> SiteView | None:
+    """A view of a database of the publication, with the rows it serves."""
+    from syna.sites import databases
+
+    if not reading.database_values or not any(
+        page.id == page_id and page.kind == PageKind.DATABASE for page in reading.publication.pages
+    ):
+        return None
+    _, shown = await databases.one_view(session, _database_scope(reading), page_id, view_id)
+    return shown
+
+
+async def read_page(
+    session: AsyncSession, reading: Reading, page_id: uuid.UUID
+) -> PublicPage | None:
+    """A page of the publication, made safe for its reader; None when it is not in it."""
+    publication = reading.publication
+    page = next((page for page in publication.pages if page.id == page_id), None)
     if page is None:
         return None
-    rendered = await service.render(session, opened, {page.id}, token, include_charts=True)
-    parts = await _database_parts(session, opened, page)
+    rendered = await content.render(
+        session,
+        publication,
+        {page.id},
+        attachment_path=reading.attachment_path,
+        workspace_id=reading.workspace_id,
+        project_id=reading.project_id,
+        include_charts=True,
+    )
+    parts = await _database_parts(session, reading, page)
     look = await instance_settings.get_settings(session)
     needs_redo, possibly_stale = await derivations.page_flags(session, page.id)
-    shown = PublicPage(
+    return PublicPage(
         id=page.id,
         title=page.title,
         kind=page.kind,
@@ -372,8 +431,8 @@ async def _read_snapshot(
         views=parts.views,
         view=parts.view,
         row=parts.row,
-        cover=_cover(content.public_cover(page, token, publication.attachments)),
-        workspace_name=opened.workspace_name,
+        cover=_cover(content.public_cover(page, reading.attachment_path, publication.attachments)),
+        workspace_name=reading.workspace_name,
         appearance=PublicAppearance(palette=look.palette, font_pair=look.font_pair),
         pages=[
             PublicPageNode(
@@ -384,8 +443,8 @@ async def _read_snapshot(
             )
             for shared in publication.pages
         ],
+        truncated=publication.truncated,
     )
-    return shown, opened.link.id
 
 
 async def _read(session: AsyncSession, token: str, page_id: str | None) -> PublicPage:
@@ -424,22 +483,12 @@ async def read_public_database_view(
     token: str, page_id: str, view_id: str, session: SessionDep
 ) -> SiteView:
     """Another view of a database of the link (its `views`), with the rows the link serves."""
-    from syna.sites import databases
 
     async def read() -> SiteView | None:
         opened = await service.open_link(session, token)
-        if opened is None or not opened.link.database_values:
+        if opened is None:
             return None
-        wanted = _uuid(page_id)
-        if not any(
-            page.id == wanted and page.kind == PageKind.DATABASE
-            for page in opened.publication.pages
-        ):
-            return None
-        _, shown = await databases.one_view(
-            session, _database_scope(opened), wanted, _uuid(view_id)
-        )
-        return shown
+        return await read_view(session, _reading(opened, token), _uuid(page_id), _uuid(view_id))
 
     shown = await public_snapshot(session, read)
     if shown is None:

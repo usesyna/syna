@@ -59,7 +59,7 @@ from syna import permissions
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.databases import charts, query
-from syna.databases.access import Reader
+from syna.databases.access import Reader, open_to
 from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
 from syna.pages import dates, dependencies, document
 from syna.pages.display import inherited_value
@@ -136,8 +136,12 @@ _IGNORED_IN_URLS = re.compile(r"[\x00-\x20\x7f]")
 type Json = dict[str, Any]
 
 
-def public_attachment_path(token: str, attachment_id: uuid.UUID) -> str:
-    return f"/api/v1/public/shares/{token}/attachments/{attachment_id}"
+# The address a reader downloads an attachment from.
+AttachmentPath = Callable[[uuid.UUID], str]
+
+
+def public_attachment_path(token: str) -> AttachmentPath:
+    return lambda attachment_id: f"/api/v1/public/shares/{token}/attachments/{attachment_id}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,6 +178,11 @@ class Publication:
     charts: dict[uuid.UUID, PublicChart] = field(default_factory=dict)
     # The attachments confirmed for a link; None for a preview, which shows all.
     confirmed_attachments: frozenset[uuid.UUID] | None = None
+    # The signed-in person it is for: the rows a row rule gives them are theirs to read.
+    # None for a public link, which never holds a row of some people.
+    rows_of: uuid.UUID | None = None
+    # Whether pages were left out because there are more than a reader is served.
+    truncated: bool = False
 
     @property
     def page_ids(self) -> set[uuid.UUID]:
@@ -258,7 +267,7 @@ _WEB_ATTRS = {
 
 @dataclass(frozen=True, slots=True)
 class _Context:
-    token: str
+    attachment_path: AttachmentPath
     pages: set[uuid.UUID]
     attachments: set[uuid.UUID]
     names: dict[uuid.UUID, str]
@@ -270,7 +279,7 @@ class _Context:
 def sanitize(
     snapshot: Json | None,
     *,
-    token: str,
+    attachment_path: AttachmentPath,
     pages: set[uuid.UUID],
     attachments: set[uuid.UUID],
     names: dict[uuid.UUID, str],
@@ -281,7 +290,13 @@ def sanitize(
     if not isinstance(snapshot, dict):
         return None
     context = _Context(
-        token, pages, attachments, names, _written_text(snapshot).casefold(), charts or {}, site
+        attachment_path,
+        pages,
+        attachments,
+        names,
+        _written_text(snapshot).casefold(),
+        charts or {},
+        site,
     )
     return _node(snapshot, context)
 
@@ -345,7 +360,7 @@ def _attr(value: Any, context: _Context) -> Any:
         return value
     ids = [_uuid(found) for found in document.ATTACHMENT_URL.findall(value)]
     if len(ids) == 1 and ids[0] in context.attachments:
-        return public_attachment_path(context.token, ids[0])
+        return context.attachment_path(ids[0])
     return ""
 
 
@@ -710,6 +725,7 @@ async def _public_charts(
                 level_rank=publication.ceiling,
                 published_pages=shared,
                 published_files=allowed | other_files,
+                rows_of=publication.rows_of,
             )
         if view.id not in cached:
             compiled = await query.plan_for_reader(
@@ -793,14 +809,20 @@ async def publication(
     link: PublicLink | None = None,
     confirmed_pages: Collection[uuid.UUID] | None = None,
     confirmed_attachments: Collection[uuid.UUID] | None = None,
+    rows_only: bool = False,
+    rows_of: uuid.UUID | None = None,
+    content_of: uuid.UUID | None = None,
+    limit: int = MAX_PAGES,
 ) -> Publication | None:
     """The pages and attachments a link on ``page_id`` makes public now.
 
     ``ceiling`` is the highest level served: the current level of the shared
     page, which must itself be within what was confirmed. ``confirmed_pages``
     and ``confirmed_attachments`` are what a link confirmed; None (for a
-    preview) means everything that qualifies now. None when the shared page
-    cannot be published at all (gone, trashed, elsewhere, above the ceiling).
+    preview) means everything that qualifies now. For a database, ``rows_only``
+    keeps its rows without the pages inside them. ``rows_of`` is the signed-in person it
+    is for, ``content_of`` the only page whose content is loaded. None when the shared
+    page cannot be published at all (gone, trashed, elsewhere, above the ceiling).
     """
     columns = (
         Page.id,
@@ -814,7 +836,9 @@ async def publication(
         Page.cover_token,
         Page.cover_offset,
         Page.has_inserted_answer,
-        Page.content_json,
+        Page.content_json
+        if content_of is None
+        else case((Page.id == content_of, Page.content_json)),
         Page.level_rank,
     )
     grant = []
@@ -867,12 +891,14 @@ async def publication(
             publishable(child),
             child.kind != PageKind.HTML,
             child.project_id == project_id,
-            child.audience_id.is_(None),
+            open_to(child.audience_id, rows_of),
             child.trashed_at.is_(None),
             child.level_rank <= ceiling,
         ]
         if confirmed_pages is not None:
             qualifies.append(child.id.in_(list(confirmed_pages)))
+        if rows_only:
+            qualifies += [child.kind == PageKind.ROW, child.parent_id == page_id]
         tree = tree.union_all(
             select(child.id, child.parent_id)
             .join(tree, child.parent_id == tree.c.id)
@@ -885,9 +911,12 @@ async def publication(
             .join(Project, Project.id == Page.project_id)
             .join(Workspace, Workspace.id == Page.workspace_id)
             .where(Page.id.in_(select(tree.c.id)))
-            .limit(MAX_PAGES)
+            # The shared page always, then as many as fit, in an order that stays.
+            .order_by(Page.id != page_id, Page.position, Page.id)
+            .limit(limit + 1)
         )
     ).all()
+    truncated, rows = len(rows) > limit, rows[:limit]
     if not any(row.id == page_id for row in rows):
         return None
     shared = {row.id: SharedPage(*row) for row in rows}
@@ -908,6 +937,8 @@ async def publication(
         confirmed_attachments=(
             frozenset(confirmed_attachments) if confirmed_attachments is not None else None
         ),
+        rows_of=rows_of,
+        truncated=truncated,
     )
 
 
@@ -931,7 +962,9 @@ def cover_images(pages: Collection[SharedPage], page_ids: Collection[uuid.UUID])
     }
 
 
-def public_cover(page: SharedPage, token: str, attachments: Collection[uuid.UUID]) -> Json | None:
+def public_cover(
+    page: SharedPage, attachment_path: AttachmentPath, attachments: Collection[uuid.UUID]
+) -> Json | None:
     """The cover of a page of a link: a built-in colour, or its image when the link serves it
     (else no cover, whatever the reason)."""
     if page.cover_attachment_id is not None:
@@ -939,7 +972,7 @@ def public_cover(page: SharedPage, token: str, attachments: Collection[uuid.UUID
             return None
         return {
             "token": None,
-            "url": public_attachment_path(token, page.cover_attachment_id),
+            "url": attachment_path(page.cover_attachment_id),
             "offset": page.cover_offset,
         }
     if page.cover_token is not None:
@@ -1003,7 +1036,7 @@ async def render(
     publication: Publication,
     page_ids: set[uuid.UUID],
     *,
-    token: str,
+    attachment_path: AttachmentPath,
     workspace_id: uuid.UUID,
     project_id: uuid.UUID,
     include_charts: bool = False,
@@ -1036,7 +1069,7 @@ async def render(
     return {
         page_id: sanitize(
             snapshot,
-            token=token,
+            attachment_path=attachment_path,
             pages=shared,
             attachments=allowed,
             names=names,

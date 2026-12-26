@@ -10,11 +10,12 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
 from fastapi import status
-from sqlalchemy import ColumnElement, and_, exists, false, select
+from sqlalchemy import ColumnElement, and_, exists, false, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
+from syna.audiences.models import Audience, AudienceMember
 from syna.databases.models import Database, DatabaseRow
 from syna.databases.properties import default_schema
 from syna.errors import ApiError
@@ -25,6 +26,22 @@ from syna.permissions import Principal, ProjectAccess
 from syna.workspaces.models import Role
 
 
+def open_to(
+    audience_id: ColumnElement[uuid.UUID | None], user_id: uuid.UUID | None
+) -> ColumnElement[bool]:
+    """Whether content is open to everyone who reaches its place or, for ``user_id``, is a row
+    (or inside one) that the rule of its database gives them. What people keep for themselves
+    or for some people is never open this way."""
+    if user_id is None:
+        return audience_id.is_(None)
+    theirs = (
+        select(AudienceMember.audience_id)
+        .join(Audience, Audience.id == AudienceMember.audience_id)
+        .where(AudienceMember.user_id == user_id, Audience.row_id.is_not(None))
+    )
+    return or_(audience_id.is_(None), audience_id.in_(theirs))
+
+
 class Reader:
     """The audience rows are read for.
 
@@ -32,7 +49,8 @@ class Reader:
     the plain-text rendering of a row for indexing, the audience of one row:
     only content in its project and at most at its level, so that nothing
     derived from a row reaches people who could not read its inputs. For a
-    publication, the link also restricts reads to its confirmed pages and files.
+    publication, the link also restricts reads to its confirmed pages and files; one for a
+    signed-in person (``rows_of``) holds the rows a row rule gives them.
     """
 
     def __init__(
@@ -43,12 +61,14 @@ class Reader:
         level_rank: int | None = None,
         published_pages: Collection[uuid.UUID] | None = None,
         published_files: Collection[uuid.UUID] = (),
+        rows_of: uuid.UUID | None = None,
     ) -> None:
         self.principal = principal
         self.project_id = project_id
         self.level_rank = level_rank
         self.published_pages = published_pages
         self.published_files = published_files
+        self.rows_of = rows_of
         self.scope = permissions.access_scope_cte(principal) if principal is not None else None
 
     def can_read(
@@ -64,7 +84,7 @@ class Reader:
             return and_(
                 project_id == self.project_id,
                 level_rank <= self.level_rank,
-                audience_id.is_(None) if audience_id is not None else True,
+                open_to(audience_id, self.rows_of) if audience_id is not None else True,
             )
         visible = permissions.content_visible(
             self.principal, self.scope, project_id, level_rank, audience_id=audience_id

@@ -297,3 +297,8 @@ class PublicPage(BaseModel):
         description="The pages of the link, the shared page first: open them with "
         "/public/shares/{token}/pages/{page_id}."
     )
+    truncated: bool = Field(
+        default=False,
+        description="There are more pages or rows than one reader is served: `pages` and the "
+        "views leave the rest out. Say so.",
+    )

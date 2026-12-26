@@ -165,6 +165,11 @@ class Scope:
     slug: str | None
     # The views and columns confirmed per database; None shows every saved one.
     confirmed_views: dict[str, dict[str, list[str]]] | None
+    # A signed-in person the database was shared with (``syna.grants``): the rows a row rule
+    # gives them are theirs. None for the public.
+    rows_of: uuid.UUID | None = None
+    # Whether the reader sees the names of the people of the workspace anyway.
+    names_people: bool = False
 
 
 def site_scope(opened: OpenSite) -> Scope:
@@ -187,7 +192,9 @@ class Cells:
             project_id=scope.project_id,
             level_rank=scope.level_rank,
             published_pages=scope.nodes.keys(),
+            rows_of=scope.rows_of,
         )
+        self.names: dict[uuid.UUID, str] = {}
         self.eligible: dict[uuid.UUID, _Target | None] = {}
         self.computer = Computer(session, self.reader)
         # One compact contribution per rollup property and target row.
@@ -421,8 +428,20 @@ class Cells:
                 for node in self.scope.nodes.values()
                 if node.parent_id == row.id
             ]
-        if kind in _SCALARS:
+        if kind in _SCALARS or (kind == T.EMAIL and self.scope.rows_of is not None):
             return [SiteCell(text=_text(value))]
+        if kind == T.PERSON and self.scope.names_people:
+            people = [_uuid(item) for item in value or []]
+            unknown = {person for person in people if person} - self.names.keys()
+            self.names |= dict.fromkeys(unknown, "") | await content.user_names(
+                self.session, unknown
+            )
+            return [
+                SiteCell(text=name)
+                if (name := self.names.get(person))
+                else SiteCell(placeholder=True)
+                for person in people
+            ]
         # Formula inputs, person names and attachment metadata can come from outside the site.
         return (
             [SiteCell(placeholder=True)]

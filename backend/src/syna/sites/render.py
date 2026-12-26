@@ -140,7 +140,7 @@ def _sanitize(
     allowed = set(pages | boards)
     return content.sanitize(
         snapshot,
-        token="",
+        attachment_path=lambda item: attachment_path(slug, item),
         pages=allowed,
         attachments=set(files),
         names={},
