@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import type { ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { type Mock, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/client'
 import type { Message } from './api'
 import { globalKeys } from './global/api'
@@ -109,15 +109,16 @@ describe('timeline', () => {
       ...timeline([message(1), message(2)], { hasNewer: true }),
       sourceIds: ['c'],
     })
-    const fetch = vi.spyOn(api, 'GET')
+    // The type of every answer of the API is more than the compiler follows here.
+    const fetch = vi.spyOn(api, 'GET') as unknown as Mock
     fetch.mockResolvedValueOnce({
       data: { items: [message(4), message(5)], has_older: true, has_newer: false },
       response: new Response(),
-    } as never)
+    })
     fetch.mockResolvedValueOnce({
       data: { items: [message(2), message(3)], has_older: true, has_newer: true },
       response: new Response(),
-    } as never)
+    })
     try {
       const mount = () =>
         renderHook(() => useTimeline('c', 'c'), {

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { afterEach, expect, test, vi } from 'vitest'
+import { type Mock, afterEach, expect, test, vi } from 'vitest'
 import { api } from '@/api/client'
 import { useFindSnippets } from './api'
 
@@ -17,6 +17,9 @@ afterEach(() => {
 
 let focused = false
 
+// The type of every answer of the API is more than the compiler follows here.
+const reads = () => vi.spyOn(api, 'GET') as unknown as Mock
+
 function find() {
   focused = false
   const client = new QueryClient()
@@ -28,9 +31,7 @@ function find() {
 }
 
 test('snippets are read when a menu asks for them, once', async () => {
-  const get = vi
-    .spyOn(api, 'GET')
-    .mockResolvedValue({ data: [{ id: 's1' }], response: new Response() } as never)
+  const get = reads().mockResolvedValue({ data: [{ id: 's1' }], response: new Response() })
   const findSnippets = find()
   expect(get).not.toHaveBeenCalled()
   expect(await findSnippets()).toEqual([{ id: 's1' }])
@@ -40,7 +41,7 @@ test('snippets are read when a menu asks for them, once', async () => {
 
 test('a menu does not wait for a server that does not answer', async () => {
   vi.useFakeTimers()
-  vi.spyOn(api, 'GET').mockReturnValue(new Promise(() => {}) as never)
+  reads().mockReturnValue(new Promise(() => {}))
   const found = find()()
   await act(() => vi.advanceTimersByTimeAsync(150))
   expect(await found).toEqual([])
@@ -48,9 +49,7 @@ test('a menu does not wait for a server that does not answer', async () => {
 
 test('snippets are read as soon as somebody starts to write, before any menu', async () => {
   vi.useFakeTimers()
-  const get = vi
-    .spyOn(api, 'GET')
-    .mockResolvedValue({ data: [{ id: 's1' }], response: new Response() } as never)
+  const get = reads().mockResolvedValue({ data: [{ id: 's1' }], response: new Response() })
   find()
   document.dispatchEvent(new FocusEvent('focusin'))
   await act(() => vi.advanceTimersByTimeAsync(0))
