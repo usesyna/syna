@@ -14,16 +14,19 @@ from syna.memory import service as memory
 from syna.memory.models import MemoryItem
 from syna.messaging.models import Message
 from syna.pages import dependencies
-from syna.pages.models import ContentDependency, Page
+from syna.pages.models import ContentDependency, Page, PageKind
 
 from .automation_support import FakeModel, create_rule, install_model, only_defaults, run_due
 from .conftest import PASSWORD, Actor, Api, World
-from .database_support import add_property, create_database, create_row, get_row
+from .database_support import add_property, create_database, create_row, get_row, update_row
+from .mcp_support import call, connect
 from .messaging import add_member, create_channel, history, open_direct, post
 from .search_support import note, search
+from .test_automations_database_rows import rule_for
 from .test_automations_living import INSTRUCTION, add_block, content
 from .test_guests import invite_guest
 from .test_invited_people import invite, withdraw
+from .test_mcp import token as mcp_token
 from .test_pages import create
 
 WRITTEN = "on track"
@@ -477,6 +480,61 @@ async def test_a_database_opened_again_keeps_the_rows_made_from_other_projects(
     assert (await editor.client.get(f"/pages/{plain['id']}")).status_code == 200
     assert (await editor.client.get(f"/pages/{row['id']}")).status_code == 404
     assert (await owner.client.get(f"/pages/{row['id']}")).status_code == 200
+
+
+async def test_a_kept_row_is_not_copied(place: Place, db: AsyncSession) -> None:
+    """A copy would be read like its database: refused as for a page kept for some people."""
+    owner = place.world.owner
+    database = await create_database(owner, place.alpha)
+    row = await create_row(owner, database, "From Beta")
+    plain = await create_row(owner, database, "Plain")
+    await _record(db, place, "page", row["id"])
+    editor = await _joins(place)
+    refused = await owner.client.post(f"/database-rows/{row['id']}/duplicate")
+    assert (refused.status_code, refused.json()["code"]) == (409, "page.private_copy")
+    assert (await owner.client.post(f"/database-rows/{plain['id']}/duplicate")).is_success
+    async with connect(await mcp_token(place.api, owner, scopes=["read", "write"])) as client:
+        answer = await call(client, "duplicate_row", row_id=row["id"])
+        assert (answer.is_error, answer.error["code"]) == (True, "page.private_copy")
+    saved = await owner.client.post(f"/database-rows/{row['id']}/template", json={"name": "Kept"})
+    assert saved.status_code == 409, saved.text
+    # A copy of the whole database leaves it out.
+    copied = await owner.client.post(
+        f"/pages/{database['id']}/duplicate", json={"include_subpages": True}
+    )
+    assert copied.is_success, copied.text
+    async with SessionLocal() as session:
+        titles = list(await session.scalars(select(Page.title).where(Page.kind == PageKind.ROW)))
+    assert titles.count("From Beta") == 1
+    assert titles.count("Plain") == 4
+    shown = await editor.client.get(f"/projects/{place.alpha}/pages")
+    assert "From Beta" not in shown.text
+
+
+async def test_a_rule_does_not_copy_a_kept_row(place: Place, db: AsyncSession) -> None:
+    owner = place.world.owner
+    database = await create_database(owner, place.alpha)
+    stage = (await add_property(owner, database, "Stage", "text"))["id"]
+    rows = [
+        await create_row(owner, database, title, values={stage: "open"})
+        for title in ("From Beta", "Plain")
+    ]
+    await _record(db, place, "page", rows[0]["id"])
+    await _joins(place)
+    await rule_for(
+        place.world,
+        database,
+        "Copy",
+        {"type": "property_changed", "property": stage, "from_value": "open", "to": "done"},
+        {"type": "duplicate_row"},
+        actor=owner,
+    )
+    for row in rows:
+        await update_row(owner, row, {stage: "done"})
+    await run_due()
+    async with SessionLocal() as session:
+        titles = list(await session.scalars(select(Page.title).where(Page.kind == PageKind.ROW)))
+    assert sorted(titles) == ["From Beta", "Plain", "Plain"]
 
 
 async def test_a_whole_database_is_kept_with_its_rows(place: Place, db: AsyncSession) -> None:

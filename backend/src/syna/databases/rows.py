@@ -1719,13 +1719,23 @@ async def duplicate_row(
 
     References the caller cannot read are not copied. The rows a two-way relation changes
     are noted in ``related`` when given. Flush the realtime room
-    of the source first so that its body is current.
+    of the source first so that its body is current. A row kept for who reads what it was made
+    from is refused, as a private page is.
     """
     from syna.pages.duplicate import copy_cover
 
     await pages.lock_tree(session, found.page.project_id)
     await session.execute(select(Page.id).where(Page.id == found.id).with_for_update(read=True))
     found = await get_row(session, principal, found.id, Role.EDITOR)
+    if await session.scalar(
+        select(Page.id)
+        .join(Database, Database.id == Page.parent_id)
+        .where(Page.id == found.id, Database.restricted_by.is_(None), row_access.has_own_audience())
+    ):
+        # The copy would be read like its database.
+        raise ApiError(
+            status.HTTP_409_CONFLICT, "page.private_copy", "Private pages cannot be duplicated"
+        )
     level = found.page.level_rank
     schema = Schema(database.database.properties)
     current = found.row.values if found.row is not None else {}

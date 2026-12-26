@@ -16,6 +16,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
+from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
@@ -153,7 +154,13 @@ async def _copy_rows(
         pages.visible_pages(principal)
         .with_only_columns(Page, DatabaseRow)
         .join(DatabaseRow, DatabaseRow.id == Page.id)
-        .where(Page.parent_id == source.id, Page.trashed_at.is_(None))
+        .where(
+            Page.parent_id == source.id,
+            Page.trashed_at.is_(None),
+            # A row kept for some people stays out, as a private page does: only a property
+            # that the copy has too gives the copy of the row its readers.
+            true() if source.database.restricted_by is not None else ~row_access.has_own_audience(),
+        )
         .order_by(DatabaseRow.position.asc().nulls_last(), Page.id)
     )
     copied: dict[uuid.UUID, uuid.UUID] = {}
