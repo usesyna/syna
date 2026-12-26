@@ -94,3 +94,38 @@ it.each([
   expect(await screen.findByRole('button', { name: /^Name/ })).toBeVisible()
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+
+it('keeps snippets: everyone their own, admins also those of the workspace', async () => {
+  const user = userEvent.setup()
+  const shared = { id: 's1', scope: 'workspace', name: 'Hours', body: '9 to 18', can_edit: true }
+  const own = { ...shared, id: 's2', scope: 'personal', name: 'Bye' }
+  const { sent } = showPage(GeneralPage, {
+    ...answers,
+    'GET workspaces/w1/snippets': [own, shared],
+  })
+  await user.click(await screen.findByRole('button', { name: /^Snippets/ }))
+  expect(screen.getByText('1 yours, 1 for everyone')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'New snippet' }))
+  const dialog = await screen.findByRole('dialog')
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+  expect(within(dialog).getByText('Give the snippet a name.')).toBeVisible()
+  expect(sent).toEqual([])
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Hello')
+  await user.type(within(dialog).getByRole('textbox', { name: 'Text' }), 'Hi all')
+  await user.click(within(dialog).getByRole('radio', { name: /Everyone/ }))
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(sent[0]?.body).toEqual({ name: 'Hello', body: 'Hi all', scope: 'workspace' }),
+  )
+})
+
+it('lets a member add only snippets of their own', async () => {
+  workspace.role = 'editor'
+  const user = userEvent.setup()
+  const shared = { id: 's1', scope: 'workspace', name: 'Hours', body: '9 to 18', can_edit: false }
+  showPage(GeneralPage, { ...answers, 'GET workspaces/w1/snippets': [shared] })
+  await user.click(await screen.findByRole('button', { name: /^Snippets/ }))
+  expect(screen.queryByRole('button', { name: 'Edit Hours' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'New snippet' }))
+  expect(within(await screen.findByRole('dialog')).queryByRole('radio')).toBeNull()
+})

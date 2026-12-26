@@ -206,6 +206,12 @@ export const LINES = [
     keywords: 'ora orario roma clock schedule',
   },
   {
+    id: 'ws.snippets',
+    page: 'general',
+    member: 'edit',
+    keywords: 'testi pronti modelli frasi risposte rapide snippet snippets canned replies text',
+  },
+  {
     id: 'ws.width',
     page: 'general',
     member: 'read',

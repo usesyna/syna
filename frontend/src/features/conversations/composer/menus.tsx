@@ -1,6 +1,6 @@
 import { SuggestionMenuController } from '@blocknote/react'
 import type { DefaultReactSuggestionItem, SuggestionMenuProps } from '@blocknote/react'
-import { Bot, Hash, Lock, Megaphone, UsersRound } from 'lucide-react'
+import { Bot, Hash, Lock, Megaphone, TextQuote, UsersRound } from 'lucide-react'
 import { useCallback, useEffect, useMemo } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +14,8 @@ import { PageIcon } from '@/features/pages/PageIcon'
 import { useReferences } from '@/features/pages/editor/references'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { suggest, suggestionPlace } from '@/features/search/api'
+import { useSnippets } from '@/features/snippets/api'
+import { insertSnippet, snippetPreview } from '@/features/snippets/insert'
 import { cn } from '@/lib/cn'
 import type { Conversation } from '../api'
 import { matchCommands, slashQuery } from '../commands/parse'
@@ -25,7 +27,7 @@ import { AuthorAvatar } from '../message/author'
 import { PresenceDot } from '../presence/PresenceDot'
 import type { PeopleDirectory } from '../people'
 import { useMentionGroups } from '../groups'
-import { blocksToMarkdown } from './markdown'
+import { blocksToMarkdown, markdownToBlocks } from './markdown'
 import type { Block } from './markdown'
 import type { MessageEditor } from './schema'
 
@@ -364,12 +366,36 @@ export function ComposerMenus({
     [emoji.data, editor],
   )
 
+  const { t: tSnippets } = useTranslation('snippets')
+  const snippets = useSnippets().data
+  const getSnippets = useCallback(
+    (query: string): MenuItem[] => {
+      // Only at the start of a word: "and/or" is not looking for one.
+      const { parent, parentOffset } = editor.prosemirrorState.selection.$from
+      const before = parent.textBetween(0, parentOffset, undefined, ' ')
+      if (/\S$/.test(before.slice(0, -query.length - 1))) return []
+      return (snippets ?? [])
+        .filter((snippet) => matches(snippet.name, query))
+        .slice(0, 8)
+        .map((snippet) => ({
+          key: `snippet-${snippet.id}`,
+          title: snippet.name,
+          subtitle: snippetPreview(snippet.body),
+          group: tSnippets('title'),
+          icon: <TextQuote aria-hidden className={cn(iconSm, 'text-fg-subtle')} />,
+          onItemClick: () => {},
+          insert: () => insertSnippet(editor, markdownToBlocks(snippet.body)),
+        }))
+    },
+    [editor, snippets, tSnippets],
+  )
+
   const getSlash = useCallback(
     async (query: string): Promise<MenuItem[]> => {
       // A command is the whole start of a message: "/" in the middle of a text is only a slash.
       const typed = blocksToMarkdown(editor.document as unknown as Block[])
-      if (slashQuery(typed) !== query) return []
-      return matchCommands(commands, query).map((command) => ({
+      if (slashQuery(typed) !== query) return getSnippets(query)
+      const found: MenuItem[] = matchCommands(commands, query).map((command) => ({
         key: `${command.source}-${command.name}`,
         title: `/${command.name}`,
         subtitle: command.description,
@@ -390,8 +416,9 @@ export function ComposerMenus({
         onItemClick: () => {},
         insert: () => editor.insertInlineContent(`/${command.name} `),
       }))
+      return [...found, ...getSnippets(query)]
     },
-    [editor, commands, t],
+    [editor, commands, t, getSnippets],
   )
 
   // Stable components: a new one on every render would close the open menu.

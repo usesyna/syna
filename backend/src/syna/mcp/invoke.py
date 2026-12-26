@@ -41,6 +41,7 @@ from syna.mcp import organisation as _organisation  # noqa: F401
 from syna.mcp import pages as _pages  # noqa: F401
 from syna.mcp import review as _review  # noqa: F401
 from syna.mcp import skills as _skills  # noqa: F401
+from syna.mcp import snippets as _snippets  # noqa: F401
 from syna.mcp import sources as _sources  # noqa: F401
 from syna.mcp import summaries as _summaries  # noqa: F401
 from syna.mcp import synced_blocks as _synced_blocks  # noqa: F401

@@ -318,6 +318,8 @@ INTERNAL_TOOLS = {
     "create_upload_link",
     "set_page_icon",
     "lock_page",
+    "list_snippets",
+    "save_snippet",
     "get_synced_block",
     "update_synced_block",
     "update_database_form",

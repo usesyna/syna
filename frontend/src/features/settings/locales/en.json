@@ -537,6 +537,7 @@
       "name": "Name",
       "icon": "Icon",
       "timeZone": "Time zone",
+      "snippets": "Snippets",
       "width": "Width",
       "subpages": "Subpages at the bottom",
       "backlinks": "Linked pages at the bottom",

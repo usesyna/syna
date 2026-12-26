@@ -69,6 +69,8 @@ Type `/` on an empty line for the blocks you can add: headings, lists, quotes, c
 
 Such a block holds only the id of what it shows: nothing of the target is copied into the page. Each reader sees it with their own access, and a reader who cannot open it sees "Restricted".
 
+**Snippets**: a text you write often, kept with a name. Type `/` and part of the name to insert it, here or in a message. Yours are in **Settings, General**, **Snippets**: only you see them, and they belong to that workspace. Owners and admins also keep snippets for everyone there. The text is written in Markdown, and changing a snippet does not touch what was already inserted. Agents list and save them with `list_snippets` and `save_snippet`.
+
 **Columns**: drag a block by its handle and drop it at the left or right edge of another block to put them side by side, or choose **2 columns** up to **5 columns** in the `/` menu. Drag the edge between columns to resize them. Columns are layout only: search, exports, agents and public links read their blocks in order, and on a phone they stack.
 
 The handle of a block also opens **Turn into**, **Duplicate** and **Delete**. In the page's **…** menu, **Width** under **How this page opens** makes a page **Wide** or **Narrow**.

@@ -9,6 +9,7 @@ import { SettingsPage } from '../lines/SettingsPage'
 import { WorkspaceTrashDialog } from '../trash/DeleteTenancy'
 import { BottomLine, DifferentLine, RowFieldsLine, WidthLine } from './general/DisplayLines'
 import { IconLine, NameLine, TimeZoneLine } from './general/IdentityLines'
+import { SnippetsLine } from './general/SnippetsLine'
 import { TemplatesLine } from './general/TemplatesLine'
 import { touch } from './pieces'
 
@@ -29,6 +30,7 @@ export default function GeneralPage() {
         <NameLine />
         <IconLine />
         <TimeZoneLine />
+        <SnippetsLine />
       </Section>
       <Section title={t('wsGeneral.sections.pages')}>
         <WidthLine />

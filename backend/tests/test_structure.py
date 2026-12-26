@@ -54,6 +54,7 @@ def test_every_domain_is_discovered() -> None:
         "sidebar",
         "sites",
         "skills",
+        "snippets",
         "status",
         "storage",
         "synced_blocks",
@@ -61,7 +62,7 @@ def test_every_domain_is_discovered() -> None:
         "whiteboards",
         "workspaces",
     ]
-    assert len(domains.routers()) == 44
+    assert len(domains.routers()) == 45
     assert {
         "audit_events",
         "users",

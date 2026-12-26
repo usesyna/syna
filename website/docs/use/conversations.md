@@ -55,6 +55,7 @@ Type in the box at the bottom and press Enter to send; Shift+Enter starts a new 
 - **Links** to public web pages get a preview with the title, description and site name; no image is fetched. Remove a preview from its own **×**. An admin can turn previews off for the workspace; links posted by bots and webhooks get none unless the admin allowed it (see [Notifications](notifications.md#what-a-workspace-allows)).
 - **Groups**: mention several people at once, such as `@design`. Owners and admins create groups in **Settings, Chat and calls**, **Groups to mention**; every member can see and mention them. A mention of a group notifies only those of its people who can read the conversation, and gives access to nothing. A workspace has up to 100 groups of up to 200 people each.
 - **Commands**: type `/` for the commands you can use here: `/help`, `/shrug`, `/topic` to show or change the topic, `/mute`, `/status`, and the commands of the bots in the conversation.
+- **Snippets**: type `/` and part of the name of a [snippet](pages.md#blocks-columns-and-the--menu) to insert its text, at the start or in the middle of a message. Nothing is sent until you press Enter.
 - **Emoji**: the emoji button, or `:name:` for the workspace's custom emoji. New ones are added in **Settings, Chat and calls**, **Workspace emoji**, by everyone or only by the people who manage the workspace.
 
 In a direct conversation, a line above the box shows the other person's local time when it differs from yours.
