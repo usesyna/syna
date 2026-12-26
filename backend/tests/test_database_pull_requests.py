@@ -163,7 +163,7 @@ async def test_a_status_moves_once_when_one_opens_and_merges(
     assert changed["values"][status["id"]] == option_id(status, "Not started")
     await _pull(db, world, connection, 7, "TASK-1 login page")
     assert await now() == "Not started"
-    merged = {"state": "closed", "merged": True}
+    merged = {"state": "closed", "merged": True, "merged_at": datetime.now(UTC).isoformat()}
     await _pull(db, world, connection, 7, "TASK-1 login page", metadata=merged)
     assert await now() == "Done"
     await update_row(world.editor, row, {status["id"]: option_id(status, "Not started")})
@@ -209,3 +209,14 @@ async def test_agents_read_and_set_them(api: Api, db: AsyncSession, world: World
     found = await world.editor.client.get(f"/databases/{database['id']}")
     config = next(p for p in found.json()["properties"] if p["type"] == "pull_requests")["config"]
     assert config["merged_option_id"] == option_id(status, "Done")
+
+
+async def test_a_copied_database_moves_nothing_until_someone_asks(
+    db: AsyncSession, world: World
+) -> None:
+    database, _, _ = await _tasks(world, merged_option_id="Done")
+    copied = await world.admin.client.post(f"/pages/{database['id']}/duplicate", json={})
+    assert copied.status_code == 201, copied.text
+    found = await world.admin.client.get(f"/databases/{copied.json()['id']}")
+    [prop] = [p for p in found.json()["properties"] if p["type"] == "pull_requests"]
+    assert prop["config"] == {}

@@ -1843,6 +1843,23 @@ async def test_rollup_filters_that_name_rows_or_pages_point_at_the_copies(
     assert read["values"][rollups["Briefed"]["id"]]["value"] == 1
 
 
+async def test_pull_requests_move_no_status_of_a_project_made_from_a_template(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    deals = parts["deals"]
+    await add_property(world.owner, deals, "Key", "unique_id", prefix="DEAL")
+    status = await add_property(world.owner, deals, "Stage", "status")
+    moves = {"status_property_id": status["id"], "merged_option_id": "Done"}
+    await add_property(world.owner, deals, "Pull requests", "pull_requests", **moves)
+    template = await save(world.owner, project, "Studio code", include_content=True)
+
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    database = await db.get_one(Database, pages["Deals"].id)
+    [prop] = [prop for prop in database.properties if prop["type"] == "pull_requests"]
+    assert prop["config"] == {}
+
+
 async def test_mentions_point_at_the_copies_and_leave_people_behind(
     world: World, api: Api, db: AsyncSession
 ) -> None:

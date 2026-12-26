@@ -60,6 +60,7 @@ from syna.automations import envelope
 from syna.automations.models import AutomationRule
 from syna.automations.schemas import RuleDefinition
 from syna.databases import forms as database_forms
+from syna.databases import pull_requests
 from syna.databases import rows as database_rows
 from syna.databases import views as database_views
 from syna.databases.access import get_database
@@ -450,7 +451,7 @@ def _relink(
 
 def _schema(properties: list[Json], databases: set[str]) -> list[Json]:
     """The properties a copy keeps: a relation to a database left out goes, and so do the
-    rollups that read through it."""
+    rollups that read through it. Pull requests move no status of a copy."""
     kept = [
         prop
         for prop in without_source(properties)
@@ -459,7 +460,7 @@ def _schema(properties: list[Json], databases: set[str]) -> list[Json]:
     ]
     relations = {prop["id"] for prop in kept if prop.get("type") == PropertyType.RELATION}
     return [
-        prop
+        pull_requests.copied(prop)
         for prop in kept
         if prop.get("type") != PropertyType.ROLLUP
         or (prop.get("config") or {}).get("relation_property_id") in relations

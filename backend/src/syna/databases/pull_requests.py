@@ -96,6 +96,14 @@ def complete_config(
     return {**cleaned, "actor_id": str(actor_id), "since": datetime.now(UTC).isoformat()}
 
 
+def copied(prop: dict[str, Any]) -> dict[str, Any]:
+    """The property of a copied database. It moves nothing until someone asks for it there:
+    the moves are made as the person who set them up, who did not set up the copy."""
+    if prop.get("type") != T.PULL_REQUESTS:
+        return prop
+    return {**prop, "config": {}}
+
+
 # --- Reading ----------------------------------------------------------------
 
 
