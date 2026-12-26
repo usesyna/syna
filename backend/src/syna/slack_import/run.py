@@ -830,41 +830,60 @@ async def _in_order_of_time(
     ``seq`` orders a conversation and is what each person has read up to: both move together,
     and what somebody had read stays read."""
     params = {"conversation": conversation.id, "import": import_id}
-    misplaced = await session.scalar(
-        text(
-            "SELECT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = :conversation "
-            "AND m.import_id IS DISTINCT FROM :import AND m.created_at > (SELECT min(created_at) "
-            "FROM messages WHERE conversation_id = :conversation AND import_id = :import))"
-        ),
-        params,
+    await session.flush()
+    first = await session.scalar(
+        select(func.min(Message.created_at)).where(
+            Message.conversation_id == conversation.id, Message.import_id == import_id
+        )
+    )
+    misplaced = first is not None and await session.scalar(
+        select(
+            exists().where(
+                Message.conversation_id == conversation.id,
+                Message.import_id.is_distinct_from(import_id),
+                Message.created_at > first,
+            )
+        )
     )
     if not misplaced:
         return
-    await session.flush()
+    # What is older than all of it stays where it is. The others share out the places they
+    # have between them. ``read_to``: the place of the last one somebody had read, when they
+    # had read as far as this one.
     await session.execute(
         text(
-            "CREATE TEMP TABLE slack_import_order ON COMMIT DROP AS SELECT id, seq AS before, "
-            "import_id IS NOT DISTINCT FROM CAST(:import AS uuid) AS brought, row_number() OVER "
-            "(ORDER BY created_at, seq) AS after FROM messages "
-            "WHERE conversation_id = :conversation"
+            "CREATE TEMP TABLE slack_import_order ON COMMIT DROP AS WITH moving AS ("
+            "SELECT id, seq, import_id IS NOT DISTINCT FROM CAST(:import AS uuid) AS brought, "
+            "row_number() OVER (ORDER BY created_at, seq) AS place, "
+            "row_number() OVER (ORDER BY seq) AS slot "
+            "FROM messages WHERE conversation_id = :conversation AND created_at >= :first) "
+            "SELECT m.id, m.seq AS before, s.seq AS after, "
+            "max(s.seq) FILTER (WHERE NOT m.brought) OVER (ORDER BY m.seq) AS read_to "
+            "FROM moving m JOIN moving s ON s.slot = m.place"
         ),
-        params,
+        params | {"first": first},
     )
+    await session.execute(text("CREATE INDEX ON slack_import_order (before)"))
+    await session.execute(text("ANALYZE slack_import_order"))
     await session.execute(
         text(
-            "UPDATE conversation_members c SET last_read_seq = coalesce((SELECT max(o.after) "
-            "FROM slack_import_order o WHERE o.before <= c.last_read_seq AND NOT o.brought), 0) "
-            "WHERE c.conversation_id = :conversation"
+            "UPDATE conversation_members c SET last_read_seq = o.read_to "
+            "FROM conversation_members r CROSS JOIN LATERAL (SELECT read_to "
+            "FROM slack_import_order WHERE before <= r.last_read_seq "
+            "ORDER BY before DESC LIMIT 1) o "
+            "WHERE c.id = r.id AND r.conversation_id = :conversation "
+            "AND o.read_to IS NOT NULL AND o.read_to <> c.last_read_seq"
         ),
-        params,
+        {"conversation": conversation.id},
     )
     # Through negative numbers, so that no two messages ever share one.
     for change in ("SET seq = -o.after", "SET seq = o.after"):
         await session.execute(
-            text(f"UPDATE messages m {change} FROM slack_import_order o WHERE o.id = m.id")
+            text(
+                f"UPDATE messages m {change} FROM slack_import_order o "
+                "WHERE o.id = m.id AND o.after <> o.before"
+            )
         )
-    conversation.last_seq = await session.scalar(text("SELECT max(after) FROM slack_import_order"))
-    await session.flush()
 
 
 @_work(State.RUNNING)

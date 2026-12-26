@@ -376,6 +376,50 @@ async def test_again_never_changes_who_reads_what_comes_in(world, db):
     assert "news of today" in set(await db.scalars(select(Message.body)))
 
 
+async def test_putting_a_day_in_its_place_moves_only_what_follows(world, db):
+    first = await bring_in(world.owner, world.acme, export())
+    general = {"id": channel(first, GENERAL)["conversation_id"]}
+    for text_ in ("one", "two", "three"):
+        await post(world.editor, general, text_)
+    read_to = (await history(world.editor, general))["items"][-2]
+    await world.admin.client.post(f"/conversations/{general['id']}/join")
+    for actor, seq in ((world.owner, read_to["seq"]), (world.admin, 2)):
+        await db.execute(
+            update(ConversationMember)
+            .where(
+                ConversationMember.conversation_id == uuid.UUID(general["id"]),
+                ConversationMember.user_id == actor.id,
+            )
+            .values(last_read_seq=seq)
+        )
+    await db.commit()
+    versions = select(Message.id, text("xmin::text"), Message.seq).where(
+        Message.conversation_id == uuid.UUID(general["id"])
+    )
+    before = {row.id: tuple(row) for row in await db.execute(versions)}
+    later = export({"general/2023-11-16.json": [said(CARLA, 180_000, "one more day")]})
+    await bring_in(world.owner, world.acme, later)
+    items = (await history(world.owner, general, system=True))["items"]
+    told = [item["body"] for item in items if item["body"]]
+    assert told[-4:] == ["one more day", "one", "two", "three"]
+    # Only what comes after the new day got another place.
+    after = {row.id: tuple(row) for row in await db.execute(versions)}
+    moved = {id for id, row in before.items() if after[id] != row}
+    assert len(moved) == 4  # The three, and the notice that somebody joined.
+    positions = dict(
+        (
+            await db.execute(
+                select(ConversationMember.user_id, ConversationMember.last_read_seq).where(
+                    ConversationMember.conversation_id == uuid.UUID(general["id"])
+                )
+            )
+        ).all()
+    )
+    # What each had read stays read, and nothing more.
+    assert positions[world.owner.id] == next(i["seq"] for i in items if i["body"] == "two")
+    assert positions[world.admin.id] == 2
+
+
 async def test_a_later_export_answers_the_threads_of_an_earlier_one(world, db):
     await bring_in(world.owner, world.acme, export())
     later = {
