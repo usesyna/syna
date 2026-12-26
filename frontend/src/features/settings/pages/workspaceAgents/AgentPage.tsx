@@ -18,6 +18,7 @@ import {
   useAgents,
 } from '@/features/workspaceAgents/api'
 import type { AgentDetail } from '@/features/workspaceAgents/api'
+import { toggleAbility } from '@/features/workspaceAgents/setup'
 import { settingsPaths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { OwnLine, Section } from '../../lines/Line'
@@ -33,6 +34,7 @@ import {
   SponsorLine,
   WhoLine,
   WritesLine,
+  useSaveAgent,
 } from './SetupLines'
 import { EventLine, MentionLine, ScheduleLine } from './StartLines'
 import { Runs } from './Runs'
@@ -149,6 +151,8 @@ function Body({ agent }: { agent: AgentDetail }) {
         <Callout tone="warning" className="mb-7">
           {t(`pause.${agent.pause_reason}`)}
         </Callout>
+      ) : agent.enabled && !agent.setup.schedule && !agent.setup.event && !agent.on_mention ? (
+        <NeverStarts agent={agent} />
       ) : null}
       <Section>
         <WhoLine agent={agent} setup={agent.setup} />
@@ -175,6 +179,26 @@ function Body({ agent }: { agent: AgentDetail }) {
         <RemoveLine agent={agent} />
       </Section>
     </>
+  )
+}
+
+/** On, but with nothing that starts it: the quickest way to make it useful is to let it answer. */
+function NeverStarts({ agent }: { agent: AgentDetail }) {
+  const { t } = useTranslation('workspaceAgents')
+  const { save, saving } = useSaveAgent('agent.mention', agent)
+  const abilities = toggleAbility(agent.setup!.abilities, 'conversations', true)
+  return (
+    <Callout tone="warning" className="mb-7">
+      {t('idle.text')}{' '}
+      <button
+        type="button"
+        className="font-semibold underline underline-offset-2"
+        disabled={saving}
+        onClick={() => save({ on_mention: true, abilities })}
+      >
+        {t('idle.answer')}
+      </button>
+    </Callout>
   )
 }
 

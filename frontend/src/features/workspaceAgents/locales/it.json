@@ -65,6 +65,10 @@
     "starts": "Quando parte",
     "limits": "Limiti"
   },
+  "idle": {
+    "text": "È acceso, ma niente lo fa partire: lavora solo quando premi Avvia ora.",
+    "answer": "Permetti di chiamarlo con @"
+  },
   "who": {
     "name": "Nome e immagine",
     "emoji": "Emoji",

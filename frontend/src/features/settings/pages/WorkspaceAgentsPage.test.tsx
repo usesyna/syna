@@ -194,6 +194,19 @@ describe('one agent', () => {
     })
   })
 
+  it('says when nothing starts it, and lets people ask it in one step', async () => {
+    const setup = { ...detail.setup, abilities: ['pages'], schedule: null, event: null }
+    const idle = { ...detail, enabled: true, on_mention: false, setup }
+    const { sent } = show(`${LIST}/a1`, { 'GET agents/a1': idle })
+    await userEvent.click(await screen.findByRole('button', { name: 'Let people ask it with @' }))
+    await waitFor(() =>
+      expect(sent[0]?.body).toMatchObject({
+        on_mention: true,
+        abilities: ['pages', 'conversations'],
+      }),
+    )
+  })
+
   it('turns off at once', async () => {
     const { sent } = show(`${LIST}/a1`)
     await userEvent.click(await screen.findByRole('switch', { name: 'On' }))

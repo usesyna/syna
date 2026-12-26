@@ -65,6 +65,10 @@
     "starts": "When it starts",
     "limits": "Limits"
   },
+  "idle": {
+    "text": "It is on, but nothing starts it: it works only when you choose Start now.",
+    "answer": "Let people ask it with @"
+  },
   "who": {
     "name": "Name and picture",
     "emoji": "Emoji",
