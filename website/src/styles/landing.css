@@ -5,7 +5,7 @@
 .hero-stick{position:sticky;top:var(--nav-h);height:calc(100svh - var(--nav-h));overflow:hidden}
 .hero-copy{position:relative;z-index:3;padding-top:clamp(36px,6.5vh,76px);text-align:center;will-change:transform,opacity}
 .hero .product{font-size:clamp(21px,2vw,26px);font-weight:600;letter-spacing:.007em;margin-bottom:12px;display:inline-flex;align-items:center;gap:10px}
-.hero .product img{width:30px;height:30px;border-radius:7px}
+.hero .product img{width:56px;height:66px}
 .hero .h1{max-width:13em;margin:0 auto}
 .hero .actions{margin-top:28px}
 .hero .fine{margin-top:16px}
