@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import uuid
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +13,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import cli, jobs
+from syna.db import SessionLocal
 from syna.extensions import registry
 from syna.instance.models import InstanceSetting
 from syna.jobs import overview, tasks, worker
@@ -34,6 +36,20 @@ async def explode(reason: str) -> None:
 
 @jobs.task("test.flaky", retries=2)
 async def flaky() -> None:
+    raise RuntimeError("try again later")
+
+
+@jobs.task("test.asked_again", retries=2)
+async def asked_again(run: str) -> None:
+    calls.append({"run": run})
+    if run != "first":
+        return
+    # The same work is asked again while this run goes on, then the run fails.
+    async with SessionLocal() as session:
+        await jobs.enqueue(
+            session, asked_again, idempotency_key="again", delay=timedelta(hours=1), run="twin"
+        )
+        await session.commit()
     raise RuntimeError("try again later")
 
 
@@ -202,6 +218,20 @@ async def test_failed_runs_are_retried_later_with_backoff(db: AsyncSession) -> N
     assert 0 < waited <= 4
     errors = (await db.scalars(select(JobError.error))).all()
     assert errors == ["RuntimeError: try again later"]
+
+
+async def test_a_failed_run_whose_work_was_asked_again_leaves_it_to_the_waiting_job(
+    db: AsyncSession,
+) -> None:
+    await jobs.enqueue(db, asked_again, idempotency_key="again", run="first")
+    await db.commit()
+
+    await worker.run(wait=False)
+
+    [job] = await _jobs(db)
+    assert (job.args, job.status, job.attempts) == ({"run": "twin"}, "todo", 0)
+    assert (await db.scalars(select(JobError.error))).all() == ["RuntimeError: try again later"]
+    assert await overview.failed_jobs(db) == []
 
 
 async def test_a_sweeper_enqueues_stale_work_in_its_own_committed_session(

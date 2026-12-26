@@ -74,8 +74,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from procrastinate import App, JobContext, PsycopgConnector, RetryStrategy
-from procrastinate.exceptions import AlreadyEnqueued
-from procrastinate.jobs import Job
+from procrastinate.exceptions import AlreadyEnqueued, UniqueViolation
+from procrastinate.jobs import Job, Status
+from procrastinate.manager import QUEUEING_LOCK_CONSTRAINT, JobManager
 from pydantic_core import to_jsonable_python
 from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -101,8 +102,23 @@ def _conninfo() -> str:
     return url.render_as_string(hide_password=False)
 
 
+class _JobManager(JobManager):
+    async def retry_job(self, job: Job, *args: Any, **kwargs: Any) -> None:
+        """The retry a worker asks for after a failed run. One job per queueing lock
+        waits at a time: when the same work was asked again in the meantime, the waiting
+        job does it and this one leaves the queue (its error stays recorded)."""
+        try:
+            await super().retry_job(job, *args, **kwargs)
+        except UniqueViolation as exc:
+            if exc.constraint_name != QUEUEING_LOCK_CONSTRAINT:
+                raise
+            logger.info("Job %s is not retried: %s is queued already", job.id, job.queueing_lock)
+            await self.finish_job(job, Status.FAILED, delete_job=True)
+
+
 # The connector opens its pool only in the worker; enqueueing uses the caller's connection.
 app = App(connector=PsycopgConnector(conninfo=_conninfo()))
+app.job_manager = _JobManager(app.connector)
 
 
 @dataclass(frozen=True, slots=True)

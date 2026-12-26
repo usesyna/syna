@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from procrastinate.exceptions import UniqueViolation
 from procrastinate.manager import QUEUEING_LOCK_CONSTRAINT
+from procrastinate.utils import utcnow
 from sqlalchemy import delete, func
 
 from syna.db import SessionLocal
@@ -22,7 +23,9 @@ async def recover_stalled() -> None:
     """Put back in the queue the jobs of workers that stopped sending heartbeats."""
     for job in await app.job_manager.get_stalled_jobs():
         try:
-            await app.job_manager.retry_job(job)
+            # Not retry_job, which drops a job whose work waits: this one may have stopped
+            # half way, so it is kept for a later turn.
+            await app.job_manager.retry_job_by_id_async(job.id, retry_at=utcnow())
         except UniqueViolation as exc:
             if exc.constraint_name != QUEUEING_LOCK_CONSTRAINT:
                 raise
