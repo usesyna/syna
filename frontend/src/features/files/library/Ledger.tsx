@@ -369,7 +369,7 @@ function FileRow({ file, ...props }: LedgerProps & { file: ProjectFile }) {
           {bytes(file.size_bytes)}
         </span>
         <UsedCell file={file} className="max-[820px]:hidden" />
-        <span className="flex gap-0.5 opacity-0 transition-opacity duration-(--duration-fast) group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-data-focused/row:opacity-100 max-[820px]:hidden">
+        <span className="flex gap-0.5 opacity-0 transition-opacity duration-(--duration-fast) group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-data-focused/row:opacity-100 pointer-coarse:opacity-100 max-[820px]:hidden">
           {props.rowActions(file)}
         </span>
       </div>

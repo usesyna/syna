@@ -105,7 +105,7 @@ export function ProjectDirectoryTable({
                       <Button
                         size="xs"
                         variant="ghost"
-                        className="ml-auto sm:opacity-0 sm:group-hover/workspace:opacity-100 sm:focus-visible:opacity-100"
+                        className="ml-auto sm:opacity-0 sm:group-hover/workspace:opacity-100 sm:focus-visible:opacity-100 pointer-coarse:opacity-100"
                         onClick={() => selectWorkspace(workspace.id)}
                       >
                         {t('directory.only', { name: workspaceName })}

@@ -120,10 +120,10 @@ export const rowClasses = cn(
   'transition-colors duration-(--duration-fast) ease-out hover:bg-canvas-hover hover:text-fg',
   'has-[a[aria-current=page]]:bg-glass-selected has-[a[aria-current=page]]:font-semibold has-[a[aria-current=page]]:text-fg has-[a[aria-current=page]]:shadow-lifted',
 )
-// Shown on hover and while the row has keyboard focus, so Tab reaches them.
+// Shown on hover and while the row has keyboard focus, so Tab reaches them; always on touch screens.
 export const hoverActions =
-  'hidden items-center gap-px group-focus-within/row:flex group-hover/row:flex has-[[data-state=open]]:flex'
-export const ghostOnCanvas = 'size-6 hover:not-disabled:bg-canvas-hover'
+  'hidden shrink-0 items-center gap-px group-focus-within/row:flex group-hover/row:flex has-[[data-state=open]]:flex [@media(hover:none)]:flex'
+export const ghostOnCanvas = 'size-6 pointer-coarse:size-8 hover:not-disabled:bg-canvas-hover'
 
 const dropClasses: Record<DropPosition, string> = {
   before:
@@ -320,7 +320,7 @@ export function ProjectPageTree({
         {marker}
         {canEdit || arrange?.menu ? (
           // On touch screens the project's actions stay in view: nothing hovers there.
-          <span className={cn(hoverActions, arrange && '[@media(hover:none)]:flex')}>
+          <span className={hoverActions}>
             {arrange?.menu}
             {canEdit ? (
               <DropdownMenu>

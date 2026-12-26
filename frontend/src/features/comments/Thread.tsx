@@ -271,7 +271,7 @@ function CommentItem({
                 aria-label={t('reaction.label', { emoji: reaction.emoji, count: reaction.count })}
                 onClick={() => comments.react(comment, reaction.emoji)}
                 className={cn(
-                  'inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-1.5 text-xs tabular-nums',
+                  'inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-1.5 text-xs tabular-nums pointer-coarse:h-8 pointer-coarse:px-2.5',
                   'transition-colors duration-(--duration-fast) ease-out',
                   reaction.mine
                     ? 'border-secondary/40 bg-secondary-soft font-semibold text-secondary-text'

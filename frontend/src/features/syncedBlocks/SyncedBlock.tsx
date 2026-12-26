@@ -263,7 +263,7 @@ export function SyncedBlockView({
       <div
         className={cn(
           'absolute -top-3.5 left-2 z-1 flex min-h-6.5 max-w-[calc(100%-1rem)] items-center gap-1 rounded-sm border border-transparent px-1 text-xs text-fg-muted',
-          'group-hover/synced:border-border-strong group-hover/synced:bg-surface group-focus-within/synced:border-border-strong group-focus-within/synced:bg-surface',
+          'group-hover/synced:border-border-strong group-hover/synced:bg-surface group-focus-within/synced:border-border-strong group-focus-within/synced:bg-surface pointer-coarse:border-border pointer-coarse:bg-surface',
           editing && 'border-secondary bg-surface text-secondary-text',
         )}
       >
@@ -285,7 +285,7 @@ export function SyncedBlockView({
         />
         <span
           className={cn(
-            'hidden min-w-0 items-center gap-1 whitespace-nowrap group-hover/synced:flex group-focus-within/synced:flex',
+            'hidden min-w-0 items-center gap-1 whitespace-nowrap group-hover/synced:flex group-focus-within/synced:flex pointer-coarse:flex',
             editing && 'flex',
           )}
         >

@@ -77,7 +77,7 @@ export function LinkPreviews({
                   type="button"
                   aria-label={t('previews.removeLabel', { site })}
                   onClick={() => onRemove(preview.url)}
-                  className="absolute top-1.5 right-1.5 grid size-6 cursor-pointer place-items-center rounded-sm text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-hover/preview:opacity-100 group-focus-within/preview:opacity-100 hover:bg-muted hover:text-fg focus-visible:opacity-100 focus-visible:shadow-focus focus-visible:outline-none"
+                  className="absolute top-1.5 right-1.5 grid size-6 cursor-pointer place-items-center rounded-sm text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-hover/preview:opacity-100 group-focus-within/preview:opacity-100 hover:bg-muted hover:text-fg focus-visible:opacity-100 focus-visible:shadow-focus pointer-coarse:opacity-100 focus-visible:outline-none"
                 >
                   <X aria-hidden className="size-3.5" />
                 </button>

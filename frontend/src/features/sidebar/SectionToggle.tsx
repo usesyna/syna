@@ -7,7 +7,7 @@ const chevronClasses = (collapsed: boolean) =>
     'size-3 shrink-0 transition-[transform,opacity] duration-(--duration-fast) ease-out',
     collapsed
       ? 'opacity-100'
-      : 'rotate-90 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100',
+      : 'rotate-90 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 pointer-coarse:opacity-100',
   )
 
 const buttonClasses =

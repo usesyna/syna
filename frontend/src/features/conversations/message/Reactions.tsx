@@ -39,7 +39,7 @@ export function Reactions({
               aria-label={t('reactions.label', { emoji: reaction.emoji, count: reaction.count })}
               onClick={() => onToggle(reaction.emoji)}
               className={cn(
-                'inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm border px-1.5 text-xs font-semibold tabular-nums',
+                'inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm border px-1.5 text-xs font-semibold tabular-nums pointer-coarse:h-8 pointer-coarse:px-2',
                 'transition-colors duration-(--duration-fast) ease-out',
                 !settled.has(reaction.emoji) &&
                   'motion-safe:animate-[syna-pop-in_var(--duration-base)_var(--ease-spring)]',
@@ -74,7 +74,7 @@ export function Reactions({
         <button
           type="button"
           aria-label={t('reactions.add')}
-          className="inline-grid h-6 w-7 cursor-pointer place-items-center rounded-sm border border-transparent text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-hover/message:opacity-100 group-focus-within/message:opacity-100 hover:border-border hover:bg-subtle focus-visible:opacity-100"
+          className="inline-grid h-6 w-7 cursor-pointer place-items-center rounded-sm border border-transparent text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-hover/message:opacity-100 group-focus-within/message:opacity-100 hover:border-border hover:bg-subtle focus-visible:opacity-100 pointer-coarse:h-8 pointer-coarse:w-9 pointer-coarse:opacity-100"
         >
           <SmilePlus aria-hidden className="size-3.5" />
         </button>

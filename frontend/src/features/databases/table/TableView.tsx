@@ -1536,7 +1536,7 @@ export function TableView({
                       className={cn(
                         'size-3.5',
                         !selectedRows.length &&
-                          'opacity-0 hover:opacity-100 focus-visible:opacity-100',
+                          'opacity-0 hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
                       )}
                     />
                   ) : null}
@@ -2142,7 +2142,8 @@ const TableRow = memo(function TableRow({
             }}
             className={cn(
               'size-3.5',
-              !selected && 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100',
+              !selected &&
+                'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
             )}
           />
         ) : null}

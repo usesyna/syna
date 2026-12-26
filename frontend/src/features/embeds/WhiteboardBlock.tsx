@@ -290,7 +290,7 @@ function Available({
                 height: clampHeight(heightNow() + step, BOARD_HEIGHT.min, BOARD_HEIGHT.max),
               })
             }}
-            className="absolute inset-x-0 -bottom-1.5 flex h-3 cursor-ns-resize touch-none justify-center opacity-0 transition-opacity duration-(--duration-fast) group-hover/embed:opacity-100 focus-visible:opacity-100 focus-visible:outline-none data-[active=true]:opacity-100"
+            className="absolute inset-x-0 -bottom-1.5 flex h-3 cursor-ns-resize touch-none justify-center opacity-0 transition-opacity duration-(--duration-fast) group-hover/embed:opacity-100 focus-visible:opacity-100 focus-visible:outline-none data-[active=true]:opacity-100 pointer-coarse:opacity-100"
             data-active={drag !== null}
           >
             <span className="mt-1 h-1 w-10 rounded-full bg-border-strong" />
@@ -336,7 +336,8 @@ export function Caption({
     <figcaption
       className={cn(
         'px-0.5',
-        !caption && 'opacity-0 group-focus-within/embed:opacity-100 group-hover/embed:opacity-100',
+        !caption &&
+          'opacity-0 group-focus-within/embed:opacity-100 group-hover/embed:opacity-100 pointer-coarse:opacity-100',
       )}
     >
       <input

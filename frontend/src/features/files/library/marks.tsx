@@ -75,7 +75,7 @@ export function ChoiceBox({
         'transition-opacity duration-(--duration-fast)',
         shown || state !== 'none'
           ? 'opacity-100'
-          : 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 max-[820px]:opacity-100',
+          : 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 max-[820px]:opacity-100',
       )}
     />
   )

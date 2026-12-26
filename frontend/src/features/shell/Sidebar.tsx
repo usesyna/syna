@@ -825,6 +825,8 @@ function ProjectSlot({
               hideAs="project"
               // An overlay would cover a marker at the row's end.
               placement={project.workspaceId && !project.marker ? 'overlay' : 'inline'}
+              // On a touch screen it is always there, beside the button that adds.
+              className="[@media(hover:none)]:static [@media(hover:none)]:translate-none"
             >
               {project.workspaceId && onSolo && (
                 <DropdownMenuItem onSelect={() => onSolo(project.workspaceId!)}>
