@@ -54,6 +54,8 @@ class Agent(UpdatedAtMixin, Base):
     )
     # The ready example it was made from, if any.
     template: Mapped[str | None] = mapped_column(String(32))
+    # Of its fixed texts (``syna.agents.words``): the language of who made it.
+    language: Mapped[str] = mapped_column(String(8), server_default="en")
     instructions: Mapped[str] = mapped_column(Text)
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     read_project_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))

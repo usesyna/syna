@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, jobs
 from syna.agents import credential
 from syna.agents.models import Agent, AgentRun
-from syna.agents.runner import REPLIES, TIME_LIMIT, _close, _say, unavailable
+from syna.agents.runner import TIME_LIMIT, _close, _say, unavailable
 from syna.agents.schemas import AgentSchedule
 from syna.automations.origin import imported_echo, written_by_rule
 from syna.comments.models import Comment
@@ -168,7 +168,7 @@ async def claim(session: AsyncSession, run_id: uuid.UUID) -> uuid.UUID | None:
     if run.status == "limited" and run.reason == "rate" and run.trigger == "mention":
         session.expunge_all()
         await session.rollback()
-        await _say(run, agent, REPLIES["rate"])
+        await _say(run, agent, "rate")
         return None
     if run.status != "queued":
         return None
@@ -189,7 +189,7 @@ async def claim(session: AsyncSession, run_id: uuid.UUID) -> uuid.UUID | None:
         await session.commit()
         if mention:
             session.expunge_all()
-            await _say(run, agent, REPLIES["rate"])
+            await _say(run, agent, "rate")
         return None
     running = await session.scalar(
         select(func.count()).select_from(AgentRun).where(AgentRun.status == "running")

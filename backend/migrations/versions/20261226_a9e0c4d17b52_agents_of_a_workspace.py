@@ -32,6 +32,7 @@ def upgrade() -> None:
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("sponsor_id", sa.Uuid(), nullable=True),
         sa.Column("template", sa.String(length=32), nullable=True),
+        sa.Column("language", sa.String(length=8), server_default="en", nullable=False),
         sa.Column("instructions", sa.Text(), nullable=False),
         sa.Column("enabled", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column("read_project_ids", ids, nullable=False),

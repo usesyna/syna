@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useReadsWorkspace } from '@/api/hooks'
@@ -16,12 +17,14 @@ export type AgentRun = Schemas['AgentRunOut']
 export type AgentRunDetail = Schemas['AgentRunDetail']
 export type AgentTarget = Schemas['AgentTarget']
 export type AgentTemplate = Schemas['AgentTemplateOut']
+type Language = NonNullable<AgentCreate['language']>
 export type Ability = AgentSetup['abilities'][number]
 
 export const agentKeys = {
   all: ['workspace-agents'] as const,
   list: (workspaceId: string) => ['workspace-agents', 'list', workspaceId] as const,
-  templates: (workspaceId: string) => ['workspace-agents', 'templates', workspaceId] as const,
+  templates: (workspaceId: string, language: Language) =>
+    ['workspace-agents', 'templates', workspaceId, language] as const,
   agent: (agentId: string) => ['workspace-agents', 'agent', agentId] as const,
   runs: (agentId: string) => ['workspace-agents', 'runs', agentId] as const,
   run: (runId: string) => ['workspace-agents', 'run', runId] as const,
@@ -60,13 +63,20 @@ export function useCallableAgents(workspaceId: string | undefined): Agent[] {
   )
 }
 
+/** The language the interface is in, for the texts the server writes. */
+export function useTextLanguage(): Language {
+  return useTranslation().i18n.language.startsWith('it') ? 'it' : 'en'
+}
+
+/** The ready examples, with their instructions in the language of the interface. */
 export function useAgentTemplates(workspaceId: string, enabled: boolean) {
+  const language = useTextLanguage()
   return useQuery({
-    queryKey: agentKeys.templates(workspaceId),
+    queryKey: agentKeys.templates(workspaceId, language),
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/agent-templates', {
-          params: { path: { workspace_id: workspaceId } },
+          params: { path: { workspace_id: workspaceId }, query: { language } },
         }),
       ),
     enabled,

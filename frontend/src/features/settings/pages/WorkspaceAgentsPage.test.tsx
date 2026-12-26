@@ -141,11 +141,24 @@ describe('the agents of a workspace', () => {
     await waitFor(() => expect(sent).toHaveLength(1))
     expect(sent[0]?.body).toMatchObject({
       template: 'late_tasks',
+      language: 'en',
       read_project_ids: ['p1'],
       write_project_ids: [],
       max_level_rank: 10,
     })
     await waitFor(() => expect(router.state.location.pathname).toBe(`${LIST}/a1`))
+  })
+
+  it('asks for the examples, and creates, in the language of the interface', async () => {
+    await i18n.changeLanguage('it')
+    const { sent } = show(LIST)
+    await userEvent.click(await screen.findByRole('button', { name: 'Usa Attività in ritardo' }))
+    const asked = vi.mocked(fetch).mock.calls.map(([request]) => (request as Request).url)
+    expect(asked.find((url) => url.includes('agent-templates'))).toContain('language=it')
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Atlas' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Crea' }))
+    await waitFor(() => expect(sent[0]?.body).toMatchObject({ language: 'it' }))
   })
 
   it('says why there is nothing to create without a model', async () => {

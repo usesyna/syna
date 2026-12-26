@@ -19,7 +19,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Input, Textarea } from '@/components/ui/Input'
 import { browserZone } from '@/features/conversations/scheduled/time'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
-import { useAgentActions } from '@/features/workspaceAgents/api'
+import { useAgentActions, useTextLanguage } from '@/features/workspaceAgents/api'
 import type { AgentTemplate } from '@/features/workspaceAgents/api'
 import { draftOf } from '@/features/workspaceAgents/setup'
 import { settingsPaths } from '@/lib/paths'
@@ -42,6 +42,7 @@ export function NewAgentDialog({
   const projects = useProjects(workspace.id).data ?? []
   const levels = useLevels(workspace.id).data
   const { create } = useAgentActions(workspace.id)
+  const language = useTextLanguage()
   const formId = useId()
   const [name, setName] = useState(
     template ? t(`examples.${template.key as 'late_tasks'}.name`) : '',
@@ -75,7 +76,7 @@ export function NewAgentDialog({
       const draft = draftOf(
         { name: name.trim(), instructions: instructions.trim(), read_project_ids: chosen },
         template,
-        { level, timeZone: browserZone() },
+        { level, timeZone: browserZone(), language },
       )
       if (template) draft.description = t(`examples.${template.key as 'late_tasks'}.description`)
       const made = await create(draft)

@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 from syna.agents.schemas import AgentSchedule, AgentTemplateOut
+from syna.auth.schemas import Language
 
 TEMPLATES: tuple[AgentTemplateOut, ...] = (
     AgentTemplateOut(
@@ -62,3 +63,54 @@ TEMPLATES: tuple[AgentTemplateOut, ...] = (
     ),
 )
 KEYS = frozenset(template.key for template in TEMPLATES)
+
+# Name, description and instructions in Italian.
+_ITALIAN: dict[str, tuple[str, str, str]] = {
+    "weekly_summary": (
+        "Riepilogo della settimana",
+        "Ogni venerdì scrive cosa è cambiato nel progetto durante la settimana.",
+        "Guarda cosa è cambiato negli ultimi sette giorni nei progetti che leggi: pagine, righe "
+        "dei database ed elementi aggiunti alla memoria.\n\n"
+        "Scrivi una sola pagina nuova intitolata “Settimana del” seguito dalla data del lunedì, "
+        "con tre sezioni: Cosa è stato fatto, Cosa è stato deciso, Cosa resta aperto. Usa punti "
+        "elenco brevi, un fatto ciascuno, con la sua fonte. Lascia fuori una sezione quando non "
+        "c'è niente da dire.\n\n"
+        "Se la pagina di questa settimana esiste già, aggiorna quella invece di crearne un'altra. "
+        "Se non è cambiato niente, non scrivere niente.",
+    ),
+    "late_tasks": (
+        "Attività in ritardo",
+        "Ogni mattina ricorda in un canale le attività oltre la scadenza.",
+        "Trova le attività con la scadenza passata e non ancora concluse, nei database delle "
+        "attività dei progetti che leggi.\n\n"
+        "Pubblica un solo messaggio nel canale a cui ti hanno aggiunto: una riga per ogni "
+        "attività in ritardo con il nome, a chi è assegnata, di quanti giorni è in ritardo e la "
+        "sua fonte. Prima le più in ritardo, al massimo quindici, poi quante ne restano.\n\n"
+        "Non modificare le attività. Se niente è in ritardo, non pubblicare niente.",
+    ),
+    "page_keeper": (
+        "Pagina aggiornata",
+        "Tiene una pagina al passo con quello che dice il resto del progetto.",
+        "Tieni aggiornata questa pagina: (incolla qui il link della pagina).\n\n"
+        "Leggi la pagina, poi cerca nel progetto cosa è cambiato da allora: decisioni, date, "
+        "persone, numeri. Dove la pagina dice qualcosa che non è più vero, o le manca qualcosa "
+        "che dovrebbe esserci, cambia quella riga e indica la fonte.\n\n"
+        "Mantieni la struttura e le parole scritte dalle persone. Non toccare quello che non puoi "
+        "verificare. Se la pagina va bene così com'è, non cambiare niente.",
+    ),
+}
+
+
+def templates(language: Language) -> list[AgentTemplateOut]:
+    """The examples in a language: an agent works in the one of its instructions."""
+    if language != "it":
+        return list(TEMPLATES)
+    found = []
+    for template in TEMPLATES:
+        name, description, instructions = _ITALIAN[template.key]
+        found.append(
+            template.model_copy(
+                update={"name": name, "description": description, "instructions": instructions}
+            )
+        )
+    return found

@@ -5,16 +5,18 @@ import time
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import get_args
 
 import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm
-from syna.agents import credential, runner, triggers, writing
+from syna.agents import credential, runner, triggers, words, writing
 from syna.agents.models import Agent, AgentRun, AgentSpending
+from syna.agents.schemas import RunReason
 from syna.agents.service import spent_this_month
-from syna.auth.models import PersonalAccessToken
+from syna.auth.models import PersonalAccessToken, User
 from syna.db import SessionLocal
 from syna.mcp import invoke
 from syna.pages.models import Page, PageKind
@@ -56,6 +58,7 @@ async def working(session: AsyncSession, world: World, created: dict, run: dict)
         actor=writing.Actor(found.id, uuid.UUID(run["id"]), found.user_id, "Keeper"),
         reach=reach,
         agent_id=found.id,
+        language=found.language,
         run_id=uuid.UUID(run["id"]),
         asked_by_id=None,
         instructions=found.instructions,
@@ -419,3 +422,42 @@ async def test_what_was_not_compared_with_anything_is_not_called_verified(
         "follows_instructions": None,
         "unverified": [],
     }
+
+
+# --- Languages --------------------------------------------------------------------------------
+
+
+async def test_the_fixed_texts_are_in_the_language_of_who_made_it(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+) -> None:
+    await db.execute(update(User).where(User.id == world.owner.id).values(language="it"))
+    await db.commit()
+    channel = await create_channel(world.owner, world.general, "birds", level_rank=0)
+    created = await talkative(world, world.owner, channel)
+    asked = await post(world.viewer, channel, f"[[user:{created['user_id']}]] dov'è il nido?")
+    model.script = [""]
+    await run_jobs()
+    [told] = await replies(world.viewer, asked)
+    assert "Non ho trovato niente che possa affermare con una fonte." in told["body"]
+    assert "I found nothing" not in told["body"]
+
+
+async def test_the_examples_are_in_english_and_in_italian(world: World) -> None:
+    url = f"/workspaces/{world.acme}/agent-templates"
+    english = (await world.owner.client.get(url)).json()
+    italian = (await world.owner.client.get(url, params={"language": "it"})).json()
+    texts = ("name", "description", "instructions")
+    assert [one["key"] for one in italian] == [one["key"] for one in english]
+    for one, other in zip(english, italian, strict=True):
+        assert all(one[text] != other[text] for text in texts)
+        assert {k: v for k, v in one.items() if k not in texts} == {
+            k: v for k, v in other.items() if k not in texts
+        }
+
+
+def test_every_reason_to_stop_has_its_words() -> None:
+    for reason in get_args(RunReason):
+        if reason != "nothing_to_do":
+            assert words.said("en", reason) != words.said("it", reason)

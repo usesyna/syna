@@ -25,6 +25,7 @@ from syna.agents.templates import KEYS
 from syna.auth.models import User
 from syna.databases.access import get_database
 from syna.errors import ApiError
+from syna.mail import language_of
 from syna.messaging import bots
 from syna.messaging.integration_models import Bot
 from syna.messaging.integration_schemas import BotCreate, BotUpdate
@@ -270,6 +271,8 @@ async def create(
         bot_id=bot.id,
         user_id=bot.user_id,
         template=payload.template,
+        language=payload.language
+        or language_of((await session.get_one(User, principal.user_id)).language),
         enabled=False,
     )
     _apply(agent, principal, payload)

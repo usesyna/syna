@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, available_timezones
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from syna.auth.schemas import Language
 from syna.automations.schemas import WEEKDAYS, Weekday
 from syna.messaging.integration_schemas import Avatar
 
@@ -222,6 +223,10 @@ class AgentSave(_Limits):
 
 class AgentCreate(AgentSave):
     template: str | None = Field(default=None, max_length=32)
+    language: Language | None = Field(
+        default=None,
+        description="Of what it says when it cannot answer; without it, the one of the caller.",
+    )
 
 
 class AgentEnabled(BaseModel):

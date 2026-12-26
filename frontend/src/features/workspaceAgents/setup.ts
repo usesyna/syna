@@ -31,11 +31,16 @@ export function saveOf(agent: AgentDetail, change: Partial<AgentSave> = {}): Age
 export function draftOf(
   who: Pick<AgentCreate, 'name' | 'instructions' | 'read_project_ids'>,
   template: AgentTemplate | undefined,
-  { level, timeZone }: { level: number; timeZone: string },
+  {
+    level,
+    timeZone,
+    language,
+  }: { level: number; timeZone: string; language: AgentCreate['language'] },
 ): AgentCreate {
   return {
     ...who,
     template: template?.key ?? null,
+    language,
     description: template?.description ?? '',
     avatar: template?.avatar ?? '',
     write_project_ids: [],

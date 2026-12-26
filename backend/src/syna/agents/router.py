@@ -19,8 +19,9 @@ from syna.agents.schemas import (
     AgentSave,
     AgentTemplateOut,
 )
-from syna.agents.templates import TEMPLATES
+from syna.agents.templates import templates
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
+from syna.auth.schemas import Language
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.permissions import Role, WorkspaceAccess, require_workspace_role
@@ -48,9 +49,12 @@ async def list_workspace_agents(access: AsWorkspaceMember, session: SessionDep) 
 
 
 @router.get("/workspaces/{workspace_id}/agent-templates")
-async def list_agent_templates(_: AsWorkspaceAdmin) -> list[AgentTemplateOut]:
+async def list_agent_templates(
+    _: AsWorkspaceAdmin,
+    language: Annotated[Language, Query(description="Of the texts, the instructions too.")] = "en",
+) -> list[AgentTemplateOut]:
     """The ready examples an admin may start from."""
-    return list(TEMPLATES)
+    return templates(language)
 
 
 @router.post(

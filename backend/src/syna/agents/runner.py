@@ -31,7 +31,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, llm
-from syna.agents import credential, verify, writing
+from syna.agents import credential, verify, words, writing
 from syna.agents.models import Agent, AgentRun, AgentRunChange, AgentSpending
 from syna.agents.schemas import BASE_TOOLS, TOOLS, WRITE_TOOLS, RunReason
 from syna.ask import conversations
@@ -105,25 +105,6 @@ Your instructions:
 {instructions}
 </instructions-{nonce}>"""
 
-# What people who asked are told when there is no answer. Fixed texts: no content.
-REPLIES: dict[str, str] = {
-    "budget": "I stopped: my budget for this month is used up.",
-    "actions": "I stopped: I reached the number of changes I may make in one run.",
-    "time": "I stopped: this took longer than I may work.",
-    "rounds": "I stopped: this needed more steps than I may take.",
-    "rate": "I was asked too many times in a short while. Try again later.",
-    "stopped": "I was stopped.",
-    "switched_off": "Agents are switched off here.",
-    "access_changed": "I stopped: what I can read changed while I was working.",
-    "no_access": "I cannot answer this: we do not both have access to what I work on.",
-    "no_model": "I cannot answer: no language model that takes tools is configured.",
-    "model_error": "I could not answer: the language model did not reply.",
-    "confidentiality": "I cannot answer: this is above what may be sent to the language model.",
-    "interrupted": "I was interrupted before I could answer.",
-    "audience": "I have an answer, but it uses content that not everyone here can read.",
-    "empty": "I found nothing I can state with a source.",
-}
-
 
 class Halt(Exception):
     """The run ends here. ``status`` None: whoever stopped it has written why."""
@@ -190,6 +171,7 @@ class AgentWork(AgentTurn):
     asked_by_id: uuid.UUID | None
     instructions: str
     abilities: Sequence[str]
+    language: str
     max_actions: int
     # Where a person mentioned it: ``(reply tool, its arguments, conversation or thread)``.
     answering: tuple[str, dict[str, Any], uuid.UUID] | None = None
@@ -792,9 +774,10 @@ async def _start(session: AsyncSession, principal: Principal, run: AgentRun, non
     )
 
 
-async def _say(run: AgentRun, agent: Agent, text: str) -> None:
-    """A fixed text where the person asked, without anything the run read."""
+async def _say(run: AgentRun, agent: Agent, key: str) -> None:
+    """A fixed text (``words``) where the person asked, without anything the run read."""
     source = run.source
+    text = words.said(agent.language, key)
     async with SessionLocal() as session:
         try:
             if "message_id" in source:
@@ -901,6 +884,7 @@ async def execute(run_id: uuid.UUID) -> None:
                     asked_by_id=run.asked_by_id,
                     instructions=agent.instructions,
                     abilities=agent.abilities,
+                    language=agent.language,
                     max_actions=agent.max_actions,
                     started=started,
                 )
@@ -932,7 +916,7 @@ async def execute(run_id: uuid.UUID) -> None:
             await _close(session, run_id, "failed", "interrupted")
             await session.commit()
     if run.trigger == "mention" and not result.get("said"):
-        await _say(run, agent, REPLIES[await _reason(run_id)])
+        await _say(run, agent, await _reason(run_id))
 
 
 async def _reason(run_id: uuid.UUID) -> str:
@@ -942,13 +926,14 @@ async def _reason(run_id: uuid.UUID) -> str:
 
 
 async def _reply(work: AgentWork, answer: str, verification: dict[str, Any], halt: Halt) -> bool:
-    text = answer or REPLIES["empty"]
+    text = answer or words.said(work.language, "empty")
     if halt.reason is not None:
-        text += f"\n\n{REPLIES[halt.reason]}"
+        text += f"\n\n{words.said(work.language, halt.reason)}"
     if unverified := verification.get("unverified"):
-        text += "\n\nNot verified:\n" + "\n".join(f"- {entry}" for entry in unverified)
+        text += f"\n\n{words.said(work.language, 'unverified')}\n"
+        text += "\n".join(f"- {entry}" for entry in unverified)
     elif answer and not verification.get("done"):
-        text += "\n\nThis answer was not verified."
+        text += f"\n\n{words.said(work.language, 'not_checked')}"
     try:
         await work.reply(text)
     except (writing.Rejected, ApiError) as refused:
@@ -959,7 +944,7 @@ async def _reply(work: AgentWork, answer: str, verification: dict[str, Any], hal
         work.session.expunge_all()
         await work.session.rollback()
         late = refused.code == "agent.out_of_time"
-        await _say(run, agent, REPLIES["time" if late else "audience"])
+        await _say(run, agent, "time" if late else "audience")
     return True
 
 
@@ -1063,6 +1048,7 @@ async def _finish(
 async def _record_proposals(session: AsyncSession, work: AgentWork, answer: str) -> None:
     """The turn of the admin's conversation in Ask that its proposals belong to."""
     cited = clean_answer(answer, len(work.sources)).cited
+    asked = f"{work.actor.name}: {words.said(work.language, 'proposes')}"
     await conversations.record(
         session,
         await principal_of_user(session, work.principal.user_id),
@@ -1072,9 +1058,9 @@ async def _record_proposals(session: AsyncSession, work: AgentWork, answer: str)
         mode="agent",
         result=AskResult(
             "answered",
-            answer=answer or "Changes are proposed and wait for your confirmation.",
+            answer=answer or words.said(work.language, "proposed"),
             sources=[source for source in work.sources if source.number in cited],
-            **{**work._base(), "question": f"{work.actor.name}: changes it proposes"},
+            **{**work._base(), "question": asked},
         ),
         turn_id=work.turn_id,
     )
