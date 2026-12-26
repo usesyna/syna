@@ -30,12 +30,13 @@ from syna.sharing.limits import public_limiter
 
 from . import leak_routes
 from .ask_support import FakeChat, install_models
+from .automation_support import run_due
 from .conftest import Api, Streams, World
 from .connection_fakes import Scenario, install, item
 from .leak_world import LeakWorld, build, work_in_closed
 from .mcp_support import call, connect
 from .route_walk import api_routes
-from .search_support import install_embeddings, run_jobs
+from .search_support import install_embeddings
 from .test_claude_code import api
 from .test_notification_events import cursor_of
 
@@ -221,13 +222,11 @@ async def test_work_in_what_is_reserved_is_not_noticed_by_others(
     missed = {n: await streams.connect(company.people[n], cursor=cursors[n]) for n in people}
     live = {name: await streams.connect(company.people[name]) for name in (*people, "guest")}
     author = await streams.connect(company.author)
-    # A first time, so that what the building of the company left to index is settled.
-    await work_in_closed(company, "private")
-    for _ in range(2):
-        await run_jobs()
+    # Every waiting job, so that nothing depends on how long the test takes.
+    await run_due()
     before = await _counted(company, people)
-    # Now below an open page without others: that it has any is not to be told either.
-    await work_in_closed(company, "below")
+    await work_in_closed(company)
+    await run_due()
     after = await _counted(company, people)
     changed = {key: (before[key], after[key]) for key in before if after[key] != before[key]}
     assert not changed, changed
@@ -262,8 +261,8 @@ async def _counted(company: LeakWorld, people: tuple[str, ...]) -> dict[tuple, s
             for name in people:
                 response = await company.readers[name].get(url, params=params)
                 assert response.status_code != 422, response.text
-                text = re.sub(r'"refresh_after_ms": ?\d+', "", response.text)
-                found[url, json.dumps(params), name] = text
+                answer = re.sub(r'"refresh_after_ms": ?\d+', "", response.text)
+                found[url, json.dumps(params), name] = answer
     return found
 
 

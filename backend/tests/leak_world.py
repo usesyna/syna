@@ -676,6 +676,12 @@ async def build_later(world: LeakWorld, db: AsyncSession) -> None:
     """Made, by the people who still read what was reserved, after that."""
     at, hidden, general, acme = world.at, world.hidden, world.general, world.acme
     author, owner, editor = world.author, world.owner, world.editor
+    # A page of the author's own below a row everyone reads, whose sub-pages are a column.
+    await property_of(author, at["tasks"], "Below", "sub_pages")
+    below = await page_of(
+        author, general, hidden.word("subpage", {"author"}), parent_id=at["task"], private=True
+    )
+    hidden.id("subpage", below, {"author"})
     # Links to what is already closed, in what everyone reads.
     at["after"] = await page_of(author, general, "Written after")
     await store(at["after"], paragraph(*map(link_to, (at["private"], at["row"], at["kept"]))))
@@ -793,14 +799,14 @@ async def build_outside(world: LeakWorld, db: AsyncSession) -> None:
         world.others[f"hooks of {name}"] = claude_code.credential(world.api, token.text)
 
 
-async def work_in_closed(world: LeakWorld, parent: str) -> None:
+async def work_in_closed(world: LeakWorld) -> None:
     """The people who read what is reserved keep working there: nobody else is to notice."""
     at, hidden, general = world.at, world.hidden, world.general
     author, owner = world.author, world.owner
     own, row = {"author"}, {"author"} | MANAGERS
-    fields = {} if parent == "private" else {"private": True}
+    # The only page below an open one: that it has any is not to be told.
     page = await page_of(
-        author, general, hidden.word("newpage", own), parent_id=at[parent], **fields
+        author, general, hidden.word("newpage", own), parent_id=at["below"], private=True
     )
     hidden.id("new_page", page, own)
     await store(page, paragraph(t(f"{hidden.word('newtext', own)} dossier"), link_to(at["hub"])))
