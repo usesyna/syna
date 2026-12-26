@@ -167,6 +167,7 @@
   },
   "reasons": {
     "not_an_export": "This zip is not an export of Slack: channels.json or users.json is missing.",
+    "files_overlap": "The files of a channel overlap too much to be put in order. Unzip the export, split the large files by day and upload it again.",
     "archive_gone": "The uploaded archive is no longer here. Upload it again: nothing comes in twice.",
     "conversation_gone": "A conversation was deleted while its messages were coming in.",
     "not_allowed": "Who started the import can no longer create content in the chosen projects.",

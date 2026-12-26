@@ -167,6 +167,7 @@
   },
   "reasons": {
     "not_an_export": "Questo zip non è un'esportazione di Slack: manca channels.json o users.json.",
+    "files_overlap": "I file di un canale si sovrappongono troppo per essere messi in ordine. Apri lo zip, dividi i file grandi per giorno e caricalo di nuovo.",
     "archive_gone": "L'archivio caricato non c'è più. Caricalo di nuovo: nulla arriva due volte.",
     "conversation_gone": "Una conversazione è stata eliminata mentre arrivavano i suoi messaggi.",
     "not_allowed": "Chi ha avviato l'importazione non può più creare contenuti nei progetti scelti.",

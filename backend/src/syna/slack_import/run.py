@@ -125,7 +125,11 @@ async def _open(handle: IO[bytes]) -> Export:
     try:
         return await asyncio.to_thread(open_export, handle, service.limits())
     except ArchiveRejected as exc:
-        raise _Failed(exc.code.rpartition(".")[2]) from exc
+        raise _Failed(_reason(exc)) from exc
+
+
+def _reason(rejected: ArchiveRejected) -> str:
+    return rejected.code.rpartition(".")[2]
 
 
 async def _fail(import_id: uuid.UUID, state: State, reason: str) -> None:
@@ -182,6 +186,8 @@ def _work(state: State) -> Callable[[_Work], _Work]:
                 await _start_afresh(import_id)
             except _Failed as exc:
                 await _fail(import_id, state, str(exc))
+            except ArchiveRejected as exc:
+                await _fail(import_id, state, _reason(exc))
             except Exception as exc:
                 # Where and what kind, not its words: the database quotes the row it refuses.
                 kind = type(getattr(exc, "orig", None) or exc).__name__

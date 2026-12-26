@@ -1020,10 +1020,27 @@ def test_files_of_a_channel_that_overlap_are_read_in_order_of_time(monkeypatch):
     index = run._index(found, general)
     [reply] = [m for m in found.messages(general, Counter()) if m.text == "400"]
     assert index.root_of(reply) is not None
-    # However the files overlap, not more than this is held at a time.
-    monkeypatch.setattr(reading, "MAX_HELD", 2)
-    told = [message.text for message in found.messages(general, Counter())]
-    assert told == sorted(told, key=int)
+    # More than this is never held: rather than lose what is older, the export is refused.
+    monkeypatch.setattr(reading, "MAX_HELD", 1)
+    with pytest.raises(ArchiveRejected) as refused:
+        list(found.messages(general, Counter()))
+    assert refused.value.code == "slack_import.files_overlap"
+
+
+async def test_an_export_whose_files_overlap_too_much_is_refused_with_its_reason(
+    world, monkeypatch
+):
+    monkeypatch.setattr(reading, "MAX_HELD", 1)
+    data = export(
+        **{
+            "general/2023-11-14.json": [said(ANNA, at, f"{at}") for at in (100, 300, 500)],
+            "general/2023-11-15.json": [said(BRUNO, 200, "200")],
+        }
+    )
+    found = await upload(world.owner, world.acme, data)
+    await run_jobs()
+    found = await read(world.owner, found)
+    assert (found["state"], found["error"]) == ("failed", "files_overlap")
 
 
 def test_the_text_of_slack_becomes_markdown():

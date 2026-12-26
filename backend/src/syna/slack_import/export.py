@@ -10,7 +10,6 @@ is blocking: call it in a thread.
 
 import json
 import re
-from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -21,7 +20,7 @@ from syna.imports.archive import Archive, ArchiveRejected, Entry, Issue, Limits,
 
 # The largest JSON file read: one is held in memory as a whole.
 MAX_JSON_BYTES = 16 * 2**20
-# How many messages of one channel wait for the older ones of another file.
+# How many messages of one channel may wait for the older ones of another file.
 MAX_HELD = 100_000
 MAX_PEOPLE = 50_000
 MAX_CHANNELS = 20_000
@@ -135,17 +134,22 @@ class Export:
 
     def messages(self, channel: Channel, left_out: Counter[str]) -> Iterator[SlackMessage]:
         """What people wrote in a channel, oldest first, each once. ``left_out`` counts the
-        rest by reason."""
+        rest by reason. Raises ``ArchiveRejected`` when its files overlap too much."""
         if channel.starts is None:
             channel.starts = [self._start(entry) for entry in channel.days]
         # Files may overlap: what is read waits here until no file left can hold anything older.
+        # One that goes on too soon would lose the older ones: rather, the export is refused.
         held: dict[int, SlackMessage] = {}
         last = 0
         files = sorted(zip(channel.starts, range(len(channel.days)), strict=True))
         for start, place in files:
-            for at in _older(held, start):
+            for at in sorted(at for at in held if at < start):
                 last = at
                 yield held.pop(at)
+            if len(held) > MAX_HELD:
+                raise ArchiveRejected(
+                    "slack_import.files_overlap", "The files of a channel overlap too much"
+                )
             for raw in _items(self._json(channel.days[place])):
                 message = _message(raw, left_out)
                 if message is None:
@@ -164,12 +168,6 @@ class Export:
 
     def _json(self, entry: Entry) -> object:
         return read_json(entry, self.skip)
-
-
-def _older(held: dict[int, SlackMessage], start: int) -> list[int]:
-    """What can go on: what is older than ``start``, and more when too much is held."""
-    times = sorted(held)
-    return times[: max(bisect_left(times, start), len(times) - MAX_HELD)]
 
 
 def read_json(entry: Entry, skip) -> object:
