@@ -158,6 +158,38 @@ async def test_a_row_someone_changed_meanwhile_is_not_overwritten(
     assert (await get_row(world.owner, row))["values"][prop["id"]] == "south tower"
 
 
+async def test_a_title_someone_gave_meanwhile_is_not_overwritten(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+    before_write: Callable[[Hook], None],
+) -> None:
+    created = await create_agent(world.owner, world)
+
+    async def person() -> None:
+        renamed = await world.editor.client.patch(
+            f"/pages/{falcon['id']}", json={"title": "Raptors"}
+        )
+        assert renamed.status_code == 200, renamed.text
+
+    before_write(person)
+    model.script = [
+        call("get_page", id=falcon["id"]),
+        # The version counts the text alone: the title has to be the one it read.
+        call(
+            "update_page",
+            id=falcon["id"],
+            markdown="It nests up north [1].",
+            mode="append",
+            title="Falcons",
+        ),
+        after(lambda told: _has(told, "Read it again"), "I changed nothing [note]"),
+    ]
+    run = await run_now(world.owner, created)
+    assert run["changes"] == [], run
+    assert (await page_now(falcon["id"])).title == "Raptors"
+
+
 # --- A write that failed ----------------------------------------------------------------------
 
 

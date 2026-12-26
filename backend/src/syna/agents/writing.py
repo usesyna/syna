@@ -98,6 +98,11 @@ class Given:
     def has_address(self, address: str) -> bool:
         return any(address in text for text in self.texts)
 
+    def has_title(self, page_id: str, title: str | None) -> bool:
+        """Whether the page was shown with this title, as the list of sources names it."""
+        shown = f"“{title or '(untitled)'}” id={page_id}"
+        return any(shown in text for text in self.texts)
+
     def ids(self) -> set[str]:
         return {str(source.passage.item_id) for source in self.sources}
 
@@ -284,13 +289,14 @@ def _stale(code: str) -> Rejected:
 
 async def _page_now(
     session: AsyncSession, principal: Principal, actor: Actor, page_id: uuid.UUID
-) -> tuple[str, int]:
-    """The page as Markdown and its version, as the run may read it."""
+) -> tuple[str, int, str]:
+    """The page as Markdown, its version and its title, as the run may read them."""
     found = await invoke.invoke(principal, actor.of(Provenance()), "get_page", {"id": str(page_id)})
     if found.error is not None or found.outcome is None:
         raise Rejected("page.not_found", "The page does not exist or you cannot edit it.")
     data = found.outcome.data
-    return data.get("body", data["markdown"]), data["page"]["version"]
+    page = data["page"]
+    return data.get("body", data["markdown"]), page["version"], page["title"]
 
 
 async def _sourced(
@@ -307,11 +313,14 @@ async def _sourced(
     args = dict(arguments)
     current: str | None = None
     if tool == "update_page":
-        current, version = await _page_now(session, principal, actor, args["id"])
+        current, version, title = await _page_now(session, principal, actor, args["id"])
         base = args.get("base_version")
         if base is None and args.get("mode") != "append":
             raise _unread("the page", "get_page")
         if base is not None and base != version:
+            raise _stale("page.version_conflict")
+        if args.get("title") is not None and not given.has_title(str(args["id"]), title):
+            # The version does not count the title: someone gave it this one since.
             raise _stale("page.version_conflict")
         args["base_version"] = version
         given.texts.append(current)
