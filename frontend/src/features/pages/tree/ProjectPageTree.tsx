@@ -240,7 +240,9 @@ export function ProjectPageTree({
       // A site the preview did not show going offline is shown now, to confirm.
       const refused = (error: unknown) => {
         const site = siteOfflineOf(error)
-        if (site) setWidening({ page: item, target, change: wideningOf(error), site })
+        const change = wideningOf(error)
+        // Inside a page shared with guests, they gain it: said even in the same project.
+        if (site || change) setWidening({ page: item, target, change, site })
         else failed(error)
       }
       const apply = () =>
