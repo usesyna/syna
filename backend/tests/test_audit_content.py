@@ -385,7 +385,7 @@ NAMES_NO_CONTENT = {
     "include_automations", "include_content",
     "include_conversations", "include_subpages", "instance_wide", "interval_days", "is_manager",
     "is_private",
-    "issuer", "item_type", "items", "keep_pinned", "keep_saved", "keep_used",
+    "issuer", "item_type", "items", "keep_pinned", "keep_saved", "keep_used", "private_channel",
     "kind", "language", "layout", "level_rank", "lost",
     "lost_access", "max_level_rank", "messages",
     "method", "mode", "model_calls", "moved", "name", "names",
