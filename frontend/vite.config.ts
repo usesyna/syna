@@ -108,12 +108,13 @@ function publicSitePaths(target: string): Plugin {
   }
 }
 
-// The pages of the app, sign-in and the OAuth consent included, never show inside a frame,
-// as docker/Caddyfile serves them; what is proxied to the API keeps its own headers.
+// The pages of the app, sign-in and the OAuth consent included, never show inside a frame, except
+// the half beside, which is the app in a frame of its own. As in docker/Caddyfile; what is proxied to the API keeps its own headers.
 function noFraming(): Plugin {
   const guard: import('vite').Connect.NextHandleFunction = (req, res, next) => {
     if (!/^\/(api|mcp|s|\.well-known)(\/|$)/.test(req.url ?? '')) {
-      res.setHeader('Content-Security-Policy', "frame-ancestors 'none'")
+      const beside = /^\/(w|messages|settings)(\/[^?]*)?\?(.*&)?beside=1(&|$)/.test(req.url ?? '')
+      res.setHeader('Content-Security-Policy', `frame-ancestors '${beside ? 'self' : 'none'}'`)
     }
     next()
   }

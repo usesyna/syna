@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
+import { appWindow } from '@/lib/frame'
 import { dropIdleDocuments } from './documentCache'
 import { queryKeys } from './hooks'
 import { api, unwrap } from './client'
@@ -12,7 +13,7 @@ export function useSignOut() {
   return useMutation({
     mutationFn: async (to: string) => {
       await unwrap(api.POST('/api/v1/auth/logout'))
-      window.location.replace(to)
+      appWindow().location.replace(to)
     },
   })
 }

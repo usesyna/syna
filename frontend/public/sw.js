@@ -41,6 +41,8 @@ self.addEventListener('notificationclick', (event) => {
     (async () => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       for (const client of windows) {
+        // The half beside is a frame of a window that is in the list too.
+        if (client.frameType === 'nested') continue
         if (new URL(client.url).origin === self.location.origin && 'focus' in client) {
           await client.focus()
           if ('navigate' in client) await client.navigate(target)

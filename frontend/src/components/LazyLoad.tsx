@@ -2,6 +2,7 @@ import { lazy, useEffect } from 'react'
 import type { ComponentProps, ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
+import { reloadApp } from '@/lib/frame'
 
 const reloadKey = 'syna.chunk-reload'
 const chunkError =
@@ -17,7 +18,7 @@ function reloadOnce(error: unknown) {
     // Without a persisted guard, the reload could loop.
     return
   }
-  window.location.reload()
+  reloadApp()
 }
 
 export function LazyLoadError({ error }: { error: unknown }) {
@@ -26,7 +27,7 @@ export function LazyLoadError({ error }: { error: unknown }) {
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 p-3 text-sm text-fg">
       <span>{t('load.chunk')}</span>
-      <Button size="xs" onClick={() => window.location.reload()}>
+      <Button size="xs" onClick={reloadApp}>
         {t('load.reloadPage')}
       </Button>
     </div>

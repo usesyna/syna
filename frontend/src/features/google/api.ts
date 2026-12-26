@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { appWindow } from '@/lib/frame'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 
@@ -45,6 +46,6 @@ export function useConnectGoogle() {
       unwrap(
         api.POST('/api/v1/google/connect', { body: features ? { next, features } : { next } }),
       ),
-    onSuccess: ({ url }) => window.location.assign(url),
+    onSuccess: ({ url }) => appWindow().location.assign(url),
   })
 }

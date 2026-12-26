@@ -1,3 +1,5 @@
+// First: in the half beside it cleans the address the router starts from.
+import '@/lib/frame'
 import { createBrowserRouter, matchRoutes } from 'react-router'
 import type { RouteObject } from 'react-router'
 import { ShellLayout } from '@/features/shell/ShellLayout'
