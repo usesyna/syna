@@ -127,8 +127,8 @@ class Given:
     role: Role
     # The highest level they read of it.
     ceiling: int
-    # Whether they read the pages inside it too.
-    inside: bool
+    # The highest level they read of the pages inside it; None when they read none.
+    inside: int | None
 
 
 # Set by ``syna.grants``: the people without its project a page was shared with, whatever its
@@ -143,15 +143,24 @@ async def _given(session: AsyncSession, page_id: uuid.UUID | None) -> list[Given
 async def _shared_by_moving(
     session: AsyncSession, page: Page, parent: Page | None, project_id: uuid.UUID
 ) -> ContentMoveChange | None:
-    """Who reads the page only because it goes inside one that was shared with them."""
+    """Who reads the page, or those inside it, only because it goes inside one that was
+    shared with them."""
     if parent is None:
         return None
-    now = {given.user_id for given in await _given(session, page.id)}
+    now = {given.user_id: given for given in await _given(session, page.id)}
     level = max(page.level_rank, parent.level_rank)
+    has_inside = await session.scalar(select(exists().where(Page.parent_id == page.id)))
+
+    def reads_already(given: Given) -> bool:
+        before = now.get(given.user_id)
+        if before is None or before.ceiling < level:
+            return False
+        return not has_inside or (before.inside is not None and before.inside >= given.inside)
+
     gained = Counter(
-        (given.role, given.ceiling)
+        (given.role, given.inside)
         for given in await _given(session, parent.id)
-        if given.inside and given.ceiling >= level and given.user_id not in now
+        if given.inside is not None and given.inside >= level and not reads_already(given)
     )
     if not gained:
         return None

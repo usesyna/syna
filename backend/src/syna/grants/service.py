@@ -16,6 +16,7 @@ clearance of the person and of who shared it.
 """
 
 import uuid
+from collections import defaultdict
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -532,8 +533,9 @@ class _Cover:
     via: GrantVia | None
 
 
-async def _covering(session: AsyncSession, page: Page) -> list[_Cover]:
-    """Who the page was given to, whatever its level: once each, by the nearest page."""
+async def _covering(session: AsyncSession, page: Page) -> dict[uuid.UUID, list[_Cover]]:
+    """Who the page was given to, whatever its level, with each grant that covers it: that of
+    the nearest page first."""
     tree = _above([page.id])
     private = and_(Page.audience_id.is_not(None), Audience.row_id.is_(None)).label("private")
     path = {
@@ -568,7 +570,7 @@ async def _covering(session: AsyncSession, page: Page) -> list[_Cover]:
         )
         .order_by(User.name, User.id)
     )
-    nearest: dict[uuid.UUID, tuple[int, _Cover]] = {}
+    covers: dict[uuid.UUID, list[tuple[int, _Cover]]] = defaultdict(list)
     for grant, name, avatar_key, role, ceiling in rows:
         above = path[grant.page_id]
         # The rows of a database go with it, one step down.
@@ -578,19 +580,19 @@ async def _covering(session: AsyncSession, page: Page) -> list[_Cover]:
         if above.depth and not grant.include_inside and not with_rows:
             continue
         via = GrantVia(page_id=grant.page_id, title=above.title) if above.depth else None
-        if grant.user_id not in nearest or above.depth < nearest[grant.user_id][0]:
-            nearest[grant.user_id] = (
-                above.depth,
-                _Cover(
-                    grant=grant,
-                    name=name,
-                    avatar_url=avatar_url(grant.user_id, avatar_key),
-                    role=role,
-                    ceiling=ceiling,
-                    via=via,
-                ),
-            )
-    return [cover for _, cover in nearest.values()]
+        cover = _Cover(
+            grant=grant,
+            name=name,
+            avatar_url=avatar_url(grant.user_id, avatar_key),
+            role=role,
+            ceiling=ceiling,
+            via=via,
+        )
+        covers[grant.user_id].append((above.depth, cover))
+    return {
+        user_id: [cover for _, cover in sorted(found, key=lambda one: one[0])]
+        for user_id, found in covers.items()
+    }
 
 
 def _membership(user_id, workspace_id):
@@ -600,25 +602,34 @@ def _membership(user_id, workspace_id):
 async def given_to(session: AsyncSession, page_id: uuid.UUID) -> list[pages.Given]:
     """For ``syna.pages``: who reads the page, or would at a lower level, without its project."""
     page = await session.get(Page, page_id)
-    covers = await _covering(session, page) if page is not None else []
+    covers = await _covering(session, page) if page is not None else {}
     if page is None or not covers:
         return []
     readers = await permissions.readers_of(
-        session, page.workspace_id, page.project_id, 0, {c.grant.user_id for c in covers}
+        session, page.workspace_id, page.project_id, 0, set(covers)
     )
     now = datetime.now(UTC)
-    return [
-        pages.Given(
-            user_id=cover.grant.user_id,
-            name=cover.name,
-            role=cover.role,
-            ceiling=cover.ceiling,
-            inside=cover.grant.include_inside,
+    given = []
+    for user_id, found in covers.items():
+        running = [
+            cover
+            for cover in found
+            if cover.grant.expires_at is None or cover.grant.expires_at > now
+        ]
+        if user_id in readers or not running:
+            continue
+        # They read what any of the grants shows them.
+        inside = [cover.ceiling for cover in running if cover.grant.include_inside]
+        given.append(
+            pages.Given(
+                user_id=user_id,
+                name=running[0].name,
+                role=running[0].role,
+                ceiling=max(cover.ceiling for cover in running),
+                inside=max(inside, default=None),
+            )
         )
-        for cover in covers
-        if cover.grant.user_id not in readers
-        and (cover.grant.expires_at is None or cover.grant.expires_at > now)
-    ]
+    return given
 
 
 async def _shared_with(
@@ -626,11 +637,11 @@ async def _shared_with(
 ) -> list[PersonWithAccess]:
     """Who the page was given to and can read it, expired grants included."""
     page = found.page
-    covers = [
-        cover
-        for cover in await _covering(session, page)
-        if cover.grant.user_id not in readers and cover.ceiling >= page.level_rank
-    ]
+    covers = []
+    for user_id, found_covers in (await _covering(session, page)).items():
+        opens = [cover for cover in found_covers if cover.ceiling >= page.level_rank]
+        if opens and user_id not in readers:
+            covers.append(opens[0])
     if page.audience_id is not None:
         # A row kept for some people, or a page inside it: only who the rule gives it to.
         named = await pages.audiences.list_audience_members(session, page.audience_id)

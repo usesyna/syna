@@ -432,6 +432,30 @@ async def test_letting_a_guest_read_more_is_told_before_it_happens(
     assert "Gina Guest" in [who["name"] for who in told.json()["gained_access"]], told.text
 
 
+async def test_a_move_counts_every_grant_that_opens_the_new_place(
+    world: World, guest: Actor
+) -> None:
+    top = await page(world.owner, world.general, "Top", level_rank=0)
+    middle = await page(world.owner, world.general, "Middle", parent_id=top["id"], level_rank=0)
+    other = await page(world.owner, world.general, "Other", level_rank=0)
+    below = await page(world.owner, world.general, "Below", parent_id=other["id"], level_rank=0)
+    await give(world.owner, top["id"], guest, include_inside=True)
+    # The nearest grant says less than the one around it.
+    await give(world.owner, middle["id"], guest)
+    url = f"/pages/{other['id']}/move"
+    told = await world.owner.client.post(url, json={"parent_id": middle["id"], "dry_run": True})
+    assert told.json()["move_change"]["gained_total"] == 1, told.text
+    refused = await world.owner.client.post(url, json={"parent_id": middle["id"]})
+    assert refused.json()["code"] == "page.widening_confirmation_required"
+    # Given on its own already, but not with what is inside it.
+    await give(world.owner, other["id"], guest)
+    refused = await world.owner.client.post(url, json={"parent_id": middle["id"]})
+    assert refused.json()["code"] == "page.widening_confirmation_required"
+    body = {"parent_id": middle["id"], "confirm_widening": True}
+    assert (await world.owner.client.post(url, json=body)).is_success
+    assert await opens(guest, await grant_of(guest, top["id"]), below["id"]) is not None
+
+
 # --- Comments ---------------------------------------------------------------
 
 
