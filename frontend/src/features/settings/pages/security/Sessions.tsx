@@ -123,7 +123,7 @@ function SessionThing({
         </span>
       }
       end={
-        <span className="flex shrink-0 items-center gap-2">
+        <span className="flex shrink-0 items-center gap-2 max-[760px]:flex-col max-[760px]:items-end">
           {session.current ? <Badge tone="success">{t('youSecurity.sessions.here')}</Badge> : null}
           <Button
             size="sm"
