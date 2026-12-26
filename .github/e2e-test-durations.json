@@ -6,6 +6,7 @@
  "e2e/assistant-mention.spec.ts": 11.7,
  "e2e/automations.spec.ts": 44.2,
  "e2e/avatar.spec.ts": 7.2,
+ "e2e/beside.spec.ts": 39.2,
  "e2e/board-lanes-speed.spec.ts": 21.4,
  "e2e/board-lanes.spec.ts": 5.4,
  "e2e/bot-buttons.spec.ts": 2.3,
@@ -85,6 +86,7 @@
  "e2e/public-site.spec.ts": 15.1,
  "e2e/recurring-rows.spec.ts": 3.4,
  "e2e/request-budget.spec.ts": 12.5,
+ "e2e/retention.spec.ts": 3.1,
  "e2e/revision-comparison.spec.ts": 7.2,
  "e2e/row-chat.spec.ts": 6.1,
  "e2e/row-open.spec.ts": 34.8,
@@ -95,6 +97,7 @@
  "e2e/shortlinks.spec.ts": 7.4,
  "e2e/sidebar-views.spec.ts": 19.6,
  "e2e/sidebar.spec.ts": 31.6,
+ "e2e/slack-import.spec.ts": 6.4,
  "e2e/sources.spec.ts": 22.8,
  "e2e/sso.spec.ts": 11.3,
  "e2e/startup-regressions.spec.ts": 18.0,
@@ -110,6 +113,7 @@
  "e2e/whiteboard-icon.spec.ts": 10.2,
  "e2e/whiteboards.spec.ts": 57.4,
  "e2e/width.spec.ts": 44.5,
+ "e2e/workspace-agents.spec.ts": 14.6,
  "e2e/workspace-time-zone.spec.ts": 2.4,
  "e2e/workspace-two-step.spec.ts": 9.4
 }
