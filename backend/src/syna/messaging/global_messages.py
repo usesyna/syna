@@ -37,6 +37,7 @@ from syna.messaging.models import (
     ScheduledState,
 )
 from syna.messaging.references import (
+    invited_names,
     mentioned_users,
     one_line,
     unreadable_pages,
@@ -939,6 +940,7 @@ async def _previews(
             known = known & contacts[workspace_id]
             author_name = author_name if item.author_id in known else None
         called = {id: name for id, name in names.items() if id in known}
+        called |= invited_names(item.mentions)
         if workspace_id not in contacts:
             called |= await groups.names(session, workspace_id, item.mentions)
         text = one_line(without_pages(item.body, hidden_pages), called, titles)

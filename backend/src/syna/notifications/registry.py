@@ -39,6 +39,7 @@ logger = logging.getLogger("syna.notifications")
 
 __all__ = [
     "Notice",
+    "Place",
     "Ref",
     "Rendered",
     "Source",
@@ -78,6 +79,15 @@ class Notice:
     message_id: uuid.UUID | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Place:
+    """One of the places a notification for several is about, as its reader may see it."""
+
+    kind: str
+    title: str | None
+    path: str
+
+
 @dataclass(slots=True)
 class Rendered:
     """A notification as one reader sees it now."""
@@ -94,6 +104,9 @@ class Rendered:
     level_rank: int | None = None
     # How many things it sums up, when it is one for several.
     count: int | None = None
+    # When it tells of mentions that waited for a person: in how many places, and which.
+    mentions: int = 0
+    places: list[Place] = field(default_factory=list)
 
 
 class Source(Protocol):

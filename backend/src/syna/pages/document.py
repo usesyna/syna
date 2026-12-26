@@ -50,7 +50,9 @@ keeps them in ``page_references``. An id that is not a UUID is ignored.
 
 ``userMention {userId: "<user id>"}`` mentions a person, with the same shape
 (``{"type": "userMention", "attrs": {"userId": ...}}`` in the snapshot): only
-the id, and nothing in the plain text. Comments use the same three shapes.
+the id, and nothing in the plain text. For a person who has not joined yet it is the id of
+their invitation, also once they have (``syna.workspaces.invited_mentions``). Comments use the
+same three shapes.
 
 ``dateMention {date: "2026-12-24T09:00+01:00", remind: "<user id>"}`` is a day or a moment
 with its time zone, and who is reminded of it (``syna.pages.dates``). It reads as its day and

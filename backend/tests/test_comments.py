@@ -201,7 +201,11 @@ async def test_a_thread_from_opening_to_resolution(world: World, notified: list)
     assert thread["status"] == "open"
     assert thread["anchored"] is False
     assert thread["detached"] is False
-    assert thread["created_by"] == {"id": str(world.editor.id), "name": "Editor"}
+    assert thread["created_by"] == {
+        "id": str(world.editor.id),
+        "name": "Editor",
+        "invited": None,
+    }
     assert thread["comment_count"] == 1
     assert thread["can_resolve"] is True
     first = thread["comments"][0]
@@ -516,7 +520,9 @@ async def test_mention_distinguishes_members_with_the_same_name(
     target = await page(world.owner, world.general, level_rank=0)
     created = await open_thread(world.owner, target["id"], [mention(intended)])
 
-    assert created["references"]["users"] == [{"id": str(intended.id), "name": "Andrea Rossi"}]
+    assert created["references"]["users"] == [
+        {"id": str(intended.id), "name": "Andrea Rossi", "invited": None}
+    ]
     [event] = [event for event in notified if event.action == "comment.mention"]
     assert event.payload["recipient_ids"] == [str(intended.id)]
     assert await notification_kinds(intended) == ["comment_mention"]
@@ -539,7 +545,9 @@ async def test_mentioning_someone_who_cannot_read_the_page_does_not_reach_them(
     created = await open_thread(
         world.editor, target["id"], [*text("Ping "), mention(world.viewer), mention(world.admin)]
     )
-    assert created["mentioned_without_access"] == [{"id": str(world.viewer.id), "name": "Viewer"}]
+    assert created["mentioned_without_access"] == [
+        {"id": str(world.viewer.id), "name": "Viewer", "invited": None}
+    ]
     by_action = {event.action: event for event in notified}
     assert by_action["comment.mention"].payload["recipient_ids"] == [str(world.admin.id)]
     # The page creator is told about the new thread; mentioned people only once.
@@ -567,7 +575,7 @@ async def test_mentioning_someone_who_cannot_read_the_page_does_not_reach_them(
         },
     )
     assert edited.json()["mentioned_without_access"] == [
-        {"id": str(world.viewer.id), "name": "Viewer"}
+        {"id": str(world.viewer.id), "name": "Viewer", "invited": None}
     ]
     assert [(e.action, e.payload["recipient_ids"]) for e in notified] == [
         ("comment.mention", [str(world.owner.id)])

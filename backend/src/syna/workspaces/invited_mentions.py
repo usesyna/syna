@@ -1,0 +1,383 @@
+"""Mentions of people who are invited and have not joined yet.
+
+A mention in a page, a comment or a message names an invited person with the id of their
+invitation, as a person property does (``syna.databases.invited``), and follows its rules: it
+gives no access, notifies nobody, and tells who they are only to who sees the invitations.
+
+When the invitation is accepted, comments and messages name the account, in the same
+transaction and without counting as edited. The text of a page is a document that people may
+be writing: it is never touched, and who reads it asks who the id stands for. The new member
+then hears of the places that mention them once, together, and only of those they can open
+(``syna.databases.handover``).
+"""
+
+import asyncio
+import re
+import time
+import uuid
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
+
+from fastapi import status
+from sqlalchemy import func, or_, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import weblinks
+from syna.comments import targets
+from syna.comments.models import Comment, CommentThread
+from syna.databases import invited
+from syna.errors import ApiError
+from syna.messaging.models import Conversation, Message
+from syna.notifications.registry import Place
+from syna.pages.models import Page, PageReference, ReferenceTarget
+from syna.permissions import Principal
+from syna.workspaces.models import Invite, Project, Workspace
+
+# How many of the places are kept, the latest first.
+MAX_PLACES = 200
+# A page is read for mentions a moment after it is written: one that comes this long after
+# the person joined still counts as waiting for them.
+_LATE = timedelta(minutes=15)
+# How long a text waits while someone joins or an invitation is withdrawn.
+_PATIENCE = 2.0
+
+type Ref = dict[str, str]
+
+
+# --- Writing -----------------------------------------------------------------------------
+
+
+async def settle(
+    session: AsyncSession, workspace_id: uuid.UUID, ids: Collection[uuid.UUID]
+) -> tuple[set[uuid.UUID], dict[uuid.UUID, uuid.UUID]]:
+    """Of the ids a text mentions that are no member: those of people still invited, who
+    stay so until the transaction ends, and the member each invitation
+    accepted meanwhile became.
+
+    An acceptance and a withdrawal hold the workspace (``handover.hold_writers``) while they
+    change the texts there are, which the caller may hold: so this one holds it too, but never
+    waits in line for it."""
+    if not ids or not await session.scalar(
+        select(Invite.id).where(Invite.id.in_(ids), Invite.workspace_id == workspace_id).limit(1)
+    ):
+        return set(), {}
+    held = (
+        select(Workspace.id)
+        .where(Workspace.id == workspace_id)
+        .with_for_update(read=True, skip_locked=True)
+    )
+    deadline = time.monotonic() + _PATIENCE
+    while await session.scalar(held) is None:
+        if time.monotonic() > deadline:
+            raise ApiError(
+                status.HTTP_409_CONFLICT,
+                "invite.changing",
+                "The invitation of a person you mention is changing: try again",
+            )
+        await asyncio.sleep(0.05)
+    return await invited.settle(session, workspace_id, ids)
+
+
+def renamed(body: str, joined: Mapping[uuid.UUID, uuid.UUID]) -> str:
+    """The text of a message with the account in the place of each invitation."""
+    for old, new in joined.items():
+        body = re.sub(rf"\[\[user:{old}\]\]", f"[[user:{new}]]", body, flags=re.IGNORECASE)
+    return body
+
+
+# --- Joining -----------------------------------------------------------------------------
+
+
+async def accepted(
+    session: AsyncSession, workspace_id: uuid.UUID, ids: Collection[uuid.UUID], user_id: uuid.UUID
+) -> list[Ref]:
+    """Have comments and messages name the account in the place of these invitations; returns
+    every place that mentioned them, the latest first."""
+    joined = dict.fromkeys(ids, user_id)
+    found = [
+        *await _in_messages(session, workspace_id, joined),
+        *await _in_comments(session, workspace_id, joined),
+    ]
+    pages = await session.execute(
+        select(Page.id, PageReference.created_at)
+        .join(PageReference, PageReference.page_id == Page.id)
+        .where(
+            Page.workspace_id == workspace_id,
+            PageReference.target_type == ReferenceTarget.INVITE,
+            PageReference.target_id.in_(ids),
+        )
+    )
+    found += [("page", page_id, at) for page_id, at in pages]
+    found.sort(key=lambda entry: entry[2], reverse=True)
+    return [{"type": kind, "id": str(id_)} for kind, id_, _ in found]
+
+
+async def _in_messages(
+    session: AsyncSession, workspace_id: uuid.UUID, joined: Mapping[uuid.UUID, uuid.UUID]
+) -> list[tuple]:
+    from syna.messaging.messages import _follow
+
+    rows = await session.execute(
+        select(Message.id, Message.body, Message.mentions, Message.thread_root_id)
+        .add_columns(Message.created_at)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Conversation.workspace_id == workspace_id,
+            Message.deleted_at.is_(None),
+            # In the words of ``ix_messages_invited``.
+            text("""messages.mentions @> '[{"type": "invited"}]'"""),
+            or_(
+                *(
+                    Message.mentions.contains([{"type": "invited", "id": str(old)}])
+                    for old in joined
+                )
+            ),
+        )
+        .order_by(Message.id)
+        .with_for_update(of=Message, key_share=True)
+    )
+    found = []
+    for row in rows.all():
+        mentions: list[dict[str, Any]] = []
+        for mention in row.mentions:
+            if mention["type"] == "invited" and uuid.UUID(mention["id"]) in joined:
+                mention = {"type": "user", "id": str(joined[uuid.UUID(mention["id"])])}
+            if mention not in mentions:
+                mentions.append(mention)
+        await session.execute(
+            update(Message)
+            .where(Message.id == row.id)
+            .values(body=renamed(row.body, joined), mentions=mentions)
+        )
+        if row.thread_root_id is not None:
+            # As who is mentioned in a reply does.
+            await _follow(session, row.thread_root_id, {*joined.values()})
+        found.append(("message", row.id, row.created_at))
+    return found
+
+
+async def _in_comments(
+    session: AsyncSession, workspace_id: uuid.UUID, joined: Mapping[uuid.UUID, uuid.UUID]
+) -> list[tuple]:
+    rows = await session.execute(
+        select(Comment.id, Comment.body, Comment.mentioned_user_ids, Comment.created_at)
+        .join(CommentThread, CommentThread.id == Comment.thread_id)
+        .where(
+            CommentThread.workspace_id == workspace_id,
+            Comment.deleted_at.is_(None),
+            Comment.mentioned_user_ids.overlap(list(joined)),
+        )
+        .order_by(Comment.id)
+        .with_for_update(of=Comment, key_share=True)
+    )
+    names = {str(old): str(new) for old, new in joined.items()}
+    found = []
+    for row in rows.all():
+        people = {joined.get(user_id, user_id) for user_id in row.mentioned_user_ids}
+        await session.execute(
+            update(Comment)
+            .where(Comment.id == row.id)
+            .values(body=invited.renamed(row.body, names), mentioned_user_ids=sorted(people))
+        )
+        found.append(("comment", row.id, row.created_at))
+    return found
+
+
+async def in_page(
+    session: AsyncSession, page_id: uuid.UUID, ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The people still invited among those a page mentions. Who joined while the page was
+    waiting to be read hears of it as if it had been read before."""
+    workspace_id = await session.scalar(select(Page.workspace_id).where(Page.id == page_id))
+    waiting, joined = await settle(session, workspace_id, ids)
+    if joined:
+        for invite in await session.scalars(
+            select(Invite)
+            .where(Invite.id.in_(joined), Invite.accepted_at > func.now() - _LATE)
+            .order_by(Invite.id)
+        ):
+            await _add_late(session, invite, {"type": "page", "id": str(page_id)})
+    return waiting
+
+
+async def _add_late(session: AsyncSession, invite: Invite, ref: Ref) -> None:
+    from syna.databases import handover
+
+    await session.refresh(invite, with_for_update=True)
+    if ref in invite.mentioned_in or invite.accepted_by_id is None:
+        return
+    if refs := await readable(session, invite, [ref]):
+        invite.mentioned_in = [*refs, *invite.mentioned_in][:MAX_PLACES]
+        await handover.tell(session, invite, invite.accepted_by_id)
+
+
+# --- Telling -----------------------------------------------------------------------------
+
+
+async def readable(session: AsyncSession, invite: Invite, refs: list[Ref]) -> list[Ref]:
+    """Of these places, those who accepted the invitation can open now, each once."""
+    principal = Principal(user_id=invite.accepted_by_id, two_step_verified=True)
+    return [ref for ref, _, _ in await _places(session, principal, invite.workspace_id, refs)][
+        :MAX_PLACES
+    ]
+
+
+async def places(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, refs: list[Ref]
+) -> tuple[list[Place], int | None]:
+    """How the places the reader can open now read for them, and the highest level of these."""
+    found = await _places(session, principal, workspace_id, refs)
+    return [place for _, place, _ in found], max((rank for _, _, rank in found), default=None)
+
+
+@dataclass(frozen=True, slots=True)
+class _Found:
+    # Two mentions in the same page, discussion or conversation are one place.
+    key: tuple[str, uuid.UUID]
+    place: Place
+    level_rank: int
+
+
+async def _places(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, refs: Iterable[Ref]
+) -> list[tuple[Ref, Place, int]]:
+    refs = list(refs)
+    ids: dict[str, set[uuid.UUID]] = {"page": set(), "comment": set(), "message": set()}
+    for ref in refs:
+        ids[ref["type"]].add(uuid.UUID(ref["id"]))
+    slug = await session.scalar(select(Workspace.slug).where(Workspace.id == workspace_id))
+    if slug is None or not refs:
+        return []
+    found = {
+        **await _comment_places(session, principal, workspace_id, slug, ids["comment"]),
+        **await _message_places(session, principal, workspace_id, slug, ids["message"]),
+        **await _page_places(session, principal, workspace_id, slug, ids["page"]),
+    }
+    result, met = [], set()
+    for ref in refs:
+        one = found.get((ref["type"], uuid.UUID(ref["id"])))
+        if one is not None and one.key not in met:
+            met.add(one.key)
+            result.append((ref, one.place, one.level_rank))
+    return result
+
+
+type _FoundBy = dict[tuple[str, uuid.UUID], _Found]
+
+
+async def _project_slugs(session: AsyncSession, ids: Collection[uuid.UUID]) -> dict:
+    rows = await session.execute(select(Project.id, Project.slug).where(Project.id.in_(ids)))
+    return dict(rows.tuples().all())
+
+
+async def _page_places(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    slug: str,
+    ids: set[uuid.UUID],
+) -> _FoundBy:
+    pages = await targets.find(session, principal, "page", ids)
+    projects = await _project_slugs(session, {page.project_id for page in pages.values()})
+    return {
+        ("page", page.id): _Found(
+            ("page", page.id),
+            Place(
+                "page", page.title or None, weblinks.page(slug, projects[page.project_id], page.id)
+            ),
+            page.level_rank,
+        )
+        for page in pages.values()
+        if page.workspace_id == workspace_id
+    }
+
+
+async def _comment_places(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    slug: str,
+    ids: set[uuid.UUID],
+) -> _FoundBy:
+    if not ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(
+                Comment.id, Comment.thread_id, CommentThread.target_type, CommentThread.target_id
+            )
+            .join(CommentThread, CommentThread.id == Comment.thread_id)
+            .where(Comment.id.in_(ids), Comment.deleted_at.is_(None))
+        )
+    ).all()
+    on: dict[tuple[str, uuid.UUID], targets.Target] = {}
+    for kind in {row.target_type for row in rows}:
+        there = {row.target_id for row in rows if row.target_type == kind}
+        for id_, target in (await targets.find(session, principal, kind, there)).items():
+            on[kind, id_] = target
+    projects = await _project_slugs(session, {target.project_id for target in on.values()})
+    found: _FoundBy = {}
+    for row in rows:
+        target = on.get((row.target_type, row.target_id))
+        if target is None or target.workspace_id != workspace_id:
+            continue
+        if target.type == "page":
+            path = weblinks.page(
+                slug, projects[target.project_id], target.id, comment_thread_id=row.thread_id
+            )
+        else:
+            path = weblinks.memory_item(slug, target.id, comment_thread_id=row.thread_id)
+        found["comment", row.id] = _Found(
+            ("comment", row.thread_id),
+            Place("comment", target.title or None, path),
+            target.level_rank,
+        )
+    return found
+
+
+async def _message_places(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    slug: str,
+    ids: set[uuid.UUID],
+) -> _FoundBy:
+    from syna.messaging.access import readable_conversations
+    from syna.messaging.messages import content_visible
+
+    if not ids:
+        return {}
+    rows = await session.execute(
+        select(
+            Message.id,
+            Message.thread_root_id,
+            Conversation.id.label("conversation_id"),
+            Conversation.name,
+            Conversation.level_rank,
+        )
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Message.id.in_(ids),
+            Message.deleted_at.is_(None),
+            content_visible(principal),
+            Conversation.id.in_(
+                readable_conversations(principal, workspace_id=workspace_id).with_only_columns(
+                    Conversation.id
+                )
+            ),
+        )
+    )
+    return {
+        ("message", row.id): _Found(
+            ("conversation", row.conversation_id),
+            Place(
+                "message",
+                f"#{row.name}" if row.name else None,
+                weblinks.message(slug, row.conversation_id, row.id, row.thread_root_id),
+            ),
+            row.level_rank or 0,
+        )
+        for row in rows
+    }

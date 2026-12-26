@@ -248,6 +248,13 @@ def mentioned_users(mentions: list[dict[str, Any]]) -> set[uuid.UUID]:
     return {uuid.UUID(mention["id"]) for mention in mentions if mention["type"] == "user"}
 
 
+def invited_names(mentions: list[dict[str, Any]]) -> dict[uuid.UUID, str]:
+    """How the people mentioned who have not joined yet read, whoever it is for."""
+    from syna.databases.invited import INVITED
+
+    return {uuid.UUID(item["id"]): INVITED for item in mentions if item["type"] == "invited"}
+
+
 def with_names(body: str, names: Mapping[uuid.UUID, str]) -> str:
     """The body with people and broadcasts as ``@name``, for text read outside a client.
 

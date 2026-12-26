@@ -11139,6 +11139,23 @@
             "title": "Id",
             "type": "string"
           },
+          "invited": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "expired",
+                  "invited"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a person mentioned who has not joined yet, by the id of the invitation: `pending` or `expired`, with the address as `name`, for who can see the invitations; `invited` for the others.",
+            "title": "Invited"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -11146,7 +11163,8 @@
         },
         "required": [
           "id",
-          "name"
+          "name",
+          "invited"
         ],
         "title": "CommentUser",
         "type": "object"
@@ -22089,6 +22107,12 @@
             "title": "Kind",
             "type": "string"
           },
+          "mentions": {
+            "default": 0,
+            "description": "For who just joined: in how many places they were mentioned before.",
+            "title": "Mentions",
+            "type": "integer"
+          },
           "path": {
             "description": "Where the web app opens it, from its root.",
             "title": "Path",
@@ -22105,6 +22129,15 @@
             ],
             "description": "The name of the place as the caller may see it now (`#channel`, a page title); null for a direct conversation.",
             "title": "Place"
+          },
+          "places": {
+            "default": [],
+            "description": "Of these places, the latest the caller can open now.",
+            "items": {
+              "$ref": "#/components/schemas/NotificationPlace"
+            },
+            "title": "Places",
+            "type": "array"
           },
           "project_id": {
             "anyOf": [
@@ -22169,6 +22202,8 @@
           "excerpt",
           "path",
           "count",
+          "mentions",
+          "places",
           "created_at",
           "read_at",
           "project_id"
@@ -23464,6 +23499,12 @@
             "title": "Kind",
             "type": "string"
           },
+          "mentions": {
+            "default": 0,
+            "description": "For who just joined: in how many places they were mentioned before.",
+            "title": "Mentions",
+            "type": "integer"
+          },
           "path": {
             "description": "Where the web app opens it, from its root.",
             "title": "Path",
@@ -23480,6 +23521,15 @@
             ],
             "description": "The name of the place as the caller may see it now (`#channel`, a page title); null for a direct conversation.",
             "title": "Place"
+          },
+          "places": {
+            "default": [],
+            "description": "Of these places, the latest the caller can open now.",
+            "items": {
+              "$ref": "#/components/schemas/NotificationPlace"
+            },
+            "title": "Places",
+            "type": "array"
           },
           "read_at": {
             "anyOf": [
@@ -23531,6 +23581,8 @@
           "excerpt",
           "path",
           "count",
+          "mentions",
+          "places",
           "created_at",
           "read_at",
           "actor"
@@ -29673,9 +29725,10 @@
             "title": "Id"
           },
           "type": {
-            "description": "`syna` mentions the built-in assistant, which answers in the thread.",
+            "description": "`syna` mentions the built-in assistant, which answers in the thread. `invited` is a person who has not joined yet, by the id of the invitation: it becomes `user` when they do.",
             "enum": [
               "user",
+              "invited",
               "group",
               "everyone",
               "here",
@@ -31160,6 +31213,12 @@
             "title": "Kind",
             "type": "string"
           },
+          "mentions": {
+            "default": 0,
+            "description": "For who just joined: in how many places they were mentioned before.",
+            "title": "Mentions",
+            "type": "integer"
+          },
           "path": {
             "description": "Where the web app opens it, from its root.",
             "title": "Path",
@@ -31176,6 +31235,15 @@
             ],
             "description": "The name of the place as the caller may see it now (`#channel`, a page title); null for a direct conversation.",
             "title": "Place"
+          },
+          "places": {
+            "default": [],
+            "description": "Of these places, the latest the caller can open now.",
+            "items": {
+              "$ref": "#/components/schemas/NotificationPlace"
+            },
+            "title": "Places",
+            "type": "array"
           },
           "read_at": {
             "anyOf": [
@@ -31227,6 +31295,8 @@
           "excerpt",
           "path",
           "count",
+          "mentions",
+          "places",
           "created_at",
           "read_at"
         ],
@@ -31380,6 +31450,43 @@
           "unread_count"
         ],
         "title": "NotificationPage",
+        "type": "object"
+      },
+      "NotificationPlace": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "page",
+              "comment",
+              "message"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where the web app opens it, from its root.",
+            "title": "Path",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null where the place has no name.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "path"
+        ],
+        "title": "NotificationPlace",
         "type": "object"
       },
       "NotificationReadCount": {
@@ -39210,7 +39317,8 @@
           "page",
           "whiteboard",
           "attachment",
-          "synced_block"
+          "synced_block",
+          "invite"
         ],
         "title": "ReferenceTarget",
         "type": "string"

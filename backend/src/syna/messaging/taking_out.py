@@ -32,7 +32,7 @@ from syna.messaging.models import (
     MessageRow,
     from_slack,
 )
-from syna.messaging.references import mentioned_users, with_names
+from syna.messaging.references import invited_names, mentioned_users, with_names
 from syna.pages import document
 from syna.pages import service as pages
 from syna.pages.markdown import markdown_to_page_content
@@ -72,6 +72,7 @@ async def _plain(session: AsyncSession, message: Message) -> tuple[str, str]:
     workspace_id = await session.scalar(
         select(Conversation.workspace_id).where(Conversation.id == message.conversation_id)
     )
+    names |= invited_names(message.mentions)
     names |= await groups.names(session, workspace_id, message.mentions)
     return with_names(message.body, names), author
 

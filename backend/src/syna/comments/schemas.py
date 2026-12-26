@@ -176,6 +176,12 @@ class CommentWrite(BaseModel):
 class CommentUser(BaseModel):
     id: uuid.UUID
     name: str
+    invited: Literal["pending", "expired", "invited"] | None = Field(
+        default=None,
+        description="For a person mentioned who has not joined yet, by the id of the invitation: "
+        "`pending` or `expired`, with the address as `name`, for who can see the invitations; "
+        "`invited` for the others.",
+    )
 
 
 class CommentReactionCount(BaseModel):

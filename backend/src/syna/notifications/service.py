@@ -7,6 +7,7 @@ place they can no longer read is neither listed nor counted.
 
 import uuid
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import status
 from pydantic import BaseModel, Field
@@ -42,6 +43,12 @@ class RefOut(BaseModel):
     id: uuid.UUID
 
 
+class NotificationPlace(BaseModel):
+    kind: Literal["page", "comment", "message"]
+    title: str | None = Field(description="Null where the place has no name.")
+    path: str = Field(description="Where the web app opens it, from its root.")
+
+
 class NotificationItem(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
@@ -63,6 +70,13 @@ class NotificationItem(BaseModel):
     path: str = Field(description="Where the web app opens it, from its root.")
     count: int | None = Field(
         default=None, description="How many things it sums up, when it is one for several."
+    )
+    mentions: int = Field(
+        default=0,
+        description="For who just joined: in how many places they were mentioned before.",
+    )
+    places: list[NotificationPlace] = Field(
+        default=[], description="Of these places, the latest the caller can open now."
     )
     created_at: datetime
     read_at: datetime | None
@@ -240,6 +254,11 @@ def item(notification: Notification, shown: registry.Rendered) -> NotificationIt
         excerpt=shown.excerpt,
         path=shown.path,
         count=shown.count,
+        mentions=shown.mentions,
+        places=[
+            NotificationPlace(kind=place.kind, title=place.title, path=place.path)
+            for place in shown.places
+        ],
         created_at=notification.created_at,
         read_at=notification.read_at,
     )

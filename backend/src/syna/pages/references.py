@@ -76,8 +76,11 @@ async def replace(
             )
         )
     ).all()
+    from syna.workspaces import invited_mentions
+
     items, pages = document.references(snapshot)
     pages.discard(page_id)
+    people = document.block_targets(snapshot, document.USER_MENTION, document.USER_ATTRIBUTE)
     wanted = [(ReferenceTarget.MEMORY_ITEM, item_id) for item_id in sorted(items)] + [
         (ReferenceTarget.PAGE, target_id) for target_id in sorted(pages)
     ]
@@ -97,6 +100,10 @@ async def replace(
     wanted += [
         (ReferenceTarget.ATTACHMENT, attachment_id)
         for attachment_id in sorted(document.attachment_ids(snapshot))
+    ]
+    wanted += [
+        (ReferenceTarget.INVITE, invite_id)
+        for invite_id in sorted(await invited_mentions.in_page(session, page_id, people))
     ]
     wanted = wanted[:MAX_REFERENCES]
     kept = set(wanted)

@@ -43,7 +43,13 @@ from syna.messaging.models import (
     NotifyLevel,
     ThreadFollower,
 )
-from syna.messaging.references import mentioned_users, unreadable_pages, with_names, without_pages
+from syna.messaging.references import (
+    invited_names,
+    mentioned_users,
+    unreadable_pages,
+    with_names,
+    without_pages,
+)
 from syna.notifications import keywords, registry
 from syna.notifications.models import NotificationSettings
 from syna.notifications.registry import Notice, Ref, Rendered
@@ -473,6 +479,7 @@ class ConversationSource:
                 excerpt = with_names(
                     without_pages(message.body, hidden_pages),
                     names
+                    | invited_names(message.mentions)
                     | await groups.names(session, conversation.workspace_id, message.mentions),
                 )
                 excerpt = excerpt[:EXCERPT_LENGTH] or None

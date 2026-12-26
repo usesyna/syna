@@ -90,7 +90,12 @@ from syna.messaging import messages
 from syna.messaging.access import people, readers_now, to_readers
 from syna.messaging.integration_models import AssistantRequest
 from syna.messaging.models import AuthorKind, Conversation, Message
-from syna.messaging.references import mentioned_users, parse_mentions, with_names
+from syna.messaging.references import (
+    invited_names,
+    mentioned_users,
+    parse_mentions,
+    with_names,
+)
 from syna.permissions import Principal
 from syna.ratelimit import RateLimiter
 from syna.workspaces.models import Project, Workspace
@@ -236,13 +241,13 @@ async def reader_principals(session: AsyncSession, conversation: Conversation) -
     return [await principal_of_user(session, user_id) for user_id in sorted(reader_ids)]
 
 
-async def _question(session: AsyncSession, body: str) -> str:
+async def _question(session: AsyncSession, body: str, mentions: list[dict[str, Any]]) -> str:
     """The text of the question: the mention removed, people named."""
     people = mentioned_users(parse_mentions(body))
     names = dict(
         (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
     )
-    text = with_names(body.replace("[[syna]]", " "), names)
+    text = with_names(body.replace("[[syna]]", " "), names | invited_names(mentions))
     return " ".join(text.split())
 
 
@@ -435,7 +440,7 @@ async def _answer_active(request_id: uuid.UUID) -> None:
         conversation_id, thread_root_id = conversation.id, request.thread_root_id
         principals = await reader_principals(session, conversation)
         reader_ids = {principal.user_id for principal in principals}
-        question = await _question(session, message.body)
+        question = await _question(session, message.body, message.mentions)
         outcome, body, answer_rank, item_ids = await _ask(
             session, principals, question, conversation, request_id
         )

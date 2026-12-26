@@ -67,6 +67,10 @@ async def list_notifications(call: Call, args: ListNotifications) -> Outcome:
             f"- {item.kind} [{item.place or item.source.type}, {state}{level}] "
             f"id={item.id} {item.path}\n  {item.excerpt or ''}"
         )
+        lines.extend(
+            f"  mentioned you before you joined: {place.title or place.kind} {place.path}"
+            for place in item.places
+        )
     if page.has_more and page.items:
         lines.append(f"More: before={page.items[-1].id}")
     return Outcome(

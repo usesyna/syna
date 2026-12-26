@@ -66,6 +66,7 @@ PHRASES = {
         "meeting_prep": "starts soon: its prep is ready",
         "automation_paused": "stopped and needs you",
         "invited_assignments": "waiting for you",
+        "invited_mentions": "where you were mentioned before you joined",
     },
     "it": {
         "mention": "ti ha menzionato",
@@ -87,6 +88,7 @@ PHRASES = {
         "meeting_prep": "inizia a breve: la preparazione è pronta",
         "automation_paused": "si è fermata e ha bisogno di te",
         "invited_assignments": "in attesa di te",
+        "invited_mentions": "in cui ti hanno menzionato prima del tuo ingresso",
     },
 }
 
@@ -104,6 +106,13 @@ _TEXT = {
         "assigned_row_due": "Task due",
         "assigned_one": "You have 1 thing assigned",
         "assigned_many": "You have {count} things assigned",
+        "mentioned_one": "You were mentioned in 1 place before you joined",
+        "mentioned_many": "You were mentioned in {count} places before you joined",
+        "and_mentioned_one": "{lead}, and were mentioned in 1 place",
+        "and_mentioned_many": "{lead}, and were mentioned in {count} places",
+        "places_one": "1 place",
+        "places_many": "{count} places",
+        "open_mentions": "See where →",
         "things_one": "1 thing",
         "things_many": "{count} things",
         "open_tasks": "Open My tasks →",
@@ -142,6 +151,13 @@ _TEXT = {
         "assigned_row_due": "Attività in scadenza",
         "assigned_one": "Hai 1 cosa assegnata",
         "assigned_many": "Hai {count} cose assegnate",
+        "mentioned_one": "Ti hanno menzionato in 1 posto prima del tuo ingresso",
+        "mentioned_many": "Ti hanno menzionato in {count} posti prima del tuo ingresso",
+        "and_mentioned_one": "{lead} e ti hanno menzionato in 1 posto",
+        "and_mentioned_many": "{lead} e ti hanno menzionato in {count} posti",
+        "places_one": "1 posto",
+        "places_many": "{count} posti",
+        "open_mentions": "Vedi dove →",
         "things_one": "1 cosa",
         "things_many": "{count} cose",
         "open_tasks": "Apri le mie attività →",
@@ -368,11 +384,18 @@ async def sweep(session: AsyncSession) -> int:
 
 
 def _subject(
-    language: str, who: str, kind: str, place: str | None, count: int, things: int | None = None
+    language: str,
+    who: str,
+    kind: str,
+    place: str | None,
+    count: int,
+    things: int | None = None,
+    mentions: int = 0,
 ) -> str:
     """``Giulia ti ha menzionato in #lancio``, with ``, e altre 2 novità`` when there are more."""
     text = _TEXT[language]
-    lead = headline(language, who.split()[0] if who.split() else who, kind, place, things)
+    first = who.split()[0] if who.split() else who
+    lead = headline(language, first, kind, place, things, mentions)
     if count == 1:
         return lead
     more = "subject_more_one" if count == 2 else "subject_more"
@@ -383,17 +406,27 @@ def _phrase(language: str, kind: str) -> str:
     return PHRASES[language].get(kind, _TEXT[language]["default_phrase"])
 
 
-def _counted(language: str, text: str, count: int | None) -> str:
-    return _TEXT[language][f"{text}_one" if count == 1 else f"{text}_many"].format(count=count or 0)
+def _counted(language: str, text: str, count: int | None, **values: str) -> str:
+    found = _TEXT[language][f"{text}_one" if count == 1 else f"{text}_many"]
+    return found.format(count=count or 0, **values)
 
 
 def headline(
-    language: str, who: str | None, kind: str, place: str | None, things: int | None = None
+    language: str,
+    who: str | None,
+    kind: str,
+    place: str | None,
+    things: int | None = None,
+    mentions: int = 0,
 ) -> str:
     """``Giulia Rossi ti ha menzionato in #lancio``: the title of a push notification.
-    ``things`` is how many it sums up, for the kinds that do."""
+    ``things`` is how many it sums up, for the kinds that do; ``mentions`` in how many places
+    who just joined was mentioned."""
+    if kind == "invited_mentions":
+        return _counted(language, "mentioned", things)
     if kind == "invited_assignments":
-        return _counted(language, "assigned", things)
+        lead = _counted(language, "assigned", things)
+        return _counted(language, "and_mentioned", mentions, lead=lead) if mentions else lead
     text = _TEXT[language]
     where = text["in"].format(place=place) if place else ""
     if kind == "page_verification_expired":
@@ -554,6 +587,8 @@ async def _send(
             who = mail.Person(text[thing[0]], thing[1])
         elif row.kind == "invited_assignments":
             who = mail.Person(_counted(language, "things", shown[row.id].count), "✓")
+        elif row.kind == "invited_mentions":
+            who = mail.Person(_counted(language, "places", shown[row.id].count), "@")
         else:
             who = mail.Person(names.get(row.actor_id, text["someone"]))
         items.append(
@@ -579,7 +614,13 @@ async def _send(
     email = mail.compose(
         user.email,
         _subject(
-            language, first.person.name, visible[0].kind, place, count, shown[visible[0].id].count
+            language,
+            first.person.name,
+            visible[0].kind,
+            place,
+            count,
+            shown[visible[0].id].count,
+            shown[visible[0].id].mentions,
         ),
         language=language,
         title=title,
@@ -591,10 +632,17 @@ async def _send(
         action=(
             text["open_tasks"]
             if visible[-1].kind == "invited_assignments"
+            else text["open_mentions"]
+            if visible[-1].kind == "invited_mentions"
             else text["open"].format(place=place)
             if place
             else text["open_conversation"],
-            weblinks.absolute(shown[visible[-1].id].path),
+            weblinks.absolute(
+                # The list of the places is there.
+                weblinks.notifications(workspace.slug)
+                if visible[-1].kind == "invited_mentions"
+                else shown[visible[-1].id].path
+            ),
         ),
         note="" if full else text["summary_note"],
         footer=text["footer"].format(minutes=unit),

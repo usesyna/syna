@@ -420,6 +420,12 @@ class Invite(Base):
         ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
     assigned_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # Where they had been mentioned, of what they could open on joining, the latest first:
+    # [{"type": "page" | "comment" | "message", "id": "..."}]
+    # (``syna.workspaces.invited_mentions``).
+    mentioned_in: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
     invited_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )

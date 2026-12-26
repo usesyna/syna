@@ -372,6 +372,8 @@ class ReferenceTarget(enum.StrEnum):
     ATTACHMENT = "attachment"
     # A synced block shown in the page (see "Synced blocks" in ``syna.pages.document``).
     SYNCED_BLOCK = "synced_block"
+    # The invitation of a person mentioned before joining (``syna.workspaces.invited_mentions``).
+    INVITE = "invite"
 
 
 class PageDateReminder(Base):

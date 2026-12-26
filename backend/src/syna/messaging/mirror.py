@@ -94,7 +94,7 @@ from syna.messaging.models import (
     Message,
     from_slack,
 )
-from syna.messaging.references import mentioned_users, with_names, without_pages
+from syna.messaging.references import invited_names, mentioned_users, with_names, without_pages
 from syna.workspaces.models import Project, Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
@@ -358,7 +358,9 @@ async def _transcript(session: AsyncSession, conversation: Conversation, lines: 
         kept = mentioned_users(line.mentions)
         return with_names(
             without_pages(line.body),
-            {k: v for k, v in mentioned.items() if k in kept} | grouped,
+            {k: v for k, v in mentioned.items() if k in kept}
+            | invited_names(line.mentions)
+            | grouped,
         )
 
     return "\n\n".join(

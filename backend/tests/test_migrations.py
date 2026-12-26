@@ -1362,7 +1362,7 @@ async def test_reference_target_checks_match_the_models(table: str) -> None:
     assert set(values.findall(installed)) == set(values.findall(str(declared)))
     expected = {"memory_item", "page", "whiteboard"}
     if table == "page_references":
-        expected.update({"attachment", "synced_block"})
+        expected.update({"attachment", "synced_block", "invite"})
     assert set(values.findall(installed)) == expected
 
 

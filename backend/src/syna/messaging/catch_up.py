@@ -25,7 +25,7 @@ from syna.messaging import groups
 from syna.messaging.access import ConversationAccess, readable_ids
 from syna.messaging.assistant import question_rank
 from syna.messaging.models import AuthorKind, Conversation, Message, from_slack
-from syna.messaging.references import mentioned_users, one_line, without_pages
+from syna.messaging.references import invited_names, mentioned_users, one_line, without_pages
 from syna.messaging.throttle import admit
 from syna.permissions import Principal
 from syna.ratelimit import RateLimiter
@@ -233,7 +233,8 @@ async def _write(
     numbered: dict[int, Message] = {}
     lines: list[dict[str, Any]] = []
     for message in messages:
-        called = mentioned | await groups.names(session, workspace_id, message.mentions)
+        called = mentioned | invited_names(message.mentions)
+        called |= await groups.names(session, workspace_id, message.mentions)
         text = one_line(without_pages(message.body), called, {})
         if not text:
             continue

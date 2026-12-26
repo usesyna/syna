@@ -271,6 +271,12 @@ class Message(Base):
             postgresql_where=text("pinned_at IS NOT NULL"),
         ),
         Index("ix_messages_search", "search", postgresql_using="gin"),
+        # Those that mention people who have not joined yet (``syna.workspaces.invited_mentions``).
+        Index(
+            "ix_messages_invited",
+            "conversation_id",
+            postgresql_where=text("""mentions @> '[{"type": "invited"}]'"""),
+        ),
         Index(None, "import_id", postgresql_where=text("import_id IS NOT NULL")),
         Index(
             "ix_messages_memory_sync",

@@ -129,7 +129,7 @@ from syna.pages.models import Page
 from syna.permissions import Principal
 from syna.storage import service as storage
 from syna.storage.models import Attachment
-from syna.workspaces import hold
+from syna.workspaces import hold, invited_mentions
 
 # Different emoji on one message, and pinned messages in one conversation.
 MAX_REACTIONS = 50
@@ -222,9 +222,10 @@ async def agents_in(
 
 async def _mentions(
     session: AsyncSession, conversation: Conversation, body: str
-) -> list[dict[str, Any]]:
-    """Parse the references, keeping the people only when they are in the workspace. Links
-    to Syna's own pages, memories and conversations are references too."""
+) -> tuple[str, list[dict[str, Any]]]:
+    """Parse the references, keeping the people only when they are in the workspace or invited
+    to it. Links to Syna's own pages, memories and conversations are references too. Returns
+    the body as well: it names the account of who accepted their invitation meanwhile."""
     from syna.messaging.previews import internal_references
 
     mentions = parse_mentions(body)
@@ -242,7 +243,15 @@ async def _mentions(
         # The agents of the conversation: mentioning one may start it (``syna.agents``).
         *await agents_in(session, conversation, mentioned_users(mentions)),
     }
-    return [
+    waiting, joined = await invited_mentions.settle(
+        session, conversation.workspace_id, mentioned_users(mentions) - known
+    )
+    if joined:
+        return await _mentions(session, conversation, invited_mentions.renamed(body, joined))
+    for mention in mentions:
+        if mention["type"] == "user" and uuid.UUID(mention["id"]) in waiting:
+            mention["type"] = "invited"
+    return body, [
         mention
         for mention in mentions
         if mention["type"] not in ("user", "group") or uuid.UUID(mention["id"]) in known
@@ -1310,6 +1319,7 @@ async def create_message(
     root = None
     if thread_root_id is not None:
         root = await _thread_root(session, conversation, thread_root_id)
+    body, mentions = await _mentions(session, conversation, body)
     conversation.last_seq += 1
     message = Message(
         conversation_id=conversation.id,
@@ -1323,7 +1333,7 @@ async def create_message(
         poll=poll,
         buttons=buttons,
         body=body,
-        mentions=await _mentions(session, conversation, body),
+        mentions=mentions,
         thread_root_id=root.id if root is not None else None,
         broadcast=root is not None and broadcast,
         reply_user_ids=[],
@@ -1470,6 +1480,9 @@ async def edit_message(
         body = without_broadcasts(body)
     if body == message.body:
         return
+    body, mentions = await _mentions(session, conversation, body)
+    if body == message.body:
+        return
     if not body:
         has_files = await session.scalar(
             select(MessageAttachment.id).where(MessageAttachment.message_id == message.id).limit(1)
@@ -1485,7 +1498,7 @@ async def edit_message(
     )
     already_mentioned = await notifications.mentioned_people(session, conversation, message)
     message.body = body
-    message.mentions = await _mentions(session, conversation, body)
+    message.mentions = mentions
     message.edited_at = datetime.now(UTC)
     # Previews of links the text no longer has go with the earlier text; new links get
     # theirs after the edit (``syna.messaging.previews``).

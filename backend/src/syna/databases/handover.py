@@ -21,6 +21,7 @@ from sqlalchemy import (
     Uuid,
     any_,
     cast,
+    exists,
     func,
     literal,
     null,
@@ -54,12 +55,16 @@ from syna.pages import mirror
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal
 from syna.workspaces import access as access_changes
+from syna.workspaces import invited_mentions
 from syna.workspaces.models import Invite, Project, Role, Workspace
 
+# How many of the places that mentioned a person their notification names.
+SHOWN_PLACES = 20
 # How long an acceptance steps aside for writes under way before it waits in line.
 _PATIENCE = 5.0
 
 ASSIGNED = "invited_assignments"
+MENTIONED = "invited_mentions"
 INVITE = "invite"
 
 
@@ -427,35 +432,50 @@ async def accepted(session: AsyncSession, invite: Invite, user: User) -> list[uu
             .execution_options(synchronize_session=False)
         )
     )
-    changed = await replace(session, invite.workspace_id, [invite.id, *closed], user.id)
+    ids = [invite.id, *closed]
+    invite.mentioned_in = await invited_mentions.accepted(
+        session, invite.workspace_id, ids, user.id
+    )
+    changed = await replace(session, invite.workspace_id, ids, user.id)
     return [row_id for rows in changed.values() for row_id in rows]
 
 
 async def announce(
     session: AsyncSession, invite: Invite, user: User, row_ids: Collection[uuid.UUID]
 ) -> None:
-    """One notification for everything that waited for them: the open tasks they can read."""
-    if not row_ids:
-        return
-    principal = Principal(user_id=user.id, two_step_verified=True)
-    scope = permissions.access_scope_cte(principal)
-    waiting = (
-        assigned_query(principal, scope)
-        .order_by(None)
-        .where(Page.workspace_id == invite.workspace_id, matches_ids(Page.id, row_ids))
-        .with_only_columns(Page.id)
-        .subquery()
-    )
-    invite.assigned_count = await session.scalar(select(func.count()).select_from(waiting)) or 0
+    """One notification for everything that waited for them: the open tasks and the mentions
+    they can read."""
+    if invite.mentioned_in:
+        invite.mentioned_in = await invited_mentions.readable(session, invite, invite.mentioned_in)
+    if row_ids:
+        principal = Principal(user_id=user.id, two_step_verified=True)
+        scope = permissions.access_scope_cte(principal)
+        waiting = (
+            assigned_query(principal, scope)
+            .order_by(None)
+            .where(Page.workspace_id == invite.workspace_id, matches_ids(Page.id, row_ids))
+            .with_only_columns(Page.id)
+            .subquery()
+        )
+        invite.assigned_count = await session.scalar(select(func.count()).select_from(waiting)) or 0
+    await tell(session, invite, user.id)
+
+
+async def tell(session: AsyncSession, invite: Invite, user_id: uuid.UUID) -> None:
+    """Notify who joined of what waited for them, once for each invitation."""
     await session.flush()
-    if not invite.assigned_count:
+    if not (invite.assigned_count or invite.mentioned_in) or await session.scalar(
+        select(
+            exists().where(Notification.source_type == INVITE, Notification.source_id == invite.id)
+        )
+    ):
         return
     created = await registry.create(
         session,
         registry.Notice(
-            kind=ASSIGNED,
+            kind=ASSIGNED if invite.assigned_count else MENTIONED,
             workspace_id=invite.workspace_id,
-            user_ids=[user.id],
+            user_ids=[user_id],
             source=registry.Ref(INVITE, invite.id),
             target=registry.Ref(INVITE, invite.id),
         ),
@@ -502,18 +522,34 @@ class _InviteSource:
     async def render(
         self, session: AsyncSession, principal: Principal, notifications: list[Notification]
     ) -> dict[uuid.UUID, registry.Rendered]:
-        found = {
-            invite_id: registry.Rendered(
-                place=None, excerpt=None, count=count, path=weblinks.tasks(workspace)
+        rows = await session.execute(
+            self.readable(principal, None)
+            .add_columns(Invite.workspace_id, Invite.assigned_count, Invite.mentioned_in)
+            .add_columns(Workspace.slug)
+            .join(Workspace, Workspace.id == Invite.workspace_id)
+            .where(Invite.id.in_({item.source_id for item in notifications}))
+        )
+        waiting = {row.id: row for row in rows}
+        rendered = {}
+        for item in notifications:
+            if (row := waiting.get(item.source_id)) is None:
+                continue
+            places, level_rank = await invited_mentions.places(
+                session, principal, row.workspace_id, row.mentioned_in
             )
-            for invite_id, count, workspace in await session.execute(
-                self.readable(principal, None)
-                .add_columns(Invite.assigned_count, Workspace.slug)
-                .join(Workspace, Workspace.id == Invite.workspace_id)
-                .where(Invite.id.in_({item.source_id for item in notifications}))
+            mentions = len(places)
+            if item.kind == MENTIONED and not places:
+                continue
+            rendered[item.id] = registry.Rendered(
+                place=None,
+                excerpt=None,
+                count=row.assigned_count if item.kind == ASSIGNED else mentions,
+                path=weblinks.tasks(row.slug) if item.kind == ASSIGNED else places[0].path,
+                level_rank=level_rank,
+                mentions=mentions,
+                places=places[:SHOWN_PLACES],
             )
-        }
-        return {item.id: found[item.source_id] for item in notifications if item.source_id in found}
+        return rendered
 
 
 registry.register_source(_InviteSource())

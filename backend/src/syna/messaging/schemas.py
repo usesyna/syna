@@ -227,8 +227,21 @@ class MentionOut(BaseModel):
     renders the message, with their own access."""
 
     type: Literal[
-        "user", "group", "everyone", "here", "syna", "channel", "page", "whiteboard", "memory"
-    ] = Field(description="`syna` mentions the built-in assistant, which answers in the thread.")
+        "user",
+        "invited",
+        "group",
+        "everyone",
+        "here",
+        "syna",
+        "channel",
+        "page",
+        "whiteboard",
+        "memory",
+    ] = Field(
+        description="`syna` mentions the built-in assistant, which answers in the thread. "
+        "`invited` is a person who has not joined yet, by the id of the invitation: it becomes "
+        "`user` when they do."
+    )
     id: uuid.UUID | None = None
 
 

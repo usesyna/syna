@@ -63,7 +63,7 @@ from syna.messaging import messages
 from syna.messaging.access import ConversationAccess
 from syna.messaging.integration_models import Bot
 from syna.messaging.models import Conversation, Message
-from syna.messaging.references import mentioned_users, with_names
+from syna.messaging.references import invited_names, mentioned_users, with_names
 from syna.permissions import Principal
 from syna.workspaces.models import Project, Workspace
 
@@ -735,7 +735,7 @@ class Start:
 async def _names(session: AsyncSession, body: str, mentions: list[dict[str, Any]]) -> str:
     ids = mentioned_users(mentions)
     found = await session.execute(select(User.id, User.name).where(User.id.in_(ids)))
-    return with_names(body, {row.id: row.name for row in found})
+    return with_names(body, {row.id: row.name for row in found} | invited_names(mentions))
 
 
 async def _start(session: AsyncSession, principal: Principal, run: AgentRun, nonce: str) -> Start:
