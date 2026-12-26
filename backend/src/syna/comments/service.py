@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import events, permissions, realtime
+from syna.agents.models import Agent
 from syna.auth.models import User
 from syna.comments import targets
 from syna.comments.models import (
@@ -172,10 +173,25 @@ def _mentioned(body: list[dict[str, Any]]) -> set[uuid.UUID]:
     return set(_ids(body, "userMention", "userId"))
 
 
+async def _agents(
+    session: AsyncSession, workspace_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The accounts among ``user_ids`` of agents of the workspace (``syna.agents``)."""
+    if not user_ids:
+        return set()
+    return set(
+        await session.scalars(
+            select(Agent.user_id).where(
+                Agent.workspace_id == workspace_id, Agent.user_id.in_(user_ids)
+            )
+        )
+    )
+
+
 async def _check_mentions(
     session: AsyncSession, target: Target, body: list[dict[str, Any]]
 ) -> set[uuid.UUID]:
-    """The people a body mentions; they must be members of the target's workspace."""
+    """Who a body mentions: members of the target's workspace, or agents of it."""
     mentioned = _mentioned(body)
     if not mentioned:
         return mentioned
@@ -187,6 +203,8 @@ async def _check_mentions(
             )
         )
     )
+    if members != mentioned:
+        members |= await _agents(session, target.workspace_id, mentioned - members)
     if members != mentioned:
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -857,6 +875,8 @@ async def _announce(
             recipients=mention_recipients,
         )
     hidden = mentioned - can_read - {me}
+    # What an agent reads is checked when it runs.
+    hidden -= await _agents(session, target.workspace_id, hidden)
     users = await _users(session, hidden)
     return sorted((users[user_id] for user_id in hidden if user_id in users), key=lambda u: u.name)
 
