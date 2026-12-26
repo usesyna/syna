@@ -1,8 +1,11 @@
 """What large databases rest on: rows that know their database, one count for all the pages
 of a query, and an access read once for the statement."""
 
+import base64
+import json
 import threading
 import uuid
+from typing import Any
 
 import psycopg
 import pytest
@@ -21,7 +24,7 @@ from syna.pages import mirror
 from syna.pages import service as pages
 from syna.pages.models import Page
 
-from .conftest import World
+from .conftest import Actor, World
 from .database_support import (
     add_property,
     create_database,
@@ -152,6 +155,31 @@ async def test_only_the_first_page_counts(world: World) -> None:
     # A key no option has any more.
     gone = await run_query(world.editor, database, group_by=stage["id"], group={"key": "gone"})
     assert (gone["total"], gone["rows"]) == (0, [])
+
+
+async def test_a_cursor_gives_its_total_only_to_its_query_and_reader(world: World) -> None:
+    database = await create_database(world.owner, world.general, "Pages", level_rank=0)
+    stage = await add_property(world.owner, database, "Stage", "select", options=[{"name": "A"}])
+    a = option_id(stage, "A")
+    for index in range(4):
+        values = {stage["id"]: a} if index < 3 else {}
+        level = 0 if index < 2 else 10
+        await create_row(world.owner, database, f"R{index}", values=values, level_rank=level)
+    first = await run_query(world.owner, database, group_by=stage["id"], limit=1)
+    cursor = first["next_cursor"]
+
+    async def total(actor: Actor, cursor: str, **body: Any) -> int:
+        return (await run_query(actor, database, limit=1, cursor=cursor, **body))["total"]
+
+    assert await total(world.owner, cursor, group_by=stage["id"]) == 4
+    assert await total(world.owner, cursor, group_by=stage["id"], group={"key": a}) == 3
+    assert await total(world.owner, cursor, search="R1") == 1
+    assert await total(world.viewer, cursor, group_by=stage["id"]) == 2
+    # Nor is a total of the caller's own making taken.
+    parts = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+    parts[-1][1][0] = 99
+    made = base64.urlsafe_b64encode(json.dumps(parts).encode()).decode()
+    assert await total(world.owner, made, group_by=stage["id"]) == 4
 
 
 @pytest.mark.parametrize("policies", [False, True])

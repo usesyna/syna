@@ -22,6 +22,7 @@ sort last in both directions; ties are broken by the manual order, then by id.
 """
 
 import base64
+import hmac
 import itertools
 import json
 import re
@@ -62,6 +63,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna.auth.models import User
+from syna.change_history import stamp
 from syna.databases import charts, formula
 from syna.databases.access import DatabaseAccess, Reader, not_found, readable_subpage
 from syna.databases.compute import Computer, RowData, Used, _uuids, row_from, rows_select
@@ -1130,10 +1132,14 @@ def _expanded(keys: Sequence[_Key]) -> list[_Key]:
     return expanded
 
 
-def _encode(values: Sequence[Any], total: int | None = None) -> str:
+def _seal(total: int, scope: str) -> str:
+    """Ties a total to what it is the total of: a cursor comes back from whoever holds it."""
+    return stamp(scope, uuid.UUID(int=0), total)
+
+
+def _encode(values: Sequence[Any], total: int, scope: str) -> str:
     """The key of the last row of a page, and the total the first page counted, which the next
-    ones repeat instead of counting again."""
-    values = [*values, total]
+    ones of the same query (``scope``) repeat instead of counting again."""
     encoded = []
     for value in values:
         if value is None:
@@ -1150,16 +1156,21 @@ def _encode(values: Sequence[Any], total: int | None = None) -> str:
             encoded.append(["u", str(value)])
         else:
             encoded.append(["s", str(value)])
+    encoded.append(["c", [total, _seal(total, scope)]])
     raw = json.dumps(encoded, separators=(",", ":")).encode()
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
 
-def _decode(cursor: str, count: int) -> tuple[list[Any], int | None]:
+def _decode(cursor: str, count: int, scope: str) -> tuple[list[Any], int | None]:
+    """The key to start after, and the total when the cursor was given for this query."""
     try:
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
         items = json.loads(raw)
         if not isinstance(items, list) or len(items) != count + 1:
             raise ValueError
+        _, (total, seal) = items.pop()
+        if type(total) is not int or not hmac.compare_digest(str(seal), _seal(total, scope)):
+            total = None
         decoded = []
         for tag, value in items:
             decoded.append(
@@ -1173,8 +1184,7 @@ def _decode(cursor: str, count: int) -> tuple[list[Any], int | None]:
                     "s": str,
                 }[tag](value)
             )
-        total = decoded.pop()
-        return decoded, total if type(total) is int else None
+        return decoded, total
     except (ValueError, KeyError, TypeError) as error:
         raise invalid(
             "This cursor does not belong to this query: start from the first page"
@@ -1800,6 +1810,23 @@ async def _reference_targets(
                     computer.consume(found)
 
 
+def _total_scope(principal: Principal, database: Database, spec: QuerySpec, plan: Plan) -> str:
+    """Who asks for the rows of what: another reader, filter, group or day counts its own."""
+    reader = (
+        principal.user_id,
+        principal.token_id,
+        principal.workspace_id,
+        None if principal.project_ids is None else sorted(principal.project_ids),
+        principal.max_level_rank,
+        principal.include_conversations,
+    )
+    asked = replace(spec, cursor=None, limit=0)
+    today = plan.computer.now.astimezone(plan.zone).date()
+    return repr(
+        ("rows.total", reader, database.id, database.schema_version, asked, plan.config, today)
+    )
+
+
 async def query(
     session: AsyncSession,
     principal: Principal,
@@ -1871,8 +1898,9 @@ async def query(
     keys = compiled.keys
     page = compiled.ordered()
     total = counted
+    scope = _total_scope(principal, found.database, spec, compiled)
     if spec.cursor:
-        last_key, total = _decode(spec.cursor, len(keys))
+        last_key, total = _decode(spec.cursor, len(keys), scope)
         page = page.where(_after(keys, last_key))
     if total is None:
         total = await session.scalar(select(func.count()).select_from(matching.subquery())) or 0
@@ -1883,7 +1911,7 @@ async def query(
     if len(records) > limit:
         records = records[:limit]
         last = records[-1]
-        next_cursor = _encode([getattr(last, f"k{i}") for i in range(len(keys))], total)
+        next_cursor = _encode([getattr(last, f"k{i}") for i in range(len(keys))], total, scope)
 
     rows = [row_from(record) for record in records]
     computer.remember(rows)
