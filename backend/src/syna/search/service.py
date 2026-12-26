@@ -1763,6 +1763,7 @@ async def retrieve_shared(
     match: Match = "any",
     rewritten: Rewritten | None = None,
     rank_verified: bool = False,
+    lexical_only: bool = False,
 ) -> list[RetrievedChunk]:
     """Passages that every one of ``principals`` can read, for an answer they all see.
 
@@ -1793,6 +1794,7 @@ async def retrieve_shared(
         match=match,
         rewritten=rewritten,
         rank_verified=rank_verified,
+        lexical_only=lexical_only,
     )
 
 
