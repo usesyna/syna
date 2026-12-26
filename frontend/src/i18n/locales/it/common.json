@@ -109,7 +109,8 @@
     "showPanel": "Mostra {{name}}",
     "hidePanel": "Nascondi {{name}}",
     "account": "Account",
-    "signOut": "Esci"
+    "signOut": "Esci",
+    "serversWaiting": "Notifiche non lette su un altro server"
   },
   "nav": {
     "home": "Home",

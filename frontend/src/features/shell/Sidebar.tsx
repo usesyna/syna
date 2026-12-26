@@ -124,6 +124,10 @@ interface SidebarProps {
   workspaces?: SidebarWorkspace[]
   onWorkspaceSelect?: (id: string) => void
   onCreateWorkspace?: () => void
+  /** Entries of the menu of the workspaces for the other servers of the person. */
+  otherServers?: ReactNode
+  /** Something unread waits on one of them. */
+  serversWaiting?: boolean
   nav: SidebarNavItem[]
   /** A section of its own under the navigation, such as the conversations of the workspace. */
   conversations?: ReactNode
@@ -174,6 +178,8 @@ export function Sidebar({
   workspaces,
   onWorkspaceSelect,
   onCreateWorkspace,
+  otherServers,
+  serversWaiting = false,
   unified = false,
   onCreate,
   projectError,
@@ -278,6 +284,8 @@ export function Sidebar({
               workspaces={workspaces ?? [workspace]}
               onSelect={onWorkspaceSelect}
               onCreate={onCreateWorkspace}
+              otherServers={otherServers}
+              serversWaiting={serversWaiting}
             />
           </div>
           {onCreate && (
@@ -479,6 +487,8 @@ function WorkspaceSwitcher({
   workspaces,
   onSelect,
   onCreate,
+  otherServers,
+  serversWaiting,
 }: {
   projectCount?: number
   unified: boolean
@@ -486,6 +496,8 @@ function WorkspaceSwitcher({
   workspaces: SidebarWorkspace[]
   onSelect?: (id: string) => void
   onCreate?: () => void
+  otherServers?: ReactNode
+  serversWaiting: boolean
 }) {
   const { t } = useTranslation()
   const { t: ts } = useTranslation('sidebar')
@@ -521,6 +533,13 @@ function WorkspaceSwitcher({
               </span>
             )}
           </span>
+          {serversWaiting ? (
+            <span
+              role="img"
+              aria-label={t('shell.serversWaiting')}
+              className="size-1.5 shrink-0 rounded-full bg-accent"
+            />
+          ) : null}
           <ChevronsUpDown aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
         </button>
       </DropdownMenuTrigger>
@@ -562,6 +581,7 @@ function WorkspaceSwitcher({
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+        {otherServers}
         {onCreate ? (
           <>
             <DropdownMenuSeparator />

@@ -96,6 +96,7 @@ import { GuestGate } from '@/features/guests/GuestGate'
 import { isGuest } from '@/features/guests/access'
 import { SharedWithMe } from '@/features/grants/SharedWithMe'
 import { useHomeSync } from '@/features/home/sync'
+import { SwitcherServers, useServersWaiting } from '@/features/linked/SwitcherServers'
 import { useNotificationCounts } from '@/features/notifications/api'
 import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { workspaceTabs } from '@/features/projects/tabs'
@@ -349,6 +350,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
   const inboxCount =
     scopedCounts.reduce((sum, row) => sum + row.count, 0) + pairCount + routingCount
   const notifications = useNotificationCounts()
+  const serversWaiting = useServersWaiting()
   // A personal preference: the column the sidebar takes can be given back to the page.
   const phone = useMediaQuery(PHONE)
   const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed(me.user.id)
@@ -686,6 +688,8 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
                   }))}
                   onWorkspaceSelect={selectMode}
                   onCreateWorkspace={() => setCreatingWorkspace(true)}
+                  otherServers={<SwitcherServers />}
+                  serversWaiting={serversWaiting}
                   nav={nav}
                   conversations={
                     solo ? (
