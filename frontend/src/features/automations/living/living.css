@@ -106,20 +106,21 @@
   margin-top: 0;
 }
 
-/* No room is kept under a table for the buttons that add rows: nobody adds one here. */
+/* Little room is kept under a table: nobody adds rows here, where their button would go. */
 .syna-editor
   .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
   > .bn-block-group
   .tableWrapper {
-  padding-bottom: 0;
+  padding-bottom: 2px;
 }
 
-/* A table wider than the page scrolls in here: the room keeps its last line in sight. */
+/* The editor clips a table to its box, and on a phone its last line with it. */
 .syna-editor
   .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
   > .bn-block-group
-  .tableWrapper-inner {
-  padding-bottom: 1px;
+  .tableWrapper
+  table {
+  overflow: visible;
 }
 
 /* Sides and figures are told apart by a hairline, as the columns of a table are. */
