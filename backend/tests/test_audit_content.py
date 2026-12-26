@@ -361,6 +361,7 @@ async def test_entries_naming_a_page_purged_since_say_nothing_to_who_could_not_r
 NAMES_NO_CONTENT = {
     # Who was given a page or is let into a database, never what is in it.
     "access", "guest", "include_inside", "people", "people_before",
+    "abilities", "actions", "agent_id", "template", "write_projects",
     "action", "added", "agent_token_id", "all_projects", "allowed_domains", "api_key",
     "approver_id", "archive",
     "attachments", "attempts",
