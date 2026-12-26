@@ -690,6 +690,350 @@
         "title": "AgentActivity",
         "type": "object"
       },
+      "AgentChangeOut": {
+        "properties": {
+          "can_undo": {
+            "title": "Can Undo",
+            "type": "boolean"
+          },
+          "count": {
+            "default": 1,
+            "title": "Count",
+            "type": "integer"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "proposed": {
+            "description": "Only proposed: it waits for the admin in Ask.",
+            "title": "Proposed",
+            "type": "boolean"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "undone_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone At"
+          }
+        },
+        "required": [
+          "index",
+          "tool",
+          "proposed",
+          "target",
+          "count",
+          "can_undo",
+          "undone_at"
+        ],
+        "title": "AgentChangeOut",
+        "type": "object"
+      },
+      "AgentCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "abilities": {
+            "items": {
+              "enum": [
+                "pages",
+                "databases",
+                "whiteboards",
+                "conversations",
+                "write_pages",
+                "write_rows",
+                "post_messages"
+              ],
+              "type": "string"
+            },
+            "title": "Abilities",
+            "type": "array"
+          },
+          "avatar": {
+            "description": "An emoji, or the `:name:` of a custom one.",
+            "maxLength": 64,
+            "pattern": "^\\S*$",
+            "title": "Avatar",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "item_added": "#/components/schemas/ItemAdded",
+                    "page_changed": "#/components/schemas/PageChanged",
+                    "row_changed": "#/components/schemas/RowChanged",
+                    "row_created": "#/components/schemas/RowCreated"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PageChanged"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RowCreated"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RowChanged"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ItemAdded"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          },
+          "instructions": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "it"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of what it says when it cannot answer; without it, the one of the caller.",
+            "title": "Language"
+          },
+          "max_actions": {
+            "description": "Changes and proposals it may make in one run.",
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Max Actions",
+            "type": "integer"
+          },
+          "max_level_rank": {
+            "description": "It reads and writes nothing above this level.",
+            "minimum": 0.0,
+            "title": "Max Level Rank",
+            "type": "integer"
+          },
+          "monthly_budget_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 10000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Monthly Budget Usd"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "on_mention": {
+            "description": "People may start it by mentioning it in a channel it was added to or in a comment of a project it reads. It answers there.",
+            "title": "On Mention",
+            "type": "boolean"
+          },
+          "read_project_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Read Project Ids",
+            "type": "array"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentScheduleInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "template": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template"
+          },
+          "write_project_ids": {
+            "description": "Where it writes by itself, among the projects it reads. Elsewhere its changes are proposed to the admin behind it.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Write Project Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "read_project_ids",
+          "max_level_rank",
+          "name",
+          "instructions"
+        ],
+        "title": "AgentCreate",
+        "type": "object"
+      },
+      "AgentDetail": {
+        "properties": {
+          "avatar": {
+            "title": "Avatar",
+            "type": "string"
+          },
+          "bot_id": {
+            "format": "uuid",
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "on_mention": {
+            "title": "On Mention",
+            "type": "boolean"
+          },
+          "pause_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "admin_lost",
+                  "access_lost",
+                  "failures"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Reason"
+          },
+          "setup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentSetup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "bot_id",
+          "user_id",
+          "name",
+          "description",
+          "avatar",
+          "enabled",
+          "pause_reason",
+          "on_mention",
+          "last_run_at",
+          "can_manage",
+          "setup"
+        ],
+        "title": "AgentDetail",
+        "type": "object"
+      },
+      "AgentEnabled": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "AgentEnabled",
+        "type": "object"
+      },
       "AgentGuideEditor": {
         "properties": {
           "name": {
@@ -889,6 +1233,1234 @@
           }
         },
         "title": "AgentGuideUpdate",
+        "type": "object"
+      },
+      "AgentList": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/AgentOut"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "enum": [
+                  "switched_off",
+                  "no_model",
+                  "no_tools"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why agents cannot run here: switched off on this server, no language model, or a model that takes no tools.",
+            "title": "Unavailable"
+          }
+        },
+        "required": [
+          "agents",
+          "can_manage",
+          "unavailable"
+        ],
+        "title": "AgentList",
+        "type": "object"
+      },
+      "AgentNamed": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AgentNamed",
+        "type": "object"
+      },
+      "AgentOut": {
+        "description": "An agent as every member of the workspace sees it.",
+        "properties": {
+          "avatar": {
+            "title": "Avatar",
+            "type": "string"
+          },
+          "bot_id": {
+            "format": "uuid",
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "on_mention": {
+            "title": "On Mention",
+            "type": "boolean"
+          },
+          "pause_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "admin_lost",
+                  "access_lost",
+                  "failures"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Reason"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "bot_id",
+          "user_id",
+          "name",
+          "description",
+          "avatar",
+          "enabled",
+          "pause_reason",
+          "on_mention",
+          "last_run_at"
+        ],
+        "title": "AgentOut",
+        "type": "object"
+      },
+      "AgentRunDetail": {
+        "properties": {
+          "actions": {
+            "title": "Actions",
+            "type": "integer"
+          },
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "asked_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentNamed"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/AgentChangeOut"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The conversation of Ask with its proposals, for its admin.",
+            "title": "Conversation Id"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Estimated; for admins only.",
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "read": {
+            "items": {
+              "$ref": "#/components/schemas/AgentTarget"
+            },
+            "title": "Read",
+            "type": "array"
+          },
+          "read_total": {
+            "default": 0,
+            "title": "Read Total",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "budget",
+                  "actions",
+                  "time",
+                  "rounds",
+                  "rate",
+                  "stopped",
+                  "switched_off",
+                  "access_changed",
+                  "no_access",
+                  "no_model",
+                  "model_error",
+                  "confidentiality",
+                  "interrupted",
+                  "nothing_to_do"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "restricted": {
+            "title": "Restricted",
+            "type": "boolean"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "started_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "limited",
+              "stopped",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/AgentStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "trigger": {
+            "enum": [
+              "manual",
+              "schedule",
+              "event",
+              "mention"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          },
+          "unverified": {
+            "description": "How many statements could not be verified.",
+            "title": "Unverified",
+            "type": "integer"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentVerification"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "status",
+          "trigger",
+          "reason",
+          "restricted",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "actions",
+          "cost_usd",
+          "unverified",
+          "asked_by",
+          "started_from",
+          "answer",
+          "sources",
+          "read",
+          "read_total",
+          "steps",
+          "changes",
+          "verification",
+          "conversation_id",
+          "model"
+        ],
+        "title": "AgentRunDetail",
+        "type": "object"
+      },
+      "AgentRunOut": {
+        "description": "A run. `restricted` when the caller may not read all it read: only its times, its\nstate and its cost are given then, and only to admins.",
+        "properties": {
+          "actions": {
+            "title": "Actions",
+            "type": "integer"
+          },
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Estimated; for admins only.",
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "budget",
+                  "actions",
+                  "time",
+                  "rounds",
+                  "rate",
+                  "stopped",
+                  "switched_off",
+                  "access_changed",
+                  "no_access",
+                  "no_model",
+                  "model_error",
+                  "confidentiality",
+                  "interrupted",
+                  "nothing_to_do"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "restricted": {
+            "title": "Restricted",
+            "type": "boolean"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "limited",
+              "stopped",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trigger": {
+            "enum": [
+              "manual",
+              "schedule",
+              "event",
+              "mention"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          },
+          "unverified": {
+            "description": "How many statements could not be verified.",
+            "title": "Unverified",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "status",
+          "trigger",
+          "reason",
+          "restricted",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "actions",
+          "cost_usd",
+          "unverified"
+        ],
+        "title": "AgentRunOut",
+        "type": "object"
+      },
+      "AgentRunPage": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRunOut"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs",
+          "has_more"
+        ],
+        "title": "AgentRunPage",
+        "type": "object"
+      },
+      "AgentSave": {
+        "additionalProperties": false,
+        "description": "The whole of an agent: the admin who saves it becomes the one behind it.",
+        "properties": {
+          "abilities": {
+            "items": {
+              "enum": [
+                "pages",
+                "databases",
+                "whiteboards",
+                "conversations",
+                "write_pages",
+                "write_rows",
+                "post_messages"
+              ],
+              "type": "string"
+            },
+            "title": "Abilities",
+            "type": "array"
+          },
+          "avatar": {
+            "description": "An emoji, or the `:name:` of a custom one.",
+            "maxLength": 64,
+            "pattern": "^\\S*$",
+            "title": "Avatar",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "item_added": "#/components/schemas/ItemAdded",
+                    "page_changed": "#/components/schemas/PageChanged",
+                    "row_changed": "#/components/schemas/RowChanged",
+                    "row_created": "#/components/schemas/RowCreated"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PageChanged"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RowCreated"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RowChanged"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ItemAdded"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          },
+          "instructions": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "max_actions": {
+            "description": "Changes and proposals it may make in one run.",
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Max Actions",
+            "type": "integer"
+          },
+          "max_level_rank": {
+            "description": "It reads and writes nothing above this level.",
+            "minimum": 0.0,
+            "title": "Max Level Rank",
+            "type": "integer"
+          },
+          "monthly_budget_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 10000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Monthly Budget Usd"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "on_mention": {
+            "description": "People may start it by mentioning it in a channel it was added to or in a comment of a project it reads. It answers there.",
+            "title": "On Mention",
+            "type": "boolean"
+          },
+          "read_project_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Read Project Ids",
+            "type": "array"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentScheduleInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "write_project_ids": {
+            "description": "Where it writes by itself, among the projects it reads. Elsewhere its changes are proposed to the admin behind it.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Write Project Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "read_project_ids",
+          "max_level_rank",
+          "name",
+          "instructions"
+        ],
+        "title": "AgentSave",
+        "type": "object"
+      },
+      "AgentSchedule": {
+        "additionalProperties": false,
+        "description": "When it starts by itself, at a time of `time_zone`.",
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "maximum": 31.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a monthly schedule; the last day of the month when it is shorter.",
+            "title": "Day"
+          },
+          "every": {
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "title": "Every",
+            "type": "string"
+          },
+          "time": {
+            "description": "`HH:MM`.",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Time",
+            "type": "string"
+          },
+          "time_zone": {
+            "maxLength": 64,
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "enum": [
+                  "monday",
+                  "tuesday",
+                  "wednesday",
+                  "thursday",
+                  "friday",
+                  "saturday",
+                  "sunday"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a weekly schedule.",
+            "title": "Weekday"
+          }
+        },
+        "required": [
+          "every",
+          "time",
+          "weekday",
+          "day",
+          "time_zone"
+        ],
+        "title": "AgentSchedule",
+        "type": "object"
+      },
+      "AgentScheduleInput": {
+        "additionalProperties": false,
+        "description": "When it starts by itself, at a time of `time_zone`.",
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "maximum": 31.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a monthly schedule; the last day of the month when it is shorter.",
+            "title": "Day"
+          },
+          "every": {
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "title": "Every",
+            "type": "string"
+          },
+          "time": {
+            "description": "`HH:MM`.",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Time",
+            "type": "string"
+          },
+          "time_zone": {
+            "maxLength": 64,
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "enum": [
+                  "monday",
+                  "tuesday",
+                  "wednesday",
+                  "thursday",
+                  "friday",
+                  "saturday",
+                  "sunday"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a weekly schedule.",
+            "title": "Weekday"
+          }
+        },
+        "required": [
+          "every",
+          "time",
+          "time_zone"
+        ],
+        "title": "AgentSchedule",
+        "type": "object"
+      },
+      "AgentSetup": {
+        "description": "What an agent was set up with: for the admins of the workspace.",
+        "properties": {
+          "abilities": {
+            "items": {
+              "enum": [
+                "pages",
+                "databases",
+                "whiteboards",
+                "conversations",
+                "write_pages",
+                "write_rows",
+                "post_messages"
+              ],
+              "type": "string"
+            },
+            "title": "Abilities",
+            "type": "array"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "item_added": "#/components/schemas/ItemAdded",
+                    "page_changed": "#/components/schemas/PageChanged",
+                    "row_changed": "#/components/schemas/RowChanged",
+                    "row_created": "#/components/schemas/RowCreated"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PageChanged"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RowCreated"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RowChanged"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ItemAdded"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          },
+          "hidden_projects": {
+            "description": "Projects it was given that the caller does not reach: saving the agent takes them away from it.",
+            "title": "Hidden Projects",
+            "type": "integer"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "max_actions": {
+            "title": "Max Actions",
+            "type": "integer"
+          },
+          "max_level_rank": {
+            "title": "Max Level Rank",
+            "type": "integer"
+          },
+          "monthly_budget_usd": {
+            "title": "Monthly Budget Usd",
+            "type": "string"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "read_projects": {
+            "items": {
+              "$ref": "#/components/schemas/AgentNamed"
+            },
+            "title": "Read Projects",
+            "type": "array"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spent_this_month_usd": {
+            "title": "Spent This Month Usd",
+            "type": "string"
+          },
+          "sponsor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentNamed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The admin it works with the access of."
+          },
+          "template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template"
+          },
+          "write_project_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Write Project Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "instructions",
+          "template",
+          "sponsor",
+          "read_projects",
+          "write_project_ids",
+          "hidden_projects",
+          "max_level_rank",
+          "abilities",
+          "schedule",
+          "event",
+          "monthly_budget_usd",
+          "spent_this_month_usd",
+          "max_actions",
+          "next_run_at"
+        ],
+        "title": "AgentSetup",
+        "type": "object"
+      },
+      "AgentSource": {
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "page_id",
+          "conversation_id",
+          "number"
+        ],
+        "title": "AgentSource",
+        "type": "object"
+      },
+      "AgentStepOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "label",
+          "outcome"
+        ],
+        "title": "AgentStepOut",
+        "type": "object"
+      },
+      "AgentTarget": {
+        "description": "Something a run read or changed, as the caller may see it now.",
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "page_id",
+          "conversation_id"
+        ],
+        "title": "AgentTarget",
+        "type": "object"
+      },
+      "AgentTemplateOut": {
+        "properties": {
+          "abilities": {
+            "items": {
+              "enum": [
+                "pages",
+                "databases",
+                "whiteboards",
+                "conversations",
+                "write_pages",
+                "write_rows",
+                "post_messages"
+              ],
+              "type": "string"
+            },
+            "title": "Abilities",
+            "type": "array"
+          },
+          "avatar": {
+            "title": "Avatar",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "max_actions": {
+            "title": "Max Actions",
+            "type": "integer"
+          },
+          "monthly_budget_usd": {
+            "title": "Monthly Budget Usd",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "description",
+          "avatar",
+          "instructions",
+          "abilities",
+          "schedule",
+          "monthly_budget_usd",
+          "max_actions"
+        ],
+        "title": "AgentTemplateOut",
+        "type": "object"
+      },
+      "AgentVerification": {
+        "description": "What the second pass found. `done` is false when it could not run.",
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "boolean"
+          },
+          "follows_instructions": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follows Instructions"
+          },
+          "unverified": {
+            "description": "What it could not verify, in the agent's words.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unverified",
+            "type": "array"
+          }
+        },
+        "required": [
+          "done",
+          "follows_instructions",
+          "unverified"
+        ],
+        "title": "AgentVerification",
         "type": "object"
       },
       "AlertChannel": {
@@ -6450,6 +8022,12 @@
             "description": "The admin who installed it.",
             "title": "Installed By Id"
           },
+          "is_agent": {
+            "default": false,
+            "description": "It is an agent of the workspace (`/workspaces/{id}/agents`).",
+            "title": "Is Agent",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -6474,6 +8052,7 @@
           "description",
           "avatar",
           "active",
+          "is_agent",
           "installed_by_id",
           "created_at",
           "deactivated_at"
@@ -6503,6 +8082,12 @@
             "title": "Id",
             "type": "string"
           },
+          "is_agent": {
+            "default": false,
+            "description": "It is an agent of the workspace (`/workspaces/{id}/agents`).",
+            "title": "Is Agent",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -6526,7 +8111,8 @@
           "name",
           "description",
           "avatar",
-          "active"
+          "active",
+          "is_agent"
         ],
         "title": "BotProfile",
         "type": "object"
@@ -6561,6 +8147,12 @@
             "title": "Id",
             "type": "string"
           },
+          "is_agent": {
+            "default": false,
+            "description": "It is an agent of the workspace (`/workspaces/{id}/agents`).",
+            "title": "Is Agent",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -6585,6 +8177,7 @@
           "description",
           "avatar",
           "active",
+          "is_agent",
           "commands"
         ],
         "title": "BotSelf",
@@ -22901,6 +24494,11 @@
             "title": "Accept Links",
             "type": "boolean"
           },
+          "agents_enabled": {
+            "default": true,
+            "title": "Agents Enabled",
+            "type": "boolean"
+          },
           "ask_agent_mode": {
             "default": true,
             "title": "Ask Agent Mode",
@@ -22980,6 +24578,7 @@
           "palette",
           "font_pair",
           "ask_agent_mode",
+          "agents_enabled",
           "page_layout",
           "linking",
           "linking_hosts",
@@ -22992,6 +24591,10 @@
         "properties": {
           "accept_links": {
             "title": "Accept Links",
+            "type": "boolean"
+          },
+          "agents_enabled": {
+            "title": "Agents Enabled",
             "type": "boolean"
           },
           "ask_agent_mode": {
@@ -23815,6 +25418,28 @@
           "reason"
         ],
         "title": "InviteSkipped",
+        "type": "object"
+      },
+      "ItemAdded": {
+        "additionalProperties": false,
+        "description": "Something was added to the memory of a project: a note, an import, a meeting.",
+        "properties": {
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "item_added",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "project_id"
+        ],
+        "title": "ItemAdded",
         "type": "object"
       },
       "ItemCan": {
@@ -30127,6 +31752,27 @@
           "icon"
         ],
         "title": "PageBreadcrumb",
+        "type": "object"
+      },
+      "PageChanged": {
+        "additionalProperties": false,
+        "properties": {
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "page_changed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "page_id"
+        ],
+        "title": "PageChanged",
         "type": "object"
       },
       "PageCitation": {
@@ -38923,6 +40569,41 @@
         "title": "RowAutomationChangeOut",
         "type": "object"
       },
+      "RowChanged": {
+        "additionalProperties": false,
+        "properties": {
+          "database_id": {
+            "format": "uuid",
+            "title": "Database Id",
+            "type": "string"
+          },
+          "property": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when this property changes; null: any.",
+            "title": "Property"
+          },
+          "type": {
+            "const": "row_changed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "database_id",
+          "property"
+        ],
+        "title": "RowChanged",
+        "type": "object"
+      },
       "RowConnectionStep": {
         "additionalProperties": false,
         "properties": {
@@ -39101,6 +40782,27 @@
           "values"
         ],
         "title": "RowCreateStepOut",
+        "type": "object"
+      },
+      "RowCreated": {
+        "additionalProperties": false,
+        "properties": {
+          "database_id": {
+            "format": "uuid",
+            "title": "Database Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "row_created",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "database_id"
+        ],
+        "title": "RowCreated",
         "type": "object"
       },
       "RowDuplicateStep": {
@@ -53070,6 +54772,802 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/agent-runs/{run_id}": {
+      "get": {
+        "description": "A run: why it started, what it read and changed, its answer and what could not be\nverified, for who may read all of it.",
+        "operationId": "get_workspace_agent_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Workspace Agent Run",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agent-runs/{run_id}/changes/{index}/undo": {
+      "post": {
+        "description": "Undo a change with the caller's own access, unless someone changed the same thing\nsince (409 `agent_change.changed_since`).",
+        "operationId": "undo_workspace_agent_change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Undo Workspace Agent Change",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agent-runs/{run_id}/stop": {
+      "post": {
+        "description": "Stop a run at once (admins): it writes nothing from then on.",
+        "operationId": "stop_workspace_agent_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Stop Workspace Agent Run",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/{agent_id}": {
+      "delete": {
+        "description": "Remove an agent and its log. What it wrote stays.",
+        "operationId": "delete_workspace_agent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Delete Workspace Agent",
+        "tags": [
+          "agents"
+        ]
+      },
+      "get": {
+        "description": "An agent; `setup` for the admins of its workspace.",
+        "operationId": "get_workspace_agent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Workspace Agent",
+        "tags": [
+          "agents"
+        ]
+      },
+      "put": {
+        "description": "Change an agent (admins): who saves it becomes the admin whose access it works with. A\nrun going on is stopped.",
+        "operationId": "save_workspace_agent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Save Workspace Agent",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/{agent_id}/enabled": {
+      "put": {
+        "description": "Turn an agent on, with the access of who does it, or off: a run going on stops at\nonce.",
+        "operationId": "turn_workspace_agent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentEnabled"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Turn Workspace Agent",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/{agent_id}/runs": {
+      "get": {
+        "description": "The runs whose content the caller may read, the latest first. An admin also sees that\nthe others happened (`restricted`), without what they read or wrote.",
+        "operationId": "list_workspace_agent_runs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Workspace Agent Runs",
+        "tags": [
+          "agents"
+        ]
+      },
+      "post": {
+        "description": "Start an agent by hand (admins); it waits for the run going on, if any.",
+        "operationId": "start_workspace_agent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Start Workspace Agent",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/v1/ask": {
       "post": {
         "description": "Ask a question; the answer comes with the sources it cites, and is saved.\n\nThe answer uses only what the caller can read, says plainly when that\nknowledge does not cover the question, and never contains links: render it\nas text and its citations [n] as links to `sources`. Always answer mode.",
@@ -111887,6 +114385,290 @@
         "summary": "Get Access Overview",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/agent-templates": {
+      "get": {
+        "description": "The ready examples an admin may start from.",
+        "operationId": "list_agent_templates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Of the texts, the instructions too.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "description": "Of the texts, the instructions too.",
+              "enum": [
+                "en",
+                "it"
+              ],
+              "title": "Language",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentTemplateOut"
+                  },
+                  "title": "Response List Agent Templates",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Agent Templates",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/agents": {
+      "get": {
+        "description": "The agents of the workspace: every member sees which there are and whether they work.\nWhere they cannot run, `unavailable` tells admins why and the others see none.",
+        "operationId": "list_workspace_agents",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Workspace Agents",
+        "tags": [
+          "agents"
+        ]
+      },
+      "post": {
+        "description": "Set up an agent (admins). It is off until it is turned on, and works with the access of\nthe admin who set it up, within the projects, the level and the limits given.",
+        "operationId": "create_workspace_agent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Workspace Agent",
+        "tags": [
+          "agents"
         ]
       }
     },

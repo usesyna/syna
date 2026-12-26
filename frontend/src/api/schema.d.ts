@@ -4,6 +4,143 @@
  */
 
 export interface paths {
+  '/api/v1/agent-runs/{run_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Workspace Agent Run
+     * @description A run: why it started, what it read and changed, its answer and what could not be
+     *     verified, for who may read all of it.
+     */
+    get: operations['get_workspace_agent_run']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/agent-runs/{run_id}/changes/{index}/undo': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Undo Workspace Agent Change
+     * @description Undo a change with the caller's own access, unless someone changed the same thing
+     *     since (409 `agent_change.changed_since`).
+     */
+    post: operations['undo_workspace_agent_change']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/agent-runs/{run_id}/stop': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Stop Workspace Agent Run
+     * @description Stop a run at once (admins): it writes nothing from then on.
+     */
+    post: operations['stop_workspace_agent_run']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/agents/{agent_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Workspace Agent
+     * @description An agent; `setup` for the admins of its workspace.
+     */
+    get: operations['get_workspace_agent']
+    /**
+     * Save Workspace Agent
+     * @description Change an agent (admins): who saves it becomes the admin whose access it works with. A
+     *     run going on is stopped.
+     */
+    put: operations['save_workspace_agent']
+    post?: never
+    /**
+     * Delete Workspace Agent
+     * @description Remove an agent and its log. What it wrote stays.
+     */
+    delete: operations['delete_workspace_agent']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/agents/{agent_id}/enabled': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Turn Workspace Agent
+     * @description Turn an agent on, with the access of who does it, or off: a run going on stops at
+     *     once.
+     */
+    put: operations['turn_workspace_agent']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/agents/{agent_id}/runs': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Workspace Agent Runs
+     * @description The runs whose content the caller may read, the latest first. An admin also sees that
+     *     the others happened (`restricted`), without what they read or wrote.
+     */
+    get: operations['list_workspace_agent_runs']
+    put?: never
+    /**
+     * Start Workspace Agent
+     * @description Start an agent by hand (admins); it waits for the run going on, if any.
+     */
+    post: operations['start_workspace_agent']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/ask': {
     parameters: {
       query?: never
@@ -11571,6 +11708,52 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/agent-templates': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Agent Templates
+     * @description The ready examples an admin may start from.
+     */
+    get: operations['list_agent_templates']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/agents': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Workspace Agents
+     * @description The agents of the workspace: every member sees which there are and whether they work.
+     *     Where they cannot run, `unavailable` tells admins why and the others see none.
+     */
+    get: operations['list_workspace_agents']
+    put?: never
+    /**
+     * Create Workspace Agent
+     * @description Set up an agent (admins). It is off until it is turned on, and works with the access of
+     *     the admin who set it up, within the projects, the level and the limits given.
+     */
+    post: operations['create_workspace_agent']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/ask/availability': {
     parameters: {
       query?: never
@@ -13461,6 +13644,133 @@ export interface components {
         [key: string]: number
       }
     }
+    /** AgentChangeOut */
+    AgentChangeOut: {
+      /** Can Undo */
+      can_undo: boolean
+      /**
+       * Count
+       * @default 1
+       */
+      count: number
+      /** Index */
+      index: number
+      /**
+       * Proposed
+       * @description Only proposed: it waits for the admin in Ask.
+       */
+      proposed: boolean
+      target: components['schemas']['AgentTarget'] | null
+      /** Tool */
+      tool: string
+      /** Undone At */
+      undone_at: string | null
+    }
+    /** AgentCreate */
+    AgentCreate: {
+      /** Abilities */
+      abilities?: (
+        | 'pages'
+        | 'databases'
+        | 'whiteboards'
+        | 'conversations'
+        | 'write_pages'
+        | 'write_rows'
+        | 'post_messages'
+      )[]
+      /**
+       * Avatar
+       * @description An emoji, or the `:name:` of a custom one.
+       */
+      avatar?: string
+      /** Description */
+      description?: string
+      /** Event */
+      event?:
+        | (
+            | components['schemas']['PageChanged']
+            | components['schemas']['RowCreated']
+            | components['schemas']['RowChanged']
+            | components['schemas']['ItemAdded']
+          )
+        | null
+      /** Instructions */
+      instructions: string
+      /**
+       * Language
+       * @description Of what it says when it cannot answer; without it, the one of the caller.
+       */
+      language?: ('en' | 'it') | null
+      /**
+       * Max Actions
+       * @description Changes and proposals it may make in one run.
+       */
+      max_actions?: number
+      /**
+       * Max Level Rank
+       * @description It reads and writes nothing above this level.
+       */
+      max_level_rank: number
+      /** Monthly Budget Usd */
+      monthly_budget_usd?: number | string
+      /** Name */
+      name: string
+      /**
+       * On Mention
+       * @description People may start it by mentioning it in a channel it was added to or in a comment of a project it reads. It answers there.
+       */
+      on_mention?: boolean
+      /** Read Project Ids */
+      read_project_ids: string[]
+      schedule?: components['schemas']['AgentScheduleInput'] | null
+      /** Template */
+      template?: string | null
+      /**
+       * Write Project Ids
+       * @description Where it writes by itself, among the projects it reads. Elsewhere its changes are proposed to the admin behind it.
+       */
+      write_project_ids?: string[]
+    }
+    /** AgentDetail */
+    AgentDetail: {
+      /** Avatar */
+      avatar: string
+      /**
+       * Bot Id
+       * Format: uuid
+       */
+      bot_id: string
+      /** Can Manage */
+      can_manage: boolean
+      /** Description */
+      description: string
+      /** Enabled */
+      enabled: boolean
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Last Run At */
+      last_run_at: string | null
+      /** Name */
+      name: string
+      /** On Mention */
+      on_mention: boolean
+      /** Pause Reason */
+      pause_reason: ('admin_lost' | 'access_lost' | 'failures') | null
+      setup: components['schemas']['AgentSetup'] | null
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
+    /** AgentEnabled */
+    AgentEnabled: {
+      /** Enabled */
+      enabled: boolean
+    }
     /** AgentGuideEditor */
     AgentGuideEditor: {
       /**
@@ -13573,6 +13883,488 @@ export interface components {
        * @description Markdown with the page directives.
        */
       markdown?: string | null
+    }
+    /** AgentList */
+    AgentList: {
+      /** Agents */
+      agents: components['schemas']['AgentOut'][]
+      /** Can Manage */
+      can_manage: boolean
+      /**
+       * Unavailable
+       * @description Why agents cannot run here: switched off on this server, no language model, or a model that takes no tools.
+       */
+      unavailable: ('switched_off' | 'no_model' | 'no_tools') | null
+    }
+    /** AgentNamed */
+    AgentNamed: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+    }
+    /**
+     * AgentOut
+     * @description An agent as every member of the workspace sees it.
+     */
+    AgentOut: {
+      /** Avatar */
+      avatar: string
+      /**
+       * Bot Id
+       * Format: uuid
+       */
+      bot_id: string
+      /** Description */
+      description: string
+      /** Enabled */
+      enabled: boolean
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Last Run At */
+      last_run_at: string | null
+      /** Name */
+      name: string
+      /** On Mention */
+      on_mention: boolean
+      /** Pause Reason */
+      pause_reason: ('admin_lost' | 'access_lost' | 'failures') | null
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
+    /** AgentRunDetail */
+    AgentRunDetail: {
+      /** Actions */
+      actions: number
+      /**
+       * Agent Id
+       * Format: uuid
+       */
+      agent_id: string
+      /** Answer */
+      answer: string | null
+      asked_by: components['schemas']['AgentNamed'] | null
+      /** Changes */
+      changes: components['schemas']['AgentChangeOut'][]
+      /**
+       * Conversation Id
+       * @description The conversation of Ask with its proposals, for its admin.
+       */
+      conversation_id: string | null
+      /**
+       * Cost Usd
+       * @description Estimated; for admins only.
+       */
+      cost_usd: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Finished At */
+      finished_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Model */
+      model: string | null
+      /** Read */
+      read: components['schemas']['AgentTarget'][]
+      /**
+       * Read Total
+       * @default 0
+       */
+      read_total: number
+      /** Reason */
+      reason:
+        | (
+            | 'budget'
+            | 'actions'
+            | 'time'
+            | 'rounds'
+            | 'rate'
+            | 'stopped'
+            | 'switched_off'
+            | 'access_changed'
+            | 'no_access'
+            | 'no_model'
+            | 'model_error'
+            | 'confidentiality'
+            | 'interrupted'
+            | 'nothing_to_do'
+          )
+        | null
+      /** Restricted */
+      restricted: boolean
+      /** Sources */
+      sources: components['schemas']['AgentSource'][]
+      /** Started At */
+      started_at: string | null
+      started_from: components['schemas']['AgentTarget'] | null
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'queued' | 'running' | 'succeeded' | 'limited' | 'stopped' | 'failed'
+      /** Steps */
+      steps: components['schemas']['AgentStepOut'][]
+      /**
+       * Trigger
+       * @enum {string}
+       */
+      trigger: 'manual' | 'schedule' | 'event' | 'mention'
+      /**
+       * Unverified
+       * @description How many statements could not be verified.
+       */
+      unverified: number
+      verification: components['schemas']['AgentVerification'] | null
+    }
+    /**
+     * AgentRunOut
+     * @description A run. `restricted` when the caller may not read all it read: only its times, its
+     *     state and its cost are given then, and only to admins.
+     */
+    AgentRunOut: {
+      /** Actions */
+      actions: number
+      /**
+       * Agent Id
+       * Format: uuid
+       */
+      agent_id: string
+      /**
+       * Cost Usd
+       * @description Estimated; for admins only.
+       */
+      cost_usd: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Finished At */
+      finished_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Reason */
+      reason:
+        | (
+            | 'budget'
+            | 'actions'
+            | 'time'
+            | 'rounds'
+            | 'rate'
+            | 'stopped'
+            | 'switched_off'
+            | 'access_changed'
+            | 'no_access'
+            | 'no_model'
+            | 'model_error'
+            | 'confidentiality'
+            | 'interrupted'
+            | 'nothing_to_do'
+          )
+        | null
+      /** Restricted */
+      restricted: boolean
+      /** Started At */
+      started_at: string | null
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'queued' | 'running' | 'succeeded' | 'limited' | 'stopped' | 'failed'
+      /**
+       * Trigger
+       * @enum {string}
+       */
+      trigger: 'manual' | 'schedule' | 'event' | 'mention'
+      /**
+       * Unverified
+       * @description How many statements could not be verified.
+       */
+      unverified: number
+    }
+    /** AgentRunPage */
+    AgentRunPage: {
+      /** Has More */
+      has_more: boolean
+      /** Runs */
+      runs: components['schemas']['AgentRunOut'][]
+    }
+    /**
+     * AgentSave
+     * @description The whole of an agent: the admin who saves it becomes the one behind it.
+     */
+    AgentSave: {
+      /** Abilities */
+      abilities?: (
+        | 'pages'
+        | 'databases'
+        | 'whiteboards'
+        | 'conversations'
+        | 'write_pages'
+        | 'write_rows'
+        | 'post_messages'
+      )[]
+      /**
+       * Avatar
+       * @description An emoji, or the `:name:` of a custom one.
+       */
+      avatar?: string
+      /** Description */
+      description?: string
+      /** Event */
+      event?:
+        | (
+            | components['schemas']['PageChanged']
+            | components['schemas']['RowCreated']
+            | components['schemas']['RowChanged']
+            | components['schemas']['ItemAdded']
+          )
+        | null
+      /** Instructions */
+      instructions: string
+      /**
+       * Max Actions
+       * @description Changes and proposals it may make in one run.
+       */
+      max_actions?: number
+      /**
+       * Max Level Rank
+       * @description It reads and writes nothing above this level.
+       */
+      max_level_rank: number
+      /** Monthly Budget Usd */
+      monthly_budget_usd?: number | string
+      /** Name */
+      name: string
+      /**
+       * On Mention
+       * @description People may start it by mentioning it in a channel it was added to or in a comment of a project it reads. It answers there.
+       */
+      on_mention?: boolean
+      /** Read Project Ids */
+      read_project_ids: string[]
+      schedule?: components['schemas']['AgentScheduleInput'] | null
+      /**
+       * Write Project Ids
+       * @description Where it writes by itself, among the projects it reads. Elsewhere its changes are proposed to the admin behind it.
+       */
+      write_project_ids?: string[]
+    }
+    /**
+     * AgentSchedule
+     * @description When it starts by itself, at a time of `time_zone`.
+     */
+    AgentSchedule: {
+      /**
+       * Day
+       * @description For a monthly schedule; the last day of the month when it is shorter.
+       */
+      day: number | null
+      /**
+       * Every
+       * @enum {string}
+       */
+      every: 'daily' | 'weekly' | 'monthly'
+      /**
+       * Time
+       * @description `HH:MM`.
+       */
+      time: string
+      /** Time Zone */
+      time_zone: string
+      /**
+       * Weekday
+       * @description For a weekly schedule.
+       */
+      weekday:
+        ('monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday') | null
+    }
+    /**
+     * AgentSchedule
+     * @description When it starts by itself, at a time of `time_zone`.
+     */
+    AgentScheduleInput: {
+      /**
+       * Day
+       * @description For a monthly schedule; the last day of the month when it is shorter.
+       */
+      day?: number | null
+      /**
+       * Every
+       * @enum {string}
+       */
+      every: 'daily' | 'weekly' | 'monthly'
+      /**
+       * Time
+       * @description `HH:MM`.
+       */
+      time: string
+      /** Time Zone */
+      time_zone: string
+      /**
+       * Weekday
+       * @description For a weekly schedule.
+       */
+      weekday?:
+        ('monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday') | null
+    }
+    /**
+     * AgentSetup
+     * @description What an agent was set up with: for the admins of the workspace.
+     */
+    AgentSetup: {
+      /** Abilities */
+      abilities: (
+        | 'pages'
+        | 'databases'
+        | 'whiteboards'
+        | 'conversations'
+        | 'write_pages'
+        | 'write_rows'
+        | 'post_messages'
+      )[]
+      /** Event */
+      event:
+        | (
+            | components['schemas']['PageChanged']
+            | components['schemas']['RowCreated']
+            | components['schemas']['RowChanged']
+            | components['schemas']['ItemAdded']
+          )
+        | null
+      /**
+       * Hidden Projects
+       * @description Projects it was given that the caller does not reach: saving the agent takes them away from it.
+       */
+      hidden_projects: number
+      /** Instructions */
+      instructions: string
+      /** Max Actions */
+      max_actions: number
+      /** Max Level Rank */
+      max_level_rank: number
+      /** Monthly Budget Usd */
+      monthly_budget_usd: string
+      /** Next Run At */
+      next_run_at: string | null
+      /** Read Projects */
+      read_projects: components['schemas']['AgentNamed'][]
+      schedule: components['schemas']['AgentSchedule'] | null
+      /** Spent This Month Usd */
+      spent_this_month_usd: string
+      /** @description The admin it works with the access of. */
+      sponsor: components['schemas']['AgentNamed'] | null
+      /** Template */
+      template: string | null
+      /** Write Project Ids */
+      write_project_ids: string[]
+    }
+    /** AgentSource */
+    AgentSource: {
+      /** Conversation Id */
+      conversation_id: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Kind */
+      kind: string
+      /** Number */
+      number: number
+      /** Page Id */
+      page_id: string | null
+      /** Title */
+      title: string | null
+    }
+    /** AgentStepOut */
+    AgentStepOut: {
+      /** Label */
+      label: string
+      /** Outcome */
+      outcome: string
+      /** Tool */
+      tool: string
+    }
+    /**
+     * AgentTarget
+     * @description Something a run read or changed, as the caller may see it now.
+     */
+    AgentTarget: {
+      /** Conversation Id */
+      conversation_id: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Kind */
+      kind: string
+      /** Page Id */
+      page_id: string | null
+      /** Title */
+      title: string | null
+    }
+    /** AgentTemplateOut */
+    AgentTemplateOut: {
+      /** Abilities */
+      abilities: (
+        | 'pages'
+        | 'databases'
+        | 'whiteboards'
+        | 'conversations'
+        | 'write_pages'
+        | 'write_rows'
+        | 'post_messages'
+      )[]
+      /** Avatar */
+      avatar: string
+      /** Description */
+      description: string
+      /** Instructions */
+      instructions: string
+      /** Key */
+      key: string
+      /** Max Actions */
+      max_actions: number
+      /** Monthly Budget Usd */
+      monthly_budget_usd: string
+      /** Name */
+      name: string
+      schedule: components['schemas']['AgentSchedule'] | null
+    }
+    /**
+     * AgentVerification
+     * @description What the second pass found. `done` is false when it could not run.
+     */
+    AgentVerification: {
+      /** Done */
+      done: boolean
+      /** Follows Instructions */
+      follows_instructions: boolean | null
+      /**
+       * Unverified
+       * @description What it could not verify, in the agent's words.
+       */
+      unverified: string[]
     }
     /** AlertChannel */
     AlertChannel: {
@@ -15753,6 +16545,12 @@ export interface components {
        * @description The admin who installed it.
        */
       installed_by_id: string | null
+      /**
+       * Is Agent
+       * @description It is an agent of the workspace (`/workspaces/{id}/agents`).
+       * @default false
+       */
+      is_agent: boolean
       /** Name */
       name: string
       /**
@@ -15789,6 +16587,12 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /**
+       * Is Agent
+       * @description It is an agent of the workspace (`/workspaces/{id}/agents`).
+       * @default false
+       */
+      is_agent: boolean
       /** Name */
       name: string
       /**
@@ -15830,6 +16634,12 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /**
+       * Is Agent
+       * @description It is an agent of the workspace (`/workspaces/{id}/agents`).
+       * @default false
+       */
+      is_agent: boolean
       /** Name */
       name: string
       /**
@@ -22564,6 +23374,11 @@ export interface components {
        */
       accept_links: boolean
       /**
+       * Agents Enabled
+       * @default true
+       */
+      agents_enabled: boolean
+      /**
        * Ask Agent Mode
        * @default true
        */
@@ -22613,6 +23428,8 @@ export interface components {
     InstanceSettingsInput: {
       /** Accept Links */
       accept_links?: boolean
+      /** Agents Enabled */
+      agents_enabled?: boolean
       /** Ask Agent Mode */
       ask_agent_mode?: boolean
       /**
@@ -22989,6 +23806,22 @@ export interface components {
        * @constant
        */
       reason: 'already_member'
+    }
+    /**
+     * ItemAdded
+     * @description Something was added to the memory of a project: a note, an import, a meeting.
+     */
+    ItemAdded: {
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'item_added'
     }
     /**
      * ItemCan
@@ -25617,6 +26450,19 @@ export interface components {
       id: string
       /** Title */
       title: string
+    }
+    /** PageChanged */
+    PageChanged: {
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'page_changed'
     }
     /**
      * PageCitation
@@ -29355,6 +30201,24 @@ export interface components {
        */
       state: 'applied' | 'pending' | 'undone' | 'dismissed'
     }
+    /** RowChanged */
+    RowChanged: {
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /**
+       * Property
+       * @description Only when this property changes; null: any.
+       */
+      property: string | null
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'row_changed'
+    }
     /** RowConnectionStep */
     RowConnectionStep: {
       /** Action */
@@ -29438,6 +30302,19 @@ export interface components {
       type: 'create_row'
       /** Values */
       values: components['schemas']['RowValueOut'][]
+    }
+    /** RowCreated */
+    RowCreated: {
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'row_created'
     }
     /** RowDuplicateStep */
     RowDuplicateStep: {
@@ -35514,6 +36391,554 @@ export interface components {
 }
 export type $defs = Record<string, never>
 export interface operations {
+  get_workspace_agent_run: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        run_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentRunDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  undo_workspace_agent_change: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        run_id: string
+        index: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentRunDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  stop_workspace_agent_run: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        run_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_workspace_agent: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  save_workspace_agent: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AgentSave']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  delete_workspace_agent: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  turn_workspace_agent: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AgentEnabled']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_workspace_agent_runs: {
+    parameters: {
+      query?: {
+        before?: string | null
+        limit?: number
+      }
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentRunPage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  start_workspace_agent: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        agent_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentRunOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   ask_question: {
     parameters: {
       query?: never
@@ -74051,6 +75476,196 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_agent_templates: {
+    parameters: {
+      query?: {
+        /** @description Of the texts, the instructions too. */
+        language?: 'en' | 'it'
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentTemplateOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_workspace_agents: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentList']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_workspace_agent: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AgentCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
