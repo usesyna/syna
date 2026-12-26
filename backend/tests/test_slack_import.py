@@ -827,6 +827,32 @@ def test_a_hostile_archive_is_read_only_where_it_is_sound(monkeypatch):
         reading.open_export(BytesIO(data), Limits(max_files=5, max_unpacked_bytes=10**7))
 
 
+def test_files_of_a_channel_that_overlap_are_read_in_order_of_time(monkeypatch):
+    data = export(
+        **{
+            "general/2023-11-14.json": [said(ANNA, at, f"{at}") for at in (100, 300, 500)],
+            "general/2023-11-15.json": [
+                said(BRUNO, 400, "400", thread_ts=ts(200)),
+                said(ANNA, 200, "200"),
+                said(ANNA, 300, "again"),
+            ],
+        }
+    )
+    found = reading.open_export(BytesIO(data), LIMITS)
+    general = found.channels[0]
+    left_out = Counter()
+    told = [message.text for message in found.messages(general, left_out)]
+    assert told == ["100", "200", "300", "400", "500"]
+    assert left_out["repeated"] == 1
+    index = run._index(found, general)
+    [reply] = [m for m in found.messages(general, Counter()) if m.text == "400"]
+    assert index.root_of(reply) is not None
+    # However the files overlap, not more than this is held at a time.
+    monkeypatch.setattr(reading, "MAX_HELD", 2)
+    told = [message.text for message in found.messages(general, Counter())]
+    assert told == sorted(told, key=int)
+
+
 def test_the_text_of_slack_becomes_markdown():
     context = Context({"U1": "[[user:x]]"}, {"C1": "[[channel:y]]"}, lambda channel, at: None)
     for source, expected in {

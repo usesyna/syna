@@ -10,6 +10,7 @@ is blocking: call it in a thread.
 
 import json
 import re
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -20,6 +21,8 @@ from syna.imports.archive import Archive, ArchiveRejected, Entry, Issue, Limits,
 
 # The largest JSON file read: one is held in memory as a whole.
 MAX_JSON_BYTES = 16 * 2**20
+# How many messages of one channel wait for the older ones of another file.
+MAX_HELD = 100_000
 MAX_PEOPLE = 50_000
 MAX_CHANNELS = 20_000
 # Files left out, named to the admin; the others are only counted.
@@ -113,6 +116,8 @@ class Channel:
     # When each pinned message was pinned, by the time of the message.
     pins: dict[int, int]
     days: list[Entry] = field(default_factory=list)
+    # The time of the oldest message of each file, once they are read.
+    starts: list[int] | None = None
 
 
 @dataclass
@@ -131,23 +136,40 @@ class Export:
     def messages(self, channel: Channel, left_out: Counter[str]) -> Iterator[SlackMessage]:
         """What people wrote in a channel, oldest first, each once. ``left_out`` counts the
         rest by reason."""
+        if channel.starts is None:
+            channel.starts = [self._start(entry) for entry in channel.days]
+        # Files may overlap: what is read waits here until no file left can hold anything older.
+        held: dict[int, SlackMessage] = {}
         last = 0
-        for entry in channel.days:
-            found = {}
-            for raw in _items(self._json(entry)):
-                message = _message(raw, left_out)
-                if message is not None:
-                    found[message.at] = message
-            for at in sorted(found):
-                if at <= last:
-                    # A day repeats or precedes what an earlier file held.
-                    left_out["repeated"] += 1
-                    continue
+        files = sorted(zip(channel.starts, range(len(channel.days)), strict=True))
+        for start, place in files:
+            for at in _older(held, start):
                 last = at
-                yield found[at]
+                yield held.pop(at)
+            for raw in _items(self._json(channel.days[place])):
+                message = _message(raw, left_out)
+                if message is None:
+                    continue
+                if message.at <= last or message.at in held:
+                    left_out["repeated"] += 1
+                else:
+                    held[message.at] = message
+        for at in sorted(held):
+            yield held[at]
+
+    def _start(self, entry: Entry) -> int:
+        """The time of the oldest message of a file."""
+        read = (_message(raw, Counter()) for raw in _items(read_json(entry, lambda *_: None)))
+        return min((message.at for message in read if message is not None), default=0)
 
     def _json(self, entry: Entry) -> object:
         return read_json(entry, self.skip)
+
+
+def _older(held: dict[int, SlackMessage], start: int) -> list[int]:
+    """What can go on: what is older than ``start``, and more when too much is held."""
+    times = sorted(held)
+    return times[: max(bisect_left(times, start), len(times) - MAX_HELD)]
 
 
 def read_json(entry: Entry, skip) -> object:
