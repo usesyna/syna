@@ -36,9 +36,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Debian trixie, pinned: its postgresql-client-17 matches the server (pgvector/pgvector:pg17).
 FROM python:3.12.16-slim-trixie
 # git: the Git repository connector reads repositories with it. pg_dump and pg_restore
-# for `syna backup`, of the server's major version.
+# for `syna backup`, of the server's major version. Tesseract, with English and Italian:
+# it reads scans and photos of documents.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git openssh-client postgresql-client-17 \
+        tesseract-ocr tesseract-ocr-ita \
     && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 syna \
     && useradd --system --uid 10001 --gid syna --home-dir /app --no-create-home syna \
