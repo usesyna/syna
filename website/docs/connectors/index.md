@@ -123,7 +123,7 @@ A connection cannot be removed while a sync is running. Pause it first.
 | [Linear](linear.md) | Issues and comments | Yes: create issues, add comments | Yes |
 | [YouTrack](youtrack.md) | Issues and comments | Yes: create issues, add comments | No |
 | [Slack](slack.md) | Threads and days of the channels you choose | Yes: post messages | Yes |
-| [Google Drive](google-drive.md) | Docs, Sheets, Slides, text files, and PDF and Office files by name | No | No |
+| [Google Drive](google-drive.md) | Docs, Sheets, Slides, text files, PDF and Word files, and other Office files by name | No | No |
 | [Google Calendar](google-calendar.md) | Events of Google calendars, with attendees and links, for meeting prep | No | No |
 | [Gmail](gmail.md) | Conversations you label for Syna | Yes: save a draft reply (never sends) | No |
 | [IMAP mail](imap.md) | Conversations from the folders you choose | No | No |

@@ -46,14 +46,16 @@ The check explains what to fix, for example:
 | Google Sheets             | on      | The first sheet, exported as CSV text.                                                                    |
 | Google Slides             | on      | The text of the slides.                                                                                   |
 | Text and Markdown files   | on      | Uploaded `.txt`, `.md` and `.csv` files.                                                                  |
-| PDF and Office files      | on      | PDF, Word, Excel and PowerPoint files, by name and link only.                                             |
+| PDF and Office files      | on      | The text of PDF and Word files; Excel and PowerPoint by name and link.                                    |
 | Restricted content        | `skip`  | See below.                                                                                                |
 
 ## What is imported
 
 Every file becomes a `document` item whose identifier is the Drive file id, so renaming or moving a file within the scope keeps it the same item. The item has the file name as title, the text as body, the link to open it in Google Drive, the owner as author (the last editor for shared drive files, which have no owner), the creation and modification times, and in its metadata the MIME type, the folder path from the chosen folder (`Handbook / Policies`), the owner and the last editor.
 
-Bodies are cut at 200,000 characters with a note saying so, and `content` in the metadata says `truncated`. A file Google refuses to export because it is larger than 10 MB, or whose owner forbids downloading and copying, is imported by name and link with a body that says why (`too_large`, `not_allowed`). PDF and Office files carry `not_imported`. Images, videos, shortcuts and other files are not imported.
+Bodies are cut at 200,000 characters with a note saying so, and `content` in the metadata says `truncated`. A file Google refuses to export because it is larger than 10 MB, or whose owner forbids downloading and copying, is imported by name and link with a body that says why (`too_large`, `not_allowed`). Images, videos, shortcuts and other files are not imported.
+
+PDF and Word files are downloaded and read through `ctx.files`, the reader of Syna, within its limits. A file it cannot read is imported by name and link with a body that says why.
 
 ## Restricted content
 
@@ -82,7 +84,7 @@ Adding a folder to the connection lists that folder alone. A folder the credenti
 ## Limitations
 
 - No real-time updates. Drive notifications (`changes.watch`) only say that something changed and expire after at most a week; they need a channel created and renewed by Syna and a sync started on demand, which the connector SDK does not offer yet. Changes arrive at the sync interval of the connection.
-- The text of PDF and Office files is not imported: items carry no file content for later extraction yet.
+- The text of Excel, PowerPoint and `.doc` files is not imported, and neither is that of scanned documents.
 - Only the first sheet of a spreadsheet is exported.
 - When access to a whole folder is lost (rather than the folder being trashed), what it contained is removed by the next full sync. The same holds when a shared drive is renamed: paths change at the next full sync.
 - A file changed outside the chosen folders in My Drive produces a harmless removal event, since the change log does not say where a file was before.

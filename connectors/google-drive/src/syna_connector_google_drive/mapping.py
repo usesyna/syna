@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from syna_connector_sdk import Author, Item, ItemType
+from syna_connector_sdk import Author, FileText, Item, ItemType
 
 FOLDER = "application/vnd.google-apps.folder"
 GOOGLE_DOC = "application/vnd.google-apps.document"
@@ -32,11 +32,17 @@ TEXT_FILES: dict[str, Literal["markdown", "text"]] = {
     "text/x-markdown": "markdown",
     "text/csv": "text",
 }
-#: Files imported by name and link only, with the word used to describe them.
+PDF = "application/pdf"
+WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+OLD_WORD = "application/msword"
+#: Documents read by the core, with the extension that tells it what they should be.
+DOCUMENTS = {PDF: ".pdf", WORD: ".docx"}
+#: Files that are not text by themselves, with the word used to describe them. The core reads
+#: the documents among them; the others are imported by name and link only.
 OTHER_FILES = {
-    "application/pdf": "PDF file",
-    "application/msword": "Word document",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word document",
+    PDF: "PDF file",
+    WORD: "Word document",
+    OLD_WORD: "Word document",
     "application/vnd.ms-excel": "Excel spreadsheet",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel spreadsheet",
     "application/vnd.ms-powerpoint": "PowerPoint presentation",
@@ -85,7 +91,8 @@ class Location:
 class Content:
     body: str
     body_format: Literal["markdown", "text"]
-    #: full, truncated, not_imported, too_large or not_allowed (kept in the metadata).
+    #: full, truncated, not_imported, not_allowed, flagged, busy, or why the core read no text:
+    #: no_text, unsupported, too_large, failed (kept in the metadata).
     state: str
 
 
@@ -111,12 +118,34 @@ def clean_markdown(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text)
 
 
-def placeholder(mime_type: str, state: str) -> Content:
+def document_content(mime_type: str, read: FileText) -> Content:
+    """The body of a document the core read, or why it has no text."""
+    if read.state != "done":
+        return placeholder(mime_type, read.state, read.detail)
+    if not read.truncated:
+        return Content(read.text, read.body_format, "full")
+    note = (
+        "[Truncated: this file is longer than what Syna reads. "
+        "Open it in Google Drive to read the rest.]"
+    )
+    return Content(f"{read.text.rstrip()}\n\n{note}", read.body_format, "truncated")
+
+
+def placeholder(mime_type: str, state: str, detail: str | None = None) -> Content:
     """The body of a file whose text is not imported, saying why."""
-    if state == "too_large":
+    if detail:
+        why = f"{detail.rstrip('.')}."
+    elif state == "too_large":
         why = "It is too large for Google to export as text (more than 10 MB)."
     elif state == "not_allowed":
         why = "Its owner does not allow downloading or copying it."
+    elif state == "flagged":
+        why = "Google marked it as harmful, so it was not downloaded."
+    elif state == "busy":
+        why = (
+            "Google does not allow more downloads of it for now. Syna reads it when it changes "
+            "or at the next full sync."
+        )
     else:
         why = "Syna imports its name and location only."
     kind = OTHER_FILES.get(mime_type, "File")

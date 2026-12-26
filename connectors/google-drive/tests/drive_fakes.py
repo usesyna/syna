@@ -4,6 +4,7 @@ from typing import Any
 
 from syna_connector_google_common.testing import add_token, service_account_key
 from syna_connector_google_drive import GoogleDriveConnector
+from syna_connector_sdk import FileText
 from syna_connector_sdk.testing import ConnectorTester, MockSource
 
 DRIVE = "https://www.googleapis.com/drive/v3"
@@ -12,6 +13,9 @@ DOC = "application/vnd.google-apps.document"
 SHEET = "application/vnd.google-apps.spreadsheet"
 SLIDES = "application/vnd.google-apps.presentation"
 PDF = "application/pdf"
+WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+OLD_WORD = "application/msword"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 ROOT = "1HandbookRootFolder"
 MY_DRIVE_ROOT = "0AMyDriveRootFolder"
@@ -138,10 +142,35 @@ def cursor(parents: dict[str, str] | None = None, **folders: str) -> dict[str, A
     }
 
 
-def connect(source: MockSource, **config: Any) -> ConnectorTester:
+class Reader:
+    """Stands in for the reader of the core: a document is its own text."""
+
+    max_bytes = 1000
+
+    def __init__(self, **outcomes: FileText) -> None:
+        #: What reading a file answers, by its name without the extension.
+        self.outcomes = outcomes
+        self.read_files: list[str] = []
+
+    async def read(self, data: bytes, file_name: str) -> FileText:
+        self.read_files.append(file_name)
+        return self.outcomes.get(file_name.split(".")[0]) or FileText("done", data.decode())
+
+
+def connect(source: MockSource, *, files: Reader | None = None, **config: Any) -> ConnectorTester:
     return ConnectorTester(
-        GoogleDriveConnector(), source=source, config={**CONFIG, **config}, secrets=SECRETS
+        GoogleDriveConnector(),
+        source=source,
+        config={**CONFIG, **config},
+        secrets=SECRETS,
+        files=files,
     )
+
+
+def download(source: MockSource, file_id: str, text: str = "", **answer: Any) -> None:
+    """What downloading an uploaded file gives."""
+    answer = answer or {"text": text}
+    source.add("GET", f"{DRIVE}/files/{file_id}", params={"alt": "media"}, **answer)
 
 
 def paths(source: MockSource, path: str) -> list[dict[str, str]]:

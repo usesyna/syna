@@ -10,10 +10,15 @@ longer visible is then removed with all the folders below it, and the engine rem
 files they hold, without listing them: the source may no longer allow it. A chosen folder that
 can no longer be read, or that is no longer chosen, is removed the same way before the position
 moves on; it is imported again from scratch if it comes back.
+
+PDF and Word files are read by the core (``ctx.files``), which can take a minute each: the
+position is also saved in the middle of a page, with what was done of it. Connections that
+imported these files before they were read list their folders once more, for them alone.
 """
 
 import hashlib
 import json
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
@@ -29,6 +34,7 @@ from syna_connector_sdk import (
     Context,
     Estimate,
     Event,
+    FileReader,
     InvalidConfigurationError,
     ItemDelete,
     ItemUpsert,
@@ -39,13 +45,16 @@ from syna_connector_sdk import (
 
 from .config import DriveConfig, DriveSecrets
 from .mapping import (
+    DOCUMENTS,
     EXPORTS,
     FILE_FIELDS,
     FOLDER,
     MAX_BYTES,
+    OLD_WORD,
     TEXT_FILES,
     Content,
     Location,
+    document_content,
     file_item,
     placeholder,
     setting_for,
@@ -58,6 +67,8 @@ SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 #: Key of the change log of My Drive (and of what is shared with the account) in the cursor.
 MY_DRIVE = "my-drive"
 PAGE_SIZE = 1000
+#: Seconds after which the position is saved again within a page.
+SAVE_EVERY = 60.0
 #: Folders deeper than this below a chosen folder are treated as out of scope.
 MAX_DEPTH = 100
 #: Listing requests an estimate may spend before answering "at least".
@@ -65,10 +76,17 @@ ESTIMATE_REQUESTS = 50
 ALL_DRIVES = {"supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
 FOLDER_FIELDS = "id,name,mimeType,parents,driveId,trashed,inheritedPermissionsDisabled"
 CHANGE_FIELDS = (
-    f"nextPageToken,newStartPageToken,changes(changeType,fileId,removed,file({FILE_FIELDS}))"
+    f"nextPageToken,newStartPageToken,changes(changeType,fileId,removed,time,file({FILE_FIELDS}))"
 )
 #: 403 reasons Drive gives when the owner forbids downloading or copying a file.
 NOT_ALLOWED = frozenset({"cannotExportFile", "cannotDownloadFile", "cannotCopyFile"})
+#: 403 reasons that concern one file, with the state its item gets.
+FILE_REFUSALS = {
+    "exportSizeLimitExceeded": "too_large",
+    "cannotDownloadAbusiveFile": "flagged",
+    "downloadQuotaExceeded": "busy",
+    **dict.fromkeys(NOT_ALLOWED, "not_allowed"),
+}
 
 type DriveContext = Context[DriveConfig, DriveSecrets]
 #: A folder to list: its id, shared drive, path of names and whether access is limited.
@@ -206,22 +224,27 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
         }
         if "walk" in stored:
             state["walk"] = stored["walk"]
+        if stored.get("changes", {}).get("feed") in state["feeds"]:
+            state["changes"] = stored["changes"]
         # Chosen folders walked before that can no longer be read, or are no longer chosen:
         # what was imported from them goes before anything else is saved.
         lost = [root for root in stored.get("roots", []) if root not in roots]
         for root in lost:
-            gone = _forget(state, root)
-            for removed in gone:
-                yield ItemDelete(removed)
-            _unqueue(state, set(gone))
+            for event in _removals(state, root):
+                yield event
+        if ctx.files is not None and ctx.config.other_files:
+            # Whether PDF and Word files are read; imported by name before, they are read now.
+            state["documents"] = True
+            if "documents" not in stored:
+                for root_id in state["roots"]:
+                    _enqueue(state, {**roots[root_id].entry(), "documents": True})
         for root in roots.values():
             if root.id in state["roots"]:
                 continue
             # The change log position is taken before the walk, so nothing falls in between.
             if root.feed not in state["feeds"]:
                 state["feeds"][root.feed] = await self._start_token(ctx, root.feed)
-            walk = state.setdefault("walk", {"queue": [], "page": None})
-            walk["queue"].append(root.entry())
+            _enqueue(state, root.entry())
             state["folders"][root.id] = _digest(root.folder)
             state["roots"].append(root.id)
 
@@ -230,6 +253,8 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
                 yield event
         needed = {root.feed for root in roots.values()}
         state["feeds"] = {feed: token for feed, token in state["feeds"].items() if feed in needed}
+        if state.get("changes", {}).get("feed") not in needed:
+            state.pop("changes", None)
         yield Checkpoint(state)
 
         found: dict[str, dict[str, Any] | None] = {}
@@ -243,55 +268,48 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
             raise problem
 
     async def _walk(self, ctx: DriveContext, state: dict[str, Any]) -> AsyncIterator[Event]:
-        """List the folders queued in the cursor, saving the position after every page."""
+        """List the folders queued in the cursor, saving the position after every page, and
+        within a page that takes long."""
         walk = state["walk"]
+        saved = time.monotonic()
         while walk["queue"]:
             entry = walk["queue"][0]
             page = await self._children(ctx, entry, walk["page"])
-            async for event in self._page_events(
-                ctx, entry, page.get("files") or [], state, walk["queue"]
-            ):
-                yield event
+            done = list(walk.get("done", []))
+            before = set(done)
+            for child in page.get("files") or []:
+                if child["id"] in before:
+                    continue
+                async for event in self._child_events(ctx, entry, child, state):
+                    yield event
+                done.append(child["id"])
+                if time.monotonic() - saved >= SAVE_EVERY:
+                    walk["done"] = done
+                    yield Checkpoint(state)
+                    saved = time.monotonic()
+            walk.pop("done", None)
             walk["page"] = page.get("nextPageToken")
             if not walk["page"]:
                 walk["queue"].pop(0)
             yield Checkpoint(state)
+            saved = time.monotonic()
         del state["walk"]
 
-    async def _subtree(
-        self, ctx: DriveContext, entry: Entry, state: dict[str, Any]
+    async def _child_events(
+        self, ctx: DriveContext, parent: Entry, child: dict[str, Any], state: dict[str, Any]
     ) -> AsyncIterator[Event]:
-        """Everything below a folder, imported again."""
-        queue = [entry]
-        while queue:
-            current = queue.pop(0)
-            token = None
-            while True:
-                page = await self._children(ctx, current, token)
-                async for event in self._page_events(
-                    ctx, current, page.get("files") or [], state, queue
-                ):
-                    yield event
-                token = page.get("nextPageToken")
-                if not token:
-                    break
-
-    async def _page_events(
-        self,
-        ctx: DriveContext,
-        parent: Entry,
-        files: list[dict[str, Any]],
-        state: dict[str, Any],
-        queue: list[Entry],
-    ) -> AsyncIterator[Event]:
-        for child in files:
-            if child["mimeType"] == FOLDER:
-                state["folders"][child["id"]] = _digest(child)
-                state["parents"][child["id"]] = parent["id"]
-                queue.append(_child(parent, child))
-            else:
-                async for event in self._file_events(ctx, child, _location(parent)):
-                    yield event
+        """A file of a listed folder, or a folder to list in its turn."""
+        if child["mimeType"] != FOLDER:
+            async for event in self._file_events(ctx, child, _location(parent)):
+                yield event
+        elif not parent.get("documents"):
+            state["folders"][child["id"]] = _digest(child)
+            state["parents"][child["id"]] = parent["id"]
+            _enqueue(state, _child(parent, child))
+        elif child["id"] in state["folders"]:
+            # Listed for its documents alone: what changed in the folder itself, and folders
+            # not known yet, are left to the change log.
+            _enqueue(state, _child(parent, child))
 
     async def _file_events(
         self, ctx: DriveContext, file: dict[str, Any], location: Location
@@ -332,18 +350,54 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
             if response.status_code == 416:
                 # An empty file has no byte to return.
                 return text_content("", body_format)
+        elif mime_type in DOCUMENTS and ctx.files is not None:
+            return await self._document(ctx, file, ctx.files)
+        elif mime_type == OLD_WORD and ctx.files is not None:
+            return placeholder(
+                mime_type, "unsupported", "Syna reads Word files saved as .docx, not as .doc"
+            )
         else:
             return placeholder(mime_type, "not_imported")
         if response.status_code == 404:
             return None
         if response.status_code == 403:
-            reasons = error_reasons(response)
-            if "exportSizeLimitExceeded" in reasons:
-                return placeholder(mime_type, "too_large")
-            if reasons & NOT_ALLOWED:
-                return placeholder(mime_type, "not_allowed")
-            raise self._drive.refusal(ctx, reasons)
+            return self._refused(ctx, mime_type, response)
         return text_content(response.content[:MAX_BYTES].decode("utf-8", "replace"), body_format)
+
+    async def _document(
+        self, ctx: DriveContext, file: dict[str, Any], reader: FileReader
+    ) -> Content | None:
+        """The text of a PDF or Word file, as the core reads it."""
+        mime_type = file["mimeType"]
+        if int(file.get("size") or 0) > reader.max_bytes:
+            limit = reader.max_bytes // 2**20
+            return placeholder(
+                mime_type, "too_large", f"It is larger than {limit} MB, the most Syna reads"
+            )
+        response = await self._get(
+            ctx,
+            f"/files/{file['id']}",
+            {"alt": "media", "supportsAllDrives": "true"},
+            # One byte more than the limit: the reader then sees that the file is over it.
+            headers={"Range": f"bytes=0-{reader.max_bytes}"},
+            allow=(403, 404, 416),
+        )
+        if response.status_code == 404:
+            return None
+        if response.status_code == 403:
+            return self._refused(ctx, mime_type, response)
+        if response.status_code == 416 or not response.content:
+            return placeholder(mime_type, "no_text", "The file is empty")
+        name = file.get("name") or f"document{DOCUMENTS[mime_type]}"
+        return document_content(mime_type, await reader.read(response.content, name))
+
+    def _refused(self, ctx: DriveContext, mime_type: str, response: httpx.Response) -> Content:
+        """The body of a file Google does not hand over; other refusals are raised."""
+        reasons = error_reasons(response)
+        for reason, state in FILE_REFUSALS.items():
+            if reason in reasons:
+                return placeholder(mime_type, state)
+        raise self._drive.refusal(ctx, reasons)
 
     async def _changes(
         self,
@@ -366,13 +420,32 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
                 ctx, "/changes", {**params, "pageToken": state["feeds"][feed]}
             )
             page = response.json()
+            # What an interrupted sync did of this page, if it was this one.
+            partial = state.get("changes")
+            done = []
+            if partial and partial["feed"] == feed:
+                done = list(state.pop("changes")["done"])
+            before = set(done)
+            saved = time.monotonic()
             for change in page.get("changes") or []:
+                key = f"{change.get('fileId')} {change.get('time')}"
+                if key in before:
+                    continue
                 async for event in self._change_events(ctx, change, roots, state, found):
                     yield event
+                done.append(key)
+                if time.monotonic() - saved >= SAVE_EVERY:
+                    yield Checkpoint({**state, "changes": {"feed": feed, "done": done}})
+                    saved = time.monotonic()
             following = page.get("nextPageToken") or page.get("newStartPageToken")
             if following:
                 state["feeds"][feed] = following
             yield Checkpoint(state)
+            if "walk" in state:
+                # Folders this page renamed, moved or brought in.
+                async for event in self._walk(ctx, state):
+                    yield event
+                yield Checkpoint(state)
             if not page.get("nextPageToken"):
                 return
 
@@ -390,8 +463,8 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
         if change.get("removed") or file is None:
             # Deleted for good, or no longer visible to the account: a folder goes with
             # everything below it.
-            for gone in _forget(state, change["fileId"]):
-                yield ItemDelete(gone)
+            for event in _removals(state, change["fileId"]):
+                yield event
             return
         if file["mimeType"] == FOLDER:
             found[file["id"]] = file
@@ -429,8 +502,8 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
         if location is None:
             # Trashed or moved out of scope: what it holds goes too, if it was imported.
             if known is not None:
-                for gone in _forget(state, folder["id"]):
-                    yield ItemDelete(gone)
+                for event in _removals(state, folder["id"]):
+                    yield event
             return
         digest = _digest(folder)
         if known == digest:
@@ -451,8 +524,8 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
                 "restricted": location.restricted
                 or bool(folder.get("inheritedPermissionsDisabled")),
             }
-        async for event in self._subtree(ctx, entry, state):
-            yield event
+        _unqueue(state, {folder["id"]})
+        _enqueue(state, entry)
 
     async def _locate(
         self,
@@ -557,8 +630,12 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
         self, ctx: DriveContext, entry: Entry, token: str | None, *, fields: str | None = None
     ) -> dict[str, Any]:
         """One page of the content of a folder, folders first, by name."""
+        query = f"'{entry['id']}' in parents and trashed = false"
+        if entry.get("documents"):
+            types = " or ".join(f"mimeType = '{kind}'" for kind in (FOLDER, *DOCUMENTS, OLD_WORD))
+            query += f" and ({types})"
         params: dict[str, Any] = {
-            "q": f"'{entry['id']}' in parents and trashed = false",
+            "q": query,
             "orderBy": "folder,name",
             "pageSize": PAGE_SIZE,
             "fields": fields or f"nextPageToken,files({FILE_FIELDS})",
@@ -599,7 +676,20 @@ def _child(parent: Entry, folder: dict[str, Any]) -> Entry:
         "drive": folder.get("driveId"),
         "path": [*parent["path"], folder.get("name") or "Untitled folder"],
         "restricted": parent["restricted"] or bool(folder.get("inheritedPermissionsDisabled")),
+        **({"documents": True} if parent.get("documents") else {}),
     }
+
+
+def _enqueue(state: dict[str, Any], entry: Entry) -> None:
+    """Have a folder listed, after those already waiting."""
+    state.setdefault("walk", {"queue": [], "page": None})["queue"].append(entry)
+
+
+def _removals(state: dict[str, Any], removed: str) -> list[Event]:
+    """The deletions for a file or folder that is gone, with every folder below it."""
+    gone = _forget(state, removed)
+    _unqueue(state, set(gone))
+    return [ItemDelete(item) for item in gone]
 
 
 def _forget(state: dict[str, Any], removed: str) -> list[str]:
@@ -627,6 +717,7 @@ def _unqueue(state: dict[str, Any], gone: set[str]) -> None:
         return
     if walk["queue"] and walk["queue"][0]["id"] in gone:
         walk["page"] = None
+        walk.pop("done", None)
     walk["queue"] = [entry for entry in walk["queue"] if entry["id"] not in gone]
     if not walk["queue"]:
         del state["walk"]

@@ -59,8 +59,8 @@ class DriveConfig(GoogleAuthConfig):
         default=True,
         title="PDF and Office files",
         description=(
-            "Import PDF, Word, Excel and PowerPoint files by name, folder and link, so they "
-            "can be found. Their text is not imported."
+            "Import the text of PDF and Word files. Excel and PowerPoint files, and Word files "
+            "in the old .doc format, are imported by name, folder and link."
         ),
     )
     restricted_content: Literal["skip", "import"] = Field(

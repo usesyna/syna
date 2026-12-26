@@ -329,7 +329,7 @@
       },
       "other_files": {
         "title": "File PDF e Office",
-        "help": "Importa i file PDF, Word, Excel e PowerPoint con nome, cartella e link, così si possono trovare. Il loro testo non viene importato."
+        "help": "Importa il testo dei file PDF e Word. I file Excel e PowerPoint, e i file Word nel vecchio formato .doc, sono importati con nome, cartella e link."
       },
       "restricted_content": {
         "title": "Contenuti riservati",

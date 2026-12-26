@@ -4,7 +4,7 @@ nav: Google Drive
 description: Import Google Docs, Sheets, Slides and text files from chosen Drive folders and shared drives, read only, kept up to date through the Drive change log.
 ---
 
-The Google Drive connector imports Google Docs, Sheets, Slides and text files from chosen Google Drive folders and shared drives, with everything inside them, and keeps them up to date through the Drive change log. PDF and Office files are imported by name, folder and link so they can be found. The connector only reads: it asks for read-only access and offers no actions. For the setup steps and rules shared by all connections, see the [overview](index.md).
+The Google Drive connector imports Google Docs, Sheets, Slides and text files from chosen Google Drive folders and shared drives, with everything inside them, and keeps them up to date through the Drive change log. The text of PDF and Word files is imported too. Excel and PowerPoint files are imported by name, folder and link so they can be found. The connector only reads: it asks for read-only access and offers no actions. For the setup steps and rules shared by all connections, see the [overview](index.md).
 
 ## What it needs
 
@@ -52,7 +52,7 @@ The check explains what to fix. For example:
 | Google Sheets (`google_sheets`) | on | The first sheet, exported as CSV text. |
 | Google Slides (`google_slides`) | on | The text of the slides. |
 | Text and Markdown files (`text_files`) | on | Uploaded `.txt`, `.md` and `.csv` files. |
-| PDF and Office files (`other_files`) | on | PDF, Word, Excel and PowerPoint files, by name and link only. |
+| PDF and Office files (`other_files`) | on | The text of PDF and Word (`.docx`) files. Excel and PowerPoint files by name and link only. |
 | Restricted content (`restricted_content`) | `skip` | `skip` or `import`. See below. |
 
 The sign-in fields are Sign-in method (`auth`), Act as user (`impersonate`) and OAuth client ID (`client_id`), with the secrets `service_account_json`, `client_secret` and `refresh_token`.
@@ -67,7 +67,9 @@ Every file becomes a `document` item whose identifier is the Drive file id, so r
 - the creation and modification times;
 - in its metadata, the MIME type, the folder path from the chosen folder (`Handbook / Policies`), the owner and the last editor.
 
-Bodies are cut at 200,000 characters with a note saying so, and `content` in the metadata says `truncated`. A file Google refuses to export because it is larger than 10 MB, or whose owner forbids downloading and copying, is imported by name and link with a body that says why (`too_large`, `not_allowed`). PDF and Office files carry `not_imported`. Images, videos, shortcuts and other files are not imported.
+Bodies are cut at 200,000 characters with a note saying so, and `content` in the metadata says `truncated`. A file Google refuses to export because it is larger than 10 MB, or whose owner forbids downloading and copying, is imported by name and link with a body that says why (`too_large`, `not_allowed`). Images, videos, shortcuts and other files are not imported.
+
+The text of PDF and Word files is read by the same reader as the files uploaded to Syna, with the same limits: 20 MB, 1,000 pages and 60 seconds for each file. A file Syna cannot read is never left out in silence: it is imported by name and link, its body says why, and `content` in the metadata carries the reason. This happens with a file that is protected by a password, damaged, too large, too slow to read, or without text, such as a scan. The next change of the file makes Syna try again. Excel and PowerPoint files, and Word files in the old `.doc` format, are imported by name and link (`not_imported`, or `unsupported` for `.doc`).
 
 ## Restricted content
 
@@ -84,13 +86,17 @@ The audience of the chosen folder itself is the one the connection declares in S
 
 ## How syncs work
 
-The first sync records the position of the Drive change log, then lists the chosen folders page by page, saving its position after each page. Later syncs read the change log (one per shared drive involved, plus one for My Drive) and save their position after each page of changes:
+The first sync records the position of the Drive change log, then lists the chosen folders page by page, saving its position after each page, and once a minute while it reads long files. Later syncs read the change log (one per shared drive involved, plus one for My Drive) and save their position after each page of changes:
 
 - A changed file is read again.
 - A trashed or deleted file, a file moved out of the chosen folders, or a file type turned off is removed.
 - A folder that is renamed, moved, given or relieved of limited access is listed again, so that the path and the restricted mark of everything inside it stay right. A folder trashed or moved out of scope removes everything inside it.
 
 To recognize those folder changes, the saved position holds a short fingerprint of each folder in scope. Adding a folder to the connection lists that folder alone. A folder the credentials can no longer open is reported without blocking the others.
+
+PDF and Word files that an earlier version of Syna imported by name get their text at the first sync after the update, without a full import: Syna lists the folders once more and downloads those files only.
+
+Importing many files does not start as many calls to the AI model: see [Large imports](../admin/automation-limits.md#large-imports).
 
 ## Real-time updates
 
@@ -103,9 +109,10 @@ Trashed or deleted files, files moved out of the chosen folders and files of a t
 ## Limits
 
 - No real-time updates.
-- The text of PDF and Office files is not imported. They are found by name, folder and link.
+- The text of Excel, PowerPoint and `.doc` files is not imported. They are found by name, folder and link.
+- Scanned documents have no text to read: Syna does not recognize the words in an image.
 - Only the first sheet of a spreadsheet is exported.
-- Bodies are cut at 200,000 characters, and files larger than 10 MB or with downloading forbidden are imported by name and link only.
+- Bodies are cut at 200,000 characters, and Google files larger than 10 MB, PDF and Word files larger than 20 MB, and files whose owner forbids downloading are imported by name and link only.
 - When access to a whole folder is lost, what it contained is removed by the next full sync. The same holds when a shared drive is renamed: paths change at the next full sync.
 - A file changed outside the chosen folders in My Drive produces a harmless removal event, since the change log does not say where a file was before.
 - Rate limit answers from Google are waited out (1, 2, then 4 seconds) and then the sync resumes later on its own. An API that is not enabled, a revoked authorization or a missing delegation stops the connection in `error` with a message that says what to fix.
