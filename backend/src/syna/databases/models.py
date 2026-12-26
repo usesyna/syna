@@ -159,7 +159,7 @@ class RowPullRequest(Base):
     item_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("memory_items.id", ondelete="CASCADE"), index=True
     )
-    # Named only by the branch, which the source does not always tell.
+    # Named by the branch, as last told: the source does not always tell it.
     by_branch: Mapped[bool] = mapped_column(server_default=text("false"), default=False)
     # Open, draft, merged or closed, as last acted on: null before the first time.
     state: Mapped[str | None] = mapped_column(String(8))

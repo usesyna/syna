@@ -18,7 +18,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -302,7 +302,7 @@ async def link(
         ):
             by_number[number] = row_id
     wanted = {
-        (by_number[number], item_id): number in branches and number not in texts
+        (by_number[number], item_id): number in branches
         for item_id, (texts, branches, _) in named.items()
         for number in texts | branches
         if number in by_number
@@ -333,6 +333,20 @@ async def link(
     ]
     if gone:
         await session.execute(delete(RowPullRequest).where(RowPullRequest.id.in_(gone)))
+    # What was told of the branch last: this time, or before when nothing is said of it.
+    for told in (True, False):
+        changed = [
+            entry.id
+            for key, entry in existing.items()
+            if key in wanted
+            and entry.branch_known
+            and wanted[key] is told
+            and entry.by_branch is not told
+        ]
+        if changed:
+            await session.execute(
+                update(RowPullRequest).where(RowPullRequest.id.in_(changed)).values(by_branch=told)
+            )
     new = [key for key in wanted if key not in existing]
     if new:
         await session.execute(

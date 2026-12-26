@@ -234,6 +234,28 @@ async def test_a_merge_counts_from_when_it_happened(db: AsyncSession, world: Wor
     assert await _status(world, status, row) == "Done"
 
 
+async def test_the_branch_of_a_linked_pull_request_is_kept_and_let_go(
+    db: AsyncSession, world: World
+) -> None:
+    database, _, pulls = await _tasks(world)
+    rows = [await create_row(world.editor, database, f"Task {n}") for n in (1, 2)]
+    connection = await _connection(db, world)
+
+    async def shown() -> list[int]:
+        return [len((await get_row(world.editor, row))["values"][pulls["id"]]) for row in rows]
+
+    # Named by the text alone, then by the branch alone, then read from a list with no branch.
+    await _pull(db, world, connection, 7, "TASK-1 login")
+    await _pull(db, world, connection, 7, "Login", metadata={"branch": "ada/task-1"})
+    await _pull(db, world, connection, 7, "Login page")
+    assert await shown() == [1, 0]
+    # By the branch and the text, then by the text alone, then by nothing.
+    await _pull(db, world, connection, 8, "TASK-2 menu", metadata={"branch": "ada/task-2"})
+    await _pull(db, world, connection, 8, "TASK-2 menus", metadata={"branch": "ada/menu"})
+    await _pull(db, world, connection, 8, "Menus")
+    assert await shown() == [1, 0]
+
+
 async def test_a_copied_database_moves_nothing_until_someone_asks(
     db: AsyncSession, world: World
 ) -> None:
