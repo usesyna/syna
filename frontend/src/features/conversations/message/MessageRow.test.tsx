@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Workspace } from '@/api/hooks'
@@ -90,4 +91,12 @@ test('on touch the text gives way to a long press only where there are actions',
   expect(show().className).toContain('select-none')
   cleanup()
   expect(show({ readOnly: true }).className).not.toContain('select-none')
+})
+
+test('on touch the shortcut to react opens the emoji of the sheet', async () => {
+  const user = userEvent.setup()
+  const row = show()
+  row.focus()
+  await user.keyboard('+')
+  expect(await screen.findByLabelText('Search emoji', { selector: 'input' })).toHaveFocus()
 })

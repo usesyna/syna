@@ -1,5 +1,5 @@
 import { MessageSquareText, SmilePlus } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 import { menuSeparatorClasses } from '@/components/ui/DropdownMenu'
 import { iconLg } from '@/components/ui/icon'
@@ -16,6 +16,8 @@ const reactionClasses =
 export function MessageSheet({
   open,
   onOpenChange,
+  picking,
+  onPickingChange,
   author,
   moment,
   actions,
@@ -24,6 +26,9 @@ export function MessageSheet({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Shows every emoji in place of the actions. */
+  picking: boolean
+  onPickingChange: (picking: boolean) => void
   author: string
   /** When it was written, in full. */
   moment: string
@@ -32,10 +37,9 @@ export function MessageSheet({
   onReply?: () => void
 }) {
   const { t } = useTranslation('conversations')
-  const [picking, setPicking] = useState(false)
   const change = (next: boolean) => {
     onOpenChange(next)
-    if (!next) setPicking(false)
+    if (!next) onPickingChange(false)
   }
   const react = (emoji: string) => {
     change(false)
@@ -48,6 +52,8 @@ export function MessageSheet({
       title={t('actions.more')}
       // The sheet itself takes the focus, so that no action looks chosen.
       onOpenAutoFocus={(event) => {
+        // Opened on the emoji from the keyboard: the search field takes it.
+        if (picking) return
         event.preventDefault()
         ;(event.currentTarget as HTMLElement).focus()
       }}
@@ -81,7 +87,7 @@ export function MessageSheet({
             <button
               type="button"
               aria-label={t('reactions.add')}
-              onClick={() => setPicking(true)}
+              onClick={() => onPickingChange(true)}
               className={reactionClasses}
             >
               <SmilePlus aria-hidden className={`${iconLg} text-fg-subtle`} />

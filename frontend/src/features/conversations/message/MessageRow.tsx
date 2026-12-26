@@ -192,6 +192,11 @@ function MessageRowContent({
   const takeable =
     !message.call && !message.withheld && writer.kind !== 'assistant' && !isGuest(workspace)
 
+  function pick() {
+    setPicking(true)
+    if (touch && canUse) setMenuOpen(true)
+  }
+
   function onKeyDown(event: React.KeyboardEvent) {
     if (event.target !== event.currentTarget || !canAct || event.metaKey || event.ctrlKey) return
     const keys: Record<string, (() => void) | undefined> = {
@@ -203,8 +208,8 @@ function MessageRowContent({
       s: () => actions.save(message, !saved),
       l: () => copyLink(),
       u: !compact ? () => actions.unreadFrom(message) : undefined,
-      '+': () => setPicking(true),
-      '=': () => setPicking(true),
+      '+': pick,
+      '=': pick,
     }
     const run = keys[event.key]
     if (run) {
@@ -325,6 +330,8 @@ function MessageRowContent({
         <MessageSheet
           open={menuOpen}
           onOpenChange={setMenuOpen}
+          picking={picking}
+          onPickingChange={setPicking}
           author={author}
           moment={fullMoment(message.created_at, i18n.language)}
           actions={menuItems}
