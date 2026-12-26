@@ -1435,8 +1435,8 @@
       "offHint": "Open invites stop working.",
       "admins": "Only the people who manage it",
       "managers": "Whoever manages a channel too",
-      "managersHint": "They can only invite into their own channel.",
-      "help": "A guest only enters the channels you add them to. They see no pages and no projects.",
+      "managersHint": "They can only invite into their own channel, and share the pages they manage or wrote.",
+      "help": "A guest enters only the channels you add them to and reads only the pages shared with them. Who can invite guests can also share pages with them.",
       "now": "The guests there are now",
       "channels_one": "{{company}}, in the channel {{channels}}",
       "channels_other": "{{company}}, in the channels {{channels}}",
@@ -1447,7 +1447,9 @@
       "removeNamed": "Remove {{name}}",
       "remove": "Remove",
       "suspendBody": "They won't be able to read or write in their channels until you change your mind. What they wrote stays.",
-      "removeBody": "They lose their channels right away. What they wrote stays, with their name. To come back they need a new invite."
+      "removeBody": "They lose their channels right away. What they wrote stays, with their name. To come back they need a new invite.",
+      "pages": "Can open:",
+      "untitled": "Untitled"
     },
     "grid": {
       "value": "A table with people and projects",

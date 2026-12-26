@@ -1,11 +1,16 @@
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { queryKeys } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
 import { conversationKeys, useConversations } from '@/features/conversations/api'
+import { useWorkspaceGrants } from '@/features/grants/api'
+import { useGrantWords } from '@/features/grants/PeopleWithAccess'
+import { pageLink } from '@/features/grants/paths'
 import { useMembers } from '@/features/people/api'
 import type { Member } from '@/features/people/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
@@ -92,6 +97,8 @@ function GuestList({ guests }: { guests: Member[] }) {
       staleTime: 60_000,
     })),
   })
+  const words = useGrantWords()
+  const grants = useWorkspaceGrants(workspace.id).data ?? []
   return (
     <Items label={t('wsPeople.guests.now')}>
       {guests.map((guest) => {
@@ -102,6 +109,19 @@ function GuestList({ guests }: { guests: Member[] }) {
           <GuestItem
             key={guest.user_id}
             guest={guest}
+            pages={grants
+              .filter((one) => one.user_id === guest.user_id)
+              .map((one) => (
+                <span key={one.page_id} role="listitem" className="block">
+                  <Link
+                    to={pageLink(one.page_id)}
+                    className="font-medium text-fg underline decoration-border-control underline-offset-2 hover:decoration-current"
+                  >
+                    {one.title || t('wsPeople.guests.untitled')}
+                  </Link>{' '}
+                  {words(one.grant, one.kind)}
+                </span>
+              ))}
             where={
               inside.length
                 ? t('wsPeople.guests.channels', {
@@ -122,7 +142,16 @@ function GuestList({ guests }: { guests: Member[] }) {
 }
 
 /** A guest: where they are, and how to keep them out for a while or for good. */
-function GuestItem({ guest, where }: { guest: Member; where: string }) {
+function GuestItem({
+  guest,
+  where,
+  pages,
+}: {
+  guest: Member
+  where: string
+  /** The pages and databases shared with them. */
+  pages: ReactNode[]
+}) {
   const { t } = useTranslation('settings')
   const workspace = useCurrentWorkspace()
   const refresh = useRefreshPeople()
@@ -147,16 +176,27 @@ function GuestItem({ guest, where }: { guest: Member; where: string }) {
     )
     await refresh()
   }
+  const place = guest.account_active
+    ? suspended
+      ? t('wsPeople.guests.suspended', { where })
+      : where
+    : t('wsPeople.guests.blocked', { where })
   return (
     <Item
       icon={<Avatar name={guest.name} userId={guest.user_id} decorative />}
       title={guest.name}
       sub={
-        guest.account_active
-          ? suspended
-            ? t('wsPeople.guests.suspended', { where })
-            : where
-          : t('wsPeople.guests.blocked', { where })
+        <>
+          {place}
+          {pages.length ? (
+            <>
+              <span className="mt-1 block">{t('wsPeople.guests.pages')}</span>
+              <span role="list" className="mt-0.5 grid gap-0.5">
+                {pages}
+              </span>
+            </>
+          ) : null}
+        </>
       }
       end={
         <>

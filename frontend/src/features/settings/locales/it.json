@@ -1435,8 +1435,8 @@
       "offHint": "Gli inviti ancora aperti smettono di funzionare.",
       "admins": "Solo chi amministra",
       "managers": "Anche chi gestisce un canale",
-      "managersHint": "Può invitare solo nel suo canale.",
-      "help": "Un ospite entra solo nei canali in cui lo aggiungi. Non vede pagine né progetti.",
+      "managersHint": "Può invitare solo nel suo canale, e condividere le pagine che gestisce o ha scritto.",
+      "help": "Un ospite entra solo nei canali in cui lo aggiungi e legge solo le pagine condivise con lui. Chi può invitare gli ospiti può anche condividere pagine con loro.",
       "now": "Gli ospiti di adesso",
       "channels_one": "{{company}}, è nel canale {{channels}}",
       "channels_other": "{{company}}, è nei canali {{channels}}",
@@ -1447,7 +1447,9 @@
       "removeNamed": "Rimuovi {{name}}",
       "remove": "Rimuovi",
       "suspendBody": "Non potrà leggere né scrivere nei suoi canali finché non cambi idea. Quello che ha scritto resta.",
-      "removeBody": "Perde subito i suoi canali. Quello che ha scritto resta, con il suo nome. Per tornare serve un nuovo invito."
+      "removeBody": "Perde subito i suoi canali. Quello che ha scritto resta, con il suo nome. Per tornare serve un nuovo invito.",
+      "pages": "Può aprire:",
+      "untitled": "Senza titolo"
     },
     "grid": {
       "value": "Una tabella con persone e progetti",
