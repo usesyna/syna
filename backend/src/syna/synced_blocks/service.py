@@ -546,7 +546,7 @@ async def choices(
 type DetachRefusal = Literal["audience", "public", "original"]
 
 
-async def _published(session: AsyncSession, page: Page) -> bool:
+async def published_outside(session: AsyncSession, page: Page) -> bool:
     """Whether people outside the workspace read the page: through a link of its own (even
     suspended) or of an ancestor that serves it, or the published site of its project when
     the site serves it now, as it opens for its public (``syna.sites.scope.open_site``)."""
@@ -586,7 +586,7 @@ async def _refusal(
 
     if host.id == source.id:
         return "original"
-    if await _published(session, host):
+    if await published_outside(session, host):
         return "public"
     if host.project_id != source.project_id:
         return "audience"

@@ -25,6 +25,7 @@ from .database_support import add_property, create_database, create_row, get_row
 from .test_ask_agent import ScriptedAgent, agent  # noqa: F401
 from .test_database_dependencies import _chain, _day, _plan, _starts
 from .test_pages import write as write_page
+from .test_sites import publish as publish_site
 from .test_workspace_agents import NEST, _has, falcon, model, notes  # noqa: F401
 
 type Hook = Callable[[], Awaitable[None]]
@@ -626,3 +627,25 @@ async def test_what_the_web_reads_is_proposed(
     assert [change["proposed"] for change in run["changes"]] == [True], run
     assert await text_now(page["id"]) == "For everyone."
     assert (await sharing.state(world.owner, page["id"]))["link"]["status"] == "active"
+
+
+async def test_what_the_site_of_the_project_shows_is_proposed(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+) -> None:
+    page = await sharing.page(world.owner, world.general, "Handbook", level_rank=0)
+    await write_page(world.owner, page, "For everyone.")
+    beside = await sharing.page(world.owner, world.general, "Beside", level_rank=0)
+    await sharing.allow(world)
+    await publish_site(world, root_id=page["id"])
+    created = await create_agent(world.owner, world)
+    model.script = [
+        call("get_page", id=falcon["id"]),
+        call("update_page", id=page["id"], markdown="It nests on the tower [1].", mode="append"),
+        call("update_page", id=beside["id"], markdown="It nests on the tower [1].", mode="append"),
+        "Done [1].",
+    ]
+    run = await run_now(world.owner, created)
+    assert [change["proposed"] for change in run["changes"]] == [True, False], run
+    assert await text_now(page["id"]) == "For everyone."

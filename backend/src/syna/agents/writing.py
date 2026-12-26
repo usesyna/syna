@@ -581,16 +581,16 @@ async def _reaches_further(
     """Whether a change where the agent may write shows or changes something elsewhere, which
     is for a person to decide: on the web, or in the rows of a project it only proposes in,
     through the other side of a relation."""
-    from syna.sharing.service import has_public_link
+    from syna.synced_blocks.service import published_outside
 
     place = resolved.subject[1] if resolved.subject else getattr(resolved.parent, "id", None)
     if tool == "post_message" or place is None:
         return False
-    if await has_public_link(session, place):
+    page = await session.get_one(Page, place)
+    if await published_outside(session, page):
         return True
     if tool not in ("create_rows", "update_row"):
         return False
-    page = await session.get_one(Page, place)
     database = await session.get_one(
         Database, page.parent_id if page.kind is PageKind.ROW else page.id
     )
