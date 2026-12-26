@@ -42,6 +42,24 @@ Next to each source is the date it was written or last changed where it comes fr
 
 The model gets the same dates. When two sources disagree, the answer should give both versions with their dates instead of choosing one without telling you. The more recent one is not always the right one: open the sources and check.
 
+Above such an answer a box says **Two sources say different things**. For each source it shows the sentence, word for word, with its date and its author. The model only points at the two sources: the sentences, dates and names come from Syna. A small model may miss a disagreement, so the dates are always there to compare.
+
+The box appears only when you can read both sources. When you can read only one, nothing tells you that another one exists, not even in the answer. The same holds for agents, for access tokens and for answers in a channel, which use only what everyone there can read.
+
+#### Decide which one is right
+
+If you can edit both sources, that is, you are an editor in the project of each, the box has a link to decide:
+
+- **One applies from a date.** From that day answers use the source you choose and say that it replaced the other one.
+- **Both apply, in different cases.** You write when each one applies, and answers tell the two cases apart.
+- **They don't contradict each other.** Answers stop saying that they disagree.
+
+Your choice changes no source. It counts for everyone who can read both, from the next answer on, and the audit log records it. An older answer shows what was decided since. Agents and access tokens cannot decide.
+
+To undo a decision, open it and choose **Undo the decision**. If one of the sources changes later, the decision stops counting by itself and the pair waits to be decided again.
+
+What is still open is under **Knowledge health**, then **Contradictions**, together with the facts that disagree. People who can decide also find it in their inbox. Syna does not compare all your documents with each other: a pair is added when an answer in the app meets it. Answers given to an access token, to an agent or in a channel add nothing to the list.
+
 ### When the knowledge does not cover the question
 
 When nothing relevant is found, or the model finds that the sources do not answer the question, Syna says so in one sentence:
@@ -115,6 +133,8 @@ All routes are under `/api/v1`. See [API](../develop/api.md).
 | `POST /ask/conversations/{conversation_id}/proposals/{proposal_id}/undo` | Take a confirmed change of rows or a new view back. |
 | `GET /ask/conversations` | Your saved conversations. |
 | `PUT /ask/conversations/{conversation_id}/turns/{turn_id}/feedback` | Vote `up` or `down`, or `null` to clear. |
+| `GET /memory/contradictions` | The sources that disagree, open or decided, when you can read both. |
+| `POST /memory/contradictions/{contradiction_id}/resolve` | Decide on a pair; `/reopen` in place of `/resolve` undoes the last decision. Only from a browser session. |
 | `GET /ask/preferences` | Your `log_questions` preference; `PUT` changes it. |
 | `GET /workspaces/{workspace_id}/ask/unanswered` | The knowledge health entries you may see. |
 
