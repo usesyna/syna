@@ -10,15 +10,16 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm
-from syna.agents import credential, runner, writing
+from syna.agents import credential, runner, triggers, writing
 from syna.agents.models import Agent, AgentRun, AgentSpending
 from syna.agents.service import spent_this_month
 from syna.db import SessionLocal
 
 from .agents_support import create_agent, queue_run, run_detail, run_jobs, run_now
 from .conftest import World
+from .messaging import create_channel, post
 from .test_ask_agent import ScriptedAgent, agent  # noqa: F401
-from .test_workspace_agents import falcon, model  # noqa: F401
+from .test_workspace_agents import falcon, model, replies, talkative  # noqa: F401
 
 
 async def working(session: AsyncSession, world: World, created: dict, run: dict):
@@ -174,3 +175,69 @@ async def test_a_call_that_does_not_say_what_it_used_costs_the_most_it_can(
     model.script = ["I did nothing [note]"]
     unsaid = Decimal((await run_now(world.owner, created))["cost_usd"])
     assert unsaid > said * 10
+
+
+# --- Rates ------------------------------------------------------------------------------------
+
+
+async def test_runs_accepted_at_the_same_time_do_not_start_beyond_the_rate(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(triggers, "WORKSPACE_RUNS_PER_HOUR", 3)
+    agents = [await create_agent(world.owner, world, name=f"Keeper {n}") for n in range(2)]
+    for _ in range(2):
+        assert (await run_now(world.owner, agents[0]))["status"] == "succeeded"
+    async with SessionLocal() as one, SessionLocal() as two:
+        # Neither sees the run of the other.
+        queued = [
+            await triggers.queue(
+                session, await session.get_one(Agent, uuid.UUID(found["id"])), "manual"
+            )
+            for session, found in zip((one, two), agents, strict=True)
+        ]
+        ids = [run.id for run in queued if run is not None]
+        assert [run.status for run in queued if run is not None] == ["queued", "queued"]
+        await asyncio.gather(one.commit(), two.commit())
+        started = await asyncio.gather(
+            *(triggers.claim(session, key) for session, key in zip((one, two), ids, strict=True))
+        )
+    assert len([key for key in started if key is not None]) == 1
+    states = (
+        await db.execute(select(AgentRun.status, AgentRun.reason).where(AgentRun.id.in_(ids)))
+    ).all()
+    assert sorted(map(tuple, states)) == [("limited", "rate"), ("running", None)]
+
+
+async def test_a_person_who_asks_two_agents_at_once_is_held_and_told(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(triggers, "ASKS_PER_PERSON", 1)
+    channel = await create_channel(world.owner, world.general, "birds", level_rank=0)
+    agents = [await talkative(world, world.owner, channel, name=f"Keeper {n}") for n in range(2)]
+    asked = [await post(world.viewer, channel, f"Question {n}") for n in range(2)]
+    async with SessionLocal() as one, SessionLocal() as two:
+        queued = [
+            await triggers.queue(
+                session,
+                await session.get_one(Agent, uuid.UUID(found["id"])),
+                "mention",
+                source={"message_id": message["id"], "conversation_id": channel["id"]},
+                asked_by_id=world.viewer.id,
+            )
+            for session, found, message in zip((one, two), agents, asked, strict=True)
+        ]
+        ids = [run.id for run in queued if run is not None]
+        await asyncio.gather(one.commit(), two.commit())
+        started = [
+            await triggers.claim(session, key) for session, key in zip((one, two), ids, strict=True)
+        ]
+    assert started == [ids[0], None]
+    [told] = await replies(world.viewer, asked[1])
+    assert "too many times" in told["body"]
+    assert await replies(world.viewer, asked[0]) == []

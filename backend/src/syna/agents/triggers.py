@@ -18,7 +18,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import exists, func, select, update
+from sqlalchemy import ColumnElement, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs
@@ -62,42 +62,42 @@ async def _enqueue(session: AsyncSession, run_id: uuid.UUID, delay: timedelta | 
 
 
 async def _over_rate(
-    session: AsyncSession, agent: Agent, asked_by_id: uuid.UUID | None, *, mention: bool
+    session: AsyncSession,
+    agent: Agent,
+    asked_by_id: uuid.UUID | None,
+    *,
+    mention: bool,
+    starting: bool = False,
 ) -> bool:
+    """Whether one more run is above a rate: counting those accepted when it is queued, which
+    refuses most of them early, and those started when it starts (``starting``), which is
+    what holds: two accepted at the same time do not see each other."""
+    at = AgentRun.started_at if starting else AgentRun.created_at
     hour = func.now() - timedelta(hours=1)
-    counted = select(func.count()).select_from(AgentRun)
-    started = AgentRun.reason.is_distinct_from("rate")
-    if (
-        await session.scalar(
-            counted.where(AgentRun.agent_id == agent.id, AgentRun.created_at > hour, started)
+
+    async def reached(most: int, *where: ColumnElement[bool]) -> bool:
+        counted = select(func.count()).select_from(AgentRun)
+        found = await session.scalar(
+            counted.where(*where, AgentRun.reason.is_distinct_from("rate"))
         )
-        or 0
-    ) >= RUNS_PER_HOUR:
+        return (found or 0) >= most
+
+    if await reached(RUNS_PER_HOUR, AgentRun.agent_id == agent.id, at > hour):
         return True
-    if (
-        await session.scalar(
-            counted.where(
-                AgentRun.workspace_id == agent.workspace_id, AgentRun.created_at > hour, started
-            )
-        )
-        or 0
-    ) >= WORKSPACE_RUNS_PER_HOUR:
+    if await reached(
+        WORKSPACE_RUNS_PER_HOUR, AgentRun.workspace_id == agent.workspace_id, at > hour
+    ):
         return True
-    if mention:
-        asked = await session.scalar(
-            counted.where(
-                AgentRun.asked_by_id == asked_by_id,
-                AgentRun.trigger == "mention",
-                AgentRun.created_at > func.now() - ASKS_WINDOW,
-                started,
-            )
-        )
-        if (asked or 0) >= ASKS_PER_PERSON:
-            return True
-    waiting = await session.scalar(
-        counted.where(AgentRun.agent_id == agent.id, AgentRun.status == "queued")
-    )
-    return (waiting or 0) >= MAX_WAITING
+    if mention and await reached(
+        ASKS_PER_PERSON,
+        AgentRun.asked_by_id == asked_by_id,
+        AgentRun.trigger == "mention",
+        at > func.now() - ASKS_WINDOW,
+    ):
+        return True
+    if starting:
+        return False
+    return await reached(MAX_WAITING, AgentRun.agent_id == agent.id, AgentRun.status == "queued")
 
 
 async def queue(
@@ -181,6 +181,14 @@ async def claim(session: AsyncSession, run_id: uuid.UUID) -> uuid.UUID | None:
         select(exists().where(AgentRun.agent_id == agent_id, AgentRun.status == "running"))
     ):
         # The run that goes on starts the next one when it ends.
+        return None
+    mention = run.trigger == "mention"
+    if await _over_rate(session, agent, run.asked_by_id, mention=mention, starting=True):
+        run.status, run.reason, run.finished_at = "limited", "rate", datetime.now(UTC)
+        await session.commit()
+        if mention:
+            session.expunge_all()
+            await _say(run, agent, REPLIES["rate"])
         return None
     running = await session.scalar(
         select(func.count()).select_from(AgentRun).where(AgentRun.status == "running")
