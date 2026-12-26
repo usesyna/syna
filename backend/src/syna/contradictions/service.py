@@ -658,9 +658,11 @@ class Pair:
         if self.compared or len(lines) != 2:
             return None
         text = lines[0 if item is self.first else 1]
-        if text and (self.current or text in " ".join(item.body.split())):
-            return text
-        return None
+        return text if text and _says(item, text) else None
+
+
+def _says(item: MemoryItem, passage: str) -> bool:
+    return passage in " ".join(item.body.split())
 
 
 def _compared(first: type[MemoryItem], second: type[MemoryItem]) -> ColumnElement[bool]:
@@ -1063,6 +1065,11 @@ async def resolve(
     return await _decided(session, pair, "resolve", resolution)
 
 
+    if not unchanged and row.reason and not pair.compared:
+        # Decided again on other texts: what one no longer says is not its words.
+        said = zip(row.reason.split("\n"), (first, second), strict=False)
+        kept = [line if _says(item, line) else "" for line, item in said]
+        row.reason = "\n".join(kept) if any(kept) else None
 async def _decided(session: AsyncSession, pair: Pair, action: str, resolution: Resolution) -> Pair:
     """Log a decision, or that it was undone, and read the pair as it is after it."""
     row, first, second = pair.contradiction, pair.first, pair.second
