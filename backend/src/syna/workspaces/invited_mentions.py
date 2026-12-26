@@ -40,7 +40,7 @@ from sqlalchemy import (
     true,
     union,
 )
-from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -254,6 +254,42 @@ async def _in_pages(
     return list(rows)
 
 
+async def note_written(session: AsyncSession, page_id: uuid.UUID) -> None:
+    """Keep since when a page saved now mentions people who are invited or have just joined:
+    it may be saved again before it is read."""
+    ids = set(
+        await session.scalars(
+            select(Invite.id)
+            .join(Page, Page.workspace_id == Invite.workspace_id)
+            .where(
+                Page.id == page_id,
+                or_(Invite.accepted_at.is_(None), Invite.accepted_at > func.now() - _LATE),
+            )
+        )
+    )
+    if not ids:
+        return
+    snapshot = await session.scalar(select(Page.content_json).where(Page.id == page_id))
+    ids.intersection_update(
+        document.block_targets(snapshot, document.USER_MENTION, document.USER_ATTRIBUTE)
+    )
+    if ids:
+        await session.execute(
+            insert(PageReference)
+            .values(
+                [
+                    {
+                        "page_id": page_id,
+                        "target_type": ReferenceTarget.INVITE,
+                        "target_id": invite_id,
+                    }
+                    for invite_id in sorted(ids)
+                ]
+            )
+            .on_conflict_do_nothing()
+        )
+
+
 async def in_page(
     session: AsyncSession, page_id: uuid.UUID, ids: Collection[uuid.UUID]
 ) -> set[uuid.UUID]:
@@ -266,7 +302,16 @@ async def in_page(
     ).one()
     waiting, joined = await settle(session, page.workspace_id, ids)
     if joined:
-        written_at = func.coalesce(page.memory_sync_requested_at, func.now())
+        noted = (
+            select(PageReference.created_at)
+            .where(
+                PageReference.page_id == page_id,
+                PageReference.target_type == ReferenceTarget.INVITE,
+                PageReference.target_id == Invite.id,
+            )
+            .scalar_subquery()
+        )
+        written_at = func.coalesce(noted, page.memory_sync_requested_at, func.now())
         for invite in await session.scalars(
             select(Invite)
             .where(Invite.id.in_(joined), Invite.accepted_at > written_at - _LATE)

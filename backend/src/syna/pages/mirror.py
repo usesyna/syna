@@ -335,7 +335,10 @@ async def request_sync(
     session: AsyncSession, page_id: uuid.UUID, *, same_text: bool = False
 ) -> None:
     """Mark a page and enqueue the job that refreshes its mirror shortly."""
+    from syna.workspaces import invited_mentions
+
     await mark_for_sync(session, [page_id], same_text=same_text)
+    await invited_mentions.note_written(session, page_id)
     await jobs.enqueue(
         session,
         SYNC_TASK,

@@ -306,6 +306,32 @@ async def test_a_page_read_long_after_they_joined_counts_too(
     assert notice["mentions"] == 1
 
 
+@pytest.mark.parametrize("kept", [True, False])
+async def test_a_page_written_again_before_it_is_read_still_counts(
+    api: Api, world: World, db: AsyncSession, kept: bool
+) -> None:
+    """While it goes on mentioning them. Added long after they joined, a mention does not."""
+    invited = await invite(world)
+    luca = await accept(api, invited)
+    made = await page(world.owner, world.general, "Late", level_rank=0)
+    later = await page(world.owner, world.general, "Later", level_rank=0)
+    mention = paragraph(person(SimpleNamespace(id=invited.id)))
+    await store(made["id"], mention)
+    for name, column in (
+        ("invites", "accepted_at"),
+        ("pages", "memory_sync_requested_at"),
+        ("page_references", "created_at"),
+    ):
+        await db.execute(text(f"UPDATE {name} SET {column} = {column} - interval '20 minutes'"))
+    await db.commit()
+    await store(made["id"], *([mention] if kept else []), paragraph(t("More")))
+    await store(later["id"], mention)
+    await run_due()
+    assert [[place["title"] for place in notice["places"]] for notice in await told(luca)] == (
+        [["Late"]] if kept else []
+    )
+
+
 @pytest.mark.parametrize("told_before", [False, True])
 async def test_invitations_closed_together_give_one_notice(
     api: Api, world: World, told_before: bool
