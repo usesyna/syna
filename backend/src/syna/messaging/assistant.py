@@ -459,10 +459,12 @@ async def _answer_active(request_id: uuid.UUID) -> None:
                 .order_by(MemoryItem.id)
                 .with_for_update(read=True)
             )
-            await session.refresh(message, with_for_update=True)
         # Right before posting, under a lock that adding a member waits for: the readers
-        # of now must all read every item the answer was written from.
+        # of now must all read every item the answer was written from. The message comes
+        # after the conversation (``messages.share_conversation``).
         await session.refresh(conversation, with_for_update=True)
+        if outcome == "answered":
+            await session.refresh(message, with_for_update=True)
         reader_ids = await readers_now(session, conversation)
         if outcome == "answered" and (
             message.deleted_at is not None

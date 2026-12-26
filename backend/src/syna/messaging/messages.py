@@ -156,13 +156,25 @@ def _require_live(message: Message) -> None:
         raise _not_found()
 
 
+async def share_conversation(session: AsyncSession, conversation_id: uuid.UUID) -> None:
+    """Taken before the lock of a message, everywhere: the conversation, then its messages,
+    the first one of a thread after the reply. Shared, so posts go on; who takes out many
+    messages (``syna.messaging.expunge``) has the conversation alone, and waits before it
+    holds any of them."""
+    await session.execute(
+        select(Conversation.id)
+        .where(Conversation.id == conversation_id)
+        .with_for_update(read=True, key_share=True)
+    )
+
+
 async def _lock(session: AsyncSession, message: Message) -> None:
     """Lock the message and read it again before checking or changing it.
 
     A deletion committed meanwhile is seen, so nothing publishes the text it
-    removed. Taken before the lock of its thread root (``delete_message``), never
-    after the one of its conversation.
+    removed.
     """
+    await share_conversation(session, message.conversation_id)
     try:
         await session.refresh(message, with_for_update=ROW_LOCK)
     except InvalidRequestError:

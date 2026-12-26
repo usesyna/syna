@@ -397,7 +397,15 @@ async def withdraw_records(session, records, derived):
             from syna.messaging import messages
             from syna.messaging.models import Message, MessageRevision
 
-            msg = await session.get(Message, dep.target_id, with_for_update=True)
+            place = await session.scalar(
+                select(Message.conversation_id).where(Message.id == dep.target_id)
+            )
+            if place is None:
+                continue
+            await messages.share_conversation(session, place)
+            msg = await session.get(
+                Message, dep.target_id, with_for_update=True, populate_existing=True
+            )
             if msg is not None and msg.deleted_at is None:
                 await copies.keep(
                     session,

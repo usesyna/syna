@@ -99,6 +99,7 @@ async def _batch(
     if not rows:
         return 0, None
     # Somebody may pin or save one meanwhile: the rows are held, and the rule asked again.
+    # The conversation is held first, as everywhere (``messages.share_conversation``).
     ids = [row.id for row in rows]
     await session.execute(
         select(Message.id).where(Message.id.in_(ids)).order_by(Message.id).with_for_update()

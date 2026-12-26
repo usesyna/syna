@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.audit.models import AuditEvent
 from syna.db import SessionLocal
 from syna.memory.models import MemoryItem
+from syna.messaging import messages as messaging
 from syna.messaging import tasks as messaging_tasks
 from syna.messaging.expunge import expunge
 from syna.messaging.models import Conversation, Message, Notification, SavedMessage
@@ -408,6 +409,46 @@ async def test_what_is_pinned_or_saved_while_a_batch_starts_is_kept(
         await other.commit()
     assert await asyncio.wait_for(batch, 20) == 1
     assert await bodies(world.viewer, room) == ["pin", "save"]
+
+
+@pytest.mark.parametrize("reply_expires", [True, False])
+async def test_a_batch_waits_for_a_deletion_and_never_the_other_way_round(
+    world: World, db: AsyncSession, room: dict, reply_expires: bool
+) -> None:
+    await turn_on(world, db)
+    root = await post(world.editor, room, "question")
+    reply = await post(world.editor, room, "answer", thread_root_id=root["id"])
+    await age(db, root, *([reply] if reply_expires else []))
+    async with SessionLocal() as deleting:
+        message = await deleting.get_one(Message, uuid.UUID(reply["id"]))
+        await messaging.share_conversation(deleting, message.conversation_id)
+        await deleting.refresh(message, with_for_update=True)
+        batch = asyncio.create_task(run.run(uuid.UUID(world.acme)))
+        await asyncio.sleep(0.5)
+        conversation = await deleting.get_one(Conversation, uuid.UUID(room["id"]))
+        await messaging.remove_content(deleting, conversation, message)
+        await deleting.commit()
+    await asyncio.wait_for(batch, 20)
+    assert not [body for body in await db.scalars(select(Message.body)) if body]
+
+
+@pytest.mark.parametrize("edits", [True, False])
+async def test_who_waits_for_a_batch_holds_none_of_its_messages(
+    world: World, room: dict, edits: bool
+) -> None:
+    root = await post(world.editor, room, "question")
+    reply = await post(world.editor, room, "answer", thread_root_id=root["id"])
+    path, client = f"/messages/{reply['id']}", world.editor.client
+    async with SessionLocal() as batch:
+        await batch.get(Conversation, uuid.UUID(room["id"]), with_for_update=True)
+        asked = asyncio.create_task(
+            client.patch(path, json={"body": "changed"}) if edits else client.delete(path)
+        )
+        await asyncio.sleep(0.5)
+        assert not asked.done()
+        await batch.execute(select(Message.id).with_for_update(nowait=True))
+        await batch.commit()
+    assert (await asked).is_success
 
 
 async def test_saving_what_was_just_deleted_is_not_found(
