@@ -533,6 +533,8 @@
     "assistant": "Assistant",
     "botHelp": "Posted by a bot of this workspace. Its text is not from a person.",
     "integrationHelp": "Posted by an incoming webhook, a connection or an automation rule. Its text is not from a person.",
+    "slack": "from Slack",
+    "slackHelp": "An admin brought this message in from the archive of Slack. Who wrote it is what the archive says.",
     "assistantHelp": "Written by the assistant of this workspace.",
     "unnamedBot": "A bot",
     "system": "Syna",

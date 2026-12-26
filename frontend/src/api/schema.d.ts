@@ -11088,6 +11088,90 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/slack-imports/{import_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Slack Import
+     * @description What is in the archive, the choices, the progress and what came in.
+     */
+    get: operations['get_slack_import']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /**
+     * Update Slack Import
+     * @description Match people to members and choose the channels; what is not named stays as it is.
+     */
+    patch: operations['update_slack_import']
+    trace?: never
+  }
+  '/api/v1/slack-imports/{import_id}/cancel': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Cancel Slack Import
+     * @description Drop an import that brought nothing in, with its archive.
+     */
+    post: operations['cancel_slack_import']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/slack-imports/{import_id}/confirm': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Confirm Slack Import
+     * @description Bring in what was chosen, in the background. One that failed goes on from there.
+     */
+    post: operations['confirm_slack_import']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/slack-imports/{import_id}/remove': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Remove Slack Import
+     * @description Delete for good everything the import brought in, in the background. Any admin may.
+     */
+    post: operations['remove_slack_import']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/synced-blocks/{block_id}': {
     parameters: {
       query?: never
@@ -13224,6 +13308,32 @@ export interface paths {
      * @description Back to the default sidebar.
      */
     delete: operations['reset_sidebar_layout']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/slack-imports': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Slack Imports
+     * @description The imports of the workspace, newest first. What is in one is only for who uploaded
+     *     it: it may name private channels.
+     */
+    get: operations['list_slack_imports']
+    put?: never
+    /**
+     * Create Slack Import
+     * @description Upload an export of Slack. A job reads it (`analyzing`, then `analyzed`): nothing is
+     *     written until it is confirmed.
+     */
+    post: operations['create_slack_import']
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -16319,6 +16429,14 @@ export interface components {
        * @description A doc page of the project; the root when left out.
        */
       parent_page_id?: string | null
+    }
+    /** Body_create_slack_import */
+    Body_create_slack_import: {
+      /**
+       * File
+       * Format: binary
+       */
+      file: string
     }
     /** Body_import_skill */
     Body_import_skill: {
@@ -25602,6 +25720,11 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /**
+       * Imported From
+       * @description Set on a message an admin brought in from another product: say so next to its author. Of an `integration`, `integration.name` is a person who is not a member.
+       */
+      imported_from: 'slack' | null
       /** @description Set when `author_kind` is `integration`: the name and icon to show. */
       integration: components['schemas']['IntegrationOut'] | null
       /** Last Reply At */
@@ -29229,7 +29352,10 @@ export interface components {
     }
     /** ReactionOut */
     ReactionOut: {
-      /** Count */
+      /**
+       * Count
+       * @description Of the people in `user_ids` and in `names`.
+       */
       count: number
       /**
        * Custom Emoji Id
@@ -29238,6 +29364,12 @@ export interface components {
       custom_emoji_id: string | null
       /** Emoji */
       emoji: string
+      /**
+       * Names
+       * @description On a message brought in from Slack: who reacted there and is not a member.
+       * @default []
+       */
+      names: string[]
       /** User Ids */
       user_ids: string[]
     }
@@ -33477,6 +33609,263 @@ export interface components {
       /** Suspended At */
       suspended_at: string | null
       suspended_by: components['schemas']['SkillPerson'] | null
+    }
+    /** SlackAnalysisOut */
+    SlackAnalysisOut: {
+      /** Channels */
+      channels: components['schemas']['SlackChannelOut'][]
+      left_out: components['schemas']['SlackLeftOut']
+      /** People */
+      people: components['schemas']['SlackPersonOut'][]
+      /**
+       * Skipped
+       * @description Files of the archive left out.
+       */
+      skipped: components['schemas']['SlackSkippedFile'][]
+      /** Skipped Count */
+      skipped_count: number
+      /** Unknown Files */
+      unknown_files: number
+    }
+    /** SlackChannelOut */
+    SlackChannelOut: {
+      /** Archived */
+      archived: boolean
+      /**
+       * Conversation Id
+       * @description The conversation it became, once it is all there, if the caller reads it.
+       */
+      conversation_id: string | null
+      /** Files */
+      files: number
+      /** First At */
+      first_at: string | null
+      /**
+       * Id
+       * @description The id of the channel in Slack.
+       */
+      id: string
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'public' | 'private' | 'group' | 'direct'
+      /** Last At */
+      last_at: string | null
+      /**
+       * Matched Members
+       * @description How many of the people in it are matched.
+       */
+      matched_members: number
+      /** Messages */
+      messages: number
+      /** Name */
+      name: string
+      /** @description Where it goes. Null: it is not imported. */
+      place: components['schemas']['SlackPlace'] | null
+      /**
+       * Readers
+       * @description How many people will read it, once chosen.
+       */
+      readers: number | null
+      /** Replies */
+      replies: number
+      /**
+       * Skipped
+       * @description Why a chosen channel is left out: the conversation an earlier import made has other readers now, or nobody who was in it is matched.
+       */
+      skipped: ('changed' | 'nobody') | null
+    }
+    /** SlackChoices */
+    SlackChoices: {
+      /**
+       * Channels
+       * @description By id in Slack; null leaves it out.
+       */
+      channels?: {
+        [key: string]: components['schemas']['SlackPlace'] | null
+      }
+      /**
+       * People
+       * @description By id in Slack; null leaves a name.
+       */
+      people?: {
+        [key: string]: string | null
+      }
+    }
+    /** SlackImportOut */
+    SlackImportOut: {
+      /** @description Null while the archive is read. */
+      analysis: components['schemas']['SlackAnalysisOut'] | null
+      /** Can Remove */
+      can_remove: boolean
+      /** Can Resume */
+      can_resume: boolean
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /** Created By Name */
+      created_by_name: string | null
+      /**
+       * Error
+       * @description Why it stopped, as a code.
+       */
+      error: string | null
+      /** File Name */
+      file_name: string
+      /** Finished At */
+      finished_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Mine
+       * @description Whether the caller uploaded it, and can open it.
+       */
+      mine: boolean
+      progress: components['schemas']['SlackProgress'] | null
+      report: components['schemas']['SlackReport']
+      /** Size Bytes */
+      size_bytes: number
+      state: components['schemas']['SlackImportState']
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * SlackImportState
+     * @enum {string}
+     */
+    SlackImportState:
+      | 'analyzing'
+      | 'analyzed'
+      | 'running'
+      | 'done'
+      | 'failed'
+      | 'removing'
+      | 'removed'
+      | 'cancelled'
+    /**
+     * SlackImportSummary
+     * @description What every admin of the workspace sees of an import.
+     */
+    SlackImportSummary: {
+      /** Can Remove */
+      can_remove: boolean
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /** Created By Name */
+      created_by_name: string | null
+      /** Finished At */
+      finished_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Mine
+       * @description Whether the caller uploaded it, and can open it.
+       */
+      mine: boolean
+      state: components['schemas']['SlackImportState']
+    }
+    /** SlackLeftOut */
+    SlackLeftOut: {
+      /** Deleted */
+      deleted: number
+      /**
+       * Empty
+       * @description Messages with nothing Syna can show.
+       */
+      empty: number
+      /** Repeated */
+      repeated: number
+      /**
+       * Service
+       * @description Joins, renames and the other notices of Slack.
+       */
+      service: number
+      /** Unreadable */
+      unreadable: number
+    }
+    /** SlackPersonOut */
+    SlackPersonOut: {
+      /** Email */
+      email: string | null
+      /**
+       * Id
+       * @description The id of the person in Slack.
+       */
+      id: string
+      /** Messages */
+      messages: number
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * @description The member their messages are attributed to. Null: they stay as a name.
+       */
+      user_id: string | null
+    }
+    /** SlackPlace */
+    SlackPlace: {
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+    }
+    /** SlackProgress */
+    SlackProgress: {
+      /** Done */
+      done: number
+      /** Total */
+      total: number
+    }
+    /** SlackReport */
+    SlackReport: {
+      /**
+       * Files
+       * @default 0
+       */
+      files: number
+      /**
+       * Files Missing
+       * @description Files of which only the name is kept.
+       * @default 0
+       */
+      files_missing: number
+      /**
+       * Messages
+       * @default 0
+       */
+      messages: number
+    }
+    /** SlackSkippedFile */
+    SlackSkippedFile: {
+      /** Path */
+      path: string
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: 'unsafe' | 'too_large' | 'unreadable' | 'same_folder'
     }
     /** SnippetCreate */
     SnippetCreate: {
@@ -73417,6 +73806,336 @@ export interface operations {
       }
     }
   }
+  get_slack_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SlackImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_slack_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SlackChoices']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SlackImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  cancel_slack_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SlackImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  confirm_slack_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SlackImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  remove_slack_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SlackImportSummary']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_synced_block: {
     parameters: {
       query?: never
@@ -81044,6 +81763,135 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_slack_imports: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SlackImportSummary'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_slack_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_create_slack_import']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SlackImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
         headers: {
           [name: string]: unknown
         }

@@ -209,7 +209,13 @@ export function withReaction(
   const reaction = reactions[index]
   if (added) {
     if (!reaction)
-      reactions.push({ emoji, count: 1, user_ids: [userId], custom_emoji_id: customEmojiId })
+      reactions.push({
+        emoji,
+        count: 1,
+        user_ids: [userId],
+        names: [],
+        custom_emoji_id: customEmojiId,
+      })
     else if (!reaction.user_ids.includes(userId)) {
       reaction.user_ids = [...reaction.user_ids, userId]
       reaction.count += 1

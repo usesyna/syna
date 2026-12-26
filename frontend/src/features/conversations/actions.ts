@@ -198,6 +198,7 @@ export function useMessageActions(
         author_id: me,
         author_kind: 'person',
         integration: null,
+        imported_from: null,
         call: null,
         poll: null,
         buttons: null,

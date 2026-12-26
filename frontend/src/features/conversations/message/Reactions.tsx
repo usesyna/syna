@@ -27,9 +27,12 @@ export function Reactions({
     <div className="mt-1.5 flex flex-wrap items-center gap-1">
       {reactions.map((reaction) => {
         const mine = reaction.user_ids.includes(people.me)
-        const names = reaction.user_ids.map((id) =>
-          id === people.me ? t('reactions.you') : (people.name(id) ?? t('people.someone')),
-        )
+        const names = [
+          ...reaction.user_ids.map((id) =>
+            id === people.me ? t('reactions.you') : (people.name(id) ?? t('people.someone')),
+          ),
+          ...reaction.names,
+        ]
         const who = t('reactions.who', { names: names.join(', '), emoji: reaction.emoji })
         return (
           <Tooltip key={reaction.emoji} content={who}>

@@ -24,9 +24,12 @@ export interface Author {
   agent?: boolean
   /** A person from outside the workspace, in only some of its conversations. */
   guest?: boolean
+  /** Where an admin brought the message in from: who wrote it is what the archive says. */
+  from?: 'slack' | null
 }
 
-type Authored = Pick<Message, 'author_id' | 'author_kind' | 'integration'>
+type Authored = Pick<Message, 'author_id' | 'author_kind' | 'integration'> &
+  Partial<Pick<Message, 'imported_from'>>
 
 /** The name of the assistant of the product, as it signs its messages. */
 const ASSISTANT_NAME = 'Syna'
@@ -37,6 +40,7 @@ export function authorOf(
   unknown: string,
   unnamedBot = unknown,
 ): Author {
+  const from = message.imported_from
   switch (message.author_kind) {
     case 'assistant':
       return { kind: 'assistant', name: ASSISTANT_NAME, icon: '', userId: null }
@@ -48,6 +52,7 @@ export function authorOf(
         name: message.integration?.name || unknown,
         icon: message.integration?.icon ?? '',
         userId: null,
+        from,
       }
     case 'bot': {
       const bot = people.bot(message.author_id)
@@ -66,13 +71,15 @@ export function authorOf(
         icon: '',
         userId: message.author_id,
         guest: message.author_id ? people.person(message.author_id)?.role === 'guest' : false,
+        from,
       }
   }
 }
 
 /** Two messages sit under one name only when the same author wrote both. */
 export function sameAuthor(a: Authored, b: Authored): boolean {
-  if (a.author_kind !== b.author_kind) return false
+  if (a.author_kind !== b.author_kind || (a.imported_from ?? null) !== (b.imported_from ?? null))
+    return false
   if (a.author_kind === 'integration') return a.integration?.name === b.integration?.name
   return a.author_id === b.author_id
 }
@@ -99,7 +106,8 @@ const iconSizes: Record<AvatarSize, string> = {
  * and the assistant are quiet squares, so that a glance tells them apart.
  */
 export function AuthorAvatar({ author, size = 'lg' }: { author: Author; size?: AvatarSize }) {
-  if (author.kind === 'person') {
+  // Somebody of Slack who is not a member is a person too: their initials.
+  if (author.kind === 'person' || author.from) {
     return <Avatar name={author.name} userId={author.userId} size={size} decorative />
   }
   if (author.kind === 'assistant' || author.kind === 'system') {
@@ -119,15 +127,14 @@ export function AuthorAvatar({ author, size = 'lg' }: { author: Author; size?: A
 
 /** A small quiet word after the name of an author that is not a person or Syna itself. */
 export function AuthorTag({
-  kind,
-  agent,
+  author: { kind: written, from, agent },
   className,
 }: {
-  kind: AuthorKind
-  agent?: boolean
+  author: Pick<Author, 'kind' | 'from' | 'agent'>
   className?: string
 }) {
   const { t } = useTranslation('conversations')
+  const kind = from ?? written
   if (kind === 'person' || kind === 'system') return null
   const word = agent ? 'agent' : kind
   return (
@@ -151,7 +158,7 @@ export function AuthorName({ message, className }: { message: Authored; classNam
   return (
     <>
       <b className={cn('truncate font-semibold', className)}>{author.name}</b>
-      <AuthorTag kind={author.kind} agent={author.agent} />
+      <AuthorTag author={author} />
       {author.guest ? <GuestTag /> : null}
     </>
   )
