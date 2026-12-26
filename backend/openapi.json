@@ -19347,6 +19347,12 @@
             "title": "Include Inside",
             "type": "boolean"
           },
+          "stopped": {
+            "default": false,
+            "description": "Who shared it does not read the page any more: it opens nothing until somebody who may share it confirms it, by saving it again.",
+            "title": "Stopped",
+            "type": "boolean"
+          },
           "via": {
             "anyOf": [
               {
@@ -19365,6 +19371,7 @@
           "include_inside",
           "expires_at",
           "expired",
+          "stopped",
           "via"
         ],
         "title": "GrantOut",
@@ -30429,12 +30436,21 @@
           "preview_token": {
             "title": "Preview Token",
             "type": "string"
+          },
+          "unshared": {
+            "description": "Who this page, or one inside it, was shared with one by one: it stops being, also if the page is opened again later.",
+            "items": {
+              "$ref": "#/components/schemas/PageAudienceMember"
+            },
+            "title": "Unshared",
+            "type": "array"
           }
         },
         "required": [
           "preview_token",
           "gained",
-          "lost"
+          "lost",
+          "unshared"
         ],
         "title": "PagePrivacyPreview",
         "type": "object"

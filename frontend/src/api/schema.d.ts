@@ -20630,6 +20630,12 @@ export interface components {
       id: string
       /** Include Inside */
       include_inside: boolean
+      /**
+       * Stopped
+       * @description Who shared it does not read the page any more: it opens nothing until somebody who may share it confirms it, by saving it again.
+       * @default false
+       */
+      stopped: boolean
       /** @description The page it was given with, when it is not this one. */
       via: components['schemas']['GrantVia'] | null
     }
@@ -25331,6 +25337,11 @@ export interface components {
       lost: components['schemas']['PageAudienceMember'][]
       /** Preview Token */
       preview_token: string
+      /**
+       * Unshared
+       * @description Who this page, or one inside it, was shared with one by one: it stops being, also if the page is opened again later.
+       */
+      unshared: components['schemas']['PageAudienceMember'][]
     }
     /** PageQuestion */
     PageQuestion: {
