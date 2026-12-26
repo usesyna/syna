@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/DropdownMenu'
 import { useToast } from '@/lib/toast'
 import type { BlockShape } from '../api'
-import { useSetBlockShape } from '../api'
+import { usePendingBlockShape, useSetBlockShape } from '../api'
 import { BLOCK_SHAPE_KEYS, BLOCK_SHAPES } from './shapes'
 import { openBlockDialog, useBlockUi } from './uiState'
 
@@ -36,15 +36,17 @@ export function ShapeMenu({
   const { t } = useTranslation('automations')
   const notify = useToast()
   const [ui, setUi] = useBlockUi(ruleId)
-  const { mutate, isPending, variables } = useSetBlockShape()
-  // The choice shows at once; the server's own takes over when it answers.
-  const current = isPending ? variables.shape : shape
+  const { mutate } = useSetBlockShape(ruleId)
+  // The choice shows at once, and the next one waits for it: two on their way could be
+  // saved in the other order.
+  const pending = usePendingBlockShape(ruleId)
+  const current = pending ?? shape
   const Icon = BLOCK_SHAPES[current]
   const choose = (next: BlockShape) => {
-    if (next === current) return
+    if (pending || next === current) return
     if (runs) setUi({ refresh: { at: Date.now(), from: updatedAt } })
     mutate(
-      { ruleId, shape: next, run: runs },
+      { shape: next, run: runs },
       {
         onError: (error) => {
           setUi({ refresh: null })
@@ -75,7 +77,12 @@ export function ShapeMenu({
           {BLOCK_SHAPE_KEYS.map((key) => {
             const Glyph = BLOCK_SHAPES[key]
             return (
-              <DropdownMenuRadioItem key={key} value={key} icon={<Glyph aria-hidden />}>
+              <DropdownMenuRadioItem
+                key={key}
+                value={key}
+                disabled={pending !== undefined}
+                icon={<Glyph aria-hidden />}
+              >
                 {t(`shape.options.${key}`)}
               </DropdownMenuRadioItem>
             )

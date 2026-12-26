@@ -11,7 +11,8 @@ const { mutate, notify } = vi.hoisted(() => ({ mutate: vi.fn(), notify: vi.fn() 
 
 vi.mock('../api', async (original) => ({
   ...(await original<typeof Api>()),
-  useSetBlockShape: () => ({ mutate, isPending: false, variables: undefined }),
+  useSetBlockShape: () => ({ mutate }),
+  usePendingBlockShape: () => undefined,
 }))
 vi.mock('@/lib/toast', () => ({ useToast: () => notify }))
 
@@ -57,10 +58,7 @@ describe('the shape of a living block', () => {
     expect(screen.getByRole('menuitemradio', { name: 'Automatic' })).toBeChecked()
 
     await user.click(screen.getByRole('menuitemradio', { name: 'Table' }))
-    expect(mutate).toHaveBeenCalledWith(
-      { ruleId: 'rule', shape: 'table', run: true },
-      expect.any(Object),
-    )
+    expect(mutate).toHaveBeenCalledWith({ shape: 'table', run: true }, expect.any(Object))
     expect(screen.getByRole('status')).toHaveTextContent('refreshing')
   })
 
@@ -77,10 +75,7 @@ describe('the shape of a living block', () => {
     shapeMenu(false)
     await user.click(screen.getByRole('button', { name: 'Shape: Automatic' }))
     await user.click(screen.getByRole('menuitemradio', { name: 'Columns' }))
-    expect(mutate).toHaveBeenCalledWith(
-      { ruleId: 'rule', shape: 'columns', run: false },
-      expect.any(Object),
-    )
+    expect(mutate).toHaveBeenCalledWith({ shape: 'columns', run: false }, expect.any(Object))
     expect(screen.getByRole('status')).toHaveTextContent('still')
   })
 

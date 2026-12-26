@@ -1,4 +1,10 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useInfiniteQuery,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import type { Workspace } from '@/api/hooks'
@@ -331,19 +337,31 @@ export function useCreateLivingBlock(pageId: string) {
   })
 }
 
+interface ShapeChange {
+  shape: BlockShape
+  /** Whether to write the block again in its new shape. */
+  run: boolean
+}
+
+const shapeChange = (ruleId: string) => [...automationKeys.all, 'shape', ruleId]
+
+/**
+ * The shape a living block is being changed to, until the server's own is back. Read from the
+ * running change itself: the editor may draw the block afresh in the middle of it.
+ */
+export function usePendingBlockShape(ruleId: string): BlockShape | undefined {
+  return useMutationState({
+    filters: { mutationKey: shapeChange(ruleId), exact: true, status: 'pending' },
+    select: (mutation) => (mutation.state.variables as ShapeChange | undefined)?.shape,
+  }).at(-1)
+}
+
 /** Changes the shape of a living block and, when its rule runs, asks it to write again. */
-export function useSetBlockShape() {
+export function useSetBlockShape(ruleId: string) {
   const invalidate = useInvalidateRules()
   return useMutation({
-    mutationFn: async ({
-      ruleId,
-      shape,
-      run,
-    }: {
-      ruleId: string
-      shape: BlockShape
-      run: boolean
-    }) => {
+    mutationKey: shapeChange(ruleId),
+    mutationFn: async ({ shape, run }: ShapeChange) => {
       const params = { path: { rule_id: ruleId } }
       // The shape alone: the rest of what the rule does stays as the server has it.
       await unwrap(api.PUT('/api/v1/automation-rules/{rule_id}/shape', { params, body: { shape } }))

@@ -50,4 +50,28 @@ describe('changing the shape of a living block', () => {
     expect(requests.GET).not.toHaveBeenCalled()
     expect(requests.PATCH).not.toHaveBeenCalled()
   })
+
+  it('takes one choice at a time, also when the block is drawn afresh meanwhile', async () => {
+    let save: (answer: typeof done) => void = () => undefined
+    requests.PUT.mockReturnValueOnce(new Promise((resolve) => (save = resolve)))
+    const client = new QueryClient()
+    const first = show(client)
+    await choose('Table')
+    first.unmount()
+    show(client)
+
+    expect(screen.getByRole('button', { name: 'Shape: Table' })).toBeVisible()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Shape: Table' }))
+    const other = screen.getByRole('menuitemradio', { name: 'Numbers' })
+    expect(other).toHaveAttribute('aria-disabled', 'true')
+    await user.keyboard('{Escape}')
+    expect(requests.PUT).toHaveBeenCalledTimes(1)
+
+    save(done)
+    await screen.findByRole('button', { name: 'Shape: Automatic' })
+    await choose('Numbers')
+    await waitFor(() => expect(requests.PUT).toHaveBeenCalledTimes(2))
+    expect(requests.PUT.mock.lastCall).toEqual([SHAPE, { params, body: { shape: 'numbers' } }])
+  })
 })
