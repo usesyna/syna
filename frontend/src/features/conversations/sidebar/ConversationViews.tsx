@@ -2,7 +2,6 @@ import { Bookmark, CalendarClock, MessagesSquare } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
-import { useMe } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { Count } from '@/components/ui/Badge'
 import { rowClasses } from '@/features/shell/Sidebar'
@@ -19,8 +18,6 @@ import type { ConversationViewKey } from '@/features/sidebar/layout'
 import { useSortable } from '@/features/sidebar/sortable'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { useConversations } from '../api'
-import { useDrafts } from '../composer/drafts'
 import { openCount, useScheduled } from '../scheduled/api'
 
 export const CONVERSATION_VIEW_ICONS: Record<ConversationViewKey, ReactNode> = {
@@ -36,37 +33,19 @@ export function useScheduledCount(workspaceId: string): number {
 
 /**
  * Threads, Saved and Scheduled at the top of Conversations, in the person's order and
- * without the ones they hid. Drafts and scheduled shows only while there is one or its page
- * is open: the draft being written on screen does not count, or typing would move the list.
+ * without the ones they hid. They stay put, or the list would move while people write.
  */
 export function ConversationViews({ workspace }: { workspace: Workspace }) {
   const { pathname } = useLocation()
   const arranging = useSidebarArrangement()
   const scheduled = useScheduledCount(workspace.id)
-  const me = useMe().data?.user.id
-  const conversations = useConversations(workspace.id).data
-  const kept = useDrafts()
-  const drafts = Boolean(
-    me &&
-    kept
-      .list(me)
-      .some(
-        ({ conversationId }) =>
-          !pathname.includes(conversationId) &&
-          conversations?.some((item) => item.id === conversationId),
-      ),
-  )
   const href = (view: ConversationViewKey) => paths.conversations(workspace.slug, view)
   const arranged = arranging?.arrangement.conversationViews
   const order = (arranged?.visible ?? CONVERSATION_VIEW_KEYS) as readonly ConversationViewKey[]
-  const shown = order.filter(
-    (view) => view !== 'scheduled' || scheduled > 0 || drafts || pathname === href('scheduled'),
-  )
-  // Moves count among the rows on screen: a Scheduled row that is not drawn is not stepped over.
   const list: OrderedList | undefined = arranged
-    ? { order: arranged.order, visible: shown }
+    ? { order: arranged.order, visible: [...order] }
     : undefined
-  return shown.map((view) => (
+  return order.map((view) => (
     <ViewRow
       key={view}
       view={view}
