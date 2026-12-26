@@ -14,7 +14,7 @@ import type { SourceKind } from './sources'
 export const CITE_LINK_GAP = 12
 
 const chipBase = cn(
-  'relative mx-px inline-flex h-[1.45em] items-center gap-1.25 rounded-sm border pr-1.75 pl-1.25 align-[0.06em] text-[0.875em] leading-none whitespace-nowrap',
+  'relative mx-0.5 inline-flex h-[1.45em] items-center gap-1.25 rounded-sm border pr-1.75 pl-1.25 align-[0.06em] text-[0.875em] leading-none whitespace-nowrap',
   '[&>svg]:size-3.25 [&>svg]:stroke-[1.9]',
 )
 
