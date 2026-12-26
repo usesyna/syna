@@ -40,8 +40,9 @@ events that are only signals between domains, such as ``page.change_content``
 or the messages of a conversation.
 """
 
+import contextlib
 import uuid
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -154,6 +155,16 @@ def set_actor(user_id: uuid.UUID, token_id: uuid.UUID | None) -> None:
     if context is not None:
         context.user_id = user_id
         context.token_id = token_id
+
+
+@contextlib.contextmanager
+def acting_as(user_id: uuid.UUID, token_id: uuid.UUID | None) -> Iterator[None]:
+    """Record what a job does for a person as theirs, with the credential it works with."""
+    token = _context.set(RequestContext(user_id=user_id, token_id=token_id))
+    try:
+        yield
+    finally:
+        _context.reset(token)
 
 
 class RequestContextMiddleware:
