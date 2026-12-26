@@ -19,6 +19,7 @@ from syna.automations.models import (
 from syna.claude_code.models import ClaudeCodeDatabase, ClaudeCodeInstall, ClaudeCodeReceipt
 from syna.connections.models import Connection, ConnectionScope
 from syna.connections.service import list_connections, move_project_connections
+from syna.databases import handover, invited
 from syna.databases.models import DatabaseForm, DatabaseSource, DatabaseView
 from syna.errors import ApiError, raise_on_unique
 from syna.imports.models import Import
@@ -961,6 +962,14 @@ async def _apply_transfer(
     await _deduplicate_receipts(session, source.id, target.id, plan.ranks)
     await skills.leave_project(
         session, source.workspace_id, source.id, actor_id=principal.user_id, other_workspace=True
+    )
+    # An invitation stays in its workspace, and so does what is assigned to it.
+    await handover.replace(
+        session,
+        source.workspace_id,
+        [uuid.UUID(key) for key in await invited.labels(session, source.workspace_id)],
+        None,
+        project_id=source.id,
     )
     moved_ids = await project_transfer.move_content(
         session, source, target, plan.ranks, container_id

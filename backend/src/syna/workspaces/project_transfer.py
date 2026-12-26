@@ -34,6 +34,7 @@ from syna.automations.models import (
 from syna.claude_code.models import ClaudeCodeDatabase, ClaudeCodeReceipt
 from syna.comments.models import Comment, CommentThread
 from syna.connections.models import Connection, ConnectionRun
+from syna.databases.invited import INVITED, invited_among
 from syna.databases.models import Database, DatabaseForm, DatabaseRow, DatabaseTemplate
 from syna.favourites.models import Favourite
 from syna.grants.models import PageGrant
@@ -471,7 +472,11 @@ async def _people(session, principal, source, scope, members):
                     ids.update(uuid.UUID(value) for value in (values.get(prop["id"]) or ()))
     if not ids:
         return []
+    waiting = await invited_among(session, ids)
     return [
+        # Rows assigned to people who are only invited here: they stay unassigned there.
+        *(Person(user_id=invite_id, name=INVITED) for invite_id in sorted(waiting)),
+    ] + [
         Person(user_id=user_id, name=name)
         for user_id, name in await session.execute(
             select(User.id, User.name)
