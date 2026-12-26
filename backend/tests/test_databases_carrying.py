@@ -91,6 +91,19 @@ async def test_close_sprint_says_the_versions_it_moved(api: Api, world: World) -
             await ok(client, "update_row", row_id=row_id, base_version=row["version"], title="Next")
 
 
+async def test_close_sprint_lists_only_the_rows_whose_version_moved(api: Api, world: World) -> None:
+    editor = world.editor
+    sprints, phase, _, _, sprint, _, _ = await _board(world)
+    running = next(o["id"] for o in phase["config"]["options"] if o["group"] == "in_progress")
+    # Already running: taking the tasks changes nothing in it.
+    other = await create_row(editor, sprints, "Backlog", values={phase["id"]: running})
+    async with connect((await api.token(editor))[1]["token"]) as client:
+        closed = await ok(client, "close_sprint", row_id=sprint["id"], into_id=other["id"])
+    assert other["id"] not in [str(row["id"]) for row in closed.data["related_rows"]]
+    assert "\nRow versions; " in closed.text
+    assert "Two-way" not in closed.text
+
+
 async def test_only_a_row_with_tasks_is_closed_by_who_edits_it(world: World) -> None:
     _, _, _, _, sprint, todo, _ = await _board(world)
     url = "/database-rows/{}/carry-over"

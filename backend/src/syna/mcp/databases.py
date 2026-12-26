@@ -1382,8 +1382,16 @@ async def _related_rows(
     ]
 
 
-def _related_line(related: list[Json]) -> str:
-    """The rows a two-way relation changed, for the text of a write, or nothing. Every one is
+def _moved(related: list[Json]) -> list[Json]:
+    """Those whose version the call did change: a row it looked at may have needed nothing."""
+    return [row for row in related if row["previous_version"] != row["version"]]
+
+
+def _related_line(
+    related: list[Json], heading: str = "Two-way relations also changed these rows"
+) -> str:
+    """The rows a two-way relation changed, or under another heading the rows a call wrote,
+    for the text of a write, or nothing. Every one is
     listed: the text is all a client gets, and a row left out would be one the caller can
     only write to again after reading it."""
     if not related:
@@ -1393,7 +1401,7 @@ def _related_line(related: list[Json]) -> str:
         for row in related
     )
     return (
-        "\nTwo-way relations also changed these rows; where the version before is the one "
+        f"\n{heading}; where the version before is the one "
         "you read, update them with the version now: " + listed
     )
 
@@ -1847,7 +1855,7 @@ async def close_sprint(call: Call, args: CloseSprint) -> Outcome:
         target_type="database_row",
         target_id=found.id,
     )
-    changed = await _related_rows(call, related, [])
+    changed = _moved(await _related_rows(call, related, []))
     return Outcome(
         {
             "closed_row_id": found.id,
@@ -1855,7 +1863,8 @@ async def close_sprint(call: Call, args: CloseSprint) -> Outcome:
             "carried": carried,
             "related_rows": changed,
         },
-        f"Closed {found.id}; {carried} open tasks moved to {row_id}." + _related_line(changed),
+        f"Closed {found.id}; {carried} open tasks moved to {row_id}."
+        + _related_line(changed, "Row versions"),
     )
 
 
@@ -1897,7 +1906,7 @@ async def merge_rows(call: Call, args: MergeRows) -> Outcome:
         target_id=found.id,
         row_ids=[str(args.keep_id), *map(str, merged)],
     )
-    changed = await _related_rows(call, related, merged)
+    changed = _moved(await _related_rows(call, related, merged))
     return Outcome(
         {
             "database_id": found.id,
@@ -1906,7 +1915,7 @@ async def merge_rows(call: Call, args: MergeRows) -> Outcome:
             "related_rows": changed,
         },
         f"Merged {len(merged)} rows into {args.keep_id}; they are in the trash."
-        + _related_line(changed),
+        + _related_line(changed, "Row versions"),
     )
 
 
