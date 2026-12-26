@@ -671,7 +671,8 @@ class PostMessage(Arguments):
     conversation_id: Id
     text: MessageText = Field(
         description=(
-            "The message, in Markdown. Mention a person with [[user:<id>]], a group of "
+            "The message, in Markdown. Mention a person, also one invited who has not joined "
+            "yet, with [[user:<id>]], a group of "
             "list_mention_groups with [[group:<id>]], everyone in the "
             "conversation with [[everyone]] or who is there now with [[here]]; refer to a "
             "channel with [[channel:<id>]], a page or a database with [[page:<id>]], a "

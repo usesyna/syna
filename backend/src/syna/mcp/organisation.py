@@ -81,7 +81,8 @@ class ListMembers(Arguments):
         "roles. Use the user ids in person properties when creating or updating database rows. "
         "For who can see the invitations of the workspace, workspace_id also lists the people "
         "invited who have not joined yet (status invited): their ids work in person properties "
-        "too, and become the account when they join."
+        "and in mentions of messages too, and become the account when they join. A mention "
+        "reaches them only then, and only if they can open where it is."
     ),
 )
 async def list_members(call: Call, args: ListMembers) -> Outcome:
