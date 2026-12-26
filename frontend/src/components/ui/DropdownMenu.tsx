@@ -16,6 +16,8 @@ export const DropdownMenuSub = MenuPrimitive.Sub
 /** A floating menu: float glass, radius 12, growing from the corner it hangs from. */
 export const menuSurfaceClasses = cn(
   'glass z-(--z-float) min-w-56 rounded-lg p-1 text-sm text-fg outline-none',
+  // On a phone a long menu scrolls inside what the screen has left.
+  'max-w-[calc(100vw-1rem)] max-[760px]:max-h-(--radix-popper-available-height) max-[760px]:overflow-y-auto',
   'origin-(--radix-dropdown-menu-content-transform-origin) data-[state=open]:anim-pop data-[state=closed]:anim-exit',
 )
 
@@ -219,7 +221,7 @@ export function DropdownMenuSubContent({
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.SubContent
-        sideOffset={sideOffset}
+        sideOffset={offset}
         collisionPadding={8}
         className={cn(
           menuSurfaceClasses,
