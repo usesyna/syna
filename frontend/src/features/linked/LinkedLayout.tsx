@@ -10,7 +10,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { navTabClasses } from '@/components/ui/Tabs'
 import { useWorkspaceCrumb } from '@/features/shell/WorkspaceContext'
 import { settingsPaths } from '@/lib/paths'
-import { offers, useLinkedCounts, useLinkedServers, useLinkingOn } from './api'
+import { offers, useForgetWhenOver, useLinkedCounts, useLinkedServers, useLinkingOn } from './api'
 import type { LinkedServer } from './api'
 import { OpenThere, TroubleNote } from './LinkedTrouble'
 import { linkedPaths } from './paths'
@@ -48,6 +48,7 @@ export function LinkedLayout() {
 
 function ServerArea({ server }: { server: LinkedServer }) {
   const { t } = useTranslation('linked')
+  useForgetWhenOver(server)
   const count = useLinkedCounts([server])[server.id] ?? 0
   // A page and a database have a way of their own to where they are on that server.
   const page = useMatch('/servers/:serverId/pages/:id')

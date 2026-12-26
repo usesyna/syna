@@ -178,5 +178,9 @@
       "title": "This could not be loaded",
       "body": "Try again in a moment."
     }
+  },
+  "stale": {
+    "was": "This is the page as it was at {{time}}. It may have changed since.",
+    "checking": "As it was at {{time}}. Asking {{name}} for changes."
   }
 }

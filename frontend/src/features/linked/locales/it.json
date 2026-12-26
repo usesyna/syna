@@ -178,5 +178,9 @@
       "title": "Non è stato possibile caricarlo",
       "body": "Riprova tra un momento."
     }
+  },
+  "stale": {
+    "was": "Questa è la pagina com'era il {{time}}. Nel frattempo può essere cambiata.",
+    "checking": "Com'era il {{time}}. Chiedo a {{name}} se è cambiata."
   }
 }

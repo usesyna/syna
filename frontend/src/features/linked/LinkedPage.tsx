@@ -2,13 +2,15 @@ import { Table2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useParams } from 'react-router'
 import { ListLoading } from '@/components/ListLoading'
+import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { usePageTitle } from '@/features/shell/WorkspaceContext'
 import { PublicDocument } from '@/features/sharing/public/Document'
 import type { DocNode } from '@/features/sharing/public/Document'
 import '@/features/sharing/public/public.css'
-import { formatRelative } from '@/lib/format'
-import { troubleOf, useLinkedPage } from './api'
+import { formatDateTime, formatRelative } from '@/lib/format'
+import { isAway, troubleOf, useLinkedPage } from './api'
 import type { LinkedServer } from './api'
 import { useServer } from './context'
 import { LinkedTrouble, OpenThere } from './LinkedTrouble'
@@ -26,12 +28,14 @@ export function LinkedPage() {
   const href = useAddressThere(server, page.data, pageId)
   const title = page.data ? page.data.title || t('untitled') : ''
   usePageTitle({ label: server.name, href: linkedPaths.home(server.id) }, title)
-  if (page.isError && (!page.data || troubleOf(page.error) === 'gone'))
+  if (page.isError && (!page.data || !isAway(page.error)))
     return <LinkedTrouble server={server} error={page.error} onRetry={() => void page.refetch()} />
   if (!page.data) return <ListLoading rows={8} />
   if (page.data.kind === 'database')
     return <Navigate to={linkedPaths.database(server.id, page.data.id)} replace />
   const { content, children, mentions, breadcrumbs } = page.data
+  // When what is on screen was read: said whenever it is not what that server has now.
+  const time = formatDateTime(new Date(page.dataUpdatedAt), i18n.language)
   const readable = READ_HERE.includes(page.data.kind)
   return (
     <article className="mx-auto max-w-200">
@@ -57,12 +61,34 @@ export function LinkedPage() {
         {page.data.icon ? <span className="mr-2">{page.data.icon}</span> : null}
         {title}
       </h1>
+      {page.isError ? (
+        <div role="alert" className="mt-4">
+          <Callout
+            tone="warning"
+            label={t(`trouble.${troubleOf(page.error)}.title`, { name: server.name })}
+          >
+            {t('stale.was', { time })}
+          </Callout>
+          <Button
+            size="sm"
+            className="mt-2"
+            loading={page.isFetching}
+            onClick={() => void page.refetch()}
+          >
+            {t('retry')}
+          </Button>
+        </div>
+      ) : null}
       <div className="mt-3 mb-7 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-fg-muted">
         <span className="min-w-0 flex-1 basis-64">
-          {t('readOnly', {
-            name: server.name,
-            when: formatRelative(page.data.updated_at, i18n.language),
-          })}
+          {page.isError
+            ? null
+            : page.isFetching
+              ? t('stale.checking', { time, name: server.name })
+              : t('readOnly', {
+                  name: server.name,
+                  when: formatRelative(page.data.updated_at, i18n.language),
+                })}
         </span>
         <OpenThere server={server} href={href} />
       </div>

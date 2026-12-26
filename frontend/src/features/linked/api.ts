@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { api, ApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useInstance } from '@/api/hooks'
@@ -281,7 +282,11 @@ export function useLinkedCounts(servers: LinkedServer[]): Record<string, number>
     queries: servers.map((server) => countQuery(server.id, offers(server, 'notifications'))),
     combine: (results) =>
       Object.fromEntries(
-        results.map((result, index) => [servers[index]!.id, result.data?.total ?? 0]),
+        results.map((result, index) => {
+          const server = servers[index]!
+          const current = offers(server, 'notifications') && result.isSuccess
+          return [server.id, current ? result.data.total : 0]
+        }),
       ),
   })
 }
@@ -340,6 +345,34 @@ export function troubleOf(error: unknown): Trouble {
     return error.status === 409 ? 'changed' : 'refused'
   }
   return known(error.code.slice('linked.'.length)) ?? 'refused'
+}
+
+/**
+ * Whether what was read before may stay on screen, marked as such: that server is only away.
+ * After any other answer nothing of before is shown.
+ */
+export const isAway = (error: unknown) =>
+  ['unreachable', 'slow', 'too_many'].includes(troubleOf(error))
+
+const OVER: Trouble[] = ['ended', 'disabled', 'host_not_allowed', 'not_found']
+
+/** Learns from any answer that a link is over, and then forgets all that was read with it. */
+export function useForgetWhenOver(server: LinkedServer) {
+  const queryClient = useQueryClient()
+  const over = server.state !== 'linked'
+  useEffect(() => {
+    if (over) queryClient.removeQueries({ queryKey: linkedKeys.of(server.id) })
+  }, [queryClient, server.id, over])
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (event.type !== 'updated' || event.action.type !== 'error') return
+        const [area, id] = event.query.queryKey
+        if (area === 'linked' && id === server.id && OVER.includes(troubleOf(event.action.error)))
+          void queryClient.invalidateQueries({ queryKey: linkedKeys.servers })
+      }),
+    [queryClient, server.id],
+  )
 }
 
 /** The reason the address of the settings carries back from the other server. */
