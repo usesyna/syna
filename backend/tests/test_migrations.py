@@ -1548,3 +1548,5 @@ async def test_going_back_turns_new_kinds_of_dependency_into_older_ones(
     finally:
         await db.rollback()
         await run_migration("a9e0c4d17b52")
+        # The tables it made again have what a later revision added to them.
+        await run_migration("e6b2d9f4a183")
