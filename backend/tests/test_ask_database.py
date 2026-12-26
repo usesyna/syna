@@ -83,12 +83,76 @@ async def test_rows_are_shown_in_the_table_and_cited(
     assert "Verdi" not in told
     result = _result(events)
     assert result["outcome"] == "answered"
-    assert {rows[0]["id"], rows[1]["id"]} >= {s["page_id"] for s in result["sources"]}
+    read = {rows[0]["id"], rows[1]["id"], database["id"]}
+    assert read >= {s["page_id"] for s in result["sources"]}
     [step] = result["steps"]
     assert step["view"] == view
     # Nothing was saved in the view.
     current = await world.editor.client.get(f"/databases/{database['id']}")
     assert current.json()["views"][0]["config"]["filter"] is None
+
+
+async def test_rows_are_read_as_the_screen_shows_them(
+    world: World,
+    agent: ScriptedAgent,  # noqa: F811
+) -> None:
+    database, state, _ = await _suppliers(world)
+    leaf = {"property": state["id"], "operator": "equals", "value": option_id(state, "Late")}
+    view = database["views"][0]
+    current = (await world.editor.client.get(f"/databases/{database['id']}")).json()
+    saved = await world.editor.client.patch(
+        f"/database-views/{view['id']}",
+        json={
+            "config": {"filter": leaf, "group_by": state["id"]},
+            "filter_revision": view["filter_revision"],
+            "schema_version": current["schema_version"],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    # The filter and the grouping are taken off on the screen alone, and Rossi is looked for.
+    named = {"property": "title", "operator": "contains", "value": "e"}
+    unsaved = {"filter": {"and": [named]}, "group_by": None}
+    agent.script = [
+        ("", [("show_rows", {})]),
+        ("", [("show_rows", {"sorts": [{"property": "title"}]})]),
+        ("", [("show_rows", {"filter": None})]),
+        "Here.",
+    ]
+
+    events = await ask_stream(
+        world.editor.client, "How many?", **_from(world, database, unsaved=unsaved)
+    )
+
+    assert "without saving" in agent.requests[0]["messages"][0]["content"]
+    for request in agent.requests[1:3]:
+        told = tool_results(request)[-1]
+        assert "Verdi" in told
+        assert "Rossi" not in told
+        assert "Groups:" not in told
+    assert "Rossi" in tool_results(agent.requests[3])[-1]
+    # Reading what is there shows nothing new.
+    assert [shown["changes"] for shown in _events(events, "view")] == [["sorts"], ["filter"]]
+
+
+async def test_a_view_grouped_on_screen_stays_so_until_it_is_cleared(
+    world: World,
+    agent: ScriptedAgent,  # noqa: F811
+) -> None:
+    database, state, _ = await _suppliers(world)
+    view = database["views"][0]["id"]
+    config = {"config": {"group_by": state["id"]}}
+    saved = await world.editor.client.patch(f"/database-views/{view}", json=config)
+    assert saved.status_code == 200, saved.text
+    agent.script = [
+        ("", [("show_rows", {"filter": None})]),
+        ("", [("show_rows", {"group_by": None})]),
+        "Here.",
+    ]
+
+    await ask_stream(world.editor.client, "Show them", **_from(world, database))
+
+    assert "Groups:" in tool_results(agent.requests[1])[-1]
+    assert "Groups:" not in tool_results(agent.requests[2])[-1]
 
 
 async def test_showing_rows_needs_no_citation(
@@ -366,7 +430,9 @@ async def test_a_view_changed_since_is_not_taken_back(db: AsyncSession, world: W
     made = await _applied(world.editor, conversation, "create_view", given)
     url = f"/databases/{database['id']}"
     view = (await world.editor.client.get(url)).json()["views"][-1]
-    renamed = await world.editor.client.patch(f"/database-views/{view['id']}", json={"name": "Mine"})
+    renamed = await world.editor.client.patch(
+        f"/database-views/{view['id']}", json={"name": "Mine"}
+    )
     assert renamed.status_code == 200, renamed.text
 
     await _refused(world.editor, conversation, made)

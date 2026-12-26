@@ -13103,6 +13103,7 @@ export interface components {
        * @description The rows selected in its table.
        */
       row_ids?: string[]
+      unsaved?: components['schemas']['AskUnsavedView'] | null
       /** View Id */
       view_id?: string | null
     }
@@ -13759,6 +13760,25 @@ export interface components {
        * @enum {string}
        */
       status: 'open' | 'dismissed' | 'addressed'
+    }
+    /**
+     * AskUnsavedView
+     * @description What the asker changed in the view on their screen and did not save; a part left out
+     *     is as the view has it, and null takes off its filter or grouping.
+     */
+    AskUnsavedView: {
+      /** Filter */
+      filter?: {
+        [key: string]: unknown
+      } | null
+      /** Group By */
+      group_by?: string | null
+      /** Sorts */
+      sorts?:
+        | {
+            [key: string]: string
+          }[]
+        | null
     }
     /** AssignedTask */
     AssignedTask: {

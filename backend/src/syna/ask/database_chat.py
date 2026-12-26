@@ -8,7 +8,8 @@ as if they had set them by hand. Nothing is saved, and nobody else sees it. It r
 """
 
 import uuid
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import Field, ValidationError
@@ -32,6 +33,8 @@ class OpenDatabase:
     view_id: uuid.UUID | None = None
     # The rows selected in the table.
     row_ids: tuple[uuid.UUID, ...] = ()
+    # What they changed in the view and did not save: ``filter``, ``sorts``, ``group_by``.
+    unsaved: Mapping[str, Any] = field(default_factory=dict)
 
     def told(self) -> str:
         """What the model is told of the screen: ids, never a name somebody wrote."""
@@ -44,6 +47,12 @@ class OpenDatabase:
             "the rows that answer are better seen in the table. Propose create_view only when "
             "they ask to save a view, and one update_rows for a change to several rows."
         )
+        if self.unsaved:
+            text += (
+                " They changed the view on their screen without saving it: call "
+                f"{SHOW_ROWS} with no arguments to read the rows as they see them, which "
+                "query_database does not."
+            )
         if self.row_ids:
             text += " The rows they selected: " + ", ".join(map(str, self.row_ids)) + "."
         return text
@@ -110,17 +119,21 @@ def query_of(asked: OpenDatabase, arguments: dict[str, Any]) -> dict[str, Any]:
         problems = "; ".join(error["msg"] for error in exc.errors())
         raise Refused(f"The arguments are not valid ({problems})") from None
     given = args.model_fields_set
-    if not given:
+    if not given and not asked.unsaved:
         raise Refused("Give a filter, sorts or a grouping to show.")
     query: dict[str, Any] = {"database_id": str(asked.id)}
     if asked.view_id is not None:
         query["view_id"] = str(asked.view_id)
-    if "filter" in given:
-        query |= {"filter_mode": "replace", "filter": args.filter or None}
-    if "sorts" in given:
-        query["sorts"] = [sort.model_dump() for sort in args.sorts or []]
-    if args.group_by is not None:
-        query["group_by"] = args.group_by
+    # The rows as the screen will show them: what is given, then what is unsaved, then the view.
+    wanted = {**asked.unsaved, **args.model_dump(include=given)}
+    if "filter" in wanted:
+        query |= {"filter_mode": "replace", "filter": wanted["filter"] or None}
+    if "sorts" in wanted:
+        query["sorts"] = wanted["sorts"] or []
+    if wanted.get("group_by") is not None:
+        query["group_by"] = wanted["group_by"]
+    elif "group_by" in wanted:
+        query["grouped"] = False
     return query
 
 

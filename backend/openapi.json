@@ -1247,6 +1247,16 @@
             "title": "Row Ids",
             "type": "array"
           },
+          "unsaved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskUnsavedView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "view_id": {
             "anyOf": [
               {
@@ -2883,6 +2893,56 @@
           "status"
         ],
         "title": "AskUnansweredUpdate",
+        "type": "object"
+      },
+      "AskUnsavedView": {
+        "additionalProperties": false,
+        "description": "What the asker changed in the view on their screen and did not save; a part left out\nis as the view has it, and null takes off its filter or grouping.",
+        "properties": {
+          "filter": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter"
+          },
+          "group_by": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group By"
+          },
+          "sorts": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sorts"
+          }
+        },
+        "title": "AskUnsavedView",
         "type": "object"
       },
       "AssignedTask": {

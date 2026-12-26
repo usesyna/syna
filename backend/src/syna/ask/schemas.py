@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from syna.ask.service import (
     MAX_QUESTION_LENGTH,
@@ -12,6 +12,7 @@ from syna.ask.service import (
     ToolSource,
     source_verification,
 )
+from syna.databases.query import MAX_SORTS
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
 from syna.memory.schemas import SummarySignals
 from syna.pages.models import VerificationState
@@ -39,6 +40,17 @@ class AskFilters(BaseModel):
         )
 
 
+class AskUnsavedView(BaseModel):
+    """What the asker changed in the view on their screen and did not save; a part left out
+    is as the view has it, and null takes off its filter or grouping."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    filter: dict[str, Any] | None = None
+    sorts: list[dict[str, str]] | None = Field(default=None, max_length=MAX_SORTS)
+    group_by: str | None = Field(default=None, max_length=64)
+
+
 class AskDatabase(BaseModel):
     """The database on the asker's screen: ids only."""
 
@@ -47,6 +59,7 @@ class AskDatabase(BaseModel):
     row_ids: list[uuid.UUID] = Field(
         default_factory=list, max_length=50, description="The rows selected in its table."
     )
+    unsaved: AskUnsavedView | None = None
 
 
 class AskShownRows(BaseModel):

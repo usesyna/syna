@@ -1046,6 +1046,9 @@ class QueryDatabase(Arguments):
         "number, text or date property. "
         "This replaces the view's grouping and returns the groups with their counts.",
     )
+    grouped: bool = Field(
+        default=True, description="false: no groups, also when the view has them."
+    )
     group_dates_by: Literal["day", "week", "month", "year"] | None = Field(
         default=None, description="How dates are grouped; without it, as the view says."
     )
@@ -1091,7 +1094,10 @@ async def query_database(call: Call, args: QueryDatabase) -> Outcome:
             filter=_filter(args.filter, schema),
             filter_mode=args.filter_mode,
             sorts=_sorts(args.sorts, schema),
-            group_by=_property_id(schema, args.group_by) if args.group_by else None,
+            group_by=_property_id(schema, args.group_by)
+            if args.group_by and args.grouped
+            else None,
+            use_view_group=args.grouped,
             group_dates_by=args.group_dates_by,
             group=args.group.model_dump() if args.group is not None else None,
             within=_within(args.within, schema),

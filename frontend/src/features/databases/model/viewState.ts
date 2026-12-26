@@ -1,3 +1,4 @@
+import type { AskRequest } from '@/features/ask/api'
 import {
   countLeaves,
   filterNeedsRepair,
@@ -269,6 +270,24 @@ export function querySpec(
     view_id: viewId,
     filter_revision: filterRevision,
     ...(pageId && namesThisPage(config.filter) ? { page_id: pageId } : {}),
+  }
+}
+
+/**
+ * What a question asked beside the table takes with it: the parts of the view changed on this
+ * screen and not saved, as the table runs them. The others are read from the view.
+ */
+export function unsavedView(
+  adhoc: Adhoc,
+  spec: QuerySpec,
+): NonNullable<AskRequest['database']>['unsaved'] | undefined {
+  if (isAdhocEmpty(adhoc)) return undefined
+  return {
+    ...(adhoc.filter !== undefined && 'filter' in spec
+      ? { filter: spec.filter as Record<string, unknown> | null }
+      : {}),
+    ...(adhoc.sorts !== undefined ? { sorts: spec.sorts?.map((sort) => ({ ...sort })) } : {}),
+    ...(adhoc.group_by !== undefined ? { group_by: spec.group_by } : {}),
   }
 }
 

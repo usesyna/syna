@@ -904,7 +904,9 @@ class AgentTurn:
         except database_chat.Refused as refused:
             return "request.invalid", f"Error request.invalid: {refused}", True, [], []
         outcome, text, error, keys, new = await self._read("query_database", query)
-        if outcome == "ok":
+        if outcome == "ok" and not arguments:
+            text = "The rows as the person's table shows them.\n" + text
+        elif outcome == "ok":
             self.shown = await database_chat.shown_rows(
                 self.session, self.principal, self.database, arguments
             )
@@ -965,7 +967,7 @@ class AgentTurn:
             await self.session.rollback()
             if new:
                 yield NewSources(new)
-            if outcome == "ok" and self.shown is not None:
+            if outcome == "ok" and arguments and self.shown is not None:
                 view = self.shown
                 yield ShownRows(view)
         else:

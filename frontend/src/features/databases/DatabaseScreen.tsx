@@ -67,6 +67,7 @@ import type { PasteContext } from './model/values'
 import {
   decodeAdhoc,
   effectiveConfig,
+  unsavedView,
   updateAdhoc,
   normalizeAdhoc,
   querySpec,
@@ -525,11 +526,15 @@ function DatabaseView({
   const [asking, setAsking] = useState(false)
   const [selectedRows, setSelectedRows] = useState<string[]>([])
   const askOpen = asking && asks.data?.agent === true
-  /** Puts what an answer showed in the table, as unsaved changes; Back returns to before. */
-  const showRows = (shown: ShownRows) => {
+  /**
+   * Puts what an answer showed in the table, as unsaved changes; Back returns to before. When
+   * another view is open by then, the changes the question was asked with (`draft`) come too.
+   */
+  const showRows = (shown: ShownRows, draft: Adhoc = {}) => {
     const target = views.find((item) => item.id === shown.view_id) ?? view
     const filter = shown.filter as FilterNode | null | undefined
     const patch: Adhoc = {
+      ...(target.id !== view.id ? draft : {}),
       ...(shown.changes.includes('filter')
         ? { filter: filter && 'property' in filter ? { and: [filter] } : (filter ?? null) }
         : {}),
@@ -794,6 +799,8 @@ function DatabaseView({
               <Suspense fallback={null}>
                 <DatabaseAsk
                   viewId={view.id}
+                  adhoc={adhoc}
+                  unsaved={unsavedView(adhoc, spec)}
                   selected={selectedRows}
                   onShow={showRows}
                   onClose={() => setAsking(false)}

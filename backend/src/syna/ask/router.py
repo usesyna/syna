@@ -201,7 +201,12 @@ async def _prepare(session: AsyncSession, principal: Principal, payload: AskRequ
     database = None
     if payload.database is not None:
         database = database_chat.OpenDatabase(
-            payload.database.id, payload.database.view_id, tuple(payload.database.row_ids)
+            payload.database.id,
+            payload.database.view_id,
+            tuple(payload.database.row_ids),
+            payload.database.unsaved.model_dump(exclude_unset=True)
+            if payload.database.unsaved is not None
+            else {},
         )
         place = await database_chat.require(session, principal, database)
         if place[0] != workspace_id or project_id not in (None, place[1]):

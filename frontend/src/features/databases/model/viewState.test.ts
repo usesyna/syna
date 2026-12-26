@@ -10,6 +10,7 @@ import {
   orderGroups,
   querySpec,
   adhocPatch,
+  unsavedView,
   updateAdhoc,
   visibleProperties,
 } from './viewState'
@@ -24,6 +25,18 @@ const props: Property[] = [
 const draftContext = { schemaVersion: 3, filterRevision: 0, properties: props }
 
 describe('unsaved view changes', () => {
+  it('go with a question as the table runs them, cleared ones too', () => {
+    const saved = { ...DEFAULT_CONFIG, group_by: 'a' }
+    const asked = (adhoc: Parameters<typeof unsavedView>[0]) =>
+      unsavedView(adhoc, querySpec(effectiveConfig(saved, adhoc), props, '', 'view-1', 0))
+    expect(asked({})).toBeUndefined()
+    expect(asked({ group_by: null })).toEqual({ group_by: null })
+    const leaf = { property: 'c', operator: 'is_empty' }
+    expect(asked({ filter: { and: [leaf, { property: 'gone', operator: 'is_empty' }] } })).toEqual({
+      filter: { and: [leaf] },
+    })
+  })
+
   it('round-trip through the link, Unicode included', () => {
     const adhoc = {
       filter: { and: [{ property: 'title', operator: 'contains', value: 'caffè ☕' }] },
