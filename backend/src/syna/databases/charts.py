@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.databases.compute import TOO_LARGE, Computer, RowData, aggregate, row_from
 from syna.databases.formula import FormulaError, to_json
 from syna.databases.properties import Property, PropertyType, Schema, invalid, is_empty
+from syna.pages.models import Page
 
 if TYPE_CHECKING:
     from syna.databases.query import Plan
@@ -225,6 +226,12 @@ async def calculate(
         result.number_format = value.config.get("format")
         result.precision = value.config.get("precision")
     matching = compiled.ordered() if public else compiled.stored()
+    if not track:
+        # One row past the limit is enough to know, without reading what the others hold.
+        past = matching.with_only_columns(Page.id).order_by(None).offset(ROW_LIMIT).limit(1)
+        if await session.scalar(past) is not None:
+            result.error = "too_large"
+            return Calculation(result, ROW_LIMIT + 1)
     records = (await session.execute(matching.limit(ROW_LIMIT + 1))).all()
     run = Calculation(result, len(records))
     rows = [row_from(record) for record in records] if track or run.total <= ROW_LIMIT else []

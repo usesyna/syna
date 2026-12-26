@@ -378,9 +378,12 @@ async def calculate(
             used.take(computer)
         return CalculationResult(total or 0, results, groups, compiled.filter_revision)
 
-    records = (await session.execute(compiled.stored().limit(CALCULATION_ROW_LIMIT + 1))).all()
-    too_many = len(records) > CALCULATION_ROW_LIMIT
+    too_many = (total or 0) > CALCULATION_ROW_LIMIT
     loaded: list[RowData] = []
+    if not too_many:
+        # Read with the total above, unless rows came in between.
+        records = (await session.execute(compiled.stored().limit(CALCULATION_ROW_LIMIT + 1))).all()
+        too_many = len(records) > CALCULATION_ROW_LIMIT
     if not too_many:
         loaded = [row_from(record) for record in records]
         computer.remember(loaded)
