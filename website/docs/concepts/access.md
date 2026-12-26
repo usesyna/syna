@@ -12,10 +12,12 @@ Every member of a company workspace has one role. Settings calls them **Owns it*
 
 | Role | What it allows |
 | --- | --- |
-| `owner` | Everything an admin can do, with unlimited clearance. Only an owner can make someone an owner. |
+| `owner` | Everything an admin can do, with unlimited clearance. Only an owner can make someone an owner or an admin. |
 | `admin` | Manage settings, members, levels, connections and all projects. |
 | `editor` | Create and edit content, and add personal connections. |
 | `viewer` | Read, search, ask, comment, and use the agent server in read mode. |
+
+A role can carry one or more [duties](../admin/who-can-do-what.md#duties), which let a person look after the people, the AI or the security without being an admin. What people may do beyond reading and writing, such as publishing or connecting an app, is [chosen for the workspace](../admin/who-can-do-what.md#what-each-person-can-do). Neither opens content.
 
 A **guest** is someone from outside the company invited into named channels. A guest reads and writes only in the conversations they were added to, opens direct conversations only with people they already share a conversation with, and reaches no project, memory, search or member list. Of the pages and databases, they open only the ones [shared with them](../admin/guests.md#share-a-page-with-a-guest). See [Guests](../admin/guests.md).
 
@@ -52,7 +54,7 @@ A person can see an item when both are true:
 Two limits keep the model safe to delegate:
 
 - Nobody can give content a level above their own clearance.
-- An admin cannot grant a clearance above their own.
+- Nobody grants a clearance, a duty or a permission they do not have.
 
 The rule is computed on every request, in one place in the code. Pages, search, Ask Syna, backlinks, citations, rules and the agent server all use the same functions, so a change of role, clearance or membership takes effect at once everywhere.
 

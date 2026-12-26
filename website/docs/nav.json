@@ -59,6 +59,7 @@
     "title": "Administer a workspace",
     "pages": [
       "admin/people",
+      "admin/who-can-do-what",
       "admin/projects-and-levels",
       "admin/two-step",
       "admin/guests",

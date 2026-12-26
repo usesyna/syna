@@ -13,12 +13,14 @@ Every member of a workspace has one role. Settings says it in plain words; the A
 
 | Role | In Settings | What the person can do |
 | --- | --- | --- |
-| `owner` | **Owns it** | Everything an admin can do, with unlimited clearance. Only an owner can grant the owner role or change an owner. |
+| `owner` | **Owns it** | Everything an admin can do, with unlimited clearance. Only an owner can make somebody an owner or an admin, change them, or give [duties](who-can-do-what.md#duties). |
 | `admin` | **Manages** | Manage settings, members, levels, projects, connections, models, public links and read the audit log. Reaches every project, private ones included. |
 | `editor` | **Writes** | Create and edit content. Can add personal connections. |
 | `viewer` | **Reads** | Read, search, ask and use agents in read mode. |
 
 Alongside the role, every member has a clearance: the highest confidentiality level they can read. In Settings it is the limit called **Confidential things**. A person reads something only when they can reach its project and its level is within their clearance. Owners have unlimited clearance. See [projects and levels](projects-and-levels.md) for how levels work.
+
+To let somebody look after the people, the AI or the security without managing everything else, give them a [duty](who-can-do-what.md#duties). Who can create projects, publish, export or connect apps is in [Who can do what](who-can-do-what.md#what-each-person-can-do).
 
 A personal workspace has one member and takes no invitations.
 
@@ -115,8 +117,9 @@ Inviting anyone and making a new link need a signed-in browser session, whatever
 These rules hold for invitations and for changes to existing members.
 
 - Nobody grants a clearance above their own. An admin cannot give someone a clearance higher than the admin's own.
-- Only an owner grants the owner role, and only an owner can change, suspend or remove an owner.
-- Making someone an admin or owner, or raising their clearance, needs a browser session.
+- Only an owner makes somebody an owner or an admin, and only an owner can change, suspend or remove an owner.
+- Who has the duty **People** gives no more than they have themselves: see [duties](who-can-do-what.md#duties).
+- Making someone an admin or owner, giving a duty and raising a clearance need a browser session.
 - The clearance must be the rank of an existing level.
 - Changing a role or clearance is recorded in the audit log (`member.change_role`, `member.change_clearance`), so is limiting someone to some projects or marking them as external (`member.change_projects`), and so is a last day (`member.change_end`, `project_member.change_end`).
 

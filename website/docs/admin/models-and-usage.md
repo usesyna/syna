@@ -15,7 +15,7 @@ In the app, all of this is **Settings, AI and usage**:
 - Under **Advanced**, **Model for answers**, **Model for automatic jobs** and **Model for search** are the slots `chat`, `fast` and `embedding` below. Each says which model works now. **Use a model of your own** asks for the **Provider**, the **Model**, the **Address** and the **Key**, **Test** tries it, and **Back to the server's** returns to the default.
 - **Search index**, under **Advanced** too, says whether everything can be found by meaning, and **Rebuild** makes the index again.
 
-Members who do not manage the workspace read how these are set, without the costs and the index. Every route below is under `/api/v1`, and all need the admin role of the workspace.
+Members who do not manage the workspace read how these are set, without the costs and the index. Every route below is under `/api/v1`, and all need the admin role of the workspace, or the duty [**AI and costs**](who-can-do-what.md#duties), which chooses only among the models already approved.
 
 ## Who knows what
 

@@ -15,7 +15,7 @@ In the app, sources live in their projects. Each project has a **Sources** tab, 
 
 | | Shared connection | Personal connection |
 | --- | --- | --- |
-| Created by | Owners and admins. | Editors. |
+| Created by | Owners and admins. | Editors, unless [the workspace says otherwise](who-can-do-what.md#what-each-person-can-do). |
 | Who reads what it imports | Whoever reads the target project at the target level. | The owner alone by default. The owner can turn that off. |
 | Who manages it | Owners and admins. | Its owner. |
 | Who sees it | Admins, and editors of the target project. | Its owner. |

@@ -5,7 +5,7 @@ description: Read the append-only record of who changed what in a workspace, fil
 
 The audit log is the record of changes that matter: who joined, who got which role or clearance, which project became visible to whom, which connection was retargeted, which page was published. It is append-only. The database refuses updates and deletes of its rows, and the rows hold no references that would delete them with a user, a token or a workspace, so an event outlives all three.
 
-Owners and admins read the log of their workspace in **Settings, Activity**: everything that changed who can see what, and who did it, as sentences, newest first and by day. It opens on the last 30 days. Filter it by **What happened** (people and access, projects, settings, or things done by an assistant), **Who did it** and **When** (today, yesterday or **Between these dates**), and choose **Show more** for the older entries. **Clear filters** goes back to the last 30 days. A refused attempt is marked **Refused**, and an action made with an access token says so. Nothing there can be edited or deleted. The route below is under `/api/v1`.
+Owners, admins and who has the duty [**Security and activity**](who-can-do-what.md#duties) read the log of their workspace in **Settings, Activity**: everything that changed who can see what, and who did it, as sentences, newest first and by day. It opens on the last 30 days. Filter it by **What happened** (people and access, projects, settings, or things done by an assistant), **Who did it** and **When** (today, yesterday or **Between these dates**), and choose **Show more** for the older entries. **Clear filters** goes back to the last 30 days. A refused attempt is marked **Refused**, and an action made with an access token says so. Nothing there can be edited or deleted. The route below is under `/api/v1`.
 
 ## What each admin sees
 
@@ -14,6 +14,7 @@ Being an admin does not open every entry. An entry is listed to an admin only if
 - An entry about a conversation (a private channel, a direct conversation, a webhook of a channel) is listed only to an admin who can read that conversation at that moment: an admin who is not part of a private conversation does not see its events.
 - An entry about a page, a database, a row, a whiteboard, an attachment or a memory item, or one that names any of them in its details (the rows of a bulk change, the sub-pages and boards a move took along or a level change raised, the page of a revision, what a comment was on), is listed only to an admin who can read every one of them now. A memory item counts as the memory reads it: its project, level and audience, and a fact still under review only for editors of its project.
 - An entry about something deleted since is listed only to an admin who reads every level of every project.
+- Who has the duty **Security and activity** is not in every project, as an admin is: entries that name a project they do not open are left out too.
 
 So two admins with different clearances can see different logs. The pages of the log stay consistent while you read: an entry hidden from you meanwhile never breaks **Show more**. If the app was upgraded while the screen was open, the list simply starts again from the newest entry.
 

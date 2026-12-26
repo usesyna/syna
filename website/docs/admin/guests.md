@@ -33,12 +33,13 @@ An address can be invited as a member too. Each link gives what it says and noth
 
 ### Who can invite guests
 
-Owners and admins choose it in **Settings, People and access**, **Who can invite guests**. The line also lists the guests there are now, with their channels.
+Owners and admins choose it in **Settings, What each person can do**, **Invite guests**. The guests there are now, with their channels, are in **People and access**, **Guests**.
 
 | Choice | Who brings guests in | API value |
 | --- | --- | --- |
-| **Only the people who manage it** | Owners and admins. This is the default. | `admins` |
+| **Who manages the workspace** | Owners and admins. This is the default. | `admins` |
 | **Whoever manages a channel too** | Also the managers of a channel, into that channel. | `managers` |
+| **Only these groups** | Also the people of the groups you pick, into the channels and pages they manage. | `groups` |
 | **Nobody** | Guests are switched off. Invitations not yet accepted stop working. | `off` |
 
 The change applies at once, and **Invite a guest** in a channel follows it: a channel manager sees it only while the workspace allows managers to invite. Through the API it is the workspace setting `guests` (`PATCH /api/v1/workspaces/{workspace_id}/settings` with `{"guests": "managers"}`).
@@ -64,9 +65,9 @@ What they read is limited in these ways:
 - Search, Ask Syna, exports, access tokens and connected agents do not reach shared pages.
 - A page or a view shows at most 2,000 rows or pages, and says when there is more.
 
-Who can invite guests can also share pages: owners and admins, or, with **Whoever manages a channel too**, admins of the project and the author of the page. With **Nobody**, no page can be shared with a guest; what was already shared stays open until someone removes it.
+Who can invite guests can also share pages: owners and admins, or, with **Whoever manages a channel too** or in one of the chosen groups, admins of the project and the author of the page. With **Nobody**, no page can be shared with a guest; what was already shared stays open until someone removes it.
 
-To stop, open **Share**, **People** and choose **Remove** next to the guest. The page closes at once, even where they have it open. **Settings, People and access**, **Who can invite guests** lists the pages each guest can open. Every change is in the audit log. Pages moved to another workspace stop being shared.
+To stop, open **Share**, **People** and choose **Remove** next to the guest. The page closes at once, even where they have it open. **Settings, People and access**, **Guests** lists the pages each guest can open. Every change is in the audit log. Pages moved to another workspace stop being shared.
 
 ## Remove a guest
 

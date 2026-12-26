@@ -4,7 +4,7 @@ nav: Agents
 description: Create agents that work by themselves in a workspace, decide what they read and where they write, limit what they cost, and stop them.
 ---
 
-Agents are members of a workspace that work by themselves. This page is for the owners and admins who set them up. For what people see, see [Agents](../use/agents.md).
+Agents are members of a workspace that work by themselves. This page is for who sets them up: owners and admins, and the people [the workspace lets](who-can-do-what.md#what-each-person-can-do), each for their own. For what people see, see [Agents](../use/agents.md).
 
 Agents need a language model that can use tools: see [Model providers](../operate/model-providers.md). Without any, the page **Agents** tells admins what is missing and nobody else sees it.
 
@@ -31,9 +31,9 @@ To let it post or answer in a channel, add it to the channel as you add a [bot](
 
 ## Who it works for
 
-An agent has no access of its own. It works with the access of one admin, narrowed by what you chose above: the one who last saved it or turned it on. Whoever saves it takes that place, so nobody can make an agent do what they could not do themselves. If you save an agent that reads a project you cannot open, it loses that project.
+An agent has no access of its own. It works with the access of one person, narrowed by what you chose above: the one who last saved it or turned it on. Whoever saves it takes that place, so nobody can make an agent do what they could not do themselves. If you save an agent that reads a project you cannot open, it loses that project.
 
-Access is checked at every step. When that person stops being an admin of the workspace, the agent pauses until another admin turns it on.
+Access is checked at every step. When that person can no longer create agents, because the workspace stopped letting them or they left the group that lets them, the agent pauses until somebody who can turns it on. Who has the duty **AI and costs** sees what each agent costs, sets its monthly limit and turns it off, and does not read its instructions.
 
 ## Which model it uses
 
