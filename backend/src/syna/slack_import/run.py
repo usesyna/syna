@@ -74,7 +74,7 @@ from syna.slack_import.export import (
     moment,
     open_export,
 )
-from syna.slack_import.models import SlackImport
+from syna.slack_import.models import SlackImport, whole
 from syna.slack_import.service import State, advance, message_id
 from syna.storage import service as storage
 from syna.storage.backend import BlobNotFound, get_storage
@@ -1023,7 +1023,12 @@ async def _remove_from(row: SlackImport, target: dict[str, Any]) -> Expunged:
                 )
             )
             if ids:
-                removed += await expunge(session, conversation, ids)
+                removed += await expunge(
+                    session,
+                    conversation,
+                    ids,
+                    droppable=or_(Message.import_id == import_id, whole(Message.import_id)),
+                )
                 await advance(session, import_id, State.REMOVING, attempts=0)
                 await announce(session, conversation)
             else:

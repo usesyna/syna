@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
@@ -284,7 +284,7 @@ async def test_a_reply_that_goes_leaves_the_rest_of_its_day_alone(
     await db.commit()
     async with SessionLocal() as session:
         conversation = await session.get(Conversation, uuid.UUID(room["id"]), with_for_update=True)
-        await expunge(session, conversation, [uuid.UUID(reply["id"])])
+        await expunge(session, conversation, [uuid.UUID(reply["id"])], droppable=true())
         await session.commit()
     # What the page was written from is there, and so is the page.
     assert (await world.viewer.client.get(f"/pages/{page['id']}")).status_code == 200
@@ -296,7 +296,7 @@ async def test_a_reply_that_goes_leaves_the_rest_of_its_day_alone(
     # A message of the day that goes takes its text out of it at once.
     async with SessionLocal() as session:
         conversation = await session.get(Conversation, uuid.UUID(room["id"]), with_for_update=True)
-        await expunge(session, conversation, [uuid.UUID(other["id"])])
+        await expunge(session, conversation, [uuid.UUID(other["id"])], droppable=true())
         await session.commit()
     assert "kept for the page" not in " ".join(await db.scalars(select(MemoryItem.body)))
     assert "a question" in (await sync())["day"].body
@@ -311,7 +311,8 @@ async def test_what_was_just_answered_leaves_the_day_it_is_still_in(
     reply = await post(world.editor, room, "an answer", thread_root_id=root["id"])
     async with SessionLocal() as session:
         conversation = await session.get(Conversation, uuid.UUID(room["id"]), with_for_update=True)
-        await expunge(session, conversation, [uuid.UUID(id) for id in (root["id"], reply["id"])])
+        ids = [uuid.UUID(id) for id in (root["id"], reply["id"])]
+        await expunge(session, conversation, ids, droppable=true())
         await session.commit()
     assert await db.scalar(select(func.count()).select_from(MemoryItem)) == 0
 

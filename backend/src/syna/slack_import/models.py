@@ -3,7 +3,19 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, func, text
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    and_,
+    func,
+    or_,
+    select,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -69,3 +81,15 @@ class SlackImport(Base):
     # Why it failed, as a code the client translates.
     error: Mapped[str | None] = mapped_column(String(64))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+def whole(import_id):
+    """The condition of what is not of an import still at work, or that can go on, by its
+    column of the import: what comes last, pins and replies, may need it."""
+    unfinished = select(SlackImport.id).where(
+        or_(
+            SlackImport.state.in_((SlackImportState.RUNNING, SlackImportState.REMOVING)),
+            and_(SlackImport.state == SlackImportState.FAILED, SlackImport.archive_id.is_not(None)),
+        )
+    )
+    return or_(import_id.is_(None), import_id.not_in(unfinished))

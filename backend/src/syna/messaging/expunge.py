@@ -20,7 +20,18 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import and_, delete, exists, false, func, literal, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    and_,
+    delete,
+    exists,
+    false,
+    func,
+    literal,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -60,9 +71,14 @@ class Expunged:
 
 
 async def expunge(
-    session: AsyncSession, conversation: Conversation, message_ids: Collection[uuid.UUID]
+    session: AsyncSession,
+    conversation: Conversation,
+    message_ids: Collection[uuid.UUID],
+    *,
+    droppable: ColumnElement[bool],
 ) -> Expunged:
-    """Remove these messages of a conversation the caller has locked for update."""
+    """Remove these messages of a conversation the caller has locked for update. With the
+    last reply of a thread goes the placeholder it hung from, when it is ``droppable``."""
     going = {
         row.id: row
         for row in await session.execute(
@@ -127,7 +143,7 @@ async def expunge(
         .where(Message.id.in_(set(ids) - placeholders))
         .execution_options(synchronize_session=False)
     )
-    await _count_replies(session, root_ids)
+    await _count_replies(session, root_ids, droppable)
     await _mark_survivors(session, conversation, root_ids, days)
     # Told as sources that are gone: the pages and answers written from them follow.
     await events.emit(
@@ -243,14 +259,16 @@ async def _blank(session: AsyncSession, message_ids: set[uuid.UUID]) -> None:
     )
 
 
-async def _count_replies(session: AsyncSession, root_ids: set[uuid.UUID]) -> None:
+async def _count_replies(
+    session: AsyncSession, root_ids: set[uuid.UUID], droppable: ColumnElement[bool]
+) -> None:
     """Bring the first messages of these threads up to date, and drop the placeholders
     nothing hangs from any more."""
     await session.flush()
     await count_replies(session, Message.id.in_(root_ids))
     await session.execute(
         delete(Message)
-        .where(Message.id.in_(root_ids), Message.deleted_at.is_not(None), ~_needed())
+        .where(Message.id.in_(root_ids), Message.deleted_at.is_not(None), ~_needed(), droppable)
         .execution_options(synchronize_session=False)
     )
 

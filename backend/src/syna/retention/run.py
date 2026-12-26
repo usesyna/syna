@@ -18,6 +18,7 @@ from syna.messaging.expunge import announce, expunge, removable
 from syna.messaging.models import Conversation, Message
 from syna.retention import service
 from syna.retention.models import MessageRetention
+from syna.slack_import.models import whole
 from syna.workspaces import hold
 from syna.workspaces.models import Workspace
 
@@ -105,7 +106,7 @@ async def _batch(
     going = await session.scalars(
         select(Message.id).where(Message.id.in_(ids), service.expired(rule, now), removable())
     )
-    removed = await expunge(session, conversation, list(going))
+    removed = await expunge(session, conversation, list(going), droppable=whole(Message.import_id))
     if removed.messages:
         await events.emit(
             session,

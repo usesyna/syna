@@ -752,13 +752,13 @@ async def test_a_hold_waits_for_the_batch_of_a_removal(world, db, monkeypatch):
     expunge = run.expunge
     turned_on = []
 
-    async def slow(*args):
+    async def slow(*args, **options):
         if not turned_on:
             path, on = f"/workspaces/{world.acme}/settings", {"legal_hold": True}
             turned_on.append(asyncio.create_task(world.owner.client.patch(path, json=on)))
             await asyncio.sleep(0.5)
             assert not turned_on[0].done()
-        return await expunge(*args)
+        return await expunge(*args, **options)
 
     monkeypatch.setattr(run, "expunge", slow)
     await run_jobs()
