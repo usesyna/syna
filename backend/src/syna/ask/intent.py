@@ -20,7 +20,7 @@ def straight(text: str) -> str:
 _ADDRESS = re.compile(r"^(?:(?:hey|hi|hello|ok|okay|ciao|ehi|ehy)\s+)?@?syna\b\s*")
 
 
-def _words(question: str, punctuation: str) -> str:
+def words(question: str, punctuation: str) -> str:
     """The question folded, on one line, without ``punctuation`` and without Syna addressed
     by name before it."""
     text = " ".join(re.sub(punctuation, " ", fold(straight(question))).split())
@@ -102,7 +102,7 @@ _REMEMBER_AFTER = re.compile(
 
 def remember_request(question: str) -> bool:
     """Whether the person asks Syna to remember something about them, in English or Italian."""
-    text = _words(question, r"[,!:;.]")
+    text = words(question, r"[,!:;.]")
     return bool(_REMEMBER.match(text) or _REMEMBER_AFTER.search(text))
 
 
@@ -128,7 +128,7 @@ class ActionRequest:
 
 
 def action_request(question: str) -> ActionRequest | None:
-    text = _words(question, r"[,!:]")
+    text = words(question, r"[,!:]")
     for language, pattern in (("en", _ENGLISH), ("it", _ITALIAN)):
         match = pattern.match(text)
         if match:
