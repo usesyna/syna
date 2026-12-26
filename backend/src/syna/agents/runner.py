@@ -21,7 +21,7 @@ import logging
 import time
 import uuid
 from collections.abc import Coroutine, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -67,8 +67,9 @@ MAX_TOKENS = 3000
 TIME_LIMIT = 600.0
 LAST_TURN = 90.0
 STOP_POLL = 1.0
-# Bytes per token when counting the most a request can cost: fewer than usual.
-_BYTES_PER_TOKEN = 3
+# Tokens a provider may put around a request with tools, and around each message or tool.
+_AROUND_REQUEST = 1000
+_AROUND_PART = 50
 _DEAREST = max(PRICES.values(), key=lambda price: price[0] + price[1])
 
 SYSTEM_PROMPT = """You are {name}, an agent of an organisation that works by itself in its \
@@ -153,6 +154,27 @@ async def spent_this_month(session: AsyncSession, agent_id: uuid.UUID) -> Decima
         )
     )
     return total or Decimal(0)
+
+
+def most_tokens(
+    messages: Sequence[llm.Message],
+    system: str,
+    tools: Sequence[llm.ToolDefinition],
+    schema: dict[str, Any] | None = None,
+) -> int:
+    """More tokens than the request can be: a token is a byte or more, and what a provider
+    puts around the messages and the tools is counted for more than it is."""
+    parts = [system, json.dumps(schema, ensure_ascii=False) if schema else ""]
+    for message in messages:
+        for block in [message.content] if isinstance(message.content, str) else message.content:
+            parts.append(
+                block
+                if isinstance(block, str)
+                else json.dumps(asdict(block), ensure_ascii=False, default=str)
+            )
+    parts += [json.dumps(asdict(tool), ensure_ascii=False) for tool in tools]
+    size = sum(len(part.encode()) for part in parts)
+    return size + _AROUND_REQUEST + _AROUND_PART * len(parts)
 
 
 @dataclass(kw_only=True)
@@ -243,6 +265,7 @@ class AgentWork(AgentTurn):
         system: str,
         tools: Sequence[llm.ToolDefinition],
         max_tokens: int,
+        schema: dict[str, Any] | None = None,
     ) -> Reserved:
         """Take the most the call can cost from the month; :class:`Halt` when it is not
         there. One transaction, so that no two calls of an agent take the same money, and
@@ -254,14 +277,9 @@ class AgentWork(AgentTurn):
             raise Halt("failed", "no_model") from None
         self.model = model.model
         await self.session.rollback()
-        size = len(system.encode()) + sum(len(message.text().encode()) for message in messages)
-        size += sum(
-            len(tool.name) + len(tool.description.encode()) + len(json.dumps(tool.input_schema))
-            for tool in tools
-        )
         price_in, price_out = price_of(model.model)
         most = (
-            Decimal(size // _BYTES_PER_TOKEN + 500) * price_in + Decimal(max_tokens) * price_out
+            most_tokens(messages, system, tools, schema) * price_in + max_tokens * price_out
         ) / Decimal(1_000_000)
         month = this_month()
         async with SessionLocal() as session:
@@ -312,8 +330,12 @@ class AgentWork(AgentTurn):
 
     async def _settle(self, reserved: Reserved, completion: llm.Completion | None) -> None:
         """What the call cost in place of what was taken for it, in the month it was taken
-        from; a call that ended without saying so keeps what was taken."""
-        if completion is None:
+        from. A call that does not say what it used keeps what was taken."""
+        if (
+            completion is None
+            or completion.input_tokens <= 0
+            or (completion.output_tokens <= 0 and (completion.text or completion.tool_calls))
+        ):
             return
         cost = estimate_cost(completion.model, completion.input_tokens, completion.output_tokens)
         if cost is None:
@@ -583,7 +605,9 @@ class AgentWork(AgentTurn):
         request = verify.request(self.instructions, self.question, written, self.given.texts[2:])
         await self._ready()
         try:
-            reserved = await self._reserve(request, verify.SYSTEM_PROMPT, [], verify.MAX_TOKENS)
+            reserved = await self._reserve(
+                request, verify.SYSTEM_PROMPT, [], verify.MAX_TOKENS, verify.SCHEMA
+            )
             completion = await self._watched(
                 llm.complete(
                     request,

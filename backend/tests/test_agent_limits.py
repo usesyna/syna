@@ -15,7 +15,7 @@ from syna.agents.models import Agent, AgentRun, AgentSpending
 from syna.agents.service import spent_this_month
 from syna.db import SessionLocal
 
-from .agents_support import create_agent, queue_run, run_detail, run_jobs
+from .agents_support import create_agent, queue_run, run_detail, run_jobs, run_now
 from .conftest import World
 from .test_ask_agent import ScriptedAgent, agent  # noqa: F401
 from .test_workspace_agents import falcon, model  # noqa: F401
@@ -125,3 +125,52 @@ async def test_a_stopped_run_takes_nothing_more(
         await work._reserve([llm.Message("user", "hello")], "", [], 1000)
     assert stopped.value.status is None
     assert await spent_this_month(db, uuid.UUID(created["id"])) == 0
+
+
+def test_the_most_a_request_can_be_counts_every_byte_and_what_is_around_it() -> None:
+    crowd = "\U0001f9ed" * 100
+    messages = [
+        llm.Message("user", crowd),
+        llm.Message("assistant", [llm.ToolUse("1", "search", {"query": crowd})]),
+        llm.Message("user", [llm.ToolResult("1", crowd)]),
+    ]
+    tools = [llm.ToolDefinition("search", crowd, {"type": "object"})]
+    most = runner.most_tokens(messages, crowd, tools, {"title": crowd})
+    # Six texts of 400 bytes, each of which may be a token of its own.
+    assert most > 6 * 400 + 1000
+
+
+async def test_a_call_that_does_not_say_what_it_used_costs_the_most_it_can(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created = await create_agent(world.owner, world)
+    model.script = ["I did nothing [note]"]
+    said = Decimal((await run_now(world.owner, created))["cost_usd"])
+    original = runner.llm.stream
+
+    async def silent(*args, **kwargs):
+        found = await original(*args, **kwargs)
+
+        class Silent:
+            completion = None
+
+            async def __aiter__(self):
+                async for delta in found:
+                    yield delta
+                self.completion = llm.Completion(
+                    found.completion.text, found.completion.model, 0, 0, "end"
+                )
+
+            async def aclose(self) -> None:
+                await found.aclose()
+
+        return Silent()
+
+    monkeypatch.setattr(runner.llm, "stream", silent)
+    model.script = ["I did nothing [note]"]
+    unsaid = Decimal((await run_now(world.owner, created))["cost_usd"])
+    assert unsaid > said * 10
