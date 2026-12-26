@@ -31,7 +31,7 @@ interface TopBarProps {
   actions?: ReactNode
   /** The star that makes what is open a favourite, before the actions. */
   star?: ReactNode
-  /** The notification bell, last before the panel toggle. */
+  /** The notification bell, last before the panel toggle. The bottom bar has it on phones. */
   bell?: ReactNode
 }
 
@@ -53,6 +53,7 @@ export function TopBar({
   const { t } = useTranslation()
   const {
     sidebarIsDrawer,
+    hasBottomBar,
     setSidebarOpen,
     sidebarCollapsed,
     setSidebarCollapsed,
@@ -71,11 +72,13 @@ export function TopBar({
     <header
       className={cn(
         'glass-bar absolute inset-x-0 top-0 z-(--z-bar) flex h-(--topbar-height) items-center gap-2 border-b border-transparent pr-3 pl-2 text-sm sm:pl-5',
+        // Nothing sits before the title once the menu is in the bottom bar.
+        hasBottomBar && 'pl-4',
         'transition-[border-color,box-shadow] duration-(--duration-base) ease-out',
         'group-data-scrolled/sheet:border-glass-divider group-data-scrolled/sheet:shadow-bar',
       )}
     >
-      {sidebarIsDrawer ? (
+      {sidebarIsDrawer && !hasBottomBar ? (
         <IconButton
           label={t('shell.openSidebar')}
           icon={<Menu aria-hidden />}
@@ -156,7 +159,7 @@ export function TopBar({
             {actions}
           </div>
         ) : null}
-        {bell}
+        {hasBottomBar ? null : bell}
         {hasPanel && !panelOpen ? (
           <IconButton
             label={t('shell.showPanel', { name: panelLabel })}

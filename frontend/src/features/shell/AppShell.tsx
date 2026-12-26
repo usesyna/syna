@@ -24,6 +24,8 @@ interface AppShellProps {
   sidebar: ReactNode
   /** Usually a <TopBar />. */
   topBar: ReactNode
+  /** Usually a <BottomBar />, under the page on phones. */
+  bottomBar?: ReactNode
   /** The scrollable page content. */
   children: ReactNode
   /** Whether the sidebar column is collapsed; with the setter, it can be collapsed on wide screens. */
@@ -51,6 +53,7 @@ interface AppShellProps {
 export function AppShell({
   sidebar,
   topBar,
+  bottomBar,
   children,
   sidebarCollapsed = false,
   onSidebarCollapsedChange,
@@ -76,6 +79,7 @@ export function AppShell({
   const [docked, setDocked] = useState(0)
 
   const sidebarDocked = !phone
+  const hasBottomBar = phone && Boolean(bottomBar)
   const canCollapseSidebar = sidebarDocked && onSidebarCollapsedChange !== undefined
   const collapsed = canCollapseSidebar && sidebarCollapsed
   const { peeking, panelRef, reveal } = useSidebarPeek(collapsed)
@@ -121,7 +125,9 @@ export function AppShell({
   const context = useMemo<ShellContextValue>(
     () => ({
       sidebarIsDrawer: !sidebarDocked,
+      sidebarOpen: drawerOpen,
       setSidebarOpen: setDrawerOpen,
+      hasBottomBar,
       canCollapseSidebar,
       sidebarCollapsed: collapsed,
       setSidebarCollapsed: (next) => onSidebarCollapsedChange?.(next),
@@ -141,6 +147,8 @@ export function AppShell({
     }),
     [
       sidebarDocked,
+      drawerOpen,
+      hasBottomBar,
       canCollapseSidebar,
       collapsed,
       onSidebarCollapsedChange,
@@ -169,6 +177,7 @@ export function AppShell({
         data-shell
         className={cn(
           'canvas-ambient grid h-dvh grid-cols-1 overflow-hidden',
+          !sidebarDocked && 'grid-rows-[minmax(0,1fr)_auto] pt-[env(safe-area-inset-top)]',
           sidebarDocked && 'gap-(--shell-gap) p-(--shell-gap)',
           sidebarDocked &&
             !rowDocked &&
@@ -247,6 +256,8 @@ export function AppShell({
             <EmbeddedRowProvider>{children}</EmbeddedRowProvider>
           </main>
         </div>
+
+        {hasBottomBar ? bottomBar : null}
 
         {/* Docked panels render here, as siblings of the sheet. */}
         <div ref={setDockTarget} className="contents" />

@@ -23,6 +23,17 @@
     "workspace": "This workspace doesn't exist, or you're not a member of it. Ask whoever shared the link to invite you.",
     "home": "Go to home"
   },
+  "bottomBar": {
+    "label": "Main places",
+    "search": "Search",
+    "chat": "Chat",
+    "chatUnread_one": "Chat, {{count}} conversation to read",
+    "chatUnread_other": "Chat, {{count}} conversations to read",
+    "notifications": "Notifications",
+    "notificationsUnread_one": "Notifications, {{count}} unread",
+    "notificationsUnread_other": "Notifications, {{count}} unread",
+    "menu": "Menu"
+  },
   "palette": {
     "create": "Create",
     "writeNote": "Write a note",

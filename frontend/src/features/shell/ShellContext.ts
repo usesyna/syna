@@ -6,7 +6,11 @@ export type PanelMode = 'docked' | 'overlay' | 'sheet'
 export interface ShellContextValue {
   /** True when the sidebar is a drawer instead of a column. */
   sidebarIsDrawer: boolean
+  /** Whether the drawer is open. */
+  sidebarOpen: boolean
   setSidebarOpen: (open: boolean) => void
+  /** True when the bottom bar leads to the menu and the notifications, in place of the top bar. */
+  hasBottomBar: boolean
   /** True when this person can collapse the sidebar column (wide screens). */
   canCollapseSidebar: boolean
   /** True while the sidebar column is collapsed: it floats in only when asked. */
@@ -36,7 +40,9 @@ const noop = () => {}
 
 const fallback: ShellContextValue = {
   sidebarIsDrawer: false,
+  sidebarOpen: false,
   setSidebarOpen: noop,
+  hasBottomBar: false,
   canCollapseSidebar: false,
   sidebarCollapsed: false,
   setSidebarCollapsed: noop,

@@ -23,6 +23,17 @@
     "workspace": "Questo spazio di lavoro non esiste, oppure non ne fai parte. Chiedi a chi ti ha mandato il link di invitarti.",
     "home": "Vai alla home"
   },
+  "bottomBar": {
+    "label": "Luoghi principali",
+    "search": "Cerca",
+    "chat": "Chat",
+    "chatUnread_one": "Chat, {{count}} conversazione da leggere",
+    "chatUnread_other": "Chat, {{count}} conversazioni da leggere",
+    "notifications": "Notifiche",
+    "notificationsUnread_one": "Notifiche, {{count}} non letta",
+    "notificationsUnread_other": "Notifiche, {{count}} non lette",
+    "menu": "Menu"
+  },
   "palette": {
     "create": "Crea",
     "writeNote": "Scrivi una nota",

@@ -402,6 +402,11 @@
   --sidebar-width: 252px;
   --panel-width: 372px;
   --topbar-height: 48px;
+  --bottom-bar-height: 52px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --sheet-bottom: calc(var(--shell-gap) + var(--safe-bottom));
+  /* What floats at the bottom keeps clear of this; the bottom bar raises it. */
+  --bottom-inset: var(--safe-bottom);
   --measure: 640px;
   --shell-gap: 8px; /* NEW: canvas showing between panes */
 

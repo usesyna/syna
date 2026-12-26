@@ -534,13 +534,16 @@ test('on a phone the title keeps its room in the top bar and the history moves t
   const bar = page.getByRole('banner')
   const title = bar.locator('[aria-current="page"]')
   await expect(title).toHaveText('Onboarding guide')
-  // The whole title shows, and the bell stays inside the screen.
+  // The whole title shows, with the notifications in the bar at the bottom.
   await expect
     .poll(() => title.evaluate((element) => element.scrollWidth <= element.clientWidth))
     .toBe(true)
-  const bell = bar.getByRole('button', { name: /^Notifications/ })
-  await expect(bell).toBeVisible()
-  expect((await bell.boundingBox())!.x + (await bell.boundingBox())!.width).toBeLessThanOrEqual(390)
+  await expect(bar.getByRole('button', { name: /^Notifications/ })).toHaveCount(0)
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Main places' })
+      .getByRole('link', { name: /^Notifications/ }),
+  ).toBeVisible()
   await expect(bar.getByRole('button', { name: 'Versions' })).toHaveCount(0)
   await bar.getByRole('button', { name: 'Page actions' }).click()
   await expect(page.getByRole('menuitem', { name: 'Versions' })).toBeVisible()

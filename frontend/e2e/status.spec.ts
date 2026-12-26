@@ -198,7 +198,7 @@ test('on a phone the menu opens as a sheet, and signs out', async ({ browser }) 
   const small = await phone.newPage()
   await small.goto(`/w/${slug}`)
   const drawer = small.getByRole('dialog', { name: 'Workspace' })
-  await small.getByRole('button', { name: 'Open navigation' }).click()
+  await small.getByRole('button', { name: 'Menu', exact: true }).click()
   await accountMenu(small).click()
   const sheet = small.getByRole('dialog', { name: 'Your account' })
   await expect(sheet).toBeVisible()
@@ -211,7 +211,7 @@ test('on a phone the menu opens as a sheet, and signs out', async ({ browser }) 
   await expect(drawer).toBeHidden()
 
   // Its dialogs open from the sheet too.
-  await small.getByRole('button', { name: 'Open navigation' }).click()
+  await small.getByRole('button', { name: 'Menu', exact: true }).click()
   await accountMenu(small).click()
   await sheet.getByRole('button', { name: 'Update your status' }).click()
   const status = small.getByRole('dialog', { name: 'Set a status' })
@@ -219,7 +219,7 @@ test('on a phone the menu opens as a sheet, and signs out', async ({ browser }) 
   await small.keyboard.press('Escape')
   await expect(status).toBeHidden()
 
-  await small.getByRole('button', { name: 'Open navigation' }).click()
+  await small.getByRole('button', { name: 'Menu', exact: true }).click()
   await accountMenu(small).click()
   const overflow = await small.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,

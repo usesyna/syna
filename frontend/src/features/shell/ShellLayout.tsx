@@ -85,6 +85,7 @@ import { useSettingsShortcut } from '@/features/settings/shell/shortcut'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { AppShell } from './AppShell'
+import { BottomBar } from './BottomBar'
 import type { PaletteCommand, PaletteSearchProps } from './CommandPalette'
 import { CreateWorkspaceDialog } from './CreateWorkspaceDialog'
 import { landingWorkspace } from './landing'
@@ -740,6 +741,16 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
                   more={<MoreGroup workspaceSlug={ws} />}
                 />
               )
+            }
+            bottomBar={
+              <BottomBar
+                home={guestSidebar ? undefined : paths.workspace(navWs)}
+                search={guest ? undefined : paths.search(ws)}
+                // As in the sidebar: one workspace's conversations, or those of all of them.
+                chat={solo || guest ? paths.conversations(ws) : paths.allMessages()}
+                unreadChats={contents.threads.filter((thread) => thread.unread > 0).length}
+                notifications={paths.notifications(ws)}
+              />
             }
             topBar={
               <TopBar
