@@ -129,6 +129,8 @@ Inside the text you can insert two kinds of reference:
 
 Type `@`, choose **Cite a memory** or **Link a page**, and pick the target by its title. The menu only offers what you can read. To point a person to a page, mention them in a comment on it: see [Comments](comments.md).
 
+Type `@` and a name to write the name of a person in the text. Whoever manages the workspace can also [mention someone who has not joined yet](comments.md#mention-someone-who-has-not-joined-yet).
+
 A reference stores only the id of its target, never its title or an excerpt. What each reader sees is decided when they open the page:
 
 | State | What the reader sees |

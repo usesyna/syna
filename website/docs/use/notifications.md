@@ -16,6 +16,7 @@ What notifies you:
 | Notification | When |
 | --- | --- |
 | Mentioned you | Someone mentioned you, or a [group](conversations.md#write) you are in, in a conversation you can read, or mentioned you in a comment. |
+| What waited for you when you joined | Things assigned to you and places that mention you from before you accepted your invitation: one notification for all of it, with what you can open. |
 | Sent you a message | A new message in a direct or group conversation. |
 | Replied in a thread | A reply in a thread you follow. |
 | Wrote a word you follow | A message in a conversation you are in has one of the [words you follow](#words-you-follow). |

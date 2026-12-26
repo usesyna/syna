@@ -80,6 +80,8 @@ Pending and expired invitations are the **Invites** of **People and access**. Op
 
 Rows of databases can be [assigned to someone invited](../use/databases.md#assign-to-someone-who-has-not-joined-yet). They follow the invitation when it expires, gets a new link or is sent again to the same address. When you withdraw it, Syna says how many rows you can see are assigned to the person and asks whether to pass them to a member or leave them unassigned. The choice applies to every database of the workspace, also those you cannot open. It is about the rows there are: templates and rules stop giving work to the person and give it to nobody in their place, and a rule that names only that person is paused, with a notification to its owner. A person invited again after that starts with nothing assigned.
 
+Someone invited can also be [mentioned](../use/comments.md#mention-someone-who-has-not-joined-yet) in pages, comments and open channels. They hear of it once they join, if they can open the place. Withdrawing the invitation leaves those mentions without a name.
+
 Through the API:
 
 - List them with `GET /api/v1/workspaces/{workspace_id}/invites`. Each shows the email, role, clearance, projects, who invited, and when it expires.

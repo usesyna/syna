@@ -36,6 +36,15 @@ Page mentions and citations follow the same rules as in pages: a reader who cann
 
 A person you mention is notified when they can read the page or item. When you mention someone who cannot, Syna tells you after posting, so that you can share the content with them another way.
 
+### Mention someone who has not joined yet
+
+Whoever manages the workspace finds, after the members in the `@` menu of pages, comments and open channels, the group **Invited**: the people with an invitation still valid. A mention of them reads in grey, with their address and **Pending**. Everyone else reads **Invited person**, also in what is exported, searched or answered by Syna; a public page names nobody.
+
+- **Until they join** a mention gives no access and sends nothing.
+- **When they join** they get one notification with the places that mention them, the latest first, together with the things [assigned to them](databases.md#assign-to-someone-who-has-not-joined-yet). It lists only what they can open then. If they cannot open any of it, nothing is said. Comments and messages name their account from then on, without counting as edited; a page shows their name and its text and history do not change.
+- **If the invitation expires** the mention stays and reads **Invitation expired**. A new link brings back **Pending**.
+- **If the invitation is withdrawn** the mention stays in the text and names nobody. A new invitation to the same address does not bring it back.
+
 You can edit your own comments (they are shown as edited) and delete them. Admins of the project can delete any comment. Deleting the first comment of a thread that has replies leaves a placeholder so the replies keep their context.
 
 Anyone who can read a comment can add or remove an emoji reaction.
