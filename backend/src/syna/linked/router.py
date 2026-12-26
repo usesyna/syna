@@ -12,6 +12,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
+from functools import partial
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
@@ -27,13 +28,13 @@ from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.icons import StandardIcon
 from syna.instance import settings as instance_settings
-from syna.linked import accepting, schemas, service
+from syna.linked import accepting, client, schemas, service
 from syna.linked.client import LinkFailure
 from syna.linked.document import safe_document
 from syna.linked.files import LinkedFileResponse
 from syna.linked.limits import Slots
 from syna.linked.models import LinkedServer
-from syna.linked.schemas import read
+from syna.linked.schemas import read, reading
 from syna.linked.service import Link, ask, ensure_offered, failure
 from syna.pages.models import DOCUMENT_KINDS
 from syna.ratelimit import RateLimiter
@@ -251,10 +252,14 @@ async def check_linked_server(
     return await _out(session, server)
 
 
+def _nothing(_: Any) -> None:
+    """What is made of an answer nobody reads."""
+
+
 @servers.get("/{server_id}/workspaces", responses=ERRORS)
 async def list_linked_workspaces(link: LinkDep) -> list[schemas.LinkedWorkspace]:
-    return read(
-        list[schemas.LinkedWorkspace], await ask(link, "browse", "GET", "/api/v1/workspaces")
+    return await ask(
+        link, "browse", "GET", "/api/v1/workspaces", reading(list[schemas.LinkedWorkspace])
     )
 
 
@@ -265,11 +270,11 @@ async def get_linked_workspace(
     """The projects of a workspace the person sees there, and its levels."""
     base = f"/api/v1/workspaces/{workspace_id}"
     projects, levels = await _together(
-        ask(link, "browse", "GET", f"{base}/projects"), ask(link, "browse", "GET", f"{base}/levels")
+        ask(link, "browse", "GET", f"{base}/projects", reading(list[schemas.LinkedProject])),
+        ask(link, "browse", "GET", f"{base}/levels", reading(list[schemas.LinkedLevel])),
     )
     return schemas.LinkedWorkspaceDetail(
-        projects=[p for p in read(list[schemas.LinkedProject], projects) if not p.archived],
-        levels=read(list[schemas.LinkedLevel], levels),
+        projects=[project for project in projects if not project.archived], levels=levels
     )
 
 
@@ -286,10 +291,10 @@ async def _together(*calls: Any) -> list[Any]:
 
 @servers.get("/{server_id}/projects/{project_id}/pages", responses=ERRORS)
 async def list_linked_pages(link: LinkDep, project_id: uuid.UUID) -> list[schemas.LinkedNode]:
-    return read(
-        list[schemas.LinkedNode],
-        await ask(link, "browse", "GET", f"/api/v1/projects/{project_id}/pages"),
-    )
+    return await ask(
+        link, "browse", "GET", f"/api/v1/projects/{project_id}/pages",
+        reading(list[schemas.LinkedNode]),
+    )  # fmt: skip
 
 
 def _children(body: Any) -> list[schemas.LinkedNode]:
@@ -303,28 +308,27 @@ def _children(body: Any) -> list[schemas.LinkedNode]:
 
 @servers.get("/{server_id}/pages/{page_id}/children", responses=ERRORS)
 async def list_linked_page_children(link: LinkDep, page_id: uuid.UUID) -> list[schemas.LinkedNode]:
-    return _children(await ask(link, "browse", "GET", f"/api/v1/pages/{page_id}/children"))
+    return await ask(link, "browse", "GET", f"/api/v1/pages/{page_id}/children", _children)
 
 
 @servers.get("/{server_id}/pages/{page_id}", responses=ERRORS)
 async def get_linked_page(link: LinkDep, page_id: uuid.UUID) -> schemas.LinkedPage:
     """A page to read, made safe to show here. It is changed on its own server."""
     base = f"/api/v1/pages/{page_id}"
-    info = read(schemas.LinkedPageInfo, await ask(link, "pages", "GET", base))
+    info = await ask(link, "pages", "GET", base, reading(schemas.LinkedPageInfo))
     document, children, mentions = None, [], {}
+
+    def content(body: Any) -> dict[str, Any] | None:
+        return safe_document(body.get("content") if isinstance(body, dict) else None, link.id)
+
     if info.kind in DOCUMENT_KINDS:
-        content, below, references = await _together(
-            ask(link, "pages", "GET", f"{base}/content"),
-            ask(link, "browse", "GET", f"{base}/children"),
-            ask(link, "pages", "GET", f"{base}/references"),
+        document, children, references = await _together(
+            ask(link, "pages", "GET", f"{base}/content", content, limit=client.MAX_PAGE_BYTES),
+            ask(link, "browse", "GET", f"{base}/children", _children),
+            ask(link, "pages", "GET", f"{base}/references", reading(_References)),
         )
-        document = safe_document(content.get("content") if isinstance(content, dict) else None,
-                                 link.id)  # fmt: skip
-        children = _children(below)
         mentions = {
-            mention.page_id: mention.title
-            for mention in read(_References, references).mentions
-            if mention.title
+            mention.page_id: mention.title for mention in references.mentions if mention.title
         }
     return schemas.LinkedPage(
         **info.model_dump(), content=document, children=children, mentions=mentions
@@ -353,10 +357,11 @@ async def download_linked_file(link: LinkDep, attachment_id: uuid.UUID) -> Respo
 
 @servers.get("/{server_id}/databases/{database_id}", responses=ERRORS)
 async def get_linked_database(link: LinkDep, database_id: uuid.UUID) -> schemas.LinkedDatabase:
-    return schemas.database_out(
-        await ask(link, "databases", "GET", f"/api/v1/databases/{database_id}"),
-        read_only=link.read_only or "edit_rows" not in link.abilities,
-    )
+    read_only = link.read_only or "edit_rows" not in link.abilities
+    return await ask(
+        link, "databases", "GET", f"/api/v1/databases/{database_id}",
+        partial(schemas.database_out, read_only=read_only),
+    )  # fmt: skip
 
 
 @servers.get("/{server_id}/databases/{database_id}/rows", responses=ERRORS)
@@ -375,20 +380,19 @@ async def list_linked_rows(
         query["search"] = search
     if cursor:
         query["cursor"] = cursor
-    return schemas.rows_out(
-        await ask(
-            link,
-            "databases",
-            "GET",
-            f"/api/v1/databases/{database_id}/query",
-            params={"q": json.dumps(query)},
-        )
+    return await ask(
+        link,
+        "databases",
+        "GET",
+        f"/api/v1/databases/{database_id}/query",
+        schemas.rows_out,
+        params={"q": json.dumps(query)},
     )
 
 
 @servers.get("/{server_id}/rows/{row_id}", responses=ERRORS)
 async def get_linked_row(link: LinkDep, row_id: uuid.UUID) -> schemas.LinkedRow:
-    return schemas.row_out(await ask(link, "databases", "GET", f"/api/v1/database-rows/{row_id}"))
+    return await ask(link, "databases", "GET", f"/api/v1/database-rows/{row_id}", schemas.row_out)
 
 
 @servers.patch("/{server_id}/rows/{row_id}", responses=ERRORS)
@@ -397,14 +401,13 @@ async def update_linked_row(
 ) -> schemas.LinkedRow:
     """Change values of a row on its server, as its person. 409 `linked.refused` when it
     changed since `base_version`: nothing is written over."""
-    return schemas.row_out(
-        await ask(
-            link,
-            "edit_rows",
-            "PATCH",
-            f"/api/v1/database-rows/{row_id}",
-            body=payload.model_dump(mode="json", exclude_unset=True),
-        )
+    return await ask(
+        link,
+        "edit_rows",
+        "PATCH",
+        f"/api/v1/database-rows/{row_id}",
+        schemas.row_out,
+        body=payload.model_dump(mode="json", exclude_unset=True),
     )
 
 
@@ -418,8 +421,8 @@ async def search_linked_server(
     params: dict[str, str | int | bool] = {"q": q, "limit": 20}
     if cursor:
         params["cursor"] = cursor
-    return read(
-        schemas.LinkedSearch, await ask(link, "search", "GET", "/api/v1/search", params=params)
+    return await ask(
+        link, "search", "GET", "/api/v1/search", reading(schemas.LinkedSearch), params=params
     )
 
 
@@ -430,17 +433,16 @@ async def list_linked_notifications(
     params: dict[str, str | int | bool] = {"limit": 30}
     if before is not None:
         params["before"] = str(before)
-    return read(
-        schemas.LinkedNotifications,
-        await ask(link, "notifications", "GET", "/api/v1/notifications", params=params),
-    )
+    return await ask(
+        link, "notifications", "GET", "/api/v1/notifications",
+        reading(schemas.LinkedNotifications), params=params,
+    )  # fmt: skip
 
 
 @servers.get("/{server_id}/notifications/count", responses=ERRORS)
 async def count_linked_notifications(link: LinkDep) -> schemas.LinkedCount:
-    return read(
-        schemas.LinkedCount,
-        await ask(link, "notifications", "GET", "/api/v1/notifications/counts"),
+    return await ask(
+        link, "notifications", "GET", "/api/v1/notifications/counts", reading(schemas.LinkedCount)
     )
 
 
@@ -452,9 +454,9 @@ async def count_linked_notifications(link: LinkDep) -> schemas.LinkedCount:
 async def mark_linked_notifications_read(link: LinkDep, payload: schemas.LinkedReadUpdate) -> None:
     if payload.notification_id is not None:
         path = f"/api/v1/notifications/{payload.notification_id}"
-        await ask(link, "notifications", "PATCH", path, body={"read": True})
+        await ask(link, "notifications", "PATCH", path, _nothing, body={"read": True})
     else:
-        await ask(link, "notifications", "POST", "/api/v1/notifications/read", body={})
+        await ask(link, "notifications", "POST", "/api/v1/notifications/read", _nothing, body={})
 
 
 router.include_router(servers)

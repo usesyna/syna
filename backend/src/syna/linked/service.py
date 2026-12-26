@@ -8,7 +8,7 @@ import asyncio
 import re
 import unicodedata
 import uuid
-from collections.abc import Collection, Coroutine
+from collections.abc import Callable, Collection, Coroutine
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, TypeGuard
@@ -472,6 +472,7 @@ class Link:
     """A link a request may use: whose it is and what it is for were checked."""
 
     id: uuid.UUID
+    user_id: uuid.UUID
     origin: str
     read_only: bool
     abilities: frozenset[str]
@@ -505,7 +506,7 @@ async def open_link(session: AsyncSession, user_id: uuid.UUID, server_id: uuid.U
     await ensure_permitted(session, server.origin)
     if server.ended_at is not None:
         raise failure("ended")
-    link = Link(server.id, server.origin, server.read_only, frozenset(server.abilities))
+    link = Link(server.id, user_id, server.origin, server.read_only, frozenset(server.abilities))
     await session.commit()
     return link
 
@@ -623,25 +624,33 @@ async def _end(link: Link, client_id: str, refresh: str) -> None:
         await session.commit()
 
 
-async def ask(
+async def ask[T](
     link: Link,
     ability: str,
     method: Literal["GET", "POST", "PATCH"],
     path: str,
+    build: Callable[[Any], T],
     *,
     params: dict[str, str | int | bool] | None = None,
     body: Any = None,
-) -> Any:
-    """One call to the linked server, for its person: the JSON it answers with.
+    limit: int | None = None,
+) -> T:
+    """One call to the linked server, for its person: what ``build`` makes of its JSON.
 
     What it refuses is refused here with its status and ``linked.refused``: its code goes in
     ``params``, for the screen to explain, and none of its words."""
     ensure_offered(link, ability, writes=method != "GET")
+
+    async def call(token: str) -> Answer:
+        return await client.call(
+            link.origin, method, path, token=token, params=params, body=body,
+            build=build, limit=limit, owner=link.user_id,
+        )  # fmt: skip
+
     token = await access_token(link)
-    answer = await client.call(link.origin, method, path, token=token, params=params, body=body)
+    answer = await call(token)
     if answer.status == 401:
-        token = await access_token(link, refused=token)
-        answer = await client.call(link.origin, method, path, token=token, params=params, body=body)
+        answer = await call(await access_token(link, refused=token))
     if 200 <= answer.status < 300:
         return answer.body
     raise refusal(answer.status, answer.body)

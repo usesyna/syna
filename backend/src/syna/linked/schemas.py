@@ -7,6 +7,7 @@ newer server may send more: it is left out.
 
 import re
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -56,6 +57,10 @@ def read[T](build: type[T], body: Any) -> T:
         return TypeAdapter(build).validate_python(body)
     except (ValidationError, RecursionError):
         raise LinkFailure("invalid") from None
+
+
+def reading[T](build: type[T]) -> Callable[[Any], T]:
+    return lambda body: read(build, body)
 
 
 # --- The link -----------------------------------------------------------------

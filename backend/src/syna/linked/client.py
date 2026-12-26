@@ -9,8 +9,9 @@ here. Addresses are checked by ``syna.net`` when the connection is made.
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager
+import re
+from collections.abc import AsyncIterator, Callable, Hashable, Mapping
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -19,13 +20,23 @@ import httpx
 
 from syna import net
 from syna.config import get_settings
+from syna.linked.limits import Slots
 
 CONNECT_TIMEOUT = 5.0
 # The longest silence, and the longest whole answer, in seconds.
 READ_TIMEOUT = 10.0
 ANSWER_TIMEOUT = 20.0
 FILE_TIMEOUT = 600.0
-MAX_ANSWER_BYTES = 8 * 1024 * 1024
+# Once parsed, an answer made to be so takes some twenty-five times its size.
+MAX_ANSWER_BYTES = 2 * 1024 * 1024
+# The text of a page: the only one that may need more.
+MAX_PAGE_BYTES = 4 * 1024 * 1024
+# From here on an answer is long: few arrive at the same time, for one person and for all of
+# them, and they are parsed one by one.
+LONG_ANSWER_BYTES = 128 * 1024
+_long_of_person = Slots(2)
+_long_of_all = Slots(8)
+_parsing = Slots(1)
 MAX_FILE_BYTES = 200 * 1024 * 1024
 
 Failure = Literal["unreachable", "slow", "blocked", "invalid"]
@@ -43,7 +54,7 @@ class LinkFailure(Exception):
 @dataclass(frozen=True, slots=True)
 class Answer:
     status: int
-    # The JSON of the body, None when there is none.
+    # The JSON of the body, or what was built of it; None when there is none.
     body: Any
 
 
@@ -114,6 +125,9 @@ async def _limited(response: httpx.Response, limit: int) -> AsyncIterator[bytes]
         yield chunk
 
 
+_HALF_CHARACTER = re.compile(rb"\\u[dD][89a-fA-F]")
+
+
 def _no_constant(_: str) -> None:
     raise ValueError("NaN and Infinity are not JSON")
 
@@ -122,7 +136,8 @@ def _json(body: bytes) -> Any:
     try:
         value = json.loads(body, parse_constant=_no_constant)
         # Half a character (a lone surrogate) reads well and then cannot be written.
-        json.dumps(value, ensure_ascii=False).encode()
+        if _HALF_CHARACTER.search(body):
+            json.dumps(value, ensure_ascii=False).encode()
     except (ValueError, RecursionError):
         raise LinkFailure("invalid") from None
     return value
@@ -137,28 +152,51 @@ async def call(
     params: Mapping[str, str | int | bool] | None = None,
     body: Any = None,
     form: Mapping[str, str] | None = None,
+    build: Callable[[Any], Any] | None = None,
+    limit: int | None = None,
+    owner: Hashable = None,
 ) -> Answer:
-    """Ask for JSON. An answer of any status comes back, except a redirect."""
-    async with _exchange(
-        origin,
-        method,
-        path,
-        within=ANSWER_TIMEOUT,
-        headers=_headers(token, "application/json"),
-        params=dict(params or {}),
-        json=body,
-        data=dict(form) if form is not None else None,
-    ) as response:
-        content = b"".join([chunk async for chunk in _limited(response, MAX_ANSWER_BYTES)])
+    """Ask for JSON. An answer of any status comes back, except a redirect.
+
+    What a good one carries is given to ``build``, off the event loop when it is long.
+    ``owner``: whose request it is."""
+    async with AsyncExitStack() as room:
+        async with _exchange(
+            origin,
+            method,
+            path,
+            within=ANSWER_TIMEOUT,
+            headers=_headers(token, "application/json"),
+            params=dict(params or {}),
+            json=body,
+            data=dict(form) if form is not None else None,
+        ) as response:
+            content, long = bytearray(), False
+            async for chunk in _limited(response, limit or MAX_ANSWER_BYTES):
+                if not long and len(content) + len(chunk) > LONG_ANSWER_BYTES:
+                    long = True
+                    await room.enter_async_context(_long_of_person.one(owner))
+                    await room.enter_async_context(_long_of_all.one())
+                content += chunk
+        status = response.status_code
         if not content:
-            return Answer(response.status_code, None)
+            return Answer(status, None)
         kind = response.headers.get("content-type", "").split(";")[0].strip().lower()
         if kind != "application/json":
             # An error page of a proxy in front of it still says how the request ended.
-            if response.status_code >= 400:
-                return Answer(response.status_code, None)
+            if status >= 400:
+                return Answer(status, None)
             raise LinkFailure("invalid")
-        return Answer(response.status_code, _json(content))
+
+        def read() -> Any:
+            value = _json(bytes(content))
+            return build(value) if build is not None and status < 300 else value
+
+        if not long:
+            return Answer(status, read())
+        # Nothing here waits for the other server any more.
+        await room.enter_async_context(_parsing.one())
+        return Answer(status, await asyncio.to_thread(read))
 
 
 @dataclass(frozen=True, slots=True)

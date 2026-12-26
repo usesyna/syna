@@ -16,7 +16,7 @@ This decides whether the people of your server can add others.
 
 Your server never follows a redirect of the other one, connects only to the address it checked, and refuses private, local and cloud metadata addresses, also when a name resolves to one of them. To allow a server on your own network, the person who runs Syna lists its host in `SYNA_LINKED_ALLOWED_HOSTS`. Plain http is accepted for those hosts only.
 
-What the other server answers is treated as untrusted. Pages are reduced to the blocks Syna knows, files are downloads or images, and nothing it sends can run in your origin. An answer can be 8 MB at most and a file 200 MB, a person can make 300 requests a minute, and nothing that passes is stored.
+What the other server answers is treated as untrusted. Pages are reduced to the blocks Syna knows, files are downloads or images, and nothing it sends can run in your origin. An answer can be 2 MB at most, the text of a page 4 MB and a file 200 MB, a person can make 300 requests a minute, and nothing that passes is stored.
 
 ## Links from other servers
 

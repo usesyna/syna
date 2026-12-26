@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -41,6 +42,11 @@ from .linked_support import (
 SERVER = uuid.UUID(int=7)
 PAGE = uuid.uuid4()
 FILE = uuid.uuid4()
+PAGE_INFO = {
+    "id": str(PAGE), "title": "Gardens", "kind": "doc", "level_rank": 0,
+    "workspace_id": str(uuid.uuid4()), "project_id": str(uuid.uuid4()), "breadcrumbs": [],
+    "updated_at": "2026-12-01T10:00:00Z",
+}  # fmt: skip
 
 
 @pytest.fixture
@@ -70,7 +76,7 @@ async def _refused(world: World, url: str) -> str:
 _WORKER = """
 import asyncio, sys, uuid
 from syna.linked.service import Link, access_token
-link = Link(uuid.UUID(sys.argv[1]), sys.argv[2], False, frozenset())
+link = Link(uuid.UUID(sys.argv[1]), uuid.uuid4(), sys.argv[2], False, frozenset())
 print(asyncio.run(access_token(link)))
 """
 
@@ -246,6 +252,87 @@ async def test_a_huge_or_endless_answer_is_given_up_on(
     assert sent < 20_000_000
     hostile.answers["/api/v1/workspaces"] = http_answer(b"[" + b" " * 200_000 + b"]")
     assert await _refused(world, f"{linked}/workspaces") == "linked.invalid"
+
+
+def _page(size: int) -> dict:
+    return _doc({"type": "paragraph", "content": [{"type": "text", "text": "x" * size}]})
+
+
+@pytest.mark.parametrize(
+    ("path", "megabytes", "code"),
+    [
+        ("content", 3, 200), ("content", 5, 502), ("children", 3, 502), ("references", 3, 502),
+    ],
+)  # fmt: skip
+async def test_only_the_text_of_a_page_may_be_long(
+    world: World, hostile: Hostile, linked: str, path: str, megabytes: int, code: int
+) -> None:
+    base, size = f"/api/v1/pages/{PAGE}", megabytes * 1024 * 1024
+    hostile.json(base, PAGE_INFO)
+    bodies: dict[str, object] = {
+        "content": {"content": _page(1)}, "children": [], "references": {"mentions": []},
+    }  # fmt: skip
+    more = "x" * size
+    bodies[path] = {
+        "content": {"content": _page(size)},
+        "children": [PAGE_INFO | {"more": more}],
+        "references": {"mentions": [], "more": more},
+    }[path]
+    for name, body in bodies.items():
+        hostile.json(f"{base}/{name}", body)
+    answer = await world.editor.client.get(f"{linked}/pages/{PAGE}")
+    assert answer.status_code == code, answer.text[:300]
+
+
+async def test_long_answers_are_read_one_at_a_time_and_off_the_loop(
+    world: World, hostile: Hostile, linked: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whoever they are for: once parsed, an answer takes many times its size."""
+    now = most = 0
+    threads = set()
+    plain = client._json
+
+    def slow(body: bytes) -> object:
+        nonlocal now, most
+        if len(body) > client.LONG_ANSWER_BYTES:
+            now += 1
+            most = max(most, now)
+            threads.add(threading.get_ident())
+            time.sleep(0.05)
+            now -= 1
+        return plain(body)
+
+    monkeypatch.setattr(client, "_json", slow)
+    other = f"/linked-servers/{await link_hostile(world.owner, hostile)}"
+    hostile.answers["/api/v1/workspaces"] = http_answer(b"[" + b" " * 300_000 + b"]")
+    answers = await asyncio.gather(
+        *(world.editor.client.get(f"{linked}/workspaces") for _ in range(5)),
+        *(world.owner.client.get(f"{other}/workspaces") for _ in range(5)),
+    )
+    assert [answer.json() for answer in answers] == [[]] * 10
+    assert most == 1
+    assert threading.get_ident() not in threads
+
+
+async def test_long_answers_on_their_way_are_few(
+    world: World, hostile: Hostile, linked: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(client, "_long_of_all", Slots(1))
+    monkeypatch.setattr(client, "ANSWER_TIMEOUT", 1.0)
+
+    async def stuck(writer: asyncio.StreamWriter) -> None:
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[")
+        writer.write(b" " * 300_000)
+        await writer.drain()
+        await asyncio.sleep(3)
+
+    hostile.answers["/api/v1/workspaces"] = stuck
+    editor = world.editor.client
+    answers = await asyncio.gather(*(editor.get(f"{linked}/workspaces") for _ in range(3)))
+    assert {answer.json()["code"] for answer in answers} == {"linked.slow"}
+    # Room again, and a short one never waited for it.
+    hostile.answers["/api/v1/workspaces"] = http_answer(b"[" + b" " * 300_000 + b"]")
+    assert (await editor.get(f"{linked}/workspaces")).status_code == 200
 
 
 async def test_a_slow_answer_is_given_up_on_even_when_it_keeps_dripping(
