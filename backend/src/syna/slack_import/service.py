@@ -472,7 +472,7 @@ async def sweep(session: AsyncSession) -> int:
     forgotten = await session.scalars(
         select(SlackImport)
         .where(
-            SlackImport.state.in_((State.ANALYZED, State.FAILED)),
+            SlackImport.state.in_((State.ANALYZED, State.FAILED, State.REMOVE_FAILED)),
             SlackImport.archive_id.is_not(None),
             SlackImport.state_changed_at < now - ARCHIVE_RETENTION,
         )

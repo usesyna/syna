@@ -59,6 +59,15 @@ function Step({ row, workspace }: { row: SlackImport; workspace: Workspace }) {
       return <Done row={row} workspace={workspace} />
     case 'failed':
       return <Failed row={row} workspace={workspace} />
+    case 'remove_failed':
+      return (
+        <div className="grid gap-6">
+          <FormAlert>{t('failed.removal')}</FormAlert>
+          <div>
+            <RemoveButton workspaceId={workspace.id} importId={row.id} />
+          </div>
+        </div>
+      )
     case 'removing':
       return <Waiting text={t('run.removingHelp')} />
     default:

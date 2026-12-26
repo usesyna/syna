@@ -33987,6 +33987,7 @@ export interface components {
       | 'failed'
       | 'removing'
       | 'removed'
+      | 'remove_failed'
       | 'cancelled'
     /**
      * SlackImportSummary

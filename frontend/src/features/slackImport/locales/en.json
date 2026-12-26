@@ -30,7 +30,8 @@
     "failed": "Stopped",
     "removing": "Being removed",
     "removed": "Removed",
-    "cancelled": "Discarded"
+    "cancelled": "Discarded",
+    "remove_failed": "Removal stopped"
   },
   "run": {
     "analyzing": "Reading the archive",
@@ -45,7 +46,8 @@
     "removingHelp": "The messages, their files and their traces in search are being deleted.",
     "starting": "Getting ready",
     "count": "{{done}} of {{total}} messages",
-    "leave": "You can leave this page: the import goes on by itself. Each channel opens to people once all its messages are in, and nobody gets a notification."
+    "leave": "You can leave this page: the import goes on by itself. Each channel opens to people once all its messages are in, and nobody gets a notification.",
+    "remove_failed": "The removal stopped"
   },
   "done": {
     "messages_one": "{{formatted}} message came in.",
@@ -70,7 +72,8 @@
   "failed": {
     "kept": "What came in so far is kept. Resuming goes on from there and writes nothing twice.",
     "resume": "Resume",
-    "discard": "Discard"
+    "discard": "Discard",
+    "removal": "Something went wrong while the messages were being removed. What is gone stays gone: remove the import again to go on from there."
   },
   "remove": {
     "button": "Remove the import",

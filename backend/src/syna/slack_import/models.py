@@ -23,6 +23,8 @@ class SlackImportState(enum.StrEnum):
     # A job takes out everything it brought in.
     REMOVING = "removing"
     REMOVED = "removed"
+    # The removal stopped by an error: only removing again goes on.
+    REMOVE_FAILED = "remove_failed"
     # Dropped before it wrote anything, with its archive.
     CANCELLED = "cancelled"
 

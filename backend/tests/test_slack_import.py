@@ -545,6 +545,35 @@ async def test_removing_leaves_what_moved_to_another_workspace(world, db):
     assert await db.scalar(kept) == 5
 
 
+async def test_a_removal_that_failed_goes_on_removing(world, monkeypatch):
+    found = await analyzed(world.owner, world.acme, export())
+    await act(world.owner, found, "confirm")
+    finish, close = run._Run._finish, run._close
+
+    async def broken(*args):
+        raise RuntimeError("disk full")
+
+    # An import that stopped half way, whose archive is still there.
+    monkeypatch.setattr(run._Run, "_finish", broken)
+    await run_jobs()
+    monkeypatch.setattr(run._Run, "_finish", finish)
+    monkeypatch.setattr(run, "_close", broken)
+    await act(world.owner, found, "remove")
+    await run_jobs()
+    stopped = await read(world.owner, found)
+    assert (stopped["state"], stopped["can_resume"], stopped["can_remove"]) == (
+        "remove_failed",
+        False,
+        True,
+    )
+    refused = await world.owner.client.post(f"/slack-imports/{found['id']}/confirm")
+    assert refused.json()["code"] == "slack_import.not_waiting"
+    monkeypatch.setattr(run, "_close", close)
+    await act(world.owner, found, "remove")
+    await run_jobs()
+    assert (await read(world.owner, found))["state"] == "removed"
+
+
 class Killed(BaseException):
     """The worker dies: nothing after it runs."""
 

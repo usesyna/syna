@@ -30,7 +30,8 @@
     "failed": "Interrotta",
     "removing": "In rimozione",
     "removed": "Rimossa",
-    "cancelled": "Scartata"
+    "cancelled": "Scartata",
+    "remove_failed": "Rimozione interrotta"
   },
   "run": {
     "analyzing": "Lettura dell'archivio",
@@ -45,7 +46,8 @@
     "removingHelp": "I messaggi, i loro file e le loro tracce nella ricerca vengono eliminati.",
     "starting": "Preparazione",
     "count": "{{done}} messaggi su {{total}}",
-    "leave": "Puoi lasciare questa pagina: l'importazione continua da sola. Ogni canale si apre alle persone quando tutti i suoi messaggi sono arrivati, e nessuno riceve notifiche."
+    "leave": "Puoi lasciare questa pagina: l'importazione continua da sola. Ogni canale si apre alle persone quando tutti i suoi messaggi sono arrivati, e nessuno riceve notifiche.",
+    "remove_failed": "La rimozione si è interrotta"
   },
   "done": {
     "messages_one": "È arrivato {{formatted}} messaggio.",
@@ -70,7 +72,8 @@
   "failed": {
     "kept": "Quanto è già arrivato resta. Riprendendo si continua da lì e nulla viene scritto due volte.",
     "resume": "Riprendi",
-    "discard": "Scarta"
+    "discard": "Scarta",
+    "removal": "Qualcosa è andato storto durante la rimozione dei messaggi. Quello che è già eliminato resta eliminato: rimuovi di nuovo l'importazione per continuare da lì."
   },
   "remove": {
     "button": "Rimuovi l'importazione",

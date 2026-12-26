@@ -130,7 +130,9 @@ async def _fail(import_id: uuid.UUID, state: State, reason: str) -> None:
         row = await session.get(SlackImport, import_id, with_for_update=True)
         if row is None or row.state is not state:
             return
-        service.set_state(row, State.FAILED)
+        # A removal that stopped may only be a removal again: what is gone does not come back.
+        failed = State.REMOVE_FAILED if state is State.REMOVING else State.FAILED
+        service.set_state(row, failed)
         row.error = reason
         await session.flush()
         await service.log_step(session, row, "fail", reason=reason)

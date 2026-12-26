@@ -28,6 +28,7 @@ _STATES = (
     "failed",
     "removing",
     "removed",
+    "remove_failed",
     "cancelled",
 )
 
