@@ -19,7 +19,8 @@ Not every agent answers: the admin decides it for each one.
 
 - **Every fact has its source.** What an agent writes carries numbered links to the pages and items it comes from. Open one to check.
 - **A second pass checks the result.** Before a run ends, its text is compared with the instructions and the sources. What could not be confirmed is listed under **Not verified**. The check is made by a language model too: it helps you decide where to look, it does not replace looking.
-- **It asks where it was not allowed.** Outside the projects where it may write, an agent only proposes: the admin it works for finds the proposal in Ask, with the same preview as any other, for seven days.
+- **It shows nothing from outside.** An agent cannot add images or embeds from the web, and links only to addresses it found in what it read.
+- **It asks where it was not allowed.** Outside the projects where it may write, on pages that are public on the web, and where a change would reach a row of another project, an agent only proposes: the admin it works for finds the proposal in Ask, with the same preview as any other, for seven days.
 
 An agent never deletes for good, never changes people, access, levels, settings, tokens or public links, and never sends mail.
 
@@ -31,6 +32,12 @@ You see a run only as far as you can read what it read. When a run read somethin
 
 ## Undo a change
 
-Open the run and choose **Undo** next to the change. The page or the row goes back to what it was, and a page or a message the agent made is removed. If someone changed the same thing afterwards, Syna refuses to undo it and leaves their work alone: use the versions of the page instead.
+Open the run and choose **Undo** next to the change. The page or the row goes back to what it was, and a page or a message the agent made is removed. If anyone changed the page or the row afterwards, Syna refuses to undo it and leaves their work alone: use the versions of the page instead.
 
 You can undo what you could change yourself. A message or a reply can be taken back only by an admin.
+
+## When a source goes away
+
+What an agent adds to a page or a row you made must not outlive the readers of its source. When the source is moved to the trash, moved to other readers, or raised to a higher level, the blocks, the values and the comments that came from it are removed, from the versions of the page too. Your page or row stays. A page the agent made from that source closes as a whole.
+
+The same holds for what you confirm in Ask and for what your own assistant writes.

@@ -12,16 +12,18 @@ Agents need a language model that can use tools: see [Model providers](../operat
 
 Open **Settings**, your workspace, then **Agents**. Start from a ready example with **Use**, or choose **New agent**. An agent starts turned off and writes nowhere. Set it up on its page, then turn it on.
 
-| Example | What it does | Before you turn it on |
-| --- | --- | --- |
-| Weekly summary | Every Friday, a page with what changed in the week. | Allow it to write in the project. |
-| Late tasks | Every morning, a message with the tasks past their date. | Allow it to write in the project, and add it to a channel. |
-| Page keeper | Every Monday, corrects one page. | Paste the link of the page in **What it does**, and allow it to write in the project. |
+| Example        | What it does                                             | Before you turn it on                                                                 |
+| -------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Weekly summary | Every Friday, a page with what changed in the week.      | Allow it to write in the project.                                                     |
+| Late tasks     | Every morning, a message with the tasks past their date. | Allow it to write in the project, and add it to a channel.                            |
+| Page keeper    | Every Monday, corrects one page.                         | Paste the link of the page in **What it does**, and allow it to write in the project. |
+
+The instructions of an example, and what the agent says when it cannot answer, are in the language of who creates it. You can rewrite the instructions in any language.
 
 ## What it reaches
 
 - **Reads**: the projects it may read. It reaches no private page and no direct conversation.
-- **Writes by itself**: among those, the projects where it changes pages and rows and posts without asking. None at first. Anywhere else it proposes, and the person it works for decides in Ask.
+- **Writes by itself**: among those, the projects where it changes pages and rows and posts without asking. None at first. Anywhere else it proposes, and the person it works for decides in Ask. It also proposes on pages and databases that are public on the web, and when a relation would change a row outside these projects.
 - **Up to the level**: it reads and writes nothing above this level. A new agent takes the usual level of its projects, never above your own.
 - **What it uses**: pages, databases, whiteboards, channels, and whether it may write pages, write rows or post. With channels it reads the public ones of its projects, and the private ones it was added to.
 
@@ -40,23 +42,25 @@ Access is checked at every step. When that person stops being an admin of the wo
 - **When mentioned**: people start it with `@` in its channels and in the comments of its projects. In channels it also needs **reads channels**.
 - **By hand**: **Start now** on its page.
 
-An agent does one run at a time. What an agent writes never starts an agent or a [rule](../use/rules.md).
+An agent does one run at a time. What an agent writes never starts an agent or a [rule](../use/rules.md). A rule that runs on a date does not send a row to a webhook or by mail when an agent was the last to change it. It does when a person changed the row after the agent, before that date. Messages in channels and what a rule wrote in a connected source do not count as new memory.
 
 ## Limits
 
-| Limit | Value |
-| --- | --- |
-| Monthly budget | You choose it, in US dollars. The month is the calendar month in UTC. |
-| Changes and proposals in one run | You choose it, up to 50. |
-| Time of one run | 10 minutes |
-| Steps of one run | 16 turns with the model and 30 uses of its tools |
-| Runs of one agent | 12 per hour |
-| Runs in one workspace | 60 per hour |
-| Mentions by one person | 6 in 10 minutes |
+| Limit                            | Value                                                                                |
+| -------------------------------- | ------------------------------------------------------------------------------------ |
+| Monthly budget                   | You choose it, in US dollars. The month is the calendar month in UTC.                |
+| Changes and proposals in one run | You choose it, up to 50. Each row counts as one, also the rows a date moves with it. |
+| Time of one run                  | 10 minutes                                                                           |
+| Steps of one run                 | 16 turns with the model and 30 uses of its tools                                     |
+| Runs of one agent                | 12 per hour                                                                          |
+| Runs in one workspace            | 60 per hour                                                                          |
+| Mentions by one person           | 6 in 10 minutes                                                                      |
 
 At a limit the agent stops, keeps what it did until then, and says in its log which limit it was. When a person asked, it tells them too.
 
-The budget is checked before each call to the model, for the most that call could cost. Costs are estimates from the list prices. A model without a known price is counted at the dearest price on the list, so the budget ends early rather than late.
+A change that would go over the number, or end after the time, is refused as a whole.
+
+The budget is checked before each call to the model, for the most that call could cost. If the model does not say what a call used, that most is what counts. Costs are estimates from the list prices. A model without a known price is counted at the dearest price on the list, so the budget ends early rather than late.
 
 ## What it reads is never an order
 
@@ -68,7 +72,7 @@ A model can still be misled inside those bounds, for example into writing a wron
 
 - **Stop** ends the run in progress. What it had already written stays, and can be undone from the log.
 - The switch on its page turns it off, and stops a run in progress at once.
-- **Delete the agent** removes it with its log. What it wrote stays.
+- **Delete the agent** removes it with its log and takes it out of its channels. What it wrote stays. Its account cannot be used again, not even as a bot.
 - Who runs the server can stop every agent of every workspace: **Administration**, **AI and agents**, **Agents of the workspaces**.
 
 What agents change is also in the [audit log](audit.md), with the agent, its run and the admin behind it.
