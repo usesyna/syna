@@ -1644,6 +1644,15 @@ async def living_block(ctx: RunContext) -> None:
             for query in queries
         ]
     )
+    in_part = set(
+        await ctx.session.scalars(
+            select(MemoryItem.id).where(
+                MemoryItem.id.in_({passage.item_id for passage in passages}),
+                gradual.read_in_part(),
+            )
+        )
+    )
+    passages = [passage for passage in passages if passage.item_id not in in_part]
     ctx.inputs.update(passage.item_id for passage in passages)
     found = await ctx.session.scalars(
         select(MemoryItem).where(MemoryItem.id.in_({passage.item_id for passage in passages}))

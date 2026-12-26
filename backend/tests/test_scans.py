@@ -42,7 +42,9 @@ from .automation_support import (
 from .conftest import World
 from .documents import make_pdf
 from .search_support import run_jobs
+from .test_automations_living import add_block
 from .test_files import _extract, extract_all, file_of, storage_dir, upload_one  # noqa: F401
+from .test_pages import create as create_page
 
 LINES = ["Rental contract", "The rent is 850 euro", "It ends on 31 May 2026"]
 
@@ -287,6 +289,46 @@ async def test_a_batch_finds_a_file_that_was_being_read_when_it_last_ran(
     await world.admin.client.post(f"{url}/run")
     await run_rules(db)
     assert "Archive 42" in json.dumps(model.bodies)
+
+
+async def test_a_living_block_does_not_use_a_file_read_in_part(
+    world: World, db: AsyncSession, engine, monkeypatch
+) -> None:
+    model = install_model(monkeypatch)
+    await only_defaults(world.acme)
+    engine("The scanned rent is 850 euro")
+    data = join(make_pdf(["Archive 42: the rent of the Lyon office"]), photo(kind="PDF"))
+    created = await upload_one(world.editor, world.general, "rent.pdf", data)
+    await extract_all(db)
+    page = await create_page(world.owner, world.general, "Rents", level_rank=20)
+    await add_block(world.owner, page, "rent of the Lyon office")
+    await run_rules(db)
+    assert "Archive 42" not in json.dumps(model.bodies)
+    file_id = await db.scalar(select(MemoryFile.id))
+    await db.rollback()
+
+    async def refreshed() -> str:
+        before = len(model.bodies)
+        [rule] = [
+            entry
+            for entry in (
+                await world.owner.client.get(f"/workspaces/{world.acme}/automation-rules")
+            ).json()
+            if entry["action"]["type"] == "living_block"
+        ]
+        await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+        await run_rules(db)
+        return json.dumps(model.bodies[before:])
+
+    await db.execute(update(MemoryFile).values(extraction_state=ExtractionState.SCANNING))
+    await db.commit()
+    await service.run_scan(file_id)
+    assert "850 euro" in await refreshed()
+    # Read again, it keeps its whole text meanwhile.
+    item_id = created["item"]["id"]
+    asked = await world.editor.client.post(f"/memory/items/{item_id}/file/extraction")
+    assert asked.is_success
+    assert "850 euro" in await refreshed()
 
 
 async def test_a_photo_is_read_and_a_picture_says_it_holds_no_text(

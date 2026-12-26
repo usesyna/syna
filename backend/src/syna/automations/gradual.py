@@ -178,6 +178,16 @@ def being_read(item_id=MemoryItem.id) -> ColumnElement[bool]:
     )
 
 
+def read_in_part(item_id=MemoryItem.id) -> ColumnElement[bool]:
+    """Of a file being read, the text there is lacks its scanned pages. One read again keeps
+    its whole text meanwhile."""
+    return exists().where(
+        MemoryFile.item_id == item_id,
+        MemoryFile.extraction_state == ExtractionState.SCANNING,
+        MemoryFile.extracted_at.is_(None),
+    )
+
+
 def reading_key(item_id: uuid.UUID) -> str:
     """How the keys of the runs that wait for a file begin."""
     return f"automation:reading:{item_id}:"
