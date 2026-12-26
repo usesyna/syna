@@ -17,6 +17,10 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    op.add_column(
+        "bots",
+        sa.Column("was_agent", sa.Boolean(), server_default=sa.text("false"), nullable=False),
+    )
     jsonb = postgresql.JSONB(astext_type=sa.Text())
     now = sa.text("now()")
     ids = postgresql.ARRAY(sa.Uuid())
@@ -186,6 +190,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_column("bots", "was_agent")
     op.drop_table("agent_run_changes")
     op.drop_table("agent_runs")
     op.drop_table("agents")

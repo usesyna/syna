@@ -872,3 +872,24 @@ async def test_runs_are_read_over_mcp_with_the_access_of_the_token(
         assert shown.data["cost_usd"] is None
         await world.owner.client.put(f"/pages/{falcon['id']}/level", json={"level_rank": 10})
         assert (await ok(reader, "list_agent_runs", agent_id=created["id"])).data["runs"] == []
+
+
+async def test_the_account_of_a_deleted_agent_never_comes_back(
+    world: World, model: ScriptedAgent
+) -> None:
+    channel = await create_channel(world.owner, world.general, "private birds", is_private=True)
+    created = await talkative(world, world.owner, channel)
+    bot = f"/bots/{created['bot_id']}"
+    gone = await world.owner.client.delete(f"/agents/{created['id']}")
+    assert gone.status_code == 204, gone.text
+    there = await world.owner.client.get(f"/conversations/{channel['id']}/bots")
+    assert there.json() == []
+    for response in (
+        await world.owner.client.post(f"{bot}/reactivate"),
+        await world.owner.client.patch(bot, json={"name": "Back"}),
+        await world.owner.client.post(f"{bot}/tokens", json={"name": "Back"}),
+        await world.owner.client.put(f"/conversations/{channel['id']}{bot}"),
+    ):
+        assert response.status_code == 409, response.text
+    [listed] = (await world.owner.client.get(f"/workspaces/{world.acme}/bots")).json()
+    assert (listed["is_agent"], listed["active"]) == (True, False)

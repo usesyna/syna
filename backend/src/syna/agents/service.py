@@ -342,4 +342,4 @@ async def delete(session: AsyncSession, principal: Principal, agent: Agent, bot:
     await bots.update_bot(
         session, bot, BotUpdate(name=f"{bot.name[:60]} ({datetime.now(UTC):%Y-%m-%d %H:%M})")
     )
-    await bots.set_active(session, principal, bot, False)
+    await bots.retire_agent(session, principal, bot)

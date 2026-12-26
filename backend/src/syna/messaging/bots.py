@@ -105,7 +105,7 @@ def profile(bot: Bot) -> BotProfile:
         description=bot.description,
         avatar=bot.avatar,
         active=bot.deactivated_at is None,
-        is_agent=bot.is_agent,
+        is_agent=bot.is_agent or bot.was_agent,
     )
 
 
@@ -164,7 +164,7 @@ async def require_admin(
     if bot is None or access is None:
         raise _not_found()
     permissions.ensure_role(access, Role.ADMIN)
-    if bot.is_agent:
+    if bot.is_agent or bot.was_agent:
         raise ApiError(
             status.HTTP_409_CONFLICT,
             "bot.is_agent",
@@ -234,6 +234,19 @@ async def set_active(session: AsyncSession, principal: Principal, bot: Bot, acti
     await _emit(session, "bot.reactivate" if active else "bot.deactivate", bot)
     if not active:
         await _close_streams(session, bot)
+
+
+async def retire_agent(session: AsyncSession, principal: Principal, bot: Bot) -> None:
+    """The agent of this account was deleted: it leaves its channels and never comes back."""
+    bot.was_agent = True
+    links = await session.execute(
+        select(ConversationBot, Conversation)
+        .join(Conversation, Conversation.id == ConversationBot.conversation_id)
+        .where(ConversationBot.bot_id == bot.id)
+    )
+    for link, conversation in links.all():
+        await _leave(session, conversation, link, bot)
+    await set_active(session, principal, bot, False)
 
 
 # --- Tokens -----------------------------------------------------------------
@@ -565,7 +578,12 @@ async def remove_from_conversation(
     link = await _conversation_bot(session, conversation, bot_id)
     if link is None:
         raise _not_found()
-    bot = await session.get_one(Bot, bot_id)
+    await _leave(session, conversation, link, await session.get_one(Bot, bot_id))
+
+
+async def _leave(
+    session: AsyncSession, conversation: Conversation, link: ConversationBot, bot: Bot
+) -> None:
     await session.delete(link)
     await session.flush()
     await _emit_membership(session, conversation, "conversation_bot.remove", bot)

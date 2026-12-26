@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -20,6 +21,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     exists,
+    false,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -73,6 +75,9 @@ class Bot(UpdatedAtMixin, Base):
     )
     # A deactivated bot's account is inactive too: its tokens and streams stop at once.
     deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # It was the account of an agent that was deleted: it signs what the agent posted, and
+    # nothing else, for good.
+    was_agent: Mapped[bool] = mapped_column(Boolean, server_default=false())
     # Signed outgoing events (``syna.messaging.outgoing``). The secret is encrypted.
     events_url: Mapped[str | None] = mapped_column(String(2048))
     events_secret: Mapped[str | None] = mapped_column(Text)
