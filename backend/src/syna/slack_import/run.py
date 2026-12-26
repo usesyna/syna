@@ -481,10 +481,11 @@ class _Run:
         if not missing:
             return
         index = self.indexes[channel.id]
+        roots = await self._roots(session, conversation, index, missing)
         rows, reactions = [], []
         for message in missing:
             conversation.last_seq += 1
-            rows.append(self._row(conversation, index, message, ids[message.at], files[message.at]))
+            rows.append(self._row(conversation, roots, message, ids[message.at], files[message.at]))
             reactions += self._reactions(message, ids[message.at])
         await session.execute(insert(Message), rows)
         if reactions:
@@ -502,6 +503,34 @@ class _Run:
             files_missing=sum(map(len, files.values())) - stored,
         )
 
+    async def _roots(
+        self,
+        session: AsyncSession,
+        conversation: Conversation,
+        index: _Index,
+        messages: list[SlackMessage],
+    ) -> dict[int, uuid.UUID]:
+        """The first message of the thread of each reply: in this archive, or brought in by
+        an earlier import. Without it a reply stands by itself."""
+        roots, earlier = {}, {}
+        for message in messages:
+            if (root := index.root_of(message)) is not None:
+                roots[message.at] = message_id(conversation.id, root)
+            elif message.thread is not None and message.thread < message.at:
+                earlier[message.at] = message_id(conversation.id, message.thread)
+        if earlier:
+            found = set(
+                await session.scalars(
+                    select(Message.id).where(
+                        Message.id.in_(set(earlier.values())),
+                        Message.conversation_id == conversation.id,
+                        Message.thread_root_id.is_(None),
+                    )
+                )
+            )
+            roots |= {at: root for at, root in earlier.items() if root in found}
+        return roots
+
     async def _report(self, session: AsyncSession, **counts: int) -> None:
         row = await session.get_one(SlackImport, self.import_id, populate_existing=True)
         row.attempts = 0
@@ -513,7 +542,7 @@ class _Run:
     def _row(
         self,
         conversation: Conversation,
-        index: _Index,
+        roots: dict[int, uuid.UUID],
         message: SlackMessage,
         id: uuid.UUID,
         files: list[tuple[SlackFile, _Fetched | None]],
@@ -529,7 +558,7 @@ class _Run:
         # The name of a file that could not be brought in stays in the text.
         lost = [f"📎 {literal(file.name)}" for file, fetched in files if fetched is None]
         body = "\n\n".join(part for part in (body, "\n".join(lost)) if part)
-        root = index.root_of(message)
+        root = roots.get(message.at)
         return {
             "id": id,
             "conversation_id": conversation.id,
@@ -543,7 +572,7 @@ class _Run:
                 *parse_mentions(body),
                 *(ref for ref in internal_references(body) if ref not in parse_mentions(body)),
             ],
-            "thread_root_id": message_id(conversation.id, root) if root is not None else None,
+            "thread_root_id": root,
             "broadcast": message.broadcast and root is not None,
             "edited_at": moment(message.edited) if message.edited is not None else None,
             "deleted_at": moment(message.at) if message.deleted else None,

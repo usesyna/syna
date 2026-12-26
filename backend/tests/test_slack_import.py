@@ -374,6 +374,32 @@ async def test_again_never_changes_who_reads_what_comes_in(world, db):
     assert "news of today" in set(await db.scalars(select(Message.body)))
 
 
+async def test_a_later_export_answers_the_threads_of_an_earlier_one(world, db):
+    await bring_in(world.owner, world.acme, export())
+    later = {
+        "general/2023-11-14.json": [],
+        "general/2023-11-15.json": [],
+        "general/2023-11-20.json": [
+            said(ANNA, 500_000, "answering late", thread_ts=ts(10)),
+            said(ANNA, 500_010, "of a lost thread", thread_ts=ts(12)),
+        ],
+    }
+    found = await bring_in(world.owner, world.acme, export(**later))
+    general = channel(found, GENERAL)["conversation_id"]
+    late = await db.scalar(select(Message).where(Message.body == "answering late"))
+    lost = await db.scalar(select(Message).where(Message.body == "of a lost thread"))
+    assert late.thread_root_id == service.message_id(uuid.UUID(general), reading.micros(ts(10)))
+    assert lost.thread_root_id is None
+    root = await db.get(Message, late.thread_root_id)
+    assert root.reply_count == 3
+    [listed] = [
+        item
+        for item in (await history(world.owner, {"id": general}))["items"]
+        if item["id"] == str(root.id)
+    ]
+    assert listed["reply_count"] == 3
+
+
 async def test_what_moves_while_it_is_written_stops(world, db):
     found = await analyzed(world.owner, world.acme, export())
     await act(world.owner, found, "confirm")
