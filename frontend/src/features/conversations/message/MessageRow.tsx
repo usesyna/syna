@@ -466,7 +466,7 @@ function MessageRowContent({
         'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:bg-subtle',
         'focus-visible:shadow-[inset_2px_0_0_var(--color-focus)]',
         // A long press opens the actions of the message, among them copying its text.
-        '[@media(hover:none)]:select-none',
+        canUse && '[@media(hover:none)]:select-none',
         grouped ? 'py-0.5' : 'pt-2 pb-1',
         compact &&
           'grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2.5 px-0 hover:bg-transparent focus-visible:bg-transparent sm:px-0',
