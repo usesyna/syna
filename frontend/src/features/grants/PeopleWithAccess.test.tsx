@@ -9,16 +9,23 @@ import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
 import { PeopleWithAccess } from './PeopleWithAccess'
 
-const { get, put, remove } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), remove: vi.fn() }))
+const { get, put, patch, remove } = vi.hoisted(() => ({
+  get: vi.fn(),
+  put: vi.fn(),
+  patch: vi.fn(),
+  remove: vi.fn(),
+}))
 vi.mock('@/api/client', async (original) => {
   const actual = await original<typeof import('@/api/client')>()
-  return { ...actual, api: { ...actual.api, GET: get, PUT: put, DELETE: remove } }
+  return { ...actual, api: { ...actual.api, GET: get, PUT: put, PATCH: patch, DELETE: remove } }
 })
 
+const close = vi.fn()
 const answer = (data: unknown) => Promise.resolve({ data, response: new Response() })
 const owner = {
   user_id: 'ada',
   name: 'Ada',
+  role: 'owner',
   external: false,
   reason: 'workspace_admin',
   grant: null,
@@ -38,9 +45,24 @@ const list = {
 }
 const candidates = [{ user_id: 'gus', name: 'Gus', external: true, cleared: true }]
 
-function open(access: object) {
+const project = {
+  owner_id: null,
+  people: [
+    { user_id: 'ada', name: 'Ada', eligible: true, reader: true },
+    { user_id: 'leo', name: 'Leo', eligible: true, reader: true },
+    { user_id: 'mia', name: 'Mia', eligible: false, reader: false },
+  ],
+}
+
+function open(access: object, kind = 'doc') {
   get.mockImplementation((path: string) =>
-    answer(path.endsWith('/grant-candidates') ? candidates : access),
+    answer(
+      path.endsWith('/grant-candidates')
+        ? candidates
+        : path.endsWith('/privacy')
+          ? project
+          : access,
+    ),
   )
   render(
     <QueryClientProvider
@@ -51,7 +73,7 @@ function open(access: object) {
           <TooltipProvider>
             <Dialog open>
               <DialogContent aria-label="Share">
-                <PeopleWithAccess page={{ id: 'page', kind: 'doc' }} />
+                <PeopleWithAccess page={{ id: 'page', kind }} onClose={close} />
               </DialogContent>
             </Dialog>
           </TooltipProvider>
@@ -95,4 +117,20 @@ it('offers nothing to change to who may only look', async () => {
   await screen.findAllByRole('listitem')
   expect(screen.queryByLabelText('Share with one person')).toBeNull()
   expect(screen.queryByRole('button', { name: /Gina/ })).toBeNull()
+})
+
+it('keeps a database for chosen people of the project, whose admins always read it', async () => {
+  patch.mockReturnValue(answer({}))
+  open({ ...list, can_limit: true, limited_to: null }, 'database')
+  await userEvent.selectOptions(
+    await screen.findByLabelText('Who in the project can open it'),
+    'some',
+  )
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Leo' }))
+  // Neither who manages it, nor who could not read it anyway.
+  expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(patch).toHaveBeenCalledOnce())
+  expect(patch.mock.calls[0]![1]).toMatchObject({ body: { restricted_to: ['leo'] } })
+  await waitFor(() => expect(close).toHaveBeenCalledOnce())
 })

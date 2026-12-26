@@ -15,6 +15,7 @@ import { EXPIRY_CHOICES, expiryChoiceOf, expiryFrom } from '@/features/sharing/e
 import type { ExpiryChoice } from '@/features/sharing/expiry'
 import { useToast } from '@/lib/toast'
 import { useCandidates, usePeopleWithAccess, useShareWith } from './api'
+import { KeptFor } from './KeptFor'
 import { pageLink } from './paths'
 import type { Candidate, GrantWrite, Person } from './api'
 
@@ -25,7 +26,7 @@ export interface ReadPage {
 }
 
 /** Who can see the page and why, and sharing it with one person at a time. */
-export function PeopleWithAccess({ page }: { page: ReadPage }) {
+export function PeopleWithAccess({ page, onClose }: { page: ReadPage; onClose: () => void }) {
   const { t } = useTranslation('grants')
   const list = usePeopleWithAccess(page.id)
   const mayShare = Boolean(list.data?.can_share_with_guests || list.data?.can_share_with_members)
@@ -44,6 +45,14 @@ export function PeopleWithAccess({ page }: { page: ReadPage }) {
             <Skeleton className="h-9 w-full" />
             <Skeleton className="h-9 w-full" />
           </div>
+        ) : null}
+        {list.data?.can_limit ? (
+          <KeptFor
+            key={JSON.stringify(list.data.limited_to)}
+            databaseId={page.id}
+            access={list.data}
+            onKept={onClose}
+          />
         ) : null}
         {mayShare ? (
           <ShareWithPerson page={page} guests={list.data!.can_share_with_guests} />

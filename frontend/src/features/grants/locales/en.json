@@ -78,5 +78,16 @@
     "you": "You",
     "someone": "Someone",
     "resolved": "Resolved"
+  },
+  "kept": {
+    "label": "Who in the project can open it",
+    "all": "Everyone in the project",
+    "some": "Only the people I choose",
+    "allHelp": "Its rows follow their own rule, if there is one.",
+    "someHelp": "The admins of the project always can. For everyone else it disappears, rows included, everywhere in Syna. Its public link and its forms stop.",
+    "people": "People who can open it",
+    "nobody": "There is nobody else in the project to choose.",
+    "done": "Only the people you chose can open it",
+    "opened": "Everyone in the project can open it again"
   }
 }

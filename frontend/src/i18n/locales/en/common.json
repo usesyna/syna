@@ -279,6 +279,7 @@
     "grantClearance": "This person can't read the level of this page.",
     "grantExpiryPast": "Pick a date that is still to come.",
     "grantGone": "This is no longer shared.",
+    "grantStillShared": "This database is shared with people outside the project. Remove them first.",
     "conversationManagersPost": "Only the managers post in this channel: reply in a thread.",
     "pollClosed": "This poll is closed.",
     "buttonAnswered": "Someone already answered this message.",

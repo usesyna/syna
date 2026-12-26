@@ -13,6 +13,7 @@ const gina = {
   password: 'partner-only-pages',
 }
 const leo = { name: 'Leo Conti', email: 'leo@example.com', password: 'one-database-please' }
+const nora = { name: 'Nora Gallo', email: 'nora@example.com', password: 'the-whole-project-1' }
 
 let owner: BrowserContext
 let guest: BrowserContext
@@ -68,6 +69,7 @@ test.beforeAll(async ({ browser }) => {
   })
   casesId = cases.id
   await addMember(owner.request, browser, workspaceId, leo)
+  await addMember(owner.request, browser, workspaceId, nora)
   const members = await api<{ user_id: string; name: string }[]>(
     'get',
     `/workspaces/${workspaceId}/members`,
@@ -191,5 +193,42 @@ test('a database goes to a member without the project, with only their rows', as
   await sidebarOf(screen).getByRole('link', { name: 'Support cases' }).click()
   await expect(screen.getByText('Printer on fire').first()).toBeVisible()
   await expect(screen.getByText('Payroll question')).toHaveCount(0)
+})
+
+test('a database is kept for some people of its project, and closes for the rest', async ({
+  browser,
+}) => {
+  const context = await signedIn(browser, nora)
+  const screen = await context.newPage()
+  await screen.goto(`/w/${SLUG}/p/general/pages/${casesId}`)
+  const listed = sidebarOf(screen).getByRole('link', { name: 'Support cases' })
+  await expect(listed).toBeVisible()
+  await expect(screen).toHaveTitle(/Support cases/)
+
+  await openShare(casesId)
+  const save = dialog().getByRole('button', { name: 'Save' })
+  await dialog().getByLabel('Who in the project can open it').selectOption('some')
+  await expect(dialog().getByRole('checkbox', { name: nora.name })).not.toBeChecked()
+  await save.click()
+  // Leo has it without the project: that ends first, by hand.
+  await expect(dialog().getByRole('alert')).toContainText('Remove them first')
+  await entry(leo.name)
+    .getByRole('button', { name: /^Stop sharing/ })
+    .click()
+  await expect(entry(leo.name)).toHaveCount(0)
+  await save.click()
+  await expect(dialog()).toHaveCount(0)
+  await expect(listed).toHaveCount(0)
+  await expect(screen).not.toHaveTitle(/Support cases/)
+
+  await openShare(casesId)
+  await expect(entry(nora.name)).toHaveCount(0)
+  await dialog().getByRole('checkbox', { name: nora.name }).click()
+  await save.click()
+  await expect(dialog()).toHaveCount(0)
+  await openShare(casesId)
+  await expect(entry(nora.name)).toContainText('One of the people')
+  await expect(listed).toBeVisible()
+  await context.close()
   expect(problems).toEqual([])
 })

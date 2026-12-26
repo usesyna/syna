@@ -78,5 +78,16 @@
     "you": "Tu",
     "someone": "Qualcuno",
     "resolved": "Risolta"
+  },
+  "kept": {
+    "label": "Chi nel progetto può aprirlo",
+    "all": "Tutto il progetto",
+    "some": "Solo le persone che scelgo",
+    "allHelp": "Le righe seguono la loro regola, se ce n'è una.",
+    "someHelp": "Chi amministra il progetto può sempre. Per tutti gli altri sparisce, righe comprese, ovunque in Syna. Il suo link pubblico e i suoi moduli si fermano.",
+    "people": "Persone che possono aprirlo",
+    "nobody": "Nel progetto non c'è nessun altro da scegliere.",
+    "done": "Ora possono aprirlo solo le persone che hai scelto",
+    "opened": "Tutto il progetto può aprirlo di nuovo"
   }
 }

@@ -66,6 +66,32 @@ export function useShareWith(pageId: string) {
   })
 }
 
+/** The people of the project who could read the page, for who a database is kept for. */
+export function useProjectReaders(pageId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...grantKeys.page(pageId), 'project'],
+    queryFn: () =>
+      unwrap(api.GET('/api/v1/pages/{page_id}/privacy', { params: { path: { page_id: pageId } } })),
+    enabled,
+    staleTime: 0,
+  })
+}
+
+/** Keeps a database for some people of its project or, with `null`, opens it to all of them. */
+export function useKeepFor(databaseId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (people: string[] | null) =>
+      unwrap(
+        api.PATCH('/api/v1/databases/{database_id}', {
+          params: { path: { database_id: databaseId } },
+          body: { restricted_to: people },
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: grantKeys.page(databaseId) }),
+  })
+}
+
 /** What was shared with single people in the workspace, for its admins. */
 export function useWorkspaceGrants(workspaceId: string) {
   return useQuery({

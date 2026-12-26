@@ -28,6 +28,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page_grant.clearance': 'grantClearance',
   'page_grant.expiry_past': 'grantExpiryPast',
   'page_grant.not_found': 'grantGone',
+  'page_grant.still_shared': 'grantStillShared',
   'page.cover_unsupported': 'pageCoverUnsupported',
   'page.locked': 'pageLocked',
   'page.writing_no_model': 'writingNoModel',
@@ -214,6 +215,7 @@ type ErrorKey =
   | 'grantClearance'
   | 'grantExpiryPast'
   | 'grantGone'
+  | 'grantStillShared'
   | 'pageCoverUnsupported'
   | 'pageLocked'
   | 'mentionGroupInvalidName'

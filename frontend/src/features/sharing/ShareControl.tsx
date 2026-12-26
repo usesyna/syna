@@ -106,7 +106,7 @@ export function ShareControl({ workspace, page }: { workspace: Workspace; page: 
             {web ? <TabsTrigger value="web">{t('dialog.web')}</TabsTrigger> : null}
           </TabsList>
           <TabsContent value="people" className={tabPanel}>
-            <PeopleWithAccess page={page} />
+            <PeopleWithAccess page={page} onClose={() => setOpen(false)} />
           </TabsContent>
           <TabsContent value="web" className={tabPanel}>
             {open ? (
