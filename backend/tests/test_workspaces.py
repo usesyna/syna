@@ -173,8 +173,9 @@ async def test_admin_manages_members_within_their_own_clearance(world: World) ->
     promoted = await admin.patch(url, json={"role": "editor", "clearance_rank": 20})
     assert promoted.status_code == 200
     assert (promoted.json()["role"], promoted.json()["clearance_rank"]) == ("editor", 20)
-    assert (await admin.patch(url, json={"role": "admin"})).status_code == 200
 
+    # Only an owner makes somebody an admin.
+    assert (await admin.patch(url, json={"role": "admin"})).status_code == 403
     assert (await admin.patch(url, json={"clearance_rank": 30})).status_code == 403
     assert (await admin.patch(url, json={"role": "owner"})).status_code == 403
     # Not even for themselves.
@@ -183,7 +184,7 @@ async def test_admin_manages_members_within_their_own_clearance(world: World) ->
     assert (await admin.patch(own, json={"role": "owner"})).status_code == 403
 
     unchanged = await member(world.owner, world.acme, world.viewer)
-    assert (unchanged["role"], unchanged["clearance_rank"]) == ("admin", 20)
+    assert (unchanged["role"], unchanged["clearance_rank"]) == ("editor", 20)
 
 
 async def test_admin_cannot_modify_or_remove_an_owner(world: World) -> None:
@@ -705,6 +706,16 @@ DEFAULT_MESSAGING = {
     "call_link_hosts": [],
     "call_database_id": None,
 }
+# As it was before there were settings for them.
+DEFAULT_ACTIONS = {
+    "create_projects": "admins",
+    "export": "everyone",
+    "personal_sources": "editors",
+    "connect_apps": "everyone",
+    "create_agents": "admins",
+    "allowed_groups": {},
+    "kept": {},
+}
 
 
 async def test_workspace_settings_start_without_an_external_processing_ceiling(
@@ -722,6 +733,7 @@ async def test_workspace_settings_start_without_an_external_processing_ceiling(
         "models": {},
         **DEFAULT_SHARING,
         **DEFAULT_MESSAGING,
+        **DEFAULT_ACTIONS,
     }
     assert (await world.editor.client.get(url)).status_code == 403
     assert (await world.editor.client.patch(url, json={})).status_code == 403
@@ -747,6 +759,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
         "models": {},
         **DEFAULT_SHARING,
         **DEFAULT_MESSAGING,
+        **DEFAULT_ACTIONS,
     }
     assert (await admin.patch(url, json={"external_processing_max_rank": 0})).status_code == 200
     # An empty patch changes nothing.
@@ -760,6 +773,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
         "models": {},
         **DEFAULT_SHARING,
         **DEFAULT_MESSAGING,
+        **DEFAULT_ACTIONS,
     }
 
     assert (await admin.patch(url, json={"external_processing_max_rank": 30})).status_code == 403
@@ -776,6 +790,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
         "models": {},
         **DEFAULT_SHARING,
         **DEFAULT_MESSAGING,
+        **DEFAULT_ACTIONS,
     }
 
     assert (await owner.patch(url, json={"external_processing_max_rank": 30})).status_code == 200
@@ -790,6 +805,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
         "models": {},
         **DEFAULT_SHARING,
         **DEFAULT_MESSAGING,
+        **DEFAULT_ACTIONS,
     }
 
 
@@ -803,6 +819,11 @@ RULE_FIELDS = {
     "public_links",
     "guests",
     "who_knows",
+    "create_projects",
+    "export",
+    "personal_sources",
+    "connect_apps",
+    "create_agents",
     "models",
 }
 
@@ -839,6 +860,11 @@ async def test_every_member_reads_the_rules_that_apply_to_them(world: World) -> 
             "public_links": "off",
             "guests": "admins",
             "who_knows": False,
+            "create_projects": "admins",
+            "export": "everyone",
+            "personal_sources": "editors",
+            "connect_apps": "everyone",
+            "create_agents": "admins",
         }
         assert [slot["slot"] for slot in rules["models"]] == ["chat", "fast", "embedding"]
         for slot in rules["models"]:

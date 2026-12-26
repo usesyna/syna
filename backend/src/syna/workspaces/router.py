@@ -1,23 +1,24 @@
 """Workspaces with their settings, members, confidentiality levels and access overview."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 
-from syna import permissions
+from syna import permissions, realtime
 from syna.auth import two_step
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.permissions import (
-    UNLIMITED_CLEARANCE,
+    Duty,
     Principal,
     WorkspaceAccess,
+    require_duty,
     require_instance_admin,
     require_workspace_role,
 )
-from syna.workspaces import groups, invites, projects, service, settings, trash
+from syna.workspaces import groups, invites, projects, service, settings, switches, trash
 from syna.workspaces.access import SAME
 from syna.workspaces.changes import retried
 from syna.workspaces.models import Role, WorkspaceKind
@@ -39,6 +40,8 @@ workspaces_router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 AsMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
 AsGuest = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.GUEST))]
 AsAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))]
+LooksAfterPeople = Annotated[WorkspaceAccess, Depends(require_duty(Duty.PEOPLE))]
+LooksAfterSecurity = Annotated[WorkspaceAccess, Depends(require_duty(Duty.SECURITY))]
 
 
 @workspaces_router.get("")
@@ -61,18 +64,19 @@ async def create_workspace(
         time_zone=payload.time_zone,
     )
     await session.commit()
-    return service.workspace_out(workspace, Role.OWNER, UNLIMITED_CLEARANCE)
+    return await service.read_workspace(session, principal, workspace.id)
 
 
 @workspaces_router.get("/{workspace_id}")
-async def get_workspace(access: AsGuest, session: SessionDep) -> WorkspaceOut:
-    workspace = await service.get_workspace(session, access.workspace_id)
-    return service.workspace_out(workspace, access.role, access.clearance_rank)
+async def get_workspace(
+    access: AsGuest, principal: PrincipalDep, session: SessionDep
+) -> WorkspaceOut:
+    return await service.read_workspace(session, principal, access.workspace_id)
 
 
 @workspaces_router.patch("/{workspace_id}", responses=responses(409))
 async def update_workspace(
-    payload: WorkspaceUpdate, access: AsAdmin, session: SessionDep
+    payload: WorkspaceUpdate, access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> WorkspaceOut:
     workspace = await service.get_workspace(session, access.workspace_id)
     await service.update_workspace(
@@ -85,14 +89,16 @@ async def update_workspace(
         page_display=payload.page_display,
     )
     await session.commit()
-    return service.workspace_out(workspace, access.role, access.clearance_rank)
+    return await service.read_workspace(session, principal, workspace.id)
 
 
 # --- Settings ---------------------------------------------------------------
 
 
 @workspaces_router.get("/{workspace_id}/settings")
-async def get_workspace_settings(access: AsAdmin, session: SessionDep) -> WorkspaceSettings:
+async def get_workspace_settings(
+    access: LooksAfterSecurity, session: SessionDep
+) -> WorkspaceSettings:
     workspace = await service.get_workspace(session, access.workspace_id)
     return settings.get_settings(workspace)
 
@@ -125,9 +131,23 @@ async def get_workspace_rules(access: AsMember, session: SessionDep) -> Workspac
 
 @workspaces_router.patch("/{workspace_id}/settings", responses=responses(409))
 async def update_workspace_settings(
-    payload: WorkspaceSettings, access: AsAdmin, principal: PrincipalDep, session: SessionDep
+    payload: WorkspaceSettings,
+    access: LooksAfterSecurity,
+    principal: PrincipalDep,
+    session: SessionDep,
+    existing: Annotated[
+        Literal["stop", "keep"],
+        Query(
+            description="When fewer people may do something: whether what the others have "
+            "going stops, or goes on. Applications always stop."
+        ),
+    ] = "stop",
 ) -> WorkspaceSettings:
     """Change the settings present in the body; the others keep their value.
+
+    Every setting is for owners and admins, but `require_two_step` (to turn it on) and
+    `external_processing_max_rank`, which are also for who looks after security. Who may do
+    what (`create_projects` and the others) is changed from a browser session.
 
     Turning ``require_two_step`` off needs a browser session and, with two-step
     verification on for the caller, a second step confirmed recently
@@ -160,9 +180,25 @@ async def update_workspace_settings(
         from syna.messaging import call_rows
 
         await call_rows.check_database(session, principal, workspace.id, payload.call_database_id)
-    updated = await settings.update_settings(session, access, workspace, payload)
+    updated = await settings.update_settings(
+        session, access, workspace, payload, keep=existing == "keep"
+    )
+    # What each may do is in what they are told of the workspace.
+    await realtime.publish(session, "tenancy.changed", {}, realtime.to_workspace(workspace.id))
     await session.commit()
     return updated
+
+
+@workspaces_router.post("/{workspace_id}/settings/preview", responses=responses(404))
+async def preview_workspace_settings(
+    payload: WorkspaceSettings, access: AsAdmin, _: SessionPrincipalDep, session: SessionDep
+) -> list[switches.Stopping]:
+    """What people have going and would stop, or be left going, if who may do what changed as
+    the body says. Nothing changes."""
+    workspace = await service.get_workspace(session, access.workspace_id)
+    stopped = await settings.preview(session, workspace, payload)
+    await session.rollback()
+    return stopped
 
 
 # --- Members ----------------------------------------------------------------
@@ -179,20 +215,22 @@ async def list_members(
 async def update_member(
     user_id: uuid.UUID,
     payload: MemberUpdate,
-    access: AsAdmin,
+    access: LooksAfterPeople,
     principal: PrincipalDep,
     session: SessionDep,
 ) -> MemberOut:
     """Change the role, the clearance or the status (active or suspended) of a member.
 
     Making someone an admin or owner, raising their clearance, or changing their projects,
-    their last day or whether they are external needs a browser session.
+    their last day or whether they are external needs a browser session. Only an owner makes
+    somebody an admin or gives a duty. Who looks after the people changes the role between
+    editor and viewer, the clearance and the status, within what they have themselves.
     """
     return await retried(
         session,
         principal,
         access,
-        Role.ADMIN,
+        Role.VIEWER,
         lambda access: service.update_member(
             session,
             access,
@@ -205,8 +243,10 @@ async def update_member(
             before=payload.before,
             ends_on=payload.ends_on if "ends_on" in payload.model_fields_set else SAME,
             is_external=payload.is_external,
+            duties=payload.duties,
             principal=principal,
         ),
+        duty=Duty.PEOPLE,
     )
 
 
@@ -236,9 +276,10 @@ async def remove_member(
 
 
 @workspaces_router.get("/{workspace_id}/access")
-async def get_access_overview(access: AsAdmin, session: SessionDep) -> AccessOverview:
-    """Who can see what: every member with the projects they reach and their clearance."""
-    return await service.access_overview(session, access.workspace_id)
+async def get_access_overview(access: LooksAfterPeople, session: SessionDep) -> AccessOverview:
+    """Who can see what: every member with the projects they reach and their clearance. Who
+    is not an admin is told only of the projects they reach themselves."""
+    return await service.access_overview(session, access)
 
 
 # --- Groups -----------------------------------------------------------------
@@ -246,8 +287,8 @@ async def get_access_overview(access: AsAdmin, session: SessionDep) -> AccessOve
 
 @workspaces_router.get("/{workspace_id}/groups")
 async def list_groups(access: AsMember, session: SessionDep) -> list[groups.GroupOut]:
-    """The groups with what they open: all for owners and admins, for others those they are
-    responsible for. Groups to mention are in ``/mention-groups``."""
+    """The groups with what they open: all for owners, admins and who looks after the people,
+    for others those they are responsible for. Groups to mention are in ``/mention-groups``."""
     return await groups.list_groups(session, access)
 
 
@@ -257,7 +298,10 @@ async def list_groups(access: AsMember, session: SessionDep) -> list[groups.Grou
     responses=responses(403, 409, 422),
 )
 async def create_group(
-    payload: groups.GroupCreate, access: AsAdmin, _: SessionPrincipalDep, session: SessionDep
+    payload: groups.GroupCreate,
+    access: LooksAfterPeople,
+    _: SessionPrincipalDep,
+    session: SessionDep,
 ) -> groups.GroupOut:
     """A group that opens nothing yet."""
     created = await groups.create(session, access, payload)

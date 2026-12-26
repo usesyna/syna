@@ -761,6 +761,7 @@ WRITES = """
 /workspaces/{workspace_id}/models/{slot}/test
 /workspaces/{workspace_id}/projects
 /workspaces/{workspace_id}/search/reindex
+/workspaces/{workspace_id}/settings/preview
 /workspaces/{workspace_id}/slack-imports
 /workspaces/{workspace_id}/snippets
 """

@@ -491,7 +491,7 @@ async def test_only_owners_and_admins_change_the_requirement(world: World) -> No
     url = f"/workspaces/{world.acme}/settings"
 
     editor = await world.editor.client.patch(url, json={"require_two_step": True})
-    assert (editor.status_code, editor.json()["code"]) == (403, "permission.role_required")
+    assert (editor.status_code, editor.json()["code"]) == (403, "permission.duty_required")
     await enrol(world.admin)
     assert (await world.admin.client.patch(url, json={"require_two_step": True})).status_code == 200
 

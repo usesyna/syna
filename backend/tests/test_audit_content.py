@@ -365,6 +365,10 @@ NAMES_NO_CONTENT = {
     "incomplete",
     # The address of a server a person linked, and that a session is one of a link.
     "linked", "server",
+    # An invitation, a membership or a group: until when, for whom, and who may add to it.
+    "ends_on", "external", "group_ids", "people_duty_adds",
+    # The model somebody chose.
+    "model",
     # Who was given a page or is let into a database, never what is in it.
     "access", "guest", "include_inside", "people", "people_before", "user_ids", "narrowed",
     "abilities", "actions", "agent_id", "template", "write_projects",

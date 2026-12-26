@@ -6,11 +6,12 @@ the value must be checked against the workspace. No migration is needed.
 """
 
 import uuid
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import status
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -18,7 +19,10 @@ from syna.config import get_settings as app_settings
 from syna.errors import ApiError
 from syna.permissions import UNLIMITED_CLEARANCE, WorkspaceAccess
 from syna.workspaces import service
-from syna.workspaces.models import Workspace, WorkspaceKind
+from syna.workspaces.models import Action, Duty, Group, Role, Workspace
+
+if TYPE_CHECKING:
+    from syna.workspaces.switches import Stopping
 
 
 class ModelOverride(BaseModel):
@@ -34,6 +38,13 @@ class ModelOverride(BaseModel):
         default=False,
         description="An OpenAI-compatible model accepts tools; Anthropic models always do.",
     )
+
+
+# Who may do something, wherever they already are: an admin always, unless it is ``off``.
+# ``groups``: only the people of the groups chosen in ``allowed_groups``.
+EditorsAtMost = Literal["off", "admins", "editors", "groups"]
+Anyone = Literal["off", "admins", "editors", "everyone", "groups"]
+GuestInviters = Literal["off", "admins", "managers", "groups"]
 
 
 class WorkspaceSettings(BaseModel):
@@ -73,23 +84,61 @@ class WorkspaceSettings(BaseModel):
             "through /workspaces/{workspace_id}/models, which also manages their keys."
         ),
     )
-    public_links: Literal["off", "admins", "editors"] = Field(
+    public_links: EditorsAtMost = Field(
         default="off",
         description=(
-            "Who may publish a page with a public link: nobody, admins, or editors and above. "
-            "Defaults to off in company workspaces and to editors in personal ones. Turning it "
-            "off suspends every link of the workspace."
+            "Who may publish a page with a public link, the form of a database or the site of a "
+            "project: nobody, admins, editors and above, or `groups`. Defaults to off in "
+            "company workspaces and to editors in personal ones. Turning it off suspends what "
+            "is public, unless it is kept (``existing``)."
         ),
     )
     public_links_show_workspace: bool = Field(
         default=False, description="Whether public pages show the name of the workspace."
     )
-    guests: Literal["off", "admins", "managers"] = Field(
+    guests: GuestInviters = Field(
         default="admins",
         description=(
             "Who may invite guests (external people who only take part in the conversations "
-            "they are added to) and add them to channels: nobody, admins, or admins and the "
-            "managers of the channel."
+            "they are added to) and add them to channels: nobody, admins, admins and the "
+            "managers of the channel, or `groups`, where they manage the channel."
+        ),
+    )
+    create_projects: EditorsAtMost = Field(
+        default="admins",
+        description="Who may create projects, by hand, with a rule or with an application.",
+    )
+    export: Anyone = Field(
+        default="everyone",
+        description=(
+            "Who may download the content of projects and databases as files. It never adds to "
+            "who can: exporting a project takes administering it."
+        ),
+    )
+    personal_sources: EditorsAtMost = Field(
+        default="editors",
+        description="Who may connect sources of their own, that they alone look after.",
+    )
+    connect_apps: Anyone = Field(
+        default="everyone",
+        description=(
+            "Whose applications and tokens reach the workspace: Claude and the other clients, "
+            "personal access tokens, other Syna servers. Those of who may not stop at once."
+        ),
+    )
+    create_agents: EditorsAtMost = Field(
+        default="admins", description="Who may create agents, that work with their own access."
+    )
+    allowed_groups: dict[Action, list[uuid.UUID]] = Field(
+        default_factory=dict,
+        description="For each choice that is `groups`, the groups whose people may. Keys: "
+        "the names of those settings. Replaced as a whole for each key given.",
+    )
+    kept: dict[Action, list[uuid.UUID]] = Field(
+        default_factory=dict,
+        description=(
+            "Read-only: the people who may no longer do something, and whose things of before "
+            "were left going (``existing=keep``)."
         ),
     )
     notification_text: Literal["summary", "full"] = Field(
@@ -215,8 +264,13 @@ class WorkspaceRules(BaseModel):
     index_direct_messages: bool
     calls: Literal["off", "rooms", "personal", "both", "google_meet"]
     custom_emoji: Literal["everyone", "admins"]
-    public_links: Literal["off", "admins", "editors"]
-    guests: Literal["off", "admins", "managers"]
+    public_links: EditorsAtMost
+    guests: GuestInviters
+    create_projects: EditorsAtMost
+    export: Anyone
+    personal_sources: EditorsAtMost
+    connect_apps: Anyone
+    create_agents: EditorsAtMost
     who_knows: bool
     models: list[RuleModel]
 
@@ -231,6 +285,11 @@ def rules_of(current: WorkspaceSettings, models: list[RuleModel]) -> WorkspaceRu
         custom_emoji=current.custom_emoji,
         public_links=current.public_links,
         guests=current.guests,
+        create_projects=current.create_projects,
+        export=current.export,
+        personal_sources=current.personal_sources,
+        connect_apps=current.connect_apps,
+        create_agents=current.create_agents,
         who_knows=current.who_knows,
         models=models,
     )
@@ -238,13 +297,57 @@ def rules_of(current: WorkspaceSettings, models: list[RuleModel]) -> WorkspaceRu
 
 def get_settings(workspace: Workspace) -> WorkspaceSettings:
     defaults = {
-        "public_links": "editors" if workspace.kind is WorkspaceKind.PERSONAL else "off",
+        **{action.value: permissions.who_may(action, workspace.kind) for action in Action},
         "time_zone": app_settings().default_time_zone,
     }
     return WorkspaceSettings.model_validate({**defaults, **workspace.settings})
 
 
-_PUBLIC_LINKS_ORDER = ("off", "admins", "editors")
+_PUBLIC_LINKS_ORDER = ("off", "admins", "groups", "editors")
+_SWITCHES = {action.value for action in Action}
+# Who has a duty may change these, and nothing else here: see :func:`ensure_may_change`.
+DUTY_OF = {"require_two_step": Duty.SECURITY, "external_processing_max_rank": Duty.SECURITY}
+# The others are the owners' and admins'. A field that is in neither list cannot be changed.
+OF_ADMINS = _SWITCHES | {
+    "who_knows",
+    "allowed_groups",
+    "stale_page_days",
+    "time_zone",
+    "public_links_show_workspace",
+    "notification_text",
+    "notification_text_limit",
+    "custom_emoji",
+    "link_previews",
+    "integration_link_previews",
+    "index_direct_messages",
+    "calls",
+    "call_link_template",
+    "call_link_hosts",
+    "call_database_id",
+    "legal_hold",
+}
+READ_ONLY = {"models", "kept"}
+
+
+def ensure_may_change(
+    actor: WorkspaceAccess, current: WorkspaceSettings, patch: WorkspaceSettings
+) -> None:
+    """Every setting belongs to a duty or to the admins alone."""
+    for name in patch.model_fields_set:
+        duty = DUTY_OF.get(name)
+        if duty is None:
+            permissions.ensure_role(actor, Role.ADMIN)
+        else:
+            permissions.ensure_duty(actor, duty)
+        if name not in OF_ADMINS and duty is None and name not in READ_ONLY:
+            raise AssertionError(f"Nobody is said to change the setting {name}")
+    # Asking for the second step protects, no longer asking exposes.
+    if (
+        "require_two_step" in patch.model_fields_set
+        and current.require_two_step
+        and not patch.require_two_step
+    ):
+        permissions.ensure_role(actor, Role.ADMIN)
 
 
 def widens(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
@@ -254,6 +357,15 @@ def widens(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
     if "who_knows" in fields and patch.who_knows and not current.who_knows:
         return True
     if "legal_hold" in fields and current.legal_hold and not patch.legal_hold:
+        return True
+    # Who may do what: also what restricts it, as it is asked by a person who sees what stops.
+    if "allowed_groups" in fields and patch.allowed_groups != current.allowed_groups:
+        return True
+    if any(
+        getattr(patch, name) != getattr(current, name)
+        and (name not in ("public_links", "guests") or getattr(patch, name) == "groups")
+        for name in fields & _SWITCHES
+    ):
         return True
     if "public_links" in fields and _PUBLIC_LINKS_ORDER.index(
         patch.public_links
@@ -275,10 +387,33 @@ def widens(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
     return False
 
 
+async def _ensure_groups(
+    session: AsyncSession, workspace_id: uuid.UUID, allowed: dict[Action, list[uuid.UUID]]
+) -> None:
+    wanted = {group_id for ids in allowed.values() for group_id in ids}
+    known = await session.scalars(
+        select(Group.id).where(Group.workspace_id == workspace_id, Group.id.in_(wanted))
+    )
+    if wanted - set(known):
+        raise ApiError(status.HTTP_404_NOT_FOUND, "group.not_found", "Group not found")
+
+
 async def update_settings(
-    session: AsyncSession, actor: WorkspaceAccess, workspace: Workspace, patch: WorkspaceSettings
+    session: AsyncSession,
+    actor: WorkspaceAccess,
+    workspace: Workspace,
+    patch: WorkspaceSettings,
+    *,
+    keep: bool = False,
 ) -> WorkspaceSettings:
-    """Apply the fields set in ``patch``; the others keep their value."""
+    """Apply the fields set in ``patch``; the others keep their value. ``keep``: what people
+    made, who may no longer make it, goes on (``syna.workspaces.switches``)."""
+    if "kept" in patch.model_fields_set:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "settings.kept_read_only",
+            "What is kept is chosen while changing who may do something",
+        )
     if "models" in patch.model_fields_set:
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -286,6 +421,10 @@ async def update_settings(
             "Model settings are changed through /workspaces/{workspace_id}/models",
         )
     current = get_settings(workspace)
+    ensure_may_change(actor, current, patch)
+    if "allowed_groups" in patch.model_fields_set:
+        await _ensure_groups(session, workspace.id, patch.allowed_groups)
+        patch.allowed_groups = {**current.allowed_groups, **patch.allowed_groups}
     changes = {
         name: {"from": getattr(current, name), "to": value}
         for name, value in patch.model_dump(exclude_unset=True).items()
@@ -307,8 +446,13 @@ async def update_settings(
     calls.check_settings(updated)
     if "calls" in changes:
         calls.check_google(updated)
+    from syna.workspaces import switches
+
+    going = await switches.going(session, workspace, changes)
     workspace.settings = updated.model_dump(mode="json")
     await session.flush()
+    if going:
+        updated = await switches.settle(session, workspace, updated, going, keep=keep)
     if "time_zone" in changes:
         from syna.automations.service import reschedule
 
@@ -322,6 +466,27 @@ async def update_settings(
         metadata={"changes": changes},
     )
     return updated
+
+
+async def preview(
+    session: AsyncSession, workspace: Workspace, patch: WorkspaceSettings
+) -> "list[Stopping]":
+    """What would stop if who may do what became as in ``patch``. The caller rolls back."""
+    from syna.workspaces import switches
+
+    current = get_settings(workspace)
+    if "allowed_groups" in patch.model_fields_set:
+        await _ensure_groups(session, workspace.id, patch.allowed_groups)
+        patch.allowed_groups = {**current.allowed_groups, **patch.allowed_groups}
+    changes = {
+        name: {"from": getattr(current, name), "to": getattr(patch, name)}
+        for name in patch.model_fields_set & (_SWITCHES | {"allowed_groups"})
+        if getattr(patch, name) != getattr(current, name)
+    }
+    going = await switches.going(session, workspace, changes)
+    updated = current.model_copy(update={name: c["to"] for name, c in changes.items()})
+    await switches.settle(session, workspace, updated, going, keep=False)
+    return switches.counted(await switches.stopping(session, workspace.id, going))
 
 
 def indexes_more_messages(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:

@@ -24,13 +24,17 @@ from syna import events, permissions
 from syna.audiences.models import AudienceMember
 from syna.auth.models import PersonalAccessToken, User
 from syna.auth.token_locks import lock_token_owner_for_change, lock_tokens_for_change
+from syna.db import matches_ids
 from syna.errors import ApiError, raise_on_unique, unique_constraint
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
 from syna.skills.models import Skill
 from syna.workspaces import access, ends, people
+from syna.workspaces import duties as people_duty
 from syna.workspaces.access import SAME, Same
 from syna.workspaces.models import (
+    Action,
     ConfidentialityLevel,
+    Duty,
     FactReviewMode,
     Group,
     GroupMember,
@@ -255,17 +259,46 @@ async def create_workspace(
     return workspace
 
 
-async def list_workspaces(session: AsyncSession, principal: Principal) -> list[WorkspaceOut]:
-    """The caller's workspaces, the ones where they are a guest included."""
-    scope = permissions.workspace_scope(principal, guests=True).subquery()
+async def list_workspaces(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None = None
+) -> list[WorkspaceOut]:
+    """The caller's workspaces, or this one, the ones where they are a guest included."""
+    found = {
+        entry.workspace_id: entry
+        for entry in await permissions.list_workspace_access(
+            session, principal, guests=True, workspace_id=workspace_id
+        )
+    }
+    actions = list(Action)
     rows = await session.execute(
-        select(Workspace, scope.c.role, scope.c.clearance_rank)
-        .join(scope, scope.c.workspace_id == Workspace.id)
+        select(
+            Workspace,
+            *(
+                permissions.role_needed(action, Workspace.id, principal.user_id)
+                for action in actions
+            ),
+        )
+        .where(matches_ids(Workspace.id, found.keys()))
         .order_by(Workspace.created_at, Workspace.id)
     )
     return [
-        workspace_out(workspace, role, clearance_rank) for workspace, role, clearance_rank in rows
+        _workspace_out(
+            workspace, found[workspace.id], dict(zip(actions, map(_role_of, needed), strict=True))
+        )
+        for workspace, *needed in rows
     ]
+
+
+async def read_workspace(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> WorkspaceOut:
+    """One the caller was found to be in."""
+    [found] = await list_workspaces(session, principal, workspace_id)
+    return found
+
+
+def _role_of(order: int) -> Role | None:
+    return next((role for role in Role if role.order == order), None)
 
 
 def page_display_defaults(owner: Workspace | Project) -> dict[str, bool | None]:
@@ -299,10 +332,13 @@ async def _update_page_display(
         )
 
 
-def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> WorkspaceOut:
+def _workspace_out(
+    workspace: Workspace, found: WorkspaceAccess, role_needed: dict[Action, Role | None]
+) -> WorkspaceOut:
     from syna.messaging import calls
     from syna.workspaces import settings
 
+    role = found.role
     return WorkspaceOut(
         id=workspace.id,
         name=workspace.name,
@@ -310,7 +346,9 @@ def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> Work
         kind=workspace.kind,
         icon=workspace.icon,
         role=role,
-        clearance_rank=clearance_rank,
+        clearance_rank=found.clearance_rank,
+        duties=sorted(found.duties),
+        role_needed=role_needed,
         is_sample=workspace.is_sample,
         page_display=WorkspacePageDisplay(**page_display_defaults(workspace)),
         time_zone=get_settings(workspace).time_zone,
@@ -628,14 +666,38 @@ async def update_member(
     before: MemberReach | None = None,
     ends_on: date | Same | None = SAME,
     is_external: bool | None = None,
+    duties: Collection[Duty] | None = None,
     principal: Principal | None = None,
 ) -> MemberOut:
-    """``principal``: the caller, who needs a browser session to make someone an admin or
-    owner, to raise their clearance, to reactivate them, to change their projects, until when
-    they are here or whether they are external (None from the command line)."""
+    """For admins, and within its limits for who looks after the people
+    (``syna.workspaces.duties``). ``principal``: the caller, who needs a browser session to
+    make someone an admin or owner, to give duties, to raise their clearance, to reactivate
+    them, to change their projects, until when they are here or whether they are external (None
+    from the command line)."""
     member, is_last_owner = await _lock_member(session, actor.workspace_id, user_id)
+    reached = None
+    if not actor.role.at_least(Role.ADMIN):
+        permissions.ensure_duty(actor, Duty.PEOPLE)
+        if (
+            any(value is not None for value in (all_projects, projects, is_external, duties))
+            or ends_on is not SAME
+        ):
+            raise people_duty.refused(
+                "duty.people_only",
+                "You choose whether a person reads or writes, their clearance, and suspend them",
+            )
+        people_duty.ensure_may_change(
+            actor, member, role=role, clearance_rank=clearance_rank, status=status
+        )
+        reached = await people_duty.reach(session, actor.workspace_id, user_id)
     permissions.ensure_can_modify_member(actor, member.role)
-    permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
+    permissions.ensure_can_grant(
+        actor, role=None if role is member.given_role else role, clearance_rank=clearance_rank
+    )
+    had_duties = set(member.duties)
+    changing_duties = duties is not None and set(duties) != had_duties
+    if changing_duties and actor.role is not Role.OWNER:
+        raise people_duty.refused("permission.owner_only", "Only an owner gives duties")
     promoting = role in (Role.ADMIN, Role.OWNER) and role is not member.given_role
     raising = clearance_rank is not None and clearance_rank > member.given_clearance_rank
     reactivating = status is MembershipStatus.ACTIVE and member.status is not status
@@ -648,6 +710,7 @@ async def update_member(
         or projects is not None
         or ends_on is not SAME
         or is_external is not None
+        or changing_duties
     ):
         permissions.ensure_browser_session(principal)
     if role is not None and role is not member.role and Role.GUEST in (role, member.role):
@@ -684,6 +747,11 @@ async def update_member(
             "member.external_limited",
             "An external person reads or writes, and only in the projects chosen for them",
         )
+    keeps = had_duties if duties is None else set(duties)
+    if keeps and external:
+        raise _conflict("member.external_duty", "An external person cannot have a duty")
+    if duties and final_role not in (Role.EDITOR, Role.VIEWER):
+        raise _conflict("member.duty_role", "Duties are for editors and viewers: admins have all")
     if external and not member.is_external:
         await _ensure_not_responsible(session, member)
 
@@ -744,8 +812,31 @@ async def update_member(
         previous_day = ends.last_day(member.ends_at, zone)
         await access.give(session, member, ends_at=ends_at)
         await record("member.change_end", previous_day, ends_on)
+    if changing_duties and final_role in (Role.EDITOR, Role.VIEWER):
+        await access.give(session, member, duties=duties)
+    if set(member.duties) != had_duties:
+        await record("member.change_duties", sorted(had_duties), list(member.duties))
+    if Duty.PEOPLE in had_duties and (
+        status is MembershipStatus.SUSPENDED
+        or (Duty.PEOPLE not in member.duties and not final_role.at_least(Role.ADMIN))
+    ):
+        await _withdraw_invites(session, actor.workspace_id, user_id)
+    if reached is not None:
+        await people_duty.ensure_gained_within(session, actor, user_id, reached)
     await access.announce(session, actor.workspace_id, [user_id])
     return _member_out(member, user)
+
+
+async def _withdraw_invites(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID
+) -> None:
+    """What a person invited to with a duty they no longer have is not to be accepted."""
+    from syna.workspaces import invites
+
+    for invite in await invites.list_pending_invites(session, workspace_id, invited_by_id=user_id):
+        if invite.role is Role.GUEST:
+            continue
+        await invites.delete_invite(session, workspace_id, invite.id)
 
 
 def ensure_not_oneself(role: Role) -> None:
@@ -932,6 +1023,8 @@ async def remove_member(session: AsyncSession, actor: WorkspaceAccess, user_id: 
         )
     user = await session.get_one(User, user_id)
     role = member.role
+    if Duty.PEOPLE in member.duties:
+        await _withdraw_invites(session, actor.workspace_id, user_id)
     # Project memberships go with it (composite foreign key, ON DELETE CASCADE).
     await access.leave(session, member)
     revoked = await _revoke_workspace_tokens(session, actor.workspace_id, user_id)
@@ -946,15 +1039,23 @@ async def remove_member(session: AsyncSession, actor: WorkspaceAccess, user_id: 
     )
 
 
-async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> AccessOverview:
+async def access_overview(session: AsyncSession, caller: WorkspaceAccess) -> AccessOverview:
     """Every member with the projects they reach, as computed by ``syna.permissions``, and
-    where each comes from: given by hand, a group, or open to the workspace."""
+    where each comes from: given by hand, a group, or open to the workspace. Who is not an
+    admin is told of the projects they reach themselves, and of no other."""
+    workspace_id = caller.workspace_id
     zone = ends.zone_of(await get_workspace(session, workspace_id))
-    projects = await session.scalars(
-        select(Project)
-        .where(Project.workspace_id == workspace_id, Project.trashed_at.is_(None))
-        .order_by(Project.is_default.desc(), Project.name, Project.id)
-    )
+    projects = (
+        await session.scalars(
+            select(Project)
+            .where(Project.workspace_id == workspace_id, Project.trashed_at.is_(None))
+            .order_by(Project.is_default.desc(), Project.name, Project.id)
+        )
+    ).all()
+    if not caller.role.at_least(Role.ADMIN):
+        own = await people_duty.own_projects(session, caller)
+        projects = [project for project in projects if project.id in own]
+    shown = {project.id for project in projects}
     members = await session.execute(
         select(WorkspaceMember, User)
         .join(User, User.id == WorkspaceMember.user_id)
@@ -972,7 +1073,8 @@ async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> Acc
         .join(Project, Project.id == GroupProject.project_id)
         .where(GroupProject.workspace_id == workspace_id, Project.trashed_at.is_(None))
     ):
-        opened[group_id][project_id] = role
+        if project_id in shown:
+            opened[group_id][project_id] = role
     groups = [
         AccessGroup(
             id=group.id,
@@ -1011,6 +1113,8 @@ async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> Acc
     }
     grants: dict[uuid.UUID, list[AccessGrant]] = defaultdict(list)
     for row in await session.execute(permissions.workspace_access_overview(workspace_id)):
+        if row.project_id not in shown:
+            continue
         hand = by_hand.get((row.user_id, row.project_id))
         mine = places[row.user_id]
         grants[row.user_id].append(
@@ -1046,6 +1150,7 @@ async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> Acc
                 else member.given_clearance_rank,
                 is_external=member.is_external,
                 ends_on=ends.last_day(member.ends_at, zone),
+                duties=[Duty(duty) for duty in member.duties],
                 groups=[places[user.id][g.id] for g in groups if g.id in places[user.id]],
                 projects=grants[user.id],
             )
@@ -1099,7 +1204,13 @@ async def create_project(
     fact_review_mode: FactReviewMode,
     icon: str | None = None,
     include_name_in_audit: bool = True,
+    by_system: bool = False,
 ) -> Project:
+    """Create a project, for who the workspace lets (``Action.CREATE_PROJECTS``): who is not an
+    admin of the workspace administers the project. ``by_system``: one the server needs, whose
+    creation nobody asked for as such."""
+    if not by_system:
+        await permissions.ensure_may(session, actor, Action.CREATE_PROJECTS)
     await ensure_level_exists(session, actor.workspace_id, default_level_rank)
     permissions.ensure_can_assign_level(actor, default_level_rank)
     project = Project(
@@ -1121,6 +1232,10 @@ async def create_project(
         target="project",
         constraint="uq_projects_workspace_id_slug",
     )
+    if not by_system and not actor.role.at_least(Role.ADMIN):
+        await access.add_to_projects(
+            session, actor.workspace_id, actor.user_id, {project.id: Role.ADMIN}
+        )
     await events.emit(
         session,
         "project.create",

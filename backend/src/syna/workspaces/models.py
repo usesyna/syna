@@ -18,7 +18,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, UpdatedAtMixin, string_enum
@@ -41,6 +41,27 @@ class Role(enum.StrEnum):
 
 
 _ROLE_ORDER = {Role.GUEST: -1, Role.VIEWER: 0, Role.EDITOR: 1, Role.ADMIN: 2, Role.OWNER: 3}
+
+
+class Duty(enum.StrEnum):
+    """A part of the administration an owner gives to a member who is not an admin."""
+
+    PEOPLE = "people"
+    AI = "ai"
+    SECURITY = "security"
+
+
+class Action(enum.StrEnum):
+    """What a workspace decides who may do. Each is a field of its settings
+    (``syna.workspaces.settings``), checked by ``syna.permissions``."""
+
+    CREATE_PROJECTS = "create_projects"
+    PUBLISH = "public_links"
+    EXPORT = "export"
+    GUESTS = "guests"
+    PERSONAL_SOURCES = "personal_sources"
+    CONNECT_APPS = "connect_apps"
+    CREATE_AGENTS = "create_agents"
 
 
 class MembershipStatus(enum.StrEnum):
@@ -161,6 +182,10 @@ class WorkspaceMember(Base):
     is_external: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     given_role: Mapped[Role] = mapped_column(string_enum(Role, "given_role"), default=_as("role"))
     given_clearance_rank: Mapped[int] = mapped_column(Integer, default=_as("clearance_rank"))
+    # Given by an owner to someone who is not an admin, never by a group (``Duty``).
+    duties: Mapped[tuple[str, ...]] = mapped_column(
+        ARRAY(String(16), as_tuple=True), server_default=text("'{}'")
+    )
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # From then on the membership gives nothing, until it is worked out again.
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -330,6 +355,9 @@ class Group(Base):
     origin: Mapped[GroupOrigin] = mapped_column(
         string_enum(GroupOrigin, "origin"), server_default=GroupOrigin.SYNA.value
     )
+    # Set by an owner: who has the duty ``Duty.PEOPLE`` may add people also to this group, when
+    # it opens a private project or raises a clearance.
+    people_duty_adds: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # What the system of the company calls it.
     external_id: Mapped[str | None] = mapped_column(String(255))
 

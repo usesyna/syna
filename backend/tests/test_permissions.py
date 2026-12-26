@@ -585,7 +585,8 @@ def test_level_and_grant_checks() -> None:
     capped_owner = replace(owner, clearance_rank=30)
 
     permissions.ensure_can_assign_level(admin, 20)
-    permissions.ensure_can_grant(admin, role=Role.ADMIN, clearance_rank=20)
+    permissions.ensure_can_grant(admin, role=Role.EDITOR, clearance_rank=20)
+    permissions.ensure_can_grant(owner, role=Role.ADMIN)
     permissions.ensure_can_modify_member(admin, Role.ADMIN)
     permissions.ensure_can_assign_level(owner, 30)
     permissions.ensure_can_grant(owner, role=Role.OWNER, clearance_rank=30)
@@ -594,6 +595,7 @@ def test_level_and_grant_checks() -> None:
     for denied in (
         lambda: permissions.ensure_can_assign_level(admin, 30),
         lambda: permissions.ensure_can_grant(admin, clearance_rank=30),
+        lambda: permissions.ensure_can_grant(admin, role=Role.ADMIN),
         lambda: permissions.ensure_can_grant(admin, role=Role.OWNER),
         lambda: permissions.ensure_can_modify_member(admin, Role.OWNER),
         lambda: permissions.ensure_can_grant(capped_owner, role=Role.OWNER),

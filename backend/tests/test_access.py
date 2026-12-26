@@ -774,7 +774,7 @@ async def test_the_columns_of_the_screens_change_nobodys_access(world: World) ->
     try:
         await asyncio.to_thread(command.downgrade, config, BEFORE_SCREENS)
         then = await rows()
-        added = {"title", "told_end", "added_by_id", "is_external"}
+        added = {"title", "told_end", "added_by_id", "is_external", "duties", "people_duty_adds"}
         for table in tables:
             assert [
                 {name: value for name, value in row.items() if name in old}

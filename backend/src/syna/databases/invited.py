@@ -31,7 +31,7 @@ INVITED = "Invited person"
 
 def sees_invites(access: permissions.WorkspaceAccess | None) -> bool:
     """Whether the caller may know who is invited: the rule of the list of invitations."""
-    return access is not None and access.role.at_least(Role.ADMIN)
+    return access is not None and permissions.has_duty(access, permissions.Duty.PEOPLE)
 
 
 async def invited_among(session: AsyncSession, ids: Collection[uuid.UUID]) -> set[uuid.UUID]:

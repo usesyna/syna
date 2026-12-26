@@ -3,6 +3,8 @@ after it. ``syna.workspaces.access`` works out what follows for each person.
 
 * Owners and admins decide what a group opens, its name and who is responsible for it.
 * Who is responsible for a group is in it, and chooses who else is, until when.
+* Who looks after the people (``Duty.PEOPLE``) makes empty groups and chooses who is in all of
+  them, within ``syna.workspaces.duties``: not told of projects they do not reach.
 * Nobody puts themselves in a group that opens something, nor moves their own end, but owners.
 * A group opens a clearance only up to that of who gives it or adds somebody.
 * All of it takes a browser session: never a token, so never an agent.
@@ -18,7 +20,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
@@ -30,9 +32,11 @@ from syna.auth.models import User
 from syna.db import matches_ids
 from syna.errors import ApiError, raise_on_unique
 from syna.permissions import Principal, WorkspaceAccess
-from syna.workspaces import access, ends
+from syna.workspaces import access, duties, ends
 from syna.workspaces.access import Place
 from syna.workspaces.models import (
+    Action,
+    Duty,
     Group,
     GroupMember,
     GroupProject,
@@ -89,6 +93,12 @@ class GroupState(BaseModel):
         description="At least this clearance, in every project each person reaches.",
     )
     projects: list[GroupOpens] = Field(default=[], max_length=MAX_PROJECTS)
+    people_duty_adds: bool | None = Field(
+        default=None,
+        description="Set by an owner: who looks after the people may add somebody also when the "
+        "group opens a private project, raises a clearance or allows what they may not do. "
+        "Null leaves it as it is.",
+    )
 
 
 class GroupUpdate(GroupState):
@@ -106,14 +116,22 @@ class GroupOut(GroupState):
     manages: Literal["all", "people"] = Field(
         description="What the caller changes: everything, or only who is in it."
     )
+    adds: bool = Field(description="False: the caller takes people out, and adds nobody.")
+    allows: list[Action] = Field(description="What its people were chosen for in the settings.")
+    hidden_projects: int = Field(
+        description="Projects it opens that the caller does not reach: they stay as they are."
+    )
 
 
 class GroupEffect(BaseModel):
     """One thing some people gain or lose."""
 
     gains: bool
-    what: Literal["project", "role_in_project", "role", "clearance"]
-    project_id: uuid.UUID | None = None
+    what: Literal["project", "role_in_project", "role", "clearance", "action"]
+    project_id: uuid.UUID | None = Field(
+        default=None, description="Null for projects the caller does not reach."
+    )
+    action: Action | None = None
     project_name: str | None = None
     role: Role | None = Field(default=None, description="Their role after the change.")
     clearance_rank: int | None = Field(default=None, description="Their clearance after it.")
@@ -159,37 +177,52 @@ class _Seen:
 
     group: Group
     manages: Literal["all", "people"]
+    # They see it for looking after the people, not as an admin or for being responsible.
+    by_duty: bool = False
+    adds: bool = True
+    # The projects they may be told of; None for all.
+    own: frozenset[uuid.UUID] | None = None
 
 
 async def _seen(
     session: AsyncSession, caller: WorkspaceAccess, group_id: uuid.UUID | None = None
 ) -> list[_Seen]:
-    """The groups of the workspace for its admins; for others those they are responsible for."""
+    """The groups of the workspace for its admins and who looks after the people; for others
+    those they are responsible for."""
     everything = caller.role.at_least(Role.ADMIN)
+    by_duty = not everything and permissions.has_duty(caller, Duty.PEOPLE)
     stmt = select(Group).where(Group.workspace_id == caller.workspace_id)
     if group_id is not None:
         stmt = stmt.where(Group.id == group_id).with_for_update()
-    if not everything:
-        stmt = stmt.where(
-            Group.id.in_(
-                select(GroupMember.group_id).where(
-                    GroupMember.user_id == caller.user_id,
-                    GroupMember.is_responsible,
-                    access.not_ended(GroupMember.ends_at),
-                    # Never an external person, whatever is written.
-                    GroupMember.user_id.not_in(
-                        select(WorkspaceMember.user_id).where(
-                            WorkspaceMember.workspace_id == caller.workspace_id,
-                            WorkspaceMember.is_external,
-                        )
-                    ),
-                )
+    responsible_for = select(GroupMember.group_id).where(
+        GroupMember.user_id == caller.user_id,
+        GroupMember.is_responsible,
+        access.not_ended(GroupMember.ends_at),
+        # Never an external person, whatever is written.
+        GroupMember.user_id.not_in(
+            select(WorkspaceMember.user_id).where(
+                WorkspaceMember.workspace_id == caller.workspace_id,
+                WorkspaceMember.is_external,
             )
-        )
+        ),
+    )
+    if not everything and not by_duty:
+        stmt = stmt.where(Group.id.in_(responsible_for))
     found = await session.scalars(
         stmt.order_by(func.lower(func.coalesce(Group.title, Group.name)), Group.id)
     )
-    return [_Seen(group, "all" if everything else "people") for group in found]
+    found = found.all()
+    if not by_duty:
+        return [_Seen(group, "all" if everything else "people") for group in found]
+    theirs = set(await session.scalars(responsible_for))
+    adds = await duties.groups_to_add_to(session, caller, [group.id for group in found])
+    own = frozenset(await duties.own_projects(session, caller))
+    return [
+        _Seen(group, "people")
+        if group.id in theirs
+        else _Seen(group, "people", by_duty=True, adds=group.id in adds, own=own)
+        for group in found
+    ]
 
 
 async def _revision(session: AsyncSession, group: Group) -> str:
@@ -209,6 +242,7 @@ async def _revision(session: AsyncSession, group: Group) -> str:
             group.title,
             group.role,
             group.clearance_rank,
+            group.people_duty_adds,
             [tuple(row) for row in people],
             [tuple(row) for row in opens],
         ]
@@ -257,6 +291,11 @@ async def _out(session: AsyncSession, workspace_id: uuid.UUID, seen: list[_Seen]
         .order_by(Project.name, Project.id)
     ):
         projects[group_id].append(GroupOpens(project_id=project_id, role=role))
+
+    def told(one: _Seen) -> list[GroupOpens]:
+        opens = projects[one.group.id]
+        return opens if one.own is None else [o for o in opens if o.project_id in one.own]
+
     return [
         GroupOut(
             id=one.group.id,
@@ -265,7 +304,11 @@ async def _out(session: AsyncSession, workspace_id: uuid.UUID, seen: list[_Seen]
             people=people[one.group.id],
             role=one.group.role,
             clearance_rank=one.group.clearance_rank,
-            projects=projects[one.group.id],
+            projects=told(one),
+            hidden_projects=len(projects[one.group.id]) - len(told(one)),
+            people_duty_adds=one.group.people_duty_adds,
+            allows=sorted(await access.allowed_by(session, one.group)),
+            adds=one.adds,
             revision=await _revision(session, one.group),
             manages=one.manages,
         )
@@ -286,14 +329,31 @@ class _Reach:
 
     workspace: dict[uuid.UUID, tuple[Role, int]]
     projects: dict[uuid.UUID, dict[uuid.UUID, Role]]
+    # Of what the group allows, what each may do in the workspace.
+    allowed: dict[uuid.UUID, set[Action]]
 
 
 async def _reach(
-    session: AsyncSession, workspace_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_ids: Collection[uuid.UUID],
+    allows: Collection[Action],
 ) -> _Reach:
-    found = _Reach({}, defaultdict(dict))
+    found = _Reach({}, defaultdict(dict), defaultdict(set))
     if not user_ids:
         return found
+    for action in allows:
+        for user_id in await session.scalars(
+            permissions.workspace_members_with_access(workspace_id)
+            .with_only_columns(WorkspaceMember.user_id)
+            .where(
+                matches_ids(WorkspaceMember.user_id, user_ids),
+                permissions.may(
+                    action, workspace_id, WorkspaceMember.user_id, WorkspaceMember.role
+                ),
+            )
+        ):
+            found.allowed[user_id].add(action)
     for user_id, role, rank in await session.execute(
         permissions.workspace_members_with_access(workspace_id)
         .with_only_columns(
@@ -312,7 +372,7 @@ async def _reach(
     return found
 
 
-async def _change(session: AsyncSession, before: _Reach, after: _Reach) -> GroupChange:
+async def _change(session: AsyncSession, seen: _Seen, before: _Reach, after: _Reach) -> GroupChange:
     """What is different for whom, the losses last."""
     effects: dict[tuple, list[uuid.UUID]] = defaultdict(list)
     for user_id in sorted(before.workspace.keys() | after.workspace.keys()):
@@ -334,28 +394,42 @@ async def _change(session: AsyncSession, before: _Reach, after: _Reach) -> Group
             else:
                 key = (given.order > role.order, "role_in_project", project_id, given, None)
             effects[key].append(user_id)
+        could, can = before.allowed[user_id], after.allowed[user_id]
+        for action in sorted(could ^ can):
+            effects[(action in can, "action", action, None, None)].append(user_id)
     names = dict(
         (
             await session.execute(
                 select(Project.id, Project.name).where(
-                    Project.id.in_({key[2] for key in effects if key[2] is not None})
+                    Project.id.in_({key[2] for key in effects if isinstance(key[2], uuid.UUID)})
                 )
             )
         ).all()
     )
+    if seen.own is not None:
+        names = {key: name for key, name in names.items() if key in seen.own}
     listed = [
         GroupEffect(
             gains=gains,
             what=what,
-            project_id=project_id,
-            project_name=names.get(project_id),
+            project_id=subject if subject in names else None,
+            project_name=names.get(subject),
+            action=subject if isinstance(subject, Action) else None,
             role=role,
             clearance_rank=rank,
             user_ids=user_ids,
         )
-        for (gains, what, project_id, role, rank), user_ids in effects.items()
+        for (gains, what, subject, role, rank), user_ids in effects.items()
     ]
-    listed.sort(key=lambda e: (not e.gains, e.what, (e.project_name or "").lower(), str(e.role)))
+    listed.sort(
+        key=lambda e: (
+            not e.gains,
+            e.what,
+            (e.project_name or "").lower(),
+            str(e.role),
+            str(e.action),
+        )
+    )
     people = {user_id for effect in listed for user_id in effect.user_ids}
     return GroupChange(
         effects=listed,
@@ -405,7 +479,7 @@ async def create(session: AsyncSession, caller: WorkspaceAccess, payload: GroupC
     await _ensure_members(session, caller.workspace_id, people)
     await access.set_group(session, group, people=[Place(user_id) for user_id in people])
     await _record(session, group, "create", added=people)
-    return (await _out(session, caller.workspace_id, [_Seen(group, "all")]))[0]
+    return (await _out(session, caller.workspace_id, await _seen(session, caller, group.id)))[0]
 
 
 async def _ensure_members(
@@ -457,7 +531,26 @@ async def update(
         raise _error("group.listed_twice", "A project is listed twice")
     if seen.manages == "people":
         _ensure_only_people(current, payload, wanted)
-    _ensure_own_place(caller, was, people, group, payload, opens=_opens(payload, wanted))
+    if payload.people_duty_adds is not None and (
+        payload.people_duty_adds is not group.people_duty_adds
+    ):
+        if caller.role is not Role.OWNER:
+            raise _error(
+                "permission.owner_only", "Only an owner lets others add people to this group", 403
+            )
+        group.people_duty_adds = payload.people_duty_adds
+    allows = await access.allowed_by(session, group)
+    opens_something = (
+        _opens(payload, wanted) or bool(allows) or await access.opens_something(session, group)
+    )
+    affected = was.keys() | {place.user_id for place in people}
+    # From here on nobody becomes external or an admin, or leaves, until this is saved.
+    await access.lock_people(session, caller.workspace_id, affected)
+    if seen.by_duty:
+        await _ensure_by_duty(session, caller, seen, was, people, opens=opens_something)
+        # What they are not told of stays.
+        wanted |= await _hidden(session, seen)
+    _ensure_own_place(caller, was, people, group, payload, opens=opens_something)
     if payload.clearance_rank is not None and (
         payload.clearance_rank != group.clearance_rank or _reaches_more(was, people)
     ):
@@ -465,21 +558,20 @@ async def update(
         from syna.workspaces.service import ensure_level_exists
 
         await ensure_level_exists(session, caller.workspace_id, payload.clearance_rank)
-    affected = was.keys() | {place.user_id for place in people}
-    # From here on nobody becomes external, or leaves, until this is saved.
-    await access.lock_people(session, caller.workspace_id, affected)
     added = [place.user_id for place in people if place.user_id not in was]
     await _ensure_members(session, caller.workspace_id, added)
     await _ensure_can_be_responsible(session, group, people)
 
-    before = await _reach(session, caller.workspace_id, affected)
+    before = await _reach(session, caller.workspace_id, affected, allows)
     _name(group, payload.name)
     group.role, group.clearance_rank = payload.role, payload.clearance_rank
     with raise_on_unique({"uq_groups_workspace_id_name": _name_taken}):
         await session.flush()
     opens = await _projects(session, group, wanted)
     changed = await access.set_group(session, group, people=people, opens=opens)
-    change = await _change(session, before, await _reach(session, caller.workspace_id, affected))
+    after = await _reach(session, caller.workspace_id, affected, allows)
+    changed |= {user for user in affected if before.allowed[user] != after.allowed[user]}
+    change = await _change(session, seen, before, after)
     if dry_run:
         return None, change
     _ensure_confirmed(change, payload.confirm)
@@ -493,6 +585,58 @@ async def update(
         removed=was.keys() - {place.user_id for place in people},
     )
     return (await _out(session, caller.workspace_id, [seen]))[0], change
+
+
+async def _hidden(session: AsyncSession, seen: _Seen) -> dict[uuid.UUID, Role]:
+    rows = await session.execute(
+        select(GroupProject.project_id, GroupProject.role)
+        .join(Project, Project.id == GroupProject.project_id)
+        .where(
+            GroupProject.group_id == seen.group.id,
+            Project.trashed_at.is_(None),
+            Project.id.not_in(seen.own or ()),
+        )
+    )
+    return dict(rows.all())
+
+
+async def _ensure_by_duty(
+    session: AsyncSession,
+    caller: WorkspaceAccess,
+    seen: _Seen,
+    was: dict[uuid.UUID, Place],
+    people: list[Place],
+    *,
+    opens: bool,
+) -> None:
+    """In a group that gives something, who looks after the people adds somebody only within
+    what they have, and leaves the place of those they may not change."""
+    if not opens:
+        return
+    now = {place.user_id: place for place in people}
+    if not seen.adds and any(
+        user_id not in was or _is_later(was[user_id].ends_at, place.ends_at)
+        for user_id, place in now.items()
+    ):
+        raise duties.needs_an_owner()
+    touched = {
+        user_id
+        for user_id in was.keys() | now.keys()
+        if user_id not in was or user_id not in now or was[user_id].ends_at != now[user_id].ends_at
+    }
+    for member in await session.scalars(
+        select(WorkspaceMember)
+        .where(
+            WorkspaceMember.workspace_id == caller.workspace_id,
+            matches_ids(WorkspaceMember.user_id, touched),
+        )
+        .execution_options(populate_existing=True)
+    ):
+        duties.ensure_not_protected(caller, member)
+
+
+def _is_later(before: datetime | None, after: datetime | None) -> bool:
+    return before is not None and (after is None or after > before)
 
 
 def _opens(payload: GroupState, wanted: dict) -> bool:
@@ -613,10 +757,12 @@ async def remove(
     seen, caller = await _get(session, principal, caller, group_id)
     permissions.ensure_role(caller, Role.ADMIN)
     people = {place.user_id for place in await access.places_in(session, seen.group)}
-    before = await _reach(session, caller.workspace_id, people)
+    allows = await access.allowed_by(session, seen.group)
+    before = await _reach(session, caller.workspace_id, people, allows)
     changed = await access.remove_group(session, seen.group)
-    after = await _reach(session, caller.workspace_id, people)
-    _ensure_confirmed(await _change(session, before, after), confirm)
+    after = await _reach(session, caller.workspace_id, people, allows)
+    changed |= {user for user in people if before.allowed[user] != after.allowed[user]}
+    _ensure_confirmed(await _change(session, seen, before, after), confirm)
     if changed:
         await access.announce_many(session, caller.workspace_id, changed, reason="group")
     await _record(session, seen.group, "delete", removed=people)
@@ -645,6 +791,7 @@ async def _record(
             "removed": sorted(removed),
             "role": group.role,
             "clearance_rank": group.clearance_rank,
+            "people_duty_adds": group.people_duty_adds,
             "project_ids": sorted(opens),
         },
     )

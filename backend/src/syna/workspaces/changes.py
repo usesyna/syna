@@ -6,7 +6,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
-from syna.permissions import Principal, Role, WorkspaceAccess
+from syna.permissions import Duty, Principal, Role, WorkspaceAccess
 
 # A change of access takes the member's row first, as whatever acts for them in a
 # conversation does: the two wait for each other instead of crossing. Should the database
@@ -22,6 +22,8 @@ async def retried[T](
     access: WorkspaceAccess,
     minimum: Role,
     change: Callable[[WorkspaceAccess], Awaitable[T]],
+    *,
+    duty: Duty | None = None,
 ) -> T:
     attempt = 1
     while True:
@@ -37,3 +39,5 @@ async def retried[T](
         access = await permissions.require_workspace_access(
             session, principal, access.workspace_id, minimum
         )
+        if duty is not None:
+            permissions.ensure_duty(access, duty)

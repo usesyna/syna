@@ -16,6 +16,8 @@ from pydantic.json_schema import SkipJsonSchema
 from syna.icons import Icon
 from syna.permissions import UNLIMITED_CLEARANCE
 from syna.workspaces.models import (
+    Action,
+    Duty,
     FactReviewMode,
     MembershipStatus,
     ProjectVisibility,
@@ -86,7 +88,16 @@ class WorkspaceOut(BaseModel):
         "the conversation screens tell everyone about (the other settings are for admins: "
         "`/settings`). Null for a guest, who is never in an audience of the memory."
     )
-    guests: Literal["off", "admins", "managers"] | None = Field(
+    duties: list[Duty] = Field(
+        default=[],
+        description="What the caller administers without being an admin. Empty for a token.",
+    )
+    role_needed: dict[Action, Role | None] = Field(
+        default={},
+        description="The role the caller needs, where they do it, for what the workspace lets "
+        "only some people do; null when nobody may.",
+    )
+    guests: Literal["off", "admins", "managers", "groups"] | None = Field(
         description="Who may invite guests and add them to channels (the workspace setting "
         "`guests`), so that the conversation screens offer it only to them. Null for a guest."
     )
@@ -195,6 +206,11 @@ class MemberUpdate(BaseModel):
         description="Replaces the projects the person is added to, with their role in each.",
     )
     ends_on: LastDay = None
+    duties: list[Duty] | None = Field(
+        default=None,
+        description="Parts of the administration, for an editor or a viewer: `people`, `ai`, "
+        "`security`. Only an owner gives them. They hold in the browser, never for a token.",
+    )
     is_external: bool | None = Field(
         default=None,
         description="From outside the company: limited to some projects, and sees only the "
@@ -295,6 +311,9 @@ class InviteReachOut(BaseModel):
     clearance_rank: int
     projects: list[InviteProject] = Field(
         description="A null role is the one in the workspace, `role`."
+    )
+    hidden_projects: int = Field(
+        description="Projects the groups open that the caller does not reach."
     )
     full_group_ids: list[uuid.UUID] = Field(
         description="The groups with no place left: the person comes in without them."
@@ -620,6 +639,7 @@ class AccessMember(BaseModel):
         "conversations."
     )
     ends_on: date | None = Field(description="Their last day in the workspace.")
+    duties: list[Duty] = Field(default=[], description="What they administer.")
     groups: list[AccessPlace] = Field(default=[], description="The groups they are in.")
     projects: list[AccessGrant] = Field(
         description="Projects the member reaches, up to their clearance. Empty without access."

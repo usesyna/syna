@@ -451,6 +451,7 @@ async def move_to_trash(
                 visibility=ProjectVisibility.WORKSPACE,
                 default_level_rank=target.default_level_rank,
                 fact_review_mode=FactReviewMode.AUTO,
+                by_system=True,
             )
             # Only generated replacements can be retired on restore.
             target.trash_replacement_id = replacement.id

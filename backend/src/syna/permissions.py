@@ -125,9 +125,15 @@ role or clearance is insufficient):
 * :func:`ensure_browser_session`: granting a privilege or weakening a protection
   (an admin or owner role, a higher clearance, a wider setting) needs a browser
   session, never a personal access token; the command line stays the recovery path.
-* :func:`ensure_can_grant`: only owners grant the owner role; nobody grants a
+* :func:`ensure_can_grant`: only owners grant the owner and admin roles; nobody grants a
   clearance above their own (the owner role counts as unlimited clearance).
 * :func:`ensure_can_modify_member`: only owners modify or remove owners.
+* :func:`ensure_duty`: they are an admin, or have this part of the administration (``Duty``).
+  :func:`has_duty`, this and :func:`require_duty` are the only ways to ask, and a duty gives
+  nothing else.
+* :func:`ensure_may`: the settings of the workspace let them do this (``Action``). It never
+  opens content: it is asked on top of the check of what they reach. In SQL, :func:`may`.
+  A token stops reaching a workspace that no longer lets its person connect applications.
 * :func:`ensure_can_create_workspace`: the instance setting ``workspace_creation``.
 
 FastAPI dependencies:
@@ -135,7 +141,9 @@ FastAPI dependencies:
 * :func:`require_workspace_role`: for routes with a ``workspace_id`` path parameter.
 * :func:`require_project_role`: for routes with a ``project_id`` path parameter.
 
-  Both take the minimum role and resolve to the caller's access object::
+* :func:`require_duty`: for the routes of a part of the administration.
+
+  The first two take the minimum role and resolve to the caller's access object::
 
       @router.post("/projects/{project_id}/pages")
       async def create_page(
@@ -155,17 +163,21 @@ Extension seam:
 import dataclasses
 import uuid
 from collections.abc import Awaitable, Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Literal
 
 from fastapi import status
 from sqlalchemy import (
     CTE,
     ColumnElement,
+    Row,
     ScalarSelect,
     Select,
+    String,
     and_,
     case,
+    cast,
     exists,
     false,
     func,
@@ -184,19 +196,25 @@ from syna.errors import ApiError, declares
 from syna.extensions import registry
 from syna.instance import settings as instance_settings
 from syna.workspaces.models import (
+    Action,
+    Duty,
+    GroupMember,
     MembershipStatus,
     Project,
     ProjectMember,
     ProjectVisibility,
     Role,
     Workspace,
+    WorkspaceKind,
     WorkspaceMember,
 )
 
 __all__ = [
     "HAS_ACCESS",
     "UNLIMITED_CLEARANCE",
+    "Action",
     "ContentTarget",
+    "Duty",
     "Principal",
     "ProjectAccess",
     "Role",
@@ -213,22 +231,27 @@ __all__ = [
     "ensure_can_create_workspace",
     "ensure_can_grant",
     "ensure_can_modify_member",
+    "ensure_duty",
+    "ensure_may",
     "ensure_role",
     "get_project_access",
     "get_workspace_access",
     "guest_scope",
     "guests_with_access",
+    "has_duty",
     "is_guest_only",
     "is_instance_admin",
     "limited_reach",
     "list_project_access",
     "list_workspace_access",
     "lock_readers",
+    "may",
     "members_with_access",
     "private_project_grant",
     "reaches_conversations",
     "readers_of",
     "readership",
+    "require_duty",
     "require_instance_admin",
     "require_project_access",
     "require_project_role",
@@ -251,6 +274,9 @@ class WorkspaceAccess:
     workspace_id: uuid.UUID
     role: Role
     clearance_rank: int
+    # What the person administers without being an admin: asked with :func:`has_duty`. A token
+    # carries none.
+    duties: frozenset[Duty] = field(default_factory=frozenset)
 
 
 @dataclass(frozen=True, slots=True)
@@ -486,16 +512,185 @@ _REQUIRING_TWO_STEP = select(Workspace.id).where(
 )
 
 
+# --- What a workspace lets people do ----------------------------------------
+
+type WhoMay = Literal["off", "admins", "editors", "managers", "everyone", "groups"]
+
+_ROLE_ORDER = {role.value: role.order for role in Role}
+_NOBODY = max(_ROLE_ORDER.values()) + 1
+
+# Of each action: who may do it where the settings of the workspace do not say, and the role
+# it takes, where the action happens, also of those the settings let do it.
+_ACTIONS: dict[Action, tuple[WhoMay, Role]] = {
+    Action.CREATE_PROJECTS: ("admins", Role.EDITOR),
+    Action.PUBLISH: ("off", Role.EDITOR),
+    Action.EXPORT: ("everyone", Role.GUEST),
+    Action.GUESTS: ("admins", Role.VIEWER),
+    Action.PERSONAL_SOURCES: ("editors", Role.EDITOR),
+    Action.CONNECT_APPS: ("everyone", Role.GUEST),
+    Action.CREATE_AGENTS: ("admins", Role.EDITOR),
+}
+# Never done by who is from outside the company.
+_INTERNAL_ONLY = frozenset({Action.CREATE_PROJECTS, Action.CREATE_AGENTS})
+
+
+def who_may(action: Action, kind: WorkspaceKind) -> WhoMay:
+    """Who may do it in a workspace whose settings do not say."""
+    if action is Action.PUBLISH and kind is WorkspaceKind.PERSONAL:
+        return "editors"
+    return _ACTIONS[action][0]
+
+
+def role_needed(
+    action: Action,
+    workspace_id: ColumnElement[uuid.UUID] | uuid.UUID,
+    user_id: ColumnElement[uuid.UUID] | uuid.UUID,
+    *,
+    kept: bool = False,
+) -> ColumnElement[int]:
+    """The order of the role the person needs for the action now, where they do it; above any
+    role when nobody may. ``kept``: for what they made already, which an admin may have left
+    going when the workspace stopped letting them do it (``WorkspaceSettings.kept``)."""
+    if isinstance(user_id, uuid.UUID):
+        user_id = literal(user_id)
+    base = _ACTIONS[action][1].order
+    # Its own, whatever the statement around it reads.
+    workspace = aliased(Workspace)
+    settings = workspace.settings
+    default = case(
+        (workspace.kind == WorkspaceKind.PERSONAL, who_may(action, WorkspaceKind.PERSONAL)),
+        else_=who_may(action, WorkspaceKind.COMPANY),
+    )
+    who = func.coalesce(settings[action.value].as_string(), default)
+    person = aliased(WorkspaceMember)
+    place = aliased(GroupMember)
+
+    def listed(name: str, value: ColumnElement[str]) -> ColumnElement[bool]:
+        return func.coalesce(func.jsonb_exists(settings[(name, action.value)], value), false())
+
+    in_a_group = (
+        select(place.id)
+        .where(
+            place.workspace_id == workspace.id,
+            place.user_id == user_id,
+            _counts(place.ends_at),
+            listed("allowed_groups", cast(place.group_id, String)),
+        )
+        .correlate_except(place)
+        .exists()
+    )
+    cases: list[tuple[ColumnElement[bool], int]] = []
+    if kept:
+        cases.append((listed("kept", cast(user_id, String)), base))
+    cases.append((who == "off", _NOBODY))
+    if action in _INTERNAL_ONLY:
+        external = (
+            select(person.id)
+            .where(person.workspace_id == workspace.id, person.user_id == user_id)
+            .where(person.is_external)
+            .correlate_except(person)
+            .exists()
+        )
+        cases.append((external, Role.ADMIN.order))
+    cases += [
+        (who == "editors", max(base, Role.EDITOR.order)),
+        (who.in_(("everyone", "managers")), base),
+        (and_(who == "groups", in_a_group), base),
+    ]
+    return (
+        select(case(*cases, else_=Role.ADMIN.order))
+        .where(workspace.id == workspace_id)
+        .correlate_except(workspace)
+        .scalar_subquery()
+    )
+
+
+def may(
+    action: Action,
+    workspace_id: ColumnElement[uuid.UUID] | uuid.UUID,
+    user_id: ColumnElement[uuid.UUID] | uuid.UUID,
+    role: ColumnElement[Role],
+    *,
+    kept: bool = False,
+) -> ColumnElement[bool]:
+    """Whether a person with this role, where the action happens, may do it now."""
+    order = case(_ROLE_ORDER, value=cast(role, String), else_=Role.GUEST.order)
+    return order >= role_needed(action, workspace_id, user_id, kept=kept)
+
+
+async def is_allowed(
+    session: AsyncSession,
+    access: "WorkspaceAccess | ProjectAccess",
+    action: Action,
+    *,
+    kept: bool = False,
+) -> bool:
+    """Whether the settings of the workspace let them do it, with the role they have where
+    they do it: that of the project for what happens in a project. Content leaves as files
+    with the role they have in the workspace."""
+    role = access.role
+    if action is Action.EXPORT and isinstance(access, ProjectAccess):
+        role = await session.scalar(
+            select(WorkspaceMember.role).where(
+                WorkspaceMember.workspace_id == access.workspace_id,
+                WorkspaceMember.user_id == access.user_id,
+            )
+        )
+    needed = await session.scalar(
+        select(role_needed(action, access.workspace_id, access.user_id, kept=kept))
+    )
+    return needed is not None and role is not None and role.order >= needed
+
+
+async def ensure_may(
+    session: AsyncSession, access: "WorkspaceAccess | ProjectAccess", action: Action
+) -> None:
+    if not await is_allowed(session, access, action):
+        raise await not_allowed(session, access.workspace_id, action)
+
+
+async def not_allowed(session: AsyncSession, workspace_id: uuid.UUID, action: Action) -> ApiError:
+    """Says who may, so the interface can explain what is off."""
+    workspace = await session.get_one(Workspace, workspace_id)
+    who = workspace.settings.get(action.value) or who_may(action, workspace.kind)
+    return _forbidden(
+        "permission.not_allowed_here",
+        "This workspace does not let you do this",
+        action=action.value,
+        who=who,
+        workspace_id=workspace_id,
+    )
+
+
 def _memberships(principal: Principal, workspace_id: uuid.UUID | None) -> list[ColumnElement[bool]]:
     """Workspace memberships the credential may use."""
     conditions = [WorkspaceMember.user_id == principal.user_id]
     if not principal.two_step_verified:
         conditions.append(WorkspaceMember.workspace_id.not_in(_REQUIRING_TWO_STEP))
+    if _is_app(principal):
+        conditions.append(
+            may(
+                Action.CONNECT_APPS,
+                WorkspaceMember.workspace_id,
+                principal.user_id,
+                WorkspaceMember.role,
+            )
+        )
     if principal.workspace_id is not None:
         conditions.append(WorkspaceMember.workspace_id == principal.workspace_id)
     if workspace_id is not None:
         conditions.append(WorkspaceMember.workspace_id == workspace_id)
     return conditions
+
+
+def _is_app(principal: Principal) -> bool:
+    """Whether the credential was given by a person to something that works for them: not a run
+    of an agent of the workspace, nor a bot its admins installed."""
+    return (
+        principal.token_id is not None
+        and principal.agent_account_id is None
+        and not principal.is_bot
+    )
 
 
 def _role(role: ColumnElement[Role], *, viewer: bool) -> ColumnElement[Role]:
@@ -809,24 +1004,37 @@ def workspace_access_overview(workspace_id: uuid.UUID) -> Select:
 
 
 async def list_workspace_access(
-    session: AsyncSession, principal: Principal, *, guests: bool = False
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    guests: bool = False,
+    workspace_id: uuid.UUID | None = None,
 ) -> list[WorkspaceAccess]:
-    rows = await session.execute(workspace_scope(principal, guests=guests))
-    return [
-        WorkspaceAccess(principal.user_id, row.workspace_id, row.role, row.clearance_rank)
-        for row in rows
-    ]
+    rows = await session.execute(
+        workspace_scope(principal, workspace_id=workspace_id, guests=guests).add_columns(
+            WorkspaceMember.duties
+        )
+    )
+    return [_workspace_access(principal, row) for row in rows]
+
+
+def _workspace_access(principal: Principal, row: Row) -> WorkspaceAccess:
+    return WorkspaceAccess(
+        principal.user_id,
+        row.workspace_id,
+        row.role,
+        row.clearance_rank,
+        frozenset(Duty(duty) for duty in row.duties if principal.token_id is None),
+    )
 
 
 async def get_workspace_access(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, *, guests: bool = False
 ) -> WorkspaceAccess | None:
-    row = (
-        await session.execute(workspace_scope(principal, workspace_id=workspace_id, guests=guests))
-    ).one_or_none()
-    if row is None:
-        return None
-    return WorkspaceAccess(principal.user_id, row.workspace_id, row.role, row.clearance_rank)
+    found = await list_workspace_access(
+        session, principal, guests=guests, workspace_id=workspace_id
+    )
+    return found[0] if found else None
 
 
 async def list_project_access(
@@ -866,7 +1074,7 @@ async def workspaces_requiring_two_step(
     return list(rows)
 
 
-async def _ensure_not_held_by_two_step(
+async def _explain_held(
     session: AsyncSession,
     principal: Principal,
     *,
@@ -874,16 +1082,30 @@ async def _ensure_not_held_by_two_step(
     workspace_id: uuid.UUID | None = None,
     guests: bool = False,
 ) -> None:
-    """Raise 403 when the target would be reachable once the credential satisfies two-step."""
-    if principal.two_step_verified:
+    """Raise 403 when the target would be reachable once the credential satisfies two-step, or
+    if the workspace let the person connect applications."""
+    if principal.two_step_verified and not _is_app(principal):
         return
-    verified = dataclasses.replace(principal, two_step_verified=True)
+    # As a session of the person with the other limits of the credential.
+    verified = dataclasses.replace(principal, two_step_verified=True, token_id=None)
     if project_id is not None:
         access = await get_project_access(session, verified, project_id)
     else:
         assert workspace_id is not None
         access = await get_workspace_access(session, verified, workspace_id, guests=guests)
-    if access is not None:
+    if access is not None and _is_app(principal):
+        order = case(_ROLE_ORDER, value=cast(WorkspaceMember.role, String))
+        connects = await session.scalar(
+            select(
+                order >= role_needed(Action.CONNECT_APPS, access.workspace_id, principal.user_id)
+            ).where(
+                WorkspaceMember.workspace_id == access.workspace_id,
+                WorkspaceMember.user_id == principal.user_id,
+            )
+        )
+        if not connects:
+            raise await not_allowed(session, access.workspace_id, Action.CONNECT_APPS)
+    if access is not None and not principal.two_step_verified:
         raise _forbidden(
             "workspace.two_step_required",
             "This workspace requires two-step verification: set it up in your account settings",
@@ -1024,6 +1246,20 @@ def ensure_role(access: WorkspaceAccess | ProjectAccess, minimum: Role) -> None:
         )
 
 
+def has_duty(access: WorkspaceAccess, duty: Duty) -> bool:
+    """Whether they look after this part of the administration: every admin does."""
+    return access.role.at_least(Role.ADMIN) or duty in access.duties
+
+
+def ensure_duty(access: WorkspaceAccess, duty: Duty) -> None:
+    if not has_duty(access, duty):
+        raise _forbidden(
+            "permission.duty_required",
+            f"This action requires an admin, or the duty: {duty.value}",
+            duty=duty.value,
+        )
+
+
 async def require_workspace_access(
     session: AsyncSession,
     principal: Principal,
@@ -1034,9 +1270,7 @@ async def require_workspace_access(
     guests = minimum is Role.GUEST
     access = await get_workspace_access(session, principal, workspace_id, guests=guests)
     if access is None:
-        await _ensure_not_held_by_two_step(
-            session, principal, workspace_id=workspace_id, guests=guests
-        )
+        await _explain_held(session, principal, workspace_id=workspace_id, guests=guests)
         raise ApiError(status.HTTP_404_NOT_FOUND, "workspace.not_found", "Workspace not found")
     ensure_role(access, minimum)
     return access
@@ -1050,7 +1284,7 @@ async def require_project_access(
 ) -> ProjectAccess:
     access = await get_project_access(session, principal, project_id)
     if access is None:
-        await _ensure_not_held_by_two_step(session, principal, project_id=project_id)
+        await _explain_held(session, principal, project_id=project_id)
         raise ApiError(status.HTTP_404_NOT_FOUND, "project.not_found", "Project not found")
     ensure_role(access, minimum)
     return access
@@ -1083,6 +1317,8 @@ def ensure_can_grant(
     The owner role carries unlimited clearance, so a token whose level is capped
     cannot grant it either.
     """
+    if role is Role.ADMIN and access.role is not Role.OWNER:
+        raise _forbidden("permission.owner_only", "Only an owner can grant the admin role")
     if role is Role.OWNER:
         if access.role is not Role.OWNER:
             raise _forbidden("permission.owner_only", "Only an owner can grant the owner role")
@@ -1137,6 +1373,23 @@ def require_workspace_role(
     ) -> WorkspaceAccess:
         return await require_workspace_access(session, principal, workspace_id, minimum)
 
+    dependency.minimum = minimum  # type: ignore[attr-defined]
+    return dependency
+
+
+def require_duty(duty: Duty) -> Callable[..., Awaitable[WorkspaceAccess]]:
+    """Dependency for the routes of a part of the administration (``Duty``), with a
+    ``workspace_id`` path parameter: admins, and the members who have the duty."""
+
+    @declares(403, 404)
+    async def dependency(
+        workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    ) -> WorkspaceAccess:
+        access = await require_workspace_access(session, principal, workspace_id)
+        ensure_duty(access, duty)
+        return access
+
+    dependency.duty = duty  # type: ignore[attr-defined]
     return dependency
 
 
@@ -1149,6 +1402,7 @@ def require_project_role(minimum: Role = Role.VIEWER) -> Callable[..., Awaitable
     ) -> ProjectAccess:
         return await require_project_access(session, principal, project_id, minimum)
 
+    dependency.minimum = minimum  # type: ignore[attr-defined]
     return dependency
 
 

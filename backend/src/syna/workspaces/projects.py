@@ -158,8 +158,10 @@ async def list_projects(
     responses=responses(409),
 )
 async def create_project(
-    payload: ProjectCreate, access: AsWorkspaceAdmin, principal: PrincipalDep, session: SessionDep
+    payload: ProjectCreate, access: AsWorkspaceMember, principal: PrincipalDep, session: SessionDep
 ) -> ProjectOut:
+    """Create a project: who the workspace lets (``create_projects``). Who is not an admin of
+    the workspace becomes an admin of the project."""
     project = await service.create_project(
         session,
         access,
@@ -178,7 +180,9 @@ async def create_project(
         )
         await apply_project_template(session, principal, project_access, payload.template)
     await session.commit()
-    return service.project_out(project, access.role)
+    return service.project_out(
+        project, access.role if access.role.at_least(Role.ADMIN) else Role.ADMIN
+    )
 
 
 @router.get("/projects/{project_id}")

@@ -27,9 +27,10 @@ from syna.auth.principal import Principal, PrincipalDep
 from syna.config import get_settings
 from syna.db import SessionDep, SessionLocal
 from syna.errors import ApiError, raise_on_unique, responses
-from syna.permissions import WorkspaceAccess, require_workspace_role
+from syna.permissions import Duty, WorkspaceAccess, require_duty
 from syna.security import hash_token, new_token
 from syna.workspaces import access as access_changes
+from syna.workspaces import duties as people_duty
 from syna.workspaces import group_notices, service
 from syna.workspaces import groups as groups_module
 from syna.workspaces.models import (
@@ -334,11 +335,14 @@ def _invite_out(invite: Invite, invited_by_name: str | None) -> InviteOut:
     )
 
 
-def _made_anew_by(actor: WorkspaceAccess) -> ColumnElement[bool]:
+def _made_anew_by(actor: WorkspaceAccess, role: Role) -> ColumnElement[bool]:
     """The pending invites of an address that a new one of ``actor`` takes the place of: for an
-    admin those of admins, for who only brings guests in their own."""
+    admin those of admins, for who looks after the people those they could withdraw, for who
+    only brings guests in their own."""
     own = Invite.invited_by_id == actor.user_id
     if not actor.role.at_least(Role.ADMIN):
+        if role is not Role.GUEST:
+            return Invite.role.in_(people_duty.ROLES)
         return and_(Invite.role == Role.GUEST, own)
     by_admin = exists().where(
         WorkspaceMember.workspace_id == Invite.workspace_id,
@@ -375,6 +379,58 @@ def _managing(group_ids: Collection[uuid.UUID]) -> Select[tuple[uuid.UUID]]:
     return select(GroupProject.group_id).where(
         GroupProject.group_id.in_(group_ids), GroupProject.role == Role.ADMIN
     )
+
+
+async def _ensure_within_duty(
+    session: AsyncSession, actor: WorkspaceAccess, invite: Invite
+) -> None:
+    """What who looks after the people may give (``syna.workspaces.duties``)."""
+    if actor.role.at_least(Role.ADMIN) or invite.role is Role.GUEST:
+        return
+    permissions.ensure_duty(actor, Duty.PEOPLE)
+    people_duty.ensure_role(actor, invite.role)
+    permissions.ensure_can_grant(actor, clearance_rank=invite.clearance_rank)
+    await people_duty.ensure_projects(
+        session,
+        actor,
+        {
+            uuid.UUID(entry["project_id"]): Role(entry["role"] or invite.role)
+            for entry in invite.project_memberships
+        },
+        all_projects=invite.all_projects,
+    )
+    # Those the person would be put in: one that is gone since gives nothing.
+    group_ids = set(await session.scalars(_groups_of(invite)))
+    if group_ids - await people_duty.groups_to_add_to(session, actor, group_ids):
+        raise people_duty.needs_an_owner()
+
+
+async def _within_duty_still(session: AsyncSession, invite: Invite) -> bool:
+    """An invitation of who looks after the people gives no more than they have now. Those of
+    who administers, or did, hold as they were made."""
+    if invite.invited_by_id is None or invite.role is Role.GUEST:
+        return True
+    has_duty = await session.scalar(
+        select(WorkspaceMember.id).where(
+            WorkspaceMember.workspace_id == invite.workspace_id,
+            WorkspaceMember.user_id == invite.invited_by_id,
+            WorkspaceMember.duties.contains([Duty.PEOPLE.value]),
+        )
+    )
+    if has_duty is None:
+        return True
+    inviter = Principal(user_id=invite.invited_by_id, two_step_verified=True)
+    access = await permissions.get_workspace_access(session, inviter, invite.workspace_id)
+    if access is None:
+        return False
+    try:
+        await _ensure_within_duty(session, access, invite)
+    except ApiError:
+        return False
+    return True
+
+
+check_on_acceptance(_within_duty_still)
 
 
 async def _open_a_project(session: AsyncSession, group_ids: Collection[uuid.UUID]) -> bool:
@@ -493,7 +549,7 @@ async def create_invites(
                 Invite.workspace_id == actor.workspace_id,
                 Invite.email == email,
                 Invite.accepted_at.is_(None),
-                _made_anew_by(actor),
+                _made_anew_by(actor, role),
             )
             .order_by(Invite.role == Role.GUEST, Invite.expires_at.desc(), Invite.id)
             .limit(1)
@@ -513,6 +569,8 @@ async def create_invites(
         invite.invited_by_id = actor.user_id
         invite.expires_at = expires_at
         invite.created_at = datetime.now(UTC)
+        if not result.invites:
+            await _ensure_within_duty(session, actor, invite)
         session.add(invite)
         await session.flush()
         await events.emit(
@@ -552,7 +610,9 @@ async def create_invites(
     return result
 
 
-async def list_pending_invites(session: AsyncSession, workspace_id: uuid.UUID) -> list[InviteOut]:
+async def list_pending_invites(
+    session: AsyncSession, workspace_id: uuid.UUID, *, invited_by_id: uuid.UUID | None = None
+) -> list[InviteOut]:
     """The invites nobody accepted: an expired one is still there to renew or withdraw, unless
     the address joined or was invited again otherwise. Being a guest, or invited as one, does
     not take the place of an invite as a member."""
@@ -571,7 +631,7 @@ async def list_pending_invites(session: AsyncSession, workspace_id: uuid.UUID) -
         or_(WorkspaceMember.role != Role.GUEST, Invite.role == Role.GUEST),
     )
     inviter = aliased(User)
-    rows = await session.execute(
+    stmt = (
         select(Invite, inviter.name)
         .outerjoin(inviter, inviter.id == Invite.invited_by_id)
         .where(
@@ -581,7 +641,28 @@ async def list_pending_invites(session: AsyncSession, workspace_id: uuid.UUID) -
         )
         .order_by(Invite.created_at.desc(), Invite.id)
     )
+    if invited_by_id is not None:
+        stmt = stmt.where(Invite.invited_by_id == invited_by_id)
+    rows = await session.execute(stmt)
     return [_invite_out(invite, invited_by_name) for invite, invited_by_name in rows]
+
+
+async def _shown_to(
+    session: AsyncSession, caller: WorkspaceAccess, invites: list[InviteOut]
+) -> list[InviteOut]:
+    """Who is not an admin is told of no project or conversation they do not reach."""
+    if caller.role.at_least(Role.ADMIN):
+        return invites
+    own = await people_duty.own_projects(session, caller)
+    return [
+        invite.model_copy(
+            update={
+                "projects": [entry for entry in invite.projects if entry.project_id in own],
+                "conversation_ids": [],
+            }
+        )
+        for invite in invites
+    ]
 
 
 async def delete_invite(
@@ -640,10 +721,13 @@ async def regenerate_invite(
     if invite is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "invite.not_found", "Invite not found")
     permissions.ensure_can_grant(actor, role=invite.role, clearance_rank=invite.clearance_rank)
+    if not actor.role.at_least(Role.ADMIN) and invite.role is Role.GUEST:
+        raise people_duty.needs_an_admin()
     # Of the groups, those that are still there and give no more than the caller has.
     there = list(await session.scalars(_groups_of(invite)))
     await _ensure_can_put_in(session, actor, there)
     invite.group_ids = [str(group_id) for group_id in there]
+    await _ensure_within_duty(session, actor, invite)
     token = new_token()
     invite.token_hash = hash_token(token)
     invite.expires_at = datetime.now(UTC) + timedelta(days=get_settings().invite_lifetime_days)
@@ -918,23 +1002,25 @@ async def close_as_member(
     return invite, user, await handover.accepted(session, invite, user)
 
 
-# --- Endpoints for owners and admins ----------------------------------------
+# --- Endpoints for who looks after the people -------------------------------
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/invites", tags=["invites"])
 
-AsAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))]
+LooksAfterPeople = Annotated[WorkspaceAccess, Depends(require_duty(Duty.PEOPLE))]
 
 
 @router.get("")
-async def list_invites(access: AsAdmin, session: SessionDep) -> list[InviteOut]:
+async def list_invites(access: LooksAfterPeople, session: SessionDep) -> list[InviteOut]:
     """Invites that nobody accepted yet. The link of an expired one no longer works until it
     is regenerated (`expires_at`)."""
-    return await list_pending_invites(session, access.workspace_id)
+    return await _shown_to(
+        session, access, await list_pending_invites(session, access.workspace_id)
+    )
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, responses=responses(409))
 async def create_invite(
-    payload: InviteCreate, access: AsAdmin, principal: PrincipalDep, session: SessionDep
+    payload: InviteCreate, access: LooksAfterPeople, principal: PrincipalDep, session: SessionDep
 ) -> InviteCreated:
     """Invite an email to the workspace. The response carries the invitation link, shown once.
 
@@ -962,7 +1048,10 @@ async def create_invite(
 
 @router.post("/bulk", status_code=status.HTTP_201_CREATED, responses=responses(409))
 async def create_invites_in_bulk(
-    payload: InviteBulkCreate, access: AsAdmin, principal: PrincipalDep, session: SessionDep
+    payload: InviteBulkCreate,
+    access: LooksAfterPeople,
+    principal: PrincipalDep,
+    session: SessionDep,
 ) -> InviteBulkResult:
     """Invite several emails at once with the same role, clearance and projects."""
     permissions.ensure_browser_session(principal)
@@ -983,7 +1072,7 @@ async def create_invites_in_bulk(
 
 @router.get("/{invite_id}/assignments", responses=responses(404))
 async def count_invite_assignments(
-    invite_id: uuid.UUID, access: AsAdmin, principal: PrincipalDep, session: SessionDep
+    invite_id: uuid.UUID, access: LooksAfterPeople, principal: PrincipalDep, session: SessionDep
 ) -> InviteAssignments:
     """How many rows you can read are assigned to an invited person, to say before withdrawing
     the invite. Databases you cannot open are never counted."""
@@ -1003,27 +1092,31 @@ async def count_invite_assignments(
 
 @router.post("/preview")
 async def preview_invite(
-    payload: InviteReach, access: AsAdmin, session: SessionDep
+    payload: InviteReach, access: LooksAfterPeople, session: SessionDep
 ) -> InviteReachOut:
     """What an invitation with these projects and groups would give. Nothing is sent."""
     await _ensure_can_put_in(session, access, payload.group_ids)
-    found = await given(
-        session,
-        Invite(
-            workspace_id=access.workspace_id,
-            role=payload.role,
-            clearance_rank=payload.clearance_rank,
-            all_projects=payload.all_projects,
-            is_external=payload.is_external,
-            project_memberships=[entry.model_dump(mode="json") for entry in payload.projects],
-            group_ids=[str(value) for value in payload.group_ids],
-            invited_by_id=access.user_id,
-        ),
+    invite = Invite(
+        workspace_id=access.workspace_id,
+        role=payload.role,
+        clearance_rank=payload.clearance_rank,
+        all_projects=payload.all_projects,
+        is_external=payload.is_external,
+        project_memberships=[entry.model_dump(mode="json") for entry in payload.projects],
+        group_ids=[str(value) for value in payload.group_ids],
+        invited_by_id=access.user_id,
     )
+    await _ensure_within_duty(session, access, invite)
+    found = await given(session, invite)
+    told = found.projects
+    if not access.role.at_least(Role.ADMIN):
+        own = await people_duty.own_projects(session, access)
+        told = [entry for entry in told if entry.project_id in own]
     return InviteReachOut(
         role=found.role,
         clearance_rank=found.clearance_rank,
-        projects=found.projects,
+        projects=told,
+        hidden_projects=len(found.projects) - len(told),
         full_group_ids=found.full_group_ids,
     )
 
@@ -1035,7 +1128,7 @@ async def preview_invite(
 )
 async def revoke_invite(
     invite_id: uuid.UUID,
-    access: AsAdmin,
+    access: LooksAfterPeople,
     principal: PrincipalDep,
     session: SessionDep,
     assignments: Annotated[
@@ -1052,7 +1145,16 @@ async def revoke_invite(
     choice applies to every database of the workspace, also those you cannot open.
 
     Without a choice nothing changes and the answer is 409 `invite.has_assignments`, with the
-    `count` of the rows you can read, unless there is none."""
+    `count` of the rows you can read, unless there is none. Only an admin passes them on."""
+    if not access.role.at_least(Role.ADMIN):
+        role = await session.scalar(
+            select(Invite.role).where(
+                Invite.id == invite_id, Invite.workspace_id == access.workspace_id
+            )
+        )
+        # Whom a row is assigned to may read it, also where the caller does not.
+        if role in (Role.OWNER, Role.ADMIN) or reassign_to is not None:
+            raise people_duty.needs_an_admin()
     await delete_invite(
         session,
         principal,
@@ -1066,7 +1168,7 @@ async def revoke_invite(
 
 @router.post("/{invite_id}/regenerate", responses=responses(404))
 async def regenerate_invite_link(
-    invite_id: uuid.UUID, access: AsAdmin, principal: PrincipalDep, session: SessionDep
+    invite_id: uuid.UUID, access: LooksAfterPeople, principal: PrincipalDep, session: SessionDep
 ) -> InviteCreated:
     """Replace the link of an invite, for example when it was lost or it expired.
 

@@ -51,6 +51,8 @@ from syna.auth.token_locks import lock_token_owner_for_change
 from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.workspaces.models import (
+    Action,
+    Duty,
     Group,
     GroupMember,
     GroupProject,
@@ -59,6 +61,7 @@ from syna.workspaces.models import (
     ProjectMember,
     ProjectVisibility,
     Role,
+    Workspace,
     WorkspaceMember,
 )
 
@@ -121,6 +124,7 @@ async def give(
     status: MembershipStatus | None = None,
     all_projects: bool | None = None,
     is_external: bool | None = None,
+    duties: Collection[Duty] | None = None,
     ends_at: datetime | Same | None = SAME,
 ) -> None:
     """Change what a person was given in the workspace. The caller locked the membership."""
@@ -134,6 +138,11 @@ async def give(
         member.all_projects = all_projects
     if is_external is not None:
         member.is_external = is_external
+    if duties is not None:
+        member.duties = tuple(sorted(duties))
+    elif role in (Role.OWNER, Role.ADMIN, Role.GUEST) or member.is_external:
+        # Who administers has them all; who is from outside has none.
+        member.duties = ()
     if ends_at is not SAME:
         member.ends_at = ends_at
     await session.flush()
@@ -423,9 +432,19 @@ async def lock_people(
     )
 
 
+async def allowed_by(session: AsyncSession, group: Group) -> set[Action]:
+    """What the people of the group are chosen for in the settings (``allowed_groups``)."""
+    listed = await session.scalar(
+        select(Workspace.settings["allowed_groups"]).where(Workspace.id == group.workspace_id)
+    )
+    return {Action(action) for action, ids in (listed or {}).items() if str(group.id) in ids}
+
+
 async def opens_something(session: AsyncSession, group: Group) -> bool:
-    """Whether the group opens anything, or is only mentioned."""
+    """Whether the group opens or allows anything, or is only mentioned."""
     if group.role is not None or group.clearance_rank is not None:
+        return True
+    if await allowed_by(session, group):
         return True
     opened = select(GroupProject.id).where(GroupProject.group_id == group.id).limit(1)
     return await session.scalar(opened) is not None
