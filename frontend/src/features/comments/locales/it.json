@@ -86,7 +86,8 @@
     "delete": "Elimina il commento",
     "deleteThread": "Elimina la discussione",
     "deleted": "Commento eliminato",
-    "more": "Altre azioni"
+    "more": "Altre azioni",
+    "agentOf": "Agente dello spazio di lavoro"
   },
   "delete": {
     "done": "Commento eliminato",

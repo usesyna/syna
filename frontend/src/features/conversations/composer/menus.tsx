@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useProjects } from '@/api/hooks'
+import { useConversationBots } from '@/features/bots/api'
+import { useCallableAgents } from '@/features/workspaceAgents/api'
 import { Avatar } from '@/components/ui/Avatar'
 import { Kbd } from '@/components/ui/Kbd'
 import { Spinner } from '@/components/ui/Spinner'
@@ -179,6 +181,14 @@ export function ComposerMenus({
   )
 
   const groups = useMentionGroups().data
+  // An agent answers only in the channels it was added to.
+  const callable = useCallableAgents(people.workspaceId)
+  const channel = conversation.kind === 'channel'
+  const inside = useConversationBots(conversation.id, channel && callable.length > 0).data
+  const agents = useMemo(
+    () => callable.filter((agent) => inside?.some((bot) => bot.id === agent.bot_id)),
+    [callable, inside],
+  )
   const getPeople = useCallback(
     async (query: string): Promise<MenuItem[]> => {
       // "@Syna" typed in full and a question after it: nothing to pick, Enter sends (and the
@@ -238,6 +248,23 @@ export function ComposerMenus({
           insert: () => insert([{ type: 'userMention', props: { userId: person.user_id } }]),
         }))
       found.push(...named)
+      for (const agent of agents) {
+        if (!matches(agent.name, query)) continue
+        found.push({
+          key: `user-${agent.user_id}`,
+          title: agent.name,
+          group,
+          icon: (
+            <AuthorAvatar
+              author={{ kind: 'bot', name: agent.name, icon: agent.avatar, userId: agent.user_id }}
+              size="sm"
+            />
+          ),
+          subtitle: [t('author.agent'), agent.description].filter(Boolean).join(' · '),
+          onItemClick: () => {},
+          insert: () => insert([{ type: 'userMention', props: { userId: agent.user_id } }]),
+        })
+      }
       if (conversation.kind !== 'direct') {
         for (const item of groups ?? []) {
           if (!matches(item.name, query)) continue
@@ -322,7 +349,7 @@ export function ComposerMenus({
       }
       return found
     },
-    [people, conversation.kind, references, insert, t, typeName, assistant, groups],
+    [people, conversation.kind, references, insert, t, typeName, assistant, groups, agents],
   )
 
   const getChannels = useCallback(

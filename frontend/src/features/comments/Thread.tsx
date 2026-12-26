@@ -3,6 +3,8 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/Avatar'
+import { useBots } from '@/features/bots/api'
+import { AuthorAvatar, AuthorTag } from '@/features/conversations/message/author'
 import { IconButton } from '@/components/ui/Button'
 import {
   DropdownMenu,
@@ -181,6 +183,9 @@ function CommentItem({
   const comments = useComments()!
   const [editing, setEditing] = useState(false)
   const name = comment.author?.name ?? t('body.formerMember')
+  const bots = useBots(comments.workspace.id).data
+  // An agent of the workspace signs what it writes.
+  const agent = bots?.find((bot) => bot.is_agent && bot.user_id === comment.author?.id)
 
   if (comment.deleted) {
     return (
@@ -196,7 +201,14 @@ function CommentItem({
       aria-label={t('comment.by', { name })}
       className="group/comment relative grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2"
     >
-      <Avatar name={name} userId={comment.author?.id} size="md" decorative className="mt-px" />
+      {agent ? (
+        <AuthorAvatar
+          author={{ kind: 'bot', name, icon: agent.avatar, userId: agent.user_id }}
+          size="md"
+        />
+      ) : (
+        <Avatar name={name} userId={comment.author?.id} size="md" decorative className="mt-px" />
+      )}
       <div className="min-w-0">
         <header
           className={cn(
@@ -205,7 +217,9 @@ function CommentItem({
           )}
         >
           <span className="truncate font-semibold text-fg">{name}</span>
-          {comment.agent ? (
+          {agent ? (
+            <AuthorTag kind="bot" agent />
+          ) : comment.agent ? (
             <span
               className="shrink-0 text-xs text-fg-subtle"
               title={

@@ -536,7 +536,9 @@
     "assistantHelp": "Written by the assistant of this workspace.",
     "unnamedBot": "A bot",
     "system": "Syna",
-    "systemHelp": "A note from Syna about this conversation."
+    "systemHelp": "A note from Syna about this conversation.",
+    "agent": "Agent",
+    "agentHelp": "An agent of the workspace, set up by the people who manage it"
   },
   "system": {
     "joined": "{{name}} joined",

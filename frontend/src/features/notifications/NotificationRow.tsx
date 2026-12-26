@@ -62,7 +62,11 @@ export function NotificationRow({
             {actor && !problem ? (
               <>
                 <b className="font-semibold text-fg">{name}</b>
-                {actor.kind !== 'person' ? <AuthorTag kind={actor.kind} className="mx-1" /> : ' '}
+                {actor.kind !== 'person' ? (
+                  <AuthorTag kind={actor.kind} agent={actor.agent} className="mx-1" />
+                ) : (
+                  ' '
+                )}
               </>
             ) : null}
             {sentence}

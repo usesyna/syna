@@ -538,7 +538,7 @@ function MessageRowContent({
               className="self-center"
               nameClassName="font-semibold text-fg"
             />
-            <AuthorTag kind={writer.kind} className="self-center" />
+            <AuthorTag kind={writer.kind} agent={writer.agent} className="self-center" />
             {writer.guest ? <GuestTag className="self-center" /> : null}
             <time
               dateTime={message.created_at}

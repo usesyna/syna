@@ -536,7 +536,9 @@
     "assistantHelp": "Scritto dall'assistente di questo spazio di lavoro.",
     "unnamedBot": "Un bot",
     "system": "Syna",
-    "systemHelp": "Una nota di Syna su questa conversazione."
+    "systemHelp": "Una nota di Syna su questa conversazione.",
+    "agent": "Agente",
+    "agentHelp": "Un agente dello spazio di lavoro, impostato da chi lo amministra"
   },
   "system": {
     "joined": "{{name}} è nel canale",

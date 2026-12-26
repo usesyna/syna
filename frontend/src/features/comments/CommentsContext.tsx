@@ -9,6 +9,7 @@ import { errorMessage } from '@/api/errors'
 import { useMe } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useMembers } from '@/features/people/api'
+import { useCallableAgents } from '@/features/workspaceAgents/api'
 import { useToast } from '@/lib/toast'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import {
@@ -481,9 +482,10 @@ export function CommentsProvider({
     [editor, blockAnchors],
   )
 
+  const agents = useCallableAgents(workspace.id)
   const mentionable = useMemo<Mentionable[]>(
-    () =>
-      (members.data ?? [])
+    () => [
+      ...(members.data ?? [])
         .filter((member) => member.user_id !== me.id)
         .map((member) => ({
           id: member.user_id,
@@ -494,7 +496,15 @@ export function CommentsProvider({
             member.account_active &&
             member.clearance_rank >= page.level_rank,
         })),
-    [members.data, me.id, page.level_rank],
+      // Whether an agent reads the page is found when it starts: it answers that it cannot.
+      ...agents.map((agent) => ({
+        id: agent.user_id,
+        name: agent.name,
+        email: t('comment.agentOf'),
+        canRead: true,
+      })),
+    ],
+    [members.data, agents, me.id, page.level_rank, t],
   )
 
   const openCount = threads.filter((thread) => thread.status === 'open').length

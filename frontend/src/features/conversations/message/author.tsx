@@ -20,6 +20,8 @@ export interface Author {
   icon: string
   /** The account of a person or a bot. */
   userId: string | null
+  /** A bot that is an agent of the workspace: it reads and writes on its own. */
+  agent?: boolean
   /** A person from outside the workspace, in only some of its conversations. */
   guest?: boolean
 }
@@ -54,6 +56,7 @@ export function authorOf(
         name: bot?.name ?? unnamedBot,
         icon: bot?.avatar ?? '',
         userId: message.author_id,
+        agent: bot?.is_agent,
       }
     }
     default:
@@ -115,18 +118,27 @@ export function AuthorAvatar({ author, size = 'lg' }: { author: Author; size?: A
 }
 
 /** A small quiet word after the name of an author that is not a person or Syna itself. */
-export function AuthorTag({ kind, className }: { kind: AuthorKind; className?: string }) {
+export function AuthorTag({
+  kind,
+  agent,
+  className,
+}: {
+  kind: AuthorKind
+  agent?: boolean
+  className?: string
+}) {
   const { t } = useTranslation('conversations')
   if (kind === 'person' || kind === 'system') return null
+  const word = agent ? 'agent' : kind
   return (
     <span
-      title={t(`author.${kind}Help`)}
+      title={t(`author.${word}Help`)}
       className={cn(
         'shrink-0 rounded-xs bg-muted px-1 py-px text-2xs leading-4 font-medium text-fg-subtle',
         className,
       )}
     >
-      {t(`author.${kind}`)}
+      {t(`author.${word}`)}
     </span>
   )
 }
@@ -139,7 +151,7 @@ export function AuthorName({ message, className }: { message: Authored; classNam
   return (
     <>
       <b className={cn('truncate font-semibold', className)}>{author.name}</b>
-      <AuthorTag kind={author.kind} />
+      <AuthorTag kind={author.kind} agent={author.agent} />
       {author.guest ? <GuestTag /> : null}
     </>
   )
