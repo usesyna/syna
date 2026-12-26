@@ -239,7 +239,7 @@ describe('the public page', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Database views' }), 'Mine')
     expect(await screen.findByText('My bug')).toBeInTheDocument()
     refused.add(path)
-    await act(() => client.refetchQueries({ queryKey: ['public-share-view'] }))
+    await act(() => client.refetchQueries({ queryKey: ['public-share', 'tok', 'view'] }))
     expect(await screen.findByText(/This view could not be loaded/)).toBeInTheDocument()
     expect(screen.queryByText('My bug')).toBeNull()
     refused.delete(path)

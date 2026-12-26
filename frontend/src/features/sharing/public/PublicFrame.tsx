@@ -6,17 +6,28 @@ import { cn } from '@/lib/cn'
 export function PublicFrame({
   nav,
   wide = false,
+  inApp = false,
   children,
 }: {
   nav?: ReactNode
   /** The page was set to full width by its editors. */
   wide?: boolean
+  /** Inside the app: its sidebar is already on the left, and its frame is the main region. */
+  inApp?: boolean
   children: ReactNode
 }) {
   const content = cn(
     'mx-auto w-full min-w-0 px-5 pt-10 sm:px-10 sm:pt-16',
     wide ? 'max-w-full xl:px-24' : 'max-w-[calc(var(--measure)+var(--space-12)*2)]',
   )
+  if (inApp) {
+    return (
+      <div className={cn(content, 'pt-6 sm:pt-8')}>
+        {nav}
+        {children}
+      </div>
+    )
+  }
   if (!nav) return <main className={content}>{children}</main>
   // With pages to move between, the tree sits on the left edge like the app's sidebar.
   return (
