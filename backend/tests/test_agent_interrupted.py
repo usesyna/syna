@@ -94,6 +94,7 @@ async def test_the_reply_stays_when_it_moves_what_it_was_written_from(
         "message edited",
         "page made private",
         "page raised",
+        "page trashed",
         "page deleted",
     ],
 )

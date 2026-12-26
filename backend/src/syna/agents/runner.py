@@ -186,6 +186,8 @@ class AgentWork(AgentTurn):
     language: str
     max_actions: int
     slot: AgentModel
+    # None of its tools reads the trash.
+    reads_trash: bool = False
     # Where a person mentioned it: ``(reply tool, its arguments, conversation or thread)``.
     answering: tuple[str, dict[str, Any], uuid.UUID] | None = None
 

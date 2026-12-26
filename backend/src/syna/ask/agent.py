@@ -466,6 +466,8 @@ class AgentTurn:
     # An earlier answer given to the model was saved before where its sources were read was
     # kept: neither is this turn's (``AskResult.provenance`` None).
     provenance_unknown: bool = False
+    # What is in the trash may be read: moved there meanwhile, it still counts as readable.
+    reads_trash: bool = True
     # What the model is told about the person asking (``syna.ask.asker``).
     about: str | None = None
 
@@ -567,7 +569,7 @@ class AgentTurn:
                 raise _Withheld
         self.sent_rank = self.history_rank
         if self.held.sources:
-            rechecked = await recheck(session, principal, self.held, in_trash=True)
+            rechecked = await recheck(session, principal, self.held, in_trash=self.reads_trash)
             if rechecked.unreadable:
                 raise _Withheld
             for source in rechecked.current.sources.values():
