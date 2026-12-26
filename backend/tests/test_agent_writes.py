@@ -1,5 +1,6 @@
 """What an agent writes never takes the place of what a person wrote, and undo never guesses."""
 
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -14,7 +15,7 @@ from syna.agents.models import AgentRun
 from syna.db import SessionLocal
 from syna.pages import service as pages
 from syna.pages.models import Page
-from syna.pages.realtime import rooms
+from syna.pages.realtime import RoomManager, VersionConflict, rooms
 
 from .agents_support import after, call, create_agent, queue_run, run_detail, run_now
 from .conftest import Actor, World
@@ -293,3 +294,69 @@ async def test_a_new_row_someone_filled_right_after_is_not_trashed(
     assert (refused.status_code, refused.json()["code"]) == (409, "agent_change.changed_since")
     row_id = run["changes"][0]["target"]["id"]
     assert (await page_now(row_id)).trashed_at is None
+
+
+async def _retitled(world: World, model: ScriptedAgent, page: dict) -> dict:  # noqa: F811
+    created = await create_agent(world.owner, world)
+    model.script = [
+        call("get_page", id=page["id"]),
+        call(
+            "update_page",
+            id=page["id"],
+            markdown="It nests up north [1].",
+            mode="append",
+            title="Falcons",
+        ),
+        "I gave it a title [1].",
+    ]
+    run = await run_now(world.owner, created)
+    assert (await page_now(page["id"])).title == "Falcons", run
+    return run
+
+
+async def test_undoing_a_page_keeps_a_title_someone_gave_it_since(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+) -> None:
+    run = await _retitled(world, model, falcon)
+    renamed = await world.editor.client.patch(f"/pages/{falcon['id']}", json={"title": "Raptors"})
+    assert renamed.status_code == 200, renamed.text
+    refused = await undo(world.owner, run)
+    assert (refused.status_code, refused.json()["code"]) == (409, "agent_change.changed_since")
+    assert (await page_now(falcon["id"])).title == "Raptors"
+    assert "up north" in await text_now(falcon["id"])
+
+
+async def test_undoing_a_page_restores_title_and_text_or_nothing(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = await _retitled(world, model, falcon)
+
+    async def conflict(*_, **__):
+        raise VersionConflict(99)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(RoomManager, "_store_draft", conflict)
+        refused = await undo(world.owner, run)
+    assert refused.status_code == 409
+    assert (await page_now(falcon["id"])).title == "Falcons"
+    undone = await undo(world.owner, run)
+    assert undone.status_code == 200, undone.text
+    assert (await page_now(falcon["id"])).title == "Falcon"
+    assert (await text_now(falcon["id"])).strip() == NEST
+
+
+async def test_an_undone_change_is_marked_with_it(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+) -> None:
+    run = await _retitled(world, model, falcon)
+    answers = await asyncio.gather(undo(world.owner, run), undo(world.editor, run))
+    first, second = sorted(answer.status_code for answer in answers)
+    assert (first, second in (404, 409)) == (200, True)
+    assert (await run_detail(world.owner, run))["changes"][0]["undone_at"] is not None

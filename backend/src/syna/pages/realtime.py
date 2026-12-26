@@ -1169,10 +1169,14 @@ class RoomManager:
         change: Callable[[Doc, PageRevision], None],
         *,
         base_version: int | None = None,
+        prepare: Callable[[AsyncSession, service.PageAccess], Awaitable[None]] | None = None,
+        record: Record | None = None,
     ) -> int:
         """Authorize and commit a restore before applying it to the live room.
 
         The recovery command passes no id to use the latest revision under the page lock.
+        ``prepare`` runs under the locks, once the version is the one expected: what else goes
+        back with the content, its title for one. ``record`` is as in :meth:`write`.
         """
         page_id = found.page.id
         async with self.open(page_id) as room, SessionLocal() as session:
@@ -1183,6 +1187,9 @@ class RoomManager:
                         await room.store()
                     await room.lock_tenancy(session)
                     await reading.lock_sources(session, page_id)
+                    if prepare is not None and room.kind is PageKind.ROW:
+                        # The values of a row are locked before its page.
+                        await service.lock_row_version(session, page_id)
                     await room.merge_stored(session)
                     await reading.require_writable(session, page_id)
                     await locking.require_unlocked(session, page_id)
@@ -1198,6 +1205,8 @@ class RoomManager:
                     service.require_restorable_level(found, source)
                     if base_version is not None and room.version != base_version:
                         raise VersionConflict(room.version)
+                    if prepare is not None:
+                        await prepare(session, found)
                     draft = document.load(room.doc.get_update())
                     change(draft, source)
                     return await self._store_draft(
@@ -1207,6 +1216,7 @@ class RoomManager:
                         found.access.user_id if revision_id is not None else None,
                         restored_from_id=source.id,
                         agent_revision=service.AgentRevision.for_token(found.principal),
+                        record=record,
                     )
 
     async def pull(self, page_id: uuid.UUID) -> None:

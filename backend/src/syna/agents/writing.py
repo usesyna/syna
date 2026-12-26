@@ -26,7 +26,6 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import Any
 
 from pycrdt import Doc
@@ -706,11 +705,17 @@ def _changed_since() -> ApiError:
     )
 
 
-def _gone() -> ApiError:
+def gone() -> ApiError:
     return ApiError(404, "agent_change.not_found", "This change can no longer be undone")
 
 
-async def _undo_page(session: AsyncSession, principal: Principal, change: dict[str, Any]) -> None:
+# Marks the change as undone, in the transaction that undoes it.
+type Mark = Callable[[AsyncSession], Awaitable[None]]
+
+
+async def _undo_page(
+    session: AsyncSession, principal: Principal, change: dict[str, Any], mark: Mark
+) -> None:
     page_id = uuid.UUID(change["id"])
     found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
     if change["tool"] == "create_page":
@@ -719,6 +724,7 @@ async def _undo_page(session: AsyncSession, principal: Principal, change: dict[s
         ):
             raise _changed_since()
         await pages.trash_page(session, found)
+        await mark(session)
         return
     if found.page.version != change["version"]:
         raise _changed_since()
@@ -727,15 +733,32 @@ async def _undo_page(session: AsyncSession, principal: Principal, change: dict[s
     def restore(doc: Doc, source: PageRevision) -> None:
         revisions.restore_document(doc, source.state)
 
-    if change.get("title") is not None:
-        await pages.update_page(session, found, {"title": change["title"]})
+    async def prepare(restoring: AsyncSession, now: pages.PageAccess) -> None:
+        if change.get("title") is None:
+            # The agent did not touch the title: whatever it is now stays.
+            return
+        if now.page.title != change["title_left"]:
+            raise _changed_since()
+        await pages.update_page(restoring, now, {"title": change["title"]})
+
+    async def record(restoring: AsyncSession, _: int) -> None:
+        await mark(restoring)
+
+    # The room restores the text, the title and the mark in one transaction of its own.
     await session.commit()
     try:
-        await rooms.restore(found, revision_id, restore, base_version=change["version"])
+        await rooms.restore(
+            found,
+            revision_id,
+            restore,
+            base_version=change["version"],
+            prepare=prepare,
+            record=record,
+        )
     except VersionConflict:
         raise _changed_since() from None
     except (PageGone, DocumentTooLarge):
-        raise _gone() from None
+        raise gone() from None
 
 
 async def _undo_rows(session: AsyncSession, principal: Principal, change: dict[str, Any]) -> None:
@@ -775,7 +798,7 @@ async def _undo_words(
         return
     message, access = await messages.require_message(session, principal, uuid.UUID(change["id"]))
     if message.deleted_at is not None:
-        raise _gone()
+        raise gone()
     if not (is_admin or access.can_manage):
         raise ApiError(403, "agent_change.cannot_undo", "Only an admin can take this back")
     await session.refresh(access.conversation, with_for_update=True)
@@ -788,17 +811,20 @@ async def undo(
     change: AgentRunChange,
     *,
     is_admin: bool,
+    mark: Mark,
 ) -> None:
-    """Undo a change with the person's own access, unless something changed since; the change
-    is marked and the caller commits."""
+    """Undo a change with the person's own access, all of it or nothing: it is refused when
+    something changed since. ``mark`` runs in the transaction that undoes it; the caller
+    commits the session."""
     data = change.data
     if data.get("proposal_id") or data.get("forgotten") or change.undone_at is not None:
-        raise _gone()
+        raise gone()
     with origin.rule_writes():
         if data["tool"] in ("create_page", "update_page"):
-            await _undo_page(session, principal, data)
-        elif data["tool"] in ("create_rows", "update_row"):
+            await _undo_page(session, principal, data, mark)
+            return
+        if data["tool"] in ("create_rows", "update_row"):
             await _undo_rows(session, principal, data)
         else:
             await _undo_words(session, principal, data, is_admin=is_admin)
-    change.undone_at = datetime.now(UTC)
+        await mark(session)

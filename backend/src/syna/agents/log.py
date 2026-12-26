@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -280,15 +280,27 @@ async def undo(session: AsyncSession, principal: Principal, run_id: uuid.UUID, i
         raise ApiError(
             status.HTTP_409_CONFLICT, "agent_run.running", "Stop the run before undoing it"
         )
-    await writing.undo(session, principal, change, is_admin=admin)
-    await events.emit(
-        session,
-        "agent.undo",
-        workspace_id=run.workspace_id,
-        target_type="agent",
-        target_id=run.agent_id,
-        metadata={"run_id": run.id, "tool": change.data["tool"]},
-    )
+
+    async def mark(undoing: AsyncSession) -> None:
+        marked = await undoing.scalar(
+            update(AgentRunChange)
+            .where(AgentRunChange.id == change.id, AgentRunChange.undone_at.is_(None))
+            .values(undone_at=func.now())
+            .returning(AgentRunChange.id)
+            .execution_options(synchronize_session=False)
+        )
+        if marked is None:
+            raise writing.gone()
+        await events.emit(
+            undoing,
+            "agent.undo",
+            workspace_id=run.workspace_id,
+            target_type="agent",
+            target_id=run.agent_id,
+            metadata={"run_id": run.id, "tool": change.data["tool"]},
+        )
+
+    await writing.undo(session, principal, change, is_admin=admin, mark=mark)
     await session.commit()
 
 
