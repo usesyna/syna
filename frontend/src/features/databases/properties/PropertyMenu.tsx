@@ -25,6 +25,7 @@ import {
   DropdownMenuSeparator,
   menuItemClasses,
   menuSurfaceClasses,
+  useSubMenuOffset,
 } from '@/components/ui/DropdownMenu'
 import { cn } from '@/lib/cn'
 import { TypeIcon } from '../components/look'
@@ -72,6 +73,7 @@ export function PropertyMenu({
   align = 'start',
 }: PropertyMenuProps) {
   const { t } = useTranslation('databases')
+  const offset = useSubMenuOffset(4)
   const { canEdit, actions } = useDatabaseContext()
   // Wrapping, hiding and moving a column change the view shown, the rest the database.
   const canEditView = useCanEditView()
@@ -161,7 +163,7 @@ export function PropertyMenu({
           </MenuPrimitive.SubTrigger>
           <MenuPrimitive.Portal>
             <MenuPrimitive.SubContent
-              sideOffset={4}
+              sideOffset={offset}
               collisionPadding={8}
               className={cn(menuSurfaceClasses, 'min-w-48')}
             >

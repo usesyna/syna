@@ -3,6 +3,7 @@ import { DropdownMenu as MenuPrimitive } from 'radix-ui'
 import { createContext, useCallback, useContext, useRef } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { Kbd } from './Kbd'
 import { useInModalLayer } from './layer'
 
@@ -203,12 +204,18 @@ export function DropdownMenuSubTrigger({
   )
 }
 
+/** A phone has no room beside a menu: there a submenu opens over the menu it comes from. */
+export function useSubMenuOffset(beside = 6) {
+  return useMediaQuery(PHONE) ? -200 : beside
+}
+
 export function DropdownMenuSubContent({
   className,
   sideOffset = 6,
   ...props
 }: ComponentProps<typeof MenuPrimitive.SubContent>) {
   const inModal = useInModalLayer()
+  const offset = useSubMenuOffset(sideOffset)
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.SubContent

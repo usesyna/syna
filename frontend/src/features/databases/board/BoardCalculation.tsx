@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
   menuItemClasses,
   menuSurfaceClasses,
+  useSubMenuOffset,
 } from '@/components/ui/DropdownMenu'
 import { cn } from '@/lib/cn'
 import { useCalculations } from '../api'
@@ -80,6 +81,7 @@ export function BoardCalculationLine({ groupKey }: { groupKey: string | null }) 
 /** "Calculate" in the menu of a column: the properties, each with the functions that fit it. */
 export function BoardCalculationMenu() {
   const { t } = useTranslation('databases')
+  const offset = useSubMenuOffset()
   const { prop: chosenProp, fn, choose } = useBoardCalculation()
   const { visible } = useViewControls()
   return (
@@ -99,7 +101,7 @@ export function BoardCalculationMenu() {
           </MenuPrimitive.SubTrigger>
           <MenuPrimitive.Portal>
             <MenuPrimitive.SubContent
-              sideOffset={6}
+              sideOffset={offset}
               collisionPadding={8}
               className={cn(menuSurfaceClasses, 'max-h-80 w-52 overflow-auto')}
             >
