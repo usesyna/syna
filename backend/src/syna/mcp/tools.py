@@ -20,7 +20,7 @@ from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import chain
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Protocol
 
 from fastapi import HTTPException
 from pycrdt import Doc
@@ -149,6 +149,17 @@ class AssistantActor:
     provenance: tuple[dict, ...] = ()
 
 
+class AgentRecord(Protocol):
+    """Where an agent of the workspace records a write, inside the transaction of the write:
+    the change and its record are kept together or not at all."""
+
+    async def locked(self, session: AsyncSession) -> None:
+        """The page is locked and not changed yet; what this raises leaves it as it is."""
+
+    async def written(self, session: AsyncSession, data: Json) -> None:
+        """What the write left, before it commits."""
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AgentActor(AssistantActor):
     """An agent of the workspace (``syna.agents``) in one of its runs, with the credential of
@@ -159,6 +170,7 @@ class AgentActor(AssistantActor):
     run_id: uuid.UUID
     account_id: uuid.UUID
     name: str
+    record: AgentRecord | None = field(default=None, compare=False)
 
 
 # Who a call is made for. It decides how what the call writes is recorded: the source of a
@@ -972,6 +984,10 @@ async def _room_write(
         )
         if capture_result is not None:
             await capture_result(session, version)
+        if isinstance(call.actor, AgentActor) and call.actor.record is not None:
+            await call.actor.record.written(
+                session, {target_type: {"id": str(target_id), "version": version}}
+            )
         if call.idempotency_key is not None:
             from syna.mcp import idempotency
 
@@ -3447,6 +3463,8 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         )
 
     async def write_draft(session: AsyncSession, draft: Doc) -> None:
+        if isinstance(call.actor, AgentActor) and call.actor.record is not None:
+            await call.actor.record.locked(session)
         write(draft)
 
     # Nobody tries a failed write of an agent of the workspace again: it must leave nothing

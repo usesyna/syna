@@ -88,7 +88,6 @@ def upgrade() -> None:
         sa.Column("project_ids", ids, server_default=sa.text("'{}'::uuid[]"), nullable=False),
         sa.Column("provenance", jsonb, server_default=sa.text("'[]'"), nullable=False),
         sa.Column("steps", jsonb, server_default=sa.text("'[]'"), nullable=False),
-        sa.Column("changes", jsonb, server_default=sa.text("'[]'"), nullable=False),
         sa.Column("answer", sa.Text(), nullable=True),
         sa.Column("sources", jsonb, server_default=sa.text("'[]'"), nullable=False),
         sa.Column("verification", jsonb, nullable=True),
@@ -157,8 +156,36 @@ def upgrade() -> None:
         unique=True,
         postgresql_where=sa.text("status = 'running'"),
     )
+    op.create_table(
+        "agent_run_changes",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("run_id", sa.Uuid(), nullable=False),
+        sa.Column("position", sa.Integer(), nullable=False),
+        sa.Column("data", jsonb, nullable=False),
+        sa.Column("counted", sa.Integer(), nullable=False),
+        sa.Column("undone_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=now, nullable=False),
+        sa.ForeignKeyConstraint(
+            ["run_id"],
+            ["agent_runs.id"],
+            name=op.f("fk_agent_run_changes_run_id_agent_runs"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_agent_run_changes")),
+        sa.UniqueConstraint(
+            "run_id", "position", name=op.f("uq_agent_run_changes_run_id_position")
+        ),
+    )
+    op.create_index(
+        op.f("ix_agent_run_changes_data"),
+        "agent_run_changes",
+        ["data"],
+        postgresql_using="gin",
+        postgresql_ops={"data": "jsonb_path_ops"},
+    )
 
 
 def downgrade() -> None:
+    op.drop_table("agent_run_changes")
     op.drop_table("agent_runs")
     op.drop_table("agents")

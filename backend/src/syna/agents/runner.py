@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, llm
 from syna.agents import credential, verify, writing
-from syna.agents.models import Agent, AgentRun
+from syna.agents.models import Agent, AgentRun, AgentRunChange
 from syna.agents.schemas import BASE_TOOLS, TOOLS, WRITE_TOOLS, RunReason
 from syna.ask import conversations
 from syna.ask.agent import AgentTurn, _summary, _Withheld, label
@@ -167,7 +167,6 @@ class AgentWork(AgentTurn):
     given: writing.Given = field(init=False)
     # What it wrote in: who opens the run reads this too, but it is not a source.
     reached: Provenance = field(default_factory=Provenance)
-    changes: list[dict[str, Any]] = field(default_factory=list)
     written: list[str] = field(default_factory=list)
     actions: int = 0
     limit: RunReason | None = None
@@ -366,7 +365,8 @@ class AgentWork(AgentTurn):
     # --- Tools ------------------------------------------------------------------------------
 
     async def _save(self) -> None:
-        """Keep what was read and changed so far, whatever happens next."""
+        """Keep what was read and done so far, whatever happens next. What was changed is kept
+        already, with each change (``writing.Record``)."""
         await self.session.execute(
             update(AgentRun)
             .where(AgentRun.id == self.run_id)
@@ -381,7 +381,6 @@ class AgentWork(AgentTurn):
                     ),
                 ],
                 steps=list(self.steps),
-                changes=[dict(change) for change in self.changes],
                 actions=self.actions,
                 model=self.model,
             )
@@ -390,16 +389,13 @@ class AgentWork(AgentTurn):
 
     async def _reach(self, change: dict[str, Any]) -> None:
         kind = {"message": SourceKind.CONVERSATION, "memory_item": SourceKind.ITEM}.get(
-            change["kind"], SourceKind.PAGE
+            change.get("kind", ""), SourceKind.PAGE
         )
-        ids = [row["id"] for row in change.get("rows", ())] or [
-            change.get("conversation_id") or change.get("id")
-        ]
         self.reached.add(
             *await readable_rows(
                 self.session,
                 self.principal,
-                {kind: [uuid.UUID(value) for value in ids if value]},
+                {kind: writing.ids_of(change)},
             )
         )
 
@@ -426,13 +422,14 @@ class AgentWork(AgentTurn):
         except ApiError as refused:
             await self.session.rollback()
             return refused.code, f"Error {refused.code}: {refused.message}", True, []
-        self.actions += 1
-        self.changes.append(done.change)
-        await self._reach(done.change)
-        self.written.append(_shown(name, arguments))
-        proposed = "proposal_id" in done.change
+        change = done.change or {}
+        if change:
+            self.actions += 1
+            await self._reach(change)
+            self.written.append(_shown(name, arguments))
+        proposed = "proposal_id" in change
         if proposed:
-            self.proposal_ids.append(uuid.UUID(done.change["proposal_id"]))
+            self.proposal_ids.append(uuid.UUID(change["proposal_id"]))
         keys = await self._given(done.read)
         text = done.text if keys is not None else done.bare or "Done."
         return "proposed" if proposed else "ok", text, False, keys or []
@@ -581,7 +578,7 @@ class AgentWork(AgentTurn):
             answering=place,
             strict=False,
         )
-        self.changes.append(done.change)
+        assert done.change is not None
         await self._reach(done.change)
         await self._save()
 
@@ -819,7 +816,7 @@ async def execute(run_id: uuid.UUID) -> None:
                 work.given.texts[1] = start.request
                 work.answering = start.answering
                 work.held.add(*start.rows)
-                await session.rollback()
+                await work._save()
                 answer = await work.work(start.opening)
                 result = {"answer": answer, "verification": await work.check(answer)}
                 if work.limit is not None:
@@ -900,6 +897,17 @@ async def _close(session: AsyncSession, run_id: uuid.UUID, status: str, reason: 
         update(AgentRun)
         .where(AgentRun.id == run_id, AgentRun.status == "running")
         .values(status=status, reason=reason, finished_at=func.now())
+        .execution_options(synchronize_session=False)
+    )
+    # As its changes say, also when its worker died before it could.
+    await session.execute(
+        update(AgentRun)
+        .where(AgentRun.id == run_id)
+        .values(
+            actions=select(func.coalesce(func.sum(AgentRunChange.counted), 0))
+            .where(AgentRunChange.run_id == run_id)
+            .scalar_subquery()
+        )
         .execution_options(synchronize_session=False)
     )
     await credential.revoke(session, [run_id])

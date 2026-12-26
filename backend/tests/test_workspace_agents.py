@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from syna.agents import runner, triggers, writing
-from syna.agents.models import Agent, AgentRun
+from syna.agents.models import Agent, AgentRun, AgentRunChange
 from syna.agents.schemas import AgentSchedule
 from syna.ask.models import AskProposal
 from syna.audit.models import AuditEvent
@@ -660,7 +660,7 @@ async def test_stopping_takes_effect_during_a_run(
     ended = await db.get_one(AgentRun, uuid.UUID(run["id"]), populate_existing=True)
     expected = {"server": "switched_off", "admin": "access_changed"}.get(how, "stopped")
     assert (ended.status, ended.reason) == ("stopped", expected)
-    assert ended.changes == []
+    assert await db.scalar(select(AgentRunChange.id)) is None
     assert await db.scalar(select(Page.id).where(Page.title == "Where falcons nest")) is None
     assert ended.token_id is None
     assert await db.scalar(select(PersonalAccessToken.id)) is None

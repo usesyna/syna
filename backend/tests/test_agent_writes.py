@@ -2,19 +2,22 @@
 
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.agents import writing
+from syna.agents import runner, triggers, writing
+from syna.agents.models import AgentRun
 from syna.db import SessionLocal
 from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.pages.realtime import rooms
 
-from .agents_support import after, call, create_agent, run_now
-from .conftest import World
+from .agents_support import after, call, create_agent, queue_run, run_detail, run_now
+from .conftest import Actor, World
 from .database_support import add_property, create_database, create_row, get_row, update_row
 from .test_ask_agent import ScriptedAgent, agent  # noqa: F401
 from .test_pages import write as write_page
@@ -37,6 +40,28 @@ def before_write(monkeypatch: pytest.MonkeyPatch) -> Callable[[Hook], None]:
         monkeypatch.setattr(writing, "write", write)
 
     return install
+
+
+@pytest.fixture
+def after_call(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, Hook], None]:
+    """Have a person do something as soon as the write of a tool is committed."""
+
+    def install(tool: str, hook: Hook) -> None:
+        original = writing.invoke.invoke
+
+        async def invoke(principal, actor, name, *args, **kwargs):
+            done = await original(principal, actor, name, *args, **kwargs)
+            if name == tool:
+                await hook()
+            return done
+
+        monkeypatch.setattr(writing.invoke, "invoke", invoke)
+
+    return install
+
+
+async def undo(actor: Actor, run: dict, index: int = 0):
+    return await actor.client.post(f"/agent-runs/{run['id']}/changes/{index}/undo")
 
 
 async def page_now(page_id: str) -> Page:
@@ -165,4 +190,106 @@ async def test_a_page_write_that_failed_is_not_applied_later(
 # --- The record of a change -------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("tool", ["create_page", "update_page", "create_rows"])
+async def test_a_worker_that_dies_after_a_write_leaves_its_record(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    falcon: dict,  # noqa: F811
+    after_call: Callable[[str, Hook], None],
+    tool: str,
+) -> None:
+    database = await create_database(world.owner, world.general, "Birds", level_rank=0)
+    created = await create_agent(world.owner, world)
+    queued = await queue_run(world.owner, created)
+    model.script = [
+        call("get_page", id=falcon["id"]),
+        {
+            "create_page": notes(falcon),
+            "update_page": call(
+                "update_page", id=falcon["id"], markdown="It nests up north [1].", mode="append"
+            ),
+            "create_rows": call("create_rows", database_id=database["id"], rows=[{"title": "Owl"}]),
+        }[tool],
+    ]
+
+    class Killed(BaseException):
+        pass
+
+    async def die() -> None:
+        raise Killed
+
+    after_call(tool, die)
+    async with SessionLocal() as session:
+        run_id = await triggers.claim(session, uuid.UUID(queued["id"]))
+    assert run_id is not None
+    with pytest.raises(Killed):
+        await runner.execute(run_id)
+    await db.execute(update(AgentRun).values(started_at=datetime.now(UTC) - timedelta(hours=1)))
+    await db.commit()
+    async with SessionLocal() as session:
+        await triggers.sweep(session)
+        await session.commit()
+
+    run = await run_detail(world.owner, queued)
+    assert (run["status"], run["reason"], run["actions"]) == ("failed", "interrupted", 1)
+    [change] = run["changes"]
+    assert (change["tool"], change["can_undo"]) == (tool, True)
+    undone = await undo(world.owner, run)
+    assert undone.status_code == 200, undone.text
+
+
 # --- Undoing ----------------------------------------------------------------------------------
+
+
+async def test_an_edit_right_after_the_agent_is_not_undone_with_it(
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    after_call: Callable[[str, Hook], None],
+) -> None:
+    database = await create_database(world.owner, world.general, "Birds", level_rank=0)
+    prop = await add_property(world.owner, database, "Place", "text")
+    row = await create_row(world.owner, database, "Falcon", values={prop["id"]: "unknown"})
+    created = await create_agent(world.owner, world)
+
+    async def person() -> None:
+        await update_row(world.editor, row, {prop["id"]: "south tower"})
+
+    after_call("update_row", person)
+    model.script = [
+        call("get_row", id=row["id"]),
+        call("update_row", row_id=row["id"], values={"Place": "north tower"}, base_version=0),
+        "I set the place [1].",
+    ]
+    run = await run_now(world.owner, created)
+    assert len(run["changes"]) == 1, run
+    refused = await undo(world.owner, run)
+    assert (refused.status_code, refused.json()["code"]) == (409, "agent_change.changed_since")
+    assert (await get_row(world.owner, row))["values"][prop["id"]] == "south tower"
+
+
+async def test_a_new_row_someone_filled_right_after_is_not_trashed(
+    db: AsyncSession,
+    world: World,
+    model: ScriptedAgent,  # noqa: F811
+    after_call: Callable[[str, Hook], None],
+) -> None:
+    database = await create_database(world.owner, world.general, "Birds", level_rank=0)
+    prop = await add_property(world.owner, database, "Place", "text")
+    created = await create_agent(world.owner, world)
+
+    async def person() -> None:
+        found = await db.scalar(select(Page.id).where(Page.title == "Owl"))
+        await update_row(world.editor, {"id": str(found)}, {prop["id"]: "south tower"})
+
+    after_call("create_rows", person)
+    model.script = [
+        call("get_database", id=database["id"]),
+        call("create_rows", database_id=database["id"], rows=[{"title": "Owl"}]),
+        "I added a row [note]",
+    ]
+    run = await run_now(world.owner, created)
+    refused = await undo(world.owner, run)
+    assert (refused.status_code, refused.json()["code"]) == (409, "agent_change.changed_since")
+    row_id = run["changes"][0]["target"]["id"]
+    assert (await page_now(row_id)).trashed_at is None

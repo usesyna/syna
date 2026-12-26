@@ -15,6 +15,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     text,
 )
@@ -129,7 +130,6 @@ class AgentRun(Base):
     # reads all of it.
     provenance: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
     steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
-    changes: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
     # The account of the run in the agent's words, and the sources it cites by number.
     answer: Mapped[str | None] = mapped_column(Text)
     sources: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
@@ -138,7 +138,32 @@ class AgentRun(Base):
     reason: Mapped[str | None] = mapped_column(String(32))
     model: Mapped[str | None] = mapped_column(String(128))
     model_calls: Mapped[int] = mapped_column(Integer, server_default="0")
+    # The changes it made, as ``AgentRunChange.counted`` counts them.
     actions: Mapped[int] = mapped_column(Integer, server_default="0")
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 8), server_default="0")
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AgentRunChange(Base):
+    """One change of a run, written in the transaction of the change itself: whatever happens
+    to the run after, what it did is known and can be undone.
+
+    ``data`` is what undoing it needs (``syna.agents.writing``): what was there before, and
+    the versions the change left.
+    """
+
+    __tablename__ = "agent_run_changes"
+    __table_args__ = (
+        UniqueConstraint("run_id", "position"),
+        # The changes of an item, found when the item is purged.
+        Index(None, "data", postgresql_using="gin", postgresql_ops={"data": "jsonb_path_ops"}),
+    )
+
+    # A foreign key locks only the key of the run: who stops it meanwhile does not wait.
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(Integer)
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # How many of the changes a run may make it takes; none for an answer to who asked.
+    counted: Mapped[int] = mapped_column(Integer)
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

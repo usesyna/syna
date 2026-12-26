@@ -40,7 +40,7 @@ Writing values
 import itertools
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from math import inf, isfinite, nextafter
 from types import MappingProxyType
@@ -1325,6 +1325,21 @@ def require_files_property(schema: Schema, property_id: str) -> Property:
     return prop
 
 
+@dataclass(frozen=True, slots=True)
+class RowBefore:
+    """What :func:`update_row` changed in a row, as it was before."""
+
+    row_id: uuid.UUID
+    values: dict[str, Any]
+    # None when the title stayed.
+    title: str | None
+
+
+# A list in ``session.info`` that takes a :class:`RowBefore` for each row :func:`update_row`
+# changes in the transaction, those a dependency moves included: for who may have to go back.
+ROWS_BEFORE = "database_rows_before"
+
+
 async def update_row(
     session: AsyncSession,
     principal: Principal,
@@ -1413,6 +1428,14 @@ async def update_row(
     if not changed and not page_changes:
         return previous
 
+    if (noted := session.info.get(ROWS_BEFORE)) is not None:
+        noted.append(
+            RowBefore(
+                row.id,
+                {key: before.get(key) for key in changed},
+                previous_title if "title" in page_changes else None,
+            )
+        )
     row.values = after
     row.version += 1
     await session.flush()

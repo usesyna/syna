@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.agents import writing
-from syna.agents.models import Agent, AgentRun
+from syna.agents.models import Agent, AgentRun, AgentRunChange
 from syna.agents.schemas import (
     AgentChangeOut,
     AgentNamed,
@@ -63,7 +63,26 @@ async def _reads(
     if not await recorded_sources_readable(session, principal, run.provenance):
         return False
     held = Provenance.load(run.provenance)
-    return not (await recheck(session, principal, held, in_trash=True)).unreadable
+    if (await recheck(session, principal, held, in_trash=True)).unreadable:
+        return False
+    # Where it wrote right before its worker died is known from its changes alone.
+    known = {source.id for source in held.sources.values()}
+    others = {
+        row_id
+        for change in await _changes(session, run.id)
+        for row_id in writing.ids_of(change.data)
+    } - known
+    return others <= (await readable_by_id(session, principal, others, in_trash=True)).keys()
+
+
+async def _changes(session: AsyncSession, run_id: uuid.UUID) -> list[AgentRunChange]:
+    found = await session.scalars(
+        select(AgentRunChange)
+        .where(AgentRunChange.run_id == run_id)
+        .order_by(AgentRunChange.position)
+        .execution_options(populate_existing=True)
+    )
+    return list(found)
 
 
 async def _reached(
@@ -125,11 +144,10 @@ async def list_runs(
 
 
 async def find(
-    session: AsyncSession, principal: Principal, run_id: uuid.UUID, *, lock: bool = False
+    session: AsyncSession, principal: Principal, run_id: uuid.UUID
 ) -> tuple[AgentRun, bool, bool]:
     """``(run, reads it, administers it)``; 404 for who may not know of it."""
-    stmt = select(AgentRun).where(AgentRun.id == run_id).execution_options(populate_existing=True)
-    run = await session.scalar(stmt.with_for_update() if lock else stmt)
+    run = await session.get(AgentRun, run_id, populate_existing=True)
     access = (
         await permissions.get_workspace_access(session, principal, run.workspace_id)
         if run
@@ -158,14 +176,6 @@ def _target(row: ContentRow | None, kind: str, row_id: uuid.UUID) -> AgentTarget
     )
 
 
-def _ids(change: dict[str, Any]) -> list[uuid.UUID]:
-    if "rows" in change:
-        return [uuid.UUID(row["id"]) for row in change["rows"]]
-    if change["kind"] == "message":
-        return [uuid.UUID(change["conversation_id"])]
-    return [uuid.UUID(change["id"])] if change.get("id") else []
-
-
 async def detail(
     session: AsyncSession, principal: Principal, run: AgentRun, *, reads: bool, admin: bool
 ) -> AgentRunDetail:
@@ -179,11 +189,12 @@ async def detail(
         for value in (*(source.get("ids") or ())[:1], source.get("conversation_id"))
         if value
     ]
+    made = await _changes(session, run.id)
     wanted = {
         *read_ids[:MAX_READ],
         *started,
         *(uuid.UUID(entry["id"]) for entry in run.sources),
-        *(row_id for change in run.changes for row_id in _ids(change)),
+        *(row_id for change in made for row_id in writing.ids_of(change.data)),
     }
     rows = await readable_by_id(session, principal, wanted, in_trash=True)
     editable = {
@@ -194,23 +205,24 @@ async def detail(
         if access.role.at_least(Role.EDITOR)
     }
     changes = []
-    for index, change in enumerate(run.changes):
-        ids = _ids(change)
+    for entry in made:
+        change = entry.data
+        ids = writing.ids_of(change)
         found = rows.get(ids[0]) if ids else None
         proposed = bool(change.get("proposal_id"))
         words = change["tool"] in ("post_message", writing.REPLY_TOOL)
-        undone = change.get("undone_at")
+        lost = entry.undone_at is not None or change.get("forgotten")
         may = admin if words else getattr(found, "project_id", None) in editable
         changes.append(
             AgentChangeOut(
-                index=index,
+                index=entry.position,
                 tool=change["tool"],
                 proposed=proposed,
                 target=_target(found, change["kind"], ids[0]) if ids else None,
                 count=len(ids) or 1,
-                can_undo=bool(may and found is not None and not proposed and not undone)
+                can_undo=bool(may and found is not None and not proposed and not lost)
                 and principal.token_id is None,
-                undone_at=undone,
+                undone_at=entry.undone_at,
             )
         )
     asker = await session.get(User, run.asked_by_id) if run.asked_by_id else None
@@ -256,24 +268,26 @@ async def detail(
 async def undo(session: AsyncSession, principal: Principal, run_id: uuid.UUID, index: int) -> None:
     """Undo one change of a run with the caller's own access; commits."""
     permissions.ensure_browser_session(principal)
-    run, reads, admin = await find(session, principal, run_id, lock=True)
-    if not reads or not 0 <= index < len(run.changes):
+    run, reads, admin = await find(session, principal, run_id)
+    change = await session.scalar(
+        select(AgentRunChange).where(
+            AgentRunChange.run_id == run_id, AgentRunChange.position == index
+        )
+    )
+    if not reads or change is None:
         raise _not_found()
     if run.status == "running":
         raise ApiError(
             status.HTTP_409_CONFLICT, "agent_run.running", "Stop the run before undoing it"
         )
-    changes = [dict(change) for change in run.changes]
-    await writing.undo(session, principal, changes[index], is_admin=admin)
-    run = await session.get_one(AgentRun, run_id, with_for_update=True, populate_existing=True)
-    run.changes = changes
+    await writing.undo(session, principal, change, is_admin=admin)
     await events.emit(
         session,
         "agent.undo",
         workspace_id=run.workspace_id,
         target_type="agent",
         target_id=run.agent_id,
-        metadata={"run_id": run.id, "tool": changes[index]["tool"]},
+        metadata={"run_id": run.id, "tool": change.data["tool"]},
     )
     await session.commit()
 
@@ -295,13 +309,33 @@ async def forget(session: AsyncSession, ids: Sequence[str]) -> None:
         run.answer = None
         run.verification = None
         run.sources = []
-        run.changes = [
-            {key: value for key, value in change.items() if key not in ("values", "title")}
-            if change.get("id") in ids
-            else change
-            for change in run.changes
-        ]
+    changes = await session.scalars(
+        select(AgentRunChange)
+        .where(
+            or_(
+                *(AgentRunChange.data.contains({"id": item_id}) for item_id in ids),
+                *(AgentRunChange.data.contains({"rows": [{"id": item_id}]}) for item_id in ids),
+            )
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    for change in changes:
+        # What it was before goes too: the change can no longer be undone.
+        change.data = {
+            **{key: value for key, value in change.data.items() if key not in _TEXTS},
+            **(
+                {"rows": [{"id": row["id"]} for row in change.data["rows"]]}
+                if "rows" in change.data
+                else {}
+            ),
+            "forgotten": True,
+        }
     await session.flush()
+
+
+# What a change keeps of the content it changed.
+_TEXTS = ("title", "title_left", "state")
 
 
 async def _on_purge(session: AsyncSession, event: events.Event) -> None:

@@ -32,11 +32,12 @@ from typing import Any
 from pycrdt import Doc
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.agents.credential import Reach
+from syna.agents.models import AgentRunChange
 from syna.agents.schemas import WRITE_TOOLS
 from syna.ask import proposals
 from syna.ask.models import AskConversation
@@ -56,6 +57,7 @@ from syna.comments import service as comments
 from syna.databases import rows
 from syna.databases.access import get_row
 from syna.databases.models import DatabaseRow
+from syna.databases.schemas import DatabaseRowRevision
 from syna.errors import ApiError
 from syna.mcp import content, invoke, tools
 from syna.messaging import messages
@@ -243,7 +245,7 @@ class Actor:
     account_id: uuid.UUID
     name: str
 
-    def of(self, provenance: Provenance) -> "tools.AgentActor":
+    def of(self, provenance: Provenance, record: "Record | None" = None) -> "tools.AgentActor":
         return tools.AgentActor(
             conversation_id=self.run_id,
             provenance=tuple(provenance.dump()),
@@ -251,13 +253,14 @@ class Actor:
             run_id=self.run_id,
             account_id=self.account_id,
             name=self.name,
+            record=record,
         )
 
 
 @dataclass(frozen=True, slots=True)
 class Written:
-    # The change as the run keeps it.
-    change: dict[str, Any]
+    # The change as the log keeps it (``AgentRunChange.data``); None when nothing changed.
+    change: dict[str, Any] | None
     # What the model is told, and what of it needs the model's ceiling checked.
     text: str
     read: Provenance | None = None
@@ -396,7 +399,7 @@ async def write(
         if conversation is None:
             raise Rejected("agent.not_allowed", "You may not write there.")
         return await _propose(
-            session, principal, await conversation(), turn_id, tool, args, stored, resolved
+            session, principal, actor, await conversation(), turn_id, tool, args, stored, resolved
         )
 
     level = resolved.level_rank
@@ -406,6 +409,8 @@ async def write(
         level = max(asked or 0, resolved.minimum, floor or 0)
         args["level_rank"] = level
     if tool == "update_row":
+        if model.page_layout is not None:
+            raise Rejected("request.invalid", "How a page is laid out is for a person to choose.")
         if model.base_version is None:
             raise _unread("a row", "get_row")
         if model.base_version != (resolved.row_version or 0):
@@ -417,41 +422,51 @@ async def write(
     except ProposalRefused as refused:
         raise Rejected(refused.code, refused.message) from None
     readers = await proposals._reader_ids(session, target, level)
-    change = await _before(session, principal, tool, model, resolved)
+    record = Record(actor.run_id, tool, counted=0 if answers else 1)
+    await _before(session, principal, model, resolved, record)
     # Ends the transaction: the call below takes its own locks.
     await session.commit()
 
     with origin.rule_writes():
         called = await invoke.invoke(
             principal,
-            actor.of(stored),
+            actor.of(stored, record),
             tool,
             args,
-            before=_still_admin(proposals._hold(stored, tool, model, target, readers)),
+            before=_still_admin(proposals._hold(stored, tool, model, target, readers), record),
+            # A page is written by its room, which keeps the record itself.
+            after=None if tool == "update_page" else _recorded(record),
         )
     if called.error is not None or called.outcome is None:
         assert called.error is not None
         if called.error.code in ("page.version_conflict", "database.conflict"):
             raise _stale(called.error.code)
         raise Rejected(called.error.code, called.error.message)
-    await _after(session, change, called.outcome.data)
-    await session.commit()
     result = Provenance()
     result.add(*resolved.read)
     return Written(
-        change,
+        record.data if record.kept else None,
         called.outcome.text,
         marked(result, await private_projects(session, principal.user_id)),
         "Done.",
     )
 
 
+def _recorded(record: "Record") -> Callable[["tools.Call", "tools.Outcome"], Awaitable[Any]]:
+    async def after(call: "tools.Call", outcome: "tools.Outcome") -> tuple[()]:
+        await record.written(call.session, outcome.data)
+        return ()
+
+    return after
+
+
 def _still_admin(
-    hold: Callable[["tools.Call"], Awaitable[None]],
+    hold: Callable[["tools.Call"], Awaitable[None]], record: "Record"
 ) -> Callable[["tools.Call"], Awaitable[None]]:
     """``hold``, for an agent whose admin still administers the workspace."""
 
     async def before(call: "tools.Call") -> None:
+        call.session.info[rows.ROWS_BEFORE] = record.before
         await hold(call)
         workspace_id = call.principal.workspace_id
         assert workspace_id is not None
@@ -469,6 +484,7 @@ def _still_admin(
 async def _propose(
     session: AsyncSession,
     principal: Principal,
+    actor: Actor,
     conversation: AskConversation,
     turn_id: uuid.UUID,
     tool: str,
@@ -488,6 +504,7 @@ async def _propose(
         "kind": resolved.subject[0] if resolved.subject else "project",
         "id": str(resolved.subject[1] if resolved.subject else resolved.project_id),
     }
+    await keep(session, actor.run_id, change, 1)
     await session.commit()
     told = "Proposed, NOT done: you may not write there by yourself. The admin behind you decides."
     return Written(change, told)
@@ -496,16 +513,126 @@ async def _propose(
 # --- What a change keeps ----------------------------------------------------------------------
 
 
+@dataclass
+class Record:
+    """The change of a run as undoing it needs it, written in the transaction of the change
+    (:class:`syna.mcp.tools.AgentRecord`): a worker that dies right after leaves both, and
+    nobody's later edit is taken for the agent's."""
+
+    run_id: uuid.UUID
+    tool: str
+    # How many of the changes a run may make it takes.
+    counted: int = 1
+    data: dict[str, Any] = field(default_factory=dict)
+    # Of a page the agent gives a title: the title it has when the agent was told of it.
+    title: str | None = None
+    before: list[rows.RowBefore] = field(default_factory=list)
+    kept: bool = False
+
+    async def locked(self, session: AsyncSession) -> None:
+        if self.title is None:
+            return
+        page_id = uuid.UUID(self.data["id"])
+        title = await session.scalar(select(Page.title).where(Page.id == page_id))
+        if title != self.title:
+            raise tools.ToolError("page.version_conflict", "The page has another title now.")
+        self.data["title"] = title
+
+    async def written(self, session: AsyncSession, data: Mapping[str, Any]) -> None:
+        if self.tool == "update_row" and not self.before:
+            # The row was so already.
+            return
+        self.data |= {"tool": self.tool, **await self._left(session, data)}
+        self.kept = True
+        await keep(session, self.run_id, self.data, self.counted)
+
+    async def _left(self, session: AsyncSession, data: Mapping[str, Any]) -> dict[str, Any]:
+        match self.tool:
+            case "create_page":
+                page_id = uuid.UUID(str(data["page"]["id"]))
+                return {
+                    "kind": "page",
+                    "id": str(page_id),
+                    "state": await _page_state(session, page_id),
+                }
+            case "update_page":
+                title = await session.scalar(
+                    select(Page.title).where(Page.id == uuid.UUID(self.data["id"]))
+                )
+                if self.data.get("title") == title:
+                    self.data["title"] = None
+                return {"version": data["page"]["version"], "title_left": title}
+            case "create_rows":
+                ids = [row["id"] for row in data["rows"]]
+                left = await _row_revisions(session, ids)
+                return {
+                    "rows": [
+                        {"id": str(row_id), "left": left[row_id].model_dump(mode="json")}
+                        for row_id in ids
+                    ]
+                }
+            case "update_row":
+                left = await _row_revisions(session, [row.row_id for row in self.before])
+                return {
+                    "rows": [
+                        {
+                            "id": str(row.row_id),
+                            "values": row.values,
+                            "title": row.title,
+                            "version": left[row.row_id].version,
+                        }
+                        for row in self.before
+                    ]
+                }
+            case "post_message":
+                message = data["message"]
+                return {
+                    "kind": "message",
+                    "id": str(message["id"]),
+                    "conversation_id": str(message["conversation_id"]),
+                }
+            case _:
+                return {"comment_id": str(data["comment_id"]), "thread_id": str(data["thread_id"])}
+
+
+def ids_of(change: Mapping[str, Any]) -> list[uuid.UUID]:
+    """What a change is in: the pages or rows, or the conversation of a message."""
+    if "rows" in change:
+        return [uuid.UUID(row["id"]) for row in change["rows"]]
+    if change.get("kind") == "project":
+        # Something new it proposes there: it is not made yet.
+        return []
+    value = change.get("conversation_id") or change.get("id")
+    return [uuid.UUID(value)] if value else []
+
+
+async def keep(
+    session: AsyncSession, run_id: uuid.UUID, data: dict[str, Any], counted: int
+) -> None:
+    """Add a change to the log of a run; the caller commits it with the change."""
+    last = await session.scalar(
+        select(func.max(AgentRunChange.position)).where(AgentRunChange.run_id == run_id)
+    )
+    session.add(
+        AgentRunChange(
+            run_id=run_id,
+            position=0 if last is None else last + 1,
+            data=to_jsonable_python(data),
+            counted=counted,
+        )
+    )
+    await session.flush()
+
+
 async def _before(
     session: AsyncSession,
     principal: Principal,
-    tool: str,
     model: Any,
     resolved: "proposals._Resolved",
-) -> dict[str, Any]:
-    """The change as it is known before it is made, with what undoing it goes back to."""
-    change: dict[str, Any] = {"tool": tool}
-    if tool == "update_page":
+    record: Record,
+) -> None:
+    """What the change goes back to, as far as it is known before it is made."""
+    if record.tool == "update_page":
         found = await pages.get_page(session, principal, model.id, Role.EDITOR, in_trash=False)
         revision_id = await session.scalar(
             select(PageRevision.id)
@@ -519,65 +646,55 @@ async def _before(
         if revision_id is None:
             # The history keeps the page as it was, whoever restores it.
             revision_id = (await pages.save_version(session, found, None)).id
-        change |= {
-            "kind": "page",
-            "id": str(model.id),
-            "revision_id": str(revision_id),
-            "title": found.page.title if model.title is not None else None,
-        }
-    elif tool == "update_row":
-        row = await session.get_one(DatabaseRow, model.row_id, populate_existing=True)
-        page = await session.get_one(Page, model.row_id, populate_existing=True)
-        change |= {
-            "kind": "database_row",
-            "id": str(model.row_id),
-            "values": dict(row.values),
-            "title": page.title,
-        }
+        record.data |= {"kind": "page", "id": str(model.id), "revision_id": str(revision_id)}
+        if model.title is not None:
+            record.title = found.page.title
+    elif record.tool == "update_row":
+        record.data |= {"kind": "database_row", "id": str(model.row_id)}
     elif resolved.subject is not None:
-        change |= {"kind": resolved.subject[0], "id": str(resolved.subject[1])}
-    return change
+        record.data |= {"kind": resolved.subject[0], "id": str(resolved.subject[1])}
 
 
-async def _versions(session: AsyncSession, row_ids: list[uuid.UUID]) -> list[dict[str, Any]]:
+async def _page_state(session: AsyncSession, page_id: uuid.UUID) -> dict[str, Any]:
+    """Everything of a page a person may have changed since."""
+    page = (
+        await session.execute(
+            select(
+                Page.version,
+                Page.title,
+                Page.updated_at,
+                Page.level_rank,
+                Page.parent_id,
+                Page.project_id,
+            ).where(Page.id == page_id)
+        )
+    ).one()
+    return to_jsonable_python(dict(page._mapping))
+
+
+async def _row_revisions(
+    session: AsyncSession, row_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, DatabaseRowRevision]:
     found = await session.execute(
-        select(DatabaseRow.id, DatabaseRow.version, Page.version.label("body"))
+        select(
+            DatabaseRow.id,
+            DatabaseRow.version,
+            DatabaseRow.position,
+            Page.updated_at,
+            Page.level_rank,
+        )
         .join(Page, Page.id == DatabaseRow.id)
         .where(DatabaseRow.id.in_(row_ids))
     )
-    return [{"id": str(row.id), "version": row.version, "body": row.body} for row in found]
-
-
-async def _after(session: AsyncSession, change: dict[str, Any], data: Mapping[str, Any]) -> None:
-    """What the call left, as undoing it must still find it."""
-    tool = change["tool"]
-    if tool in ("create_page", "update_page"):
-        change |= {
-            "kind": "page",
-            "id": str(data["page"]["id"]),
-            "version": data["page"]["version"],
-        }
-    elif tool == "create_rows":
-        change["rows"] = await _versions(session, [row["id"] for row in data["rows"]])
-    elif tool == "update_row":
-        row = await session.get_one(DatabaseRow, uuid.UUID(change["id"]), populate_existing=True)
-        before, now = change["values"], dict(row.values)
-        change["values"] = {
-            key: before.get(key) for key in {*before, *now} if before.get(key) != now.get(key)
-        }
-        page = await session.get_one(Page, uuid.UUID(change["id"]), populate_existing=True)
-        if page.title == change["title"]:
-            change["title"] = None
-        change["version"] = row.version
-    elif tool == "post_message":
-        message = data["message"]
-        change |= {
-            "kind": "message",
-            "id": str(message["id"]),
-            "conversation_id": str(message["conversation_id"]),
-        }
-    elif tool == REPLY_TOOL:
-        change |= {"comment_id": str(data["comment_id"]), "thread_id": str(data["thread_id"])}
+    return {
+        row.id: DatabaseRowRevision(
+            version=row.version,
+            updated_at=row.updated_at,
+            level_rank=row.level_rank,
+            position=row.position,
+        )
+        for row in found
+    }
 
 
 # --- Undoing ----------------------------------------------------------------------------------
@@ -596,16 +713,15 @@ def _gone() -> ApiError:
 async def _undo_page(session: AsyncSession, principal: Principal, change: dict[str, Any]) -> None:
     page_id = uuid.UUID(change["id"])
     found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
-    if found.page.version != change["version"]:
-        raise _changed_since()
     if change["tool"] == "create_page":
-        if await pages.has_descendants(session, page_id):
+        if found.page.version != change["state"]["version"] or await pages.has_descendants(
+            session, page_id
+        ):
             raise _changed_since()
         await pages.trash_page(session, found)
         return
-    if "title" not in change:
-        # What it was before was deleted for good.
-        raise _gone()
+    if found.page.version != change["version"]:
+        raise _changed_since()
     revision_id = uuid.UUID(change["revision_id"])
 
     def restore(doc: Doc, source: PageRevision) -> None:
@@ -624,22 +740,25 @@ async def _undo_page(session: AsyncSession, principal: Principal, change: dict[s
 
 async def _undo_rows(session: AsyncSession, principal: Principal, change: dict[str, Any]) -> None:
     if change["tool"] == "update_row":
-        if "values" not in change:
-            raise _gone()
-        row = await get_row(session, principal, uuid.UUID(change["id"]), Role.EDITOR)
+        [entry] = [entry for entry in change["rows"] if entry["id"] == change["id"]]
+        row = await get_row(session, principal, uuid.UUID(entry["id"]), Role.EDITOR)
+        if row.row.version != entry["version"]:
+            raise _changed_since()
         await rows.update_row(
             session,
             principal,
             row,
-            values=change["values"],
-            title=change["title"],
-            base_version=change["version"],
+            values=entry["values"],
+            title=entry["title"],
+            base_version=entry["version"],
         )
         return
+    left = await _row_revisions(session, [uuid.UUID(entry["id"]) for entry in change["rows"]])
     for entry in change["rows"]:
         row = await get_row(session, principal, uuid.UUID(entry["id"]), Role.EDITOR)
-        [now] = await _versions(session, [row.id])
-        if now != entry or await pages.has_descendants(session, row.id):
+        if left[row.id] != DatabaseRowRevision.model_validate(
+            entry["left"]
+        ) or await pages.has_descendants(session, row.id):
             raise _changed_since()
         await rows.trash_row(session, row)
 
@@ -664,17 +783,22 @@ async def _undo_words(
 
 
 async def undo(
-    session: AsyncSession, principal: Principal, change: dict[str, Any], *, is_admin: bool
+    session: AsyncSession,
+    principal: Principal,
+    change: AgentRunChange,
+    *,
+    is_admin: bool,
 ) -> None:
     """Undo a change with the person's own access, unless something changed since; the change
     is marked and the caller commits."""
-    if change.get("proposal_id") or change.get("undone_at"):
+    data = change.data
+    if data.get("proposal_id") or data.get("forgotten") or change.undone_at is not None:
         raise _gone()
     with origin.rule_writes():
-        if change["tool"] in ("create_page", "update_page"):
-            await _undo_page(session, principal, change)
-        elif change["tool"] in ("create_rows", "update_row"):
-            await _undo_rows(session, principal, change)
+        if data["tool"] in ("create_page", "update_page"):
+            await _undo_page(session, principal, data)
+        elif data["tool"] in ("create_rows", "update_row"):
+            await _undo_rows(session, principal, data)
         else:
-            await _undo_words(session, principal, change, is_admin=is_admin)
-    change["undone_at"] = datetime.now(UTC).isoformat()
+            await _undo_words(session, principal, data, is_admin=is_admin)
+    change.undone_at = datetime.now(UTC)
