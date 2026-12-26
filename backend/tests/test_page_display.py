@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .conftest import BACKEND_DIR, World
 from .database_support import create_database, create_row
 from .test_pages import create
+from .test_private_pages import change as change_privacy
 
 DEFAULTS = {"full_width": True, "show_subpages": True, "show_backlinks": True}
 INHERIT = dict.fromkeys(DEFAULTS)
@@ -192,3 +193,16 @@ async def test_migration_preserves_page_display_on_upgrade_and_downgrade(
     connection = await db.connection()
     await connection.run_sync(run)
     await db.rollback()
+
+
+async def test_the_list_of_pages_with_a_look_of_their_own_follows_their_readers(
+    world: World,
+) -> None:
+    page = await create(world.owner, world.general, "Quiet draft", level_rank=0)
+    await change(world.owner.client, f"/pages/{page['id']}", {"full_width": True})
+    path = f"/workspaces/{world.acme}/page-display-overrides"
+    assert (await world.editor.client.get(path)).json()["total"] == 1
+    await change_privacy(world.owner, page, "author")
+    hidden = await world.admin.client.get(path)
+    assert (hidden.status_code, hidden.json()) == (200, {"total": 0, "pages": []})
+    assert (await world.owner.client.get(path)).json()["pages"][0]["title"] == "Quiet draft"

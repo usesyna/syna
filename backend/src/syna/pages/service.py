@@ -427,7 +427,10 @@ async def display_overrides(
     visible = (
         select(Page.id, Page.project_id, Page.title, Page.kind, Page.icon)
         .join(
-            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
         )
         .where(
             Page.trashed_at.is_(None),
