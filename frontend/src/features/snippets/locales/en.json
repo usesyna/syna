@@ -18,7 +18,7 @@
   "namePlaceholder": "Meeting follow-up",
   "nameRequired": "Give the snippet a name.",
   "text": "Text",
-  "textHelp": "Lists, bold and links are written in Markdown.",
+  "textPlaceholder": "Write the text to insert",
   "textRequired": "Write the text to insert.",
   "who": "Who uses it",
   "onlyMe": "Only you",

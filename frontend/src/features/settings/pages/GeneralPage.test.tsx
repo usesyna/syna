@@ -5,6 +5,17 @@ import i18n from '@/i18n'
 import GeneralPage from './GeneralPage'
 import { showPage, workspace } from './testPage'
 
+// The browser tests write in the real one: a text box of the page is enough here.
+vi.mock('@/features/snippets/SnippetEditor', () => ({
+  default: ({ body, onChange }: { body: string; onChange: (body: string) => void }) => (
+    <textarea
+      aria-label="Text"
+      defaultValue={body}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}))
+
 const template = {
   id: 't1',
   name: 'Client',
@@ -111,7 +122,7 @@ it('keeps snippets: everyone their own, admins also those of the workspace', asy
   expect(within(dialog).getByText('Give the snippet a name.')).toBeVisible()
   expect(sent).toEqual([])
   await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Hello')
-  await user.type(within(dialog).getByRole('textbox', { name: 'Text' }), 'Hi all')
+  await user.type(await within(dialog).findByRole('textbox', { name: 'Text' }), 'Hi all')
   await user.click(within(dialog).getByRole('radio', { name: /Everyone/ }))
   await user.click(within(dialog).getByRole('button', { name: 'Save' }))
   await waitFor(() =>

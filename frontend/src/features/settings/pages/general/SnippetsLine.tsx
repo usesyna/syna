@@ -1,10 +1,11 @@
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
 import { isAdminRole } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
+import { lazyWithRecovery } from '@/components/LazyLoad'
 import { Button } from '@/components/ui/Button'
 import {
   Dialog,
@@ -15,7 +16,7 @@ import {
   DialogHeader,
 } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
-import { Input, Textarea } from '@/components/ui/Input'
+import { Input } from '@/components/ui/Input'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useDeleteSnippet, useSaveSnippet, useSnippets } from '@/features/snippets/api'
 import type { Snippet } from '@/features/snippets/api'
@@ -24,6 +25,8 @@ import { useToast } from '@/lib/toast'
 import { Choices, Help } from '../../lines/controls'
 import { Line } from '../../lines/Line'
 import { Ask, Item, Items, LineFailed, touch } from '../pieces'
+
+const SnippetEditor = lazyWithRecovery(() => import('@/features/snippets/SnippetEditor'))
 
 const SCOPES = ['personal', 'workspace'] as const
 
@@ -133,7 +136,7 @@ function SnippetDialog({
 
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
-      <DialogContent className="w-130" aria-describedby={undefined}>
+      <DialogContent className="w-150" aria-describedby={undefined}>
         <DialogHeader title={snippet ? snippet.name : t('add')} />
         <form onSubmit={submit} noValidate>
           <DialogBody className="grid gap-4 space-y-0 text-fg">
@@ -153,15 +156,11 @@ function SnippetDialog({
             </FormField>
             <FormField
               label={t('text')}
-              help={t('textHelp')}
               error={touched && !body.trim() ? t('textRequired') : undefined}
             >
-              <Textarea
-                rows={8}
-                value={body}
-                maxLength={10_000}
-                onChange={(event) => setBody(event.target.value)}
-              />
+              <Suspense fallback={<div className="h-54" />}>
+                <SnippetEditor body={snippet?.body ?? ''} onChange={setBody} />
+              </Suspense>
             </FormField>
             {shares && !snippet ? (
               <div className="grid gap-1.5">

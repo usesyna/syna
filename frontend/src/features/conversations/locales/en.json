@@ -890,6 +890,8 @@
     "strike": "Strikethrough",
     "code": "Code",
     "link": "Link",
+    "heading": "Heading",
+    "checkListItem": "To-do list",
     "bulletListItem": "Bulleted list",
     "numberedListItem": "Numbered list",
     "quote": "Quote",

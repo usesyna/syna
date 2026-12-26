@@ -2,9 +2,11 @@ import { useEditorState } from '@blocknote/react'
 import {
   Bold,
   Code,
+  Heading2,
   Italic,
   Link2,
   List,
+  ListChecks,
   ListOrdered,
   SquareCode,
   Strikethrough,
@@ -43,10 +45,20 @@ export function useFormatBar(initial: boolean) {
 }
 
 type Style = 'bold' | 'italic' | 'strike' | 'code'
-type BlockType = 'numberedListItem' | 'bulletListItem' | 'quote' | 'codeBlock'
+type BlockType =
+  'heading' | 'checkListItem' | 'numberedListItem' | 'bulletListItem' | 'quote' | 'codeBlock'
 
 /** The marks of a message as buttons, each showing whether it is on where the caret is. */
-export function FormatBar({ editor, disabled }: { editor: MessageEditor; disabled: boolean }) {
+export function FormatBar({
+  editor,
+  disabled,
+  more = false,
+}: {
+  editor: MessageEditor
+  disabled: boolean
+  /** Titles and lists to tick too, for a text that is not only for messages. */
+  more?: boolean
+}) {
   const { t } = useTranslation('conversations')
   const active = useEditorState({
     editor,
@@ -84,7 +96,11 @@ export function FormatBar({ editor, disabled }: { editor: MessageEditor; disable
         const blocks = editor.getSelection()?.blocks ?? [editor.getTextCursorPosition().block]
         const next = active.block === type ? 'paragraph' : type
         editor.focus()
-        for (const item of blocks) editor.updateBlock(item, { type: next })
+        for (const item of blocks) {
+          // Only the editors with `more` have the last two.
+          const change = next === 'heading' ? { type: next, props: { level: 2 } } : { type: next }
+          editor.updateBlock(item, change as never)
+        }
       }}
       className={ON}
     />
@@ -100,8 +116,10 @@ export function FormatBar({ editor, disabled }: { editor: MessageEditor; disable
       {style('strike', <Strikethrough aria-hidden />)}
       <Divider />
       <LinkButton editor={editor} active={active.link} disabled={disabled} />
+      {more ? block('heading', <Heading2 aria-hidden />) : null}
       {block('bulletListItem', <List aria-hidden />)}
       {block('numberedListItem', <ListOrdered aria-hidden />)}
+      {more ? block('checkListItem', <ListChecks aria-hidden />) : null}
       <Divider />
       {block('quote', <TextQuote aria-hidden />)}
       {style('code', <Code aria-hidden />, `${modKeyLabel()}E`)}

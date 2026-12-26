@@ -17,6 +17,7 @@ import { useReferences } from '@/features/pages/editor/references'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { suggest, suggestionPlace } from '@/features/search/api'
 import { useFindSnippets } from '@/features/snippets/api'
+import { snippetForMessage } from '@/features/snippets/text'
 import { insertSnippet, snippetPreview } from '@/features/snippets/insert'
 import { cn } from '@/lib/cn'
 import type { Conversation } from '../api'
@@ -411,7 +412,7 @@ export function ComposerMenus({
           group: tSnippets('title'),
           icon: <TextQuote aria-hidden className={cn(iconSm, 'text-fg-subtle')} />,
           onItemClick: () => {},
-          insert: () => insertSnippet(editor, markdownToBlocks(snippet.body)),
+          insert: () => insertSnippet(editor, markdownToBlocks(snippetForMessage(snippet.body))),
         }))
     },
     [editor, findSnippets, tSnippets],

@@ -890,6 +890,8 @@
     "strike": "Barrato",
     "code": "Codice",
     "link": "Link",
+    "heading": "Titolo",
+    "checkListItem": "Lista di cose da spuntare",
     "bulletListItem": "Elenco puntato",
     "numberedListItem": "Elenco numerato",
     "quote": "Citazione",

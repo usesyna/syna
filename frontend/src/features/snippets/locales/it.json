@@ -18,7 +18,7 @@
   "namePlaceholder": "Dopo la riunione",
   "nameRequired": "Dai un nome al testo.",
   "text": "Testo",
-  "textHelp": "Elenchi, grassetto e link si scrivono in Markdown.",
+  "textPlaceholder": "Scrivi il testo da inserire",
   "textRequired": "Scrivi il testo da inserire.",
   "who": "Chi lo usa",
   "onlyMe": "Solo tu",
