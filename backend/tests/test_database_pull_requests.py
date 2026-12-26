@@ -8,10 +8,11 @@ import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import realtime
 from syna.databases import pull_requests
 from syna.databases.models import RowPullRequest
 
-from .conftest import Api, World
+from .conftest import Api, Streams, World
 from .database_support import (
     add_property,
     create_database,
@@ -282,6 +283,38 @@ async def test_a_copied_database_moves_nothing_until_someone_asks(
     found = await world.admin.client.get(f"/databases/{copied.json()['id']}")
     [prop] = [p for p in found.json()["properties"] if p["type"] == "pull_requests"]
     assert prop["config"] == {}
+
+
+async def test_only_who_reads_a_pull_request_hears_of_its_link(
+    db: AsyncSession, world: World, streams: Streams
+) -> None:
+    database, _, _ = await _tasks(world, level_rank=0)
+    row = await create_row(world.editor, database, "Task 1", level_rank=0)
+    connection = await _connection(db, world)
+    people = {
+        "admin": await streams.connect(world.admin),
+        "viewer": await streams.connect(world.viewer),
+    }
+
+    async def heard() -> dict[str, int]:
+        ids = [world.admin.id, world.viewer.id]
+        await realtime.publish(db, "test.end", {}, realtime.to_users(ids))
+        await db.commit()
+        return {
+            name: sum(
+                frame["type"] == "database_row.links_changed"
+                and frame["data"]["row_id"] == row["id"]
+                for frame in await stream.until("test.end")
+            )
+            for name, stream in people.items()
+        }
+
+    await heard()
+    for title, meta in (("TASK-1 secret", {}), ("TASK-1 secret", {"merged": True}), ("No", {})):
+        await _pull(db, world, connection, 7, title, level_rank=20, metadata=meta)
+        assert await heard() == {"admin": 1, "viewer": 0}
+    await _pull(db, world, connection, 8, "TASK-1 open to all")
+    assert await heard() == {"admin": 1, "viewer": 1}
 
 
 async def test_an_import_reconciles_only_what_it_changed(

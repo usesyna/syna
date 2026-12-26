@@ -394,18 +394,16 @@ async def link(
             )
             .on_conflict_do_nothing()
         )
-    current = dict(existing)
     states = {pull_id: state for pull_id, (_, _, state) in named.items()}
-    touched = {
-        *(row_id for row_id, _ in new),
-        *(key[0] for key, entry in existing.items() if entry.id in {*gone, *back}),
-        *(
-            key[0]
-            for key, entry in current.items()
-            if key in wanted and entry.state != states.get(key[1])
-        ),
-    }
-    await rows.announce_links_change(session, sorted(touched))
+    touched: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for row_id, pull_id in new:
+        touched.setdefault(row_id, set()).add(pull_id)
+    for (row_id, pull_id), entry in existing.items():
+        moved = entry.id in {*gone, *back} or entry.state != states.get(pull_id)
+        # One that changed may also have another title, or other readers.
+        if moved or (item_id is not None and entry.named):
+            touched.setdefault(row_id, set()).add(pull_id)
+    await rows.announce_links_change(session, touched)
     await session.commit()
     pending = await session.execute(
         select(RowPullRequest.row_id, RowPullRequest.item_id, RowPullRequest.state, MemoryItem.meta)

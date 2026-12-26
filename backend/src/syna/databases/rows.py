@@ -40,6 +40,7 @@ Writing values
 import itertools
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from math import inf, isfinite, nextafter
 from typing import Any
@@ -94,6 +95,7 @@ from syna.databases.properties import (
 from syna.databases.query import row_json
 from syna.databases.schemas import DatabaseRowDetail, DatabaseRowMove, DatabaseRowRevision
 from syna.errors import ApiError
+from syna.memory.models import MemoryItem
 from syna.pages import branch_history, dependencies, document
 from syna.pages import mirror as page_mirror
 from syna.pages import service as pages
@@ -925,12 +927,19 @@ def _to_rows(
     )
 
 
-async def _announce(session: AsyncSession, type: str, row_ids: Sequence[uuid.UUID]) -> None:
+async def _announce(
+    session: AsyncSession,
+    type: str,
+    row_ids: Sequence[uuid.UUID],
+    *,
+    links: Collection[uuid.UUID] | None = None,
+) -> None:
     """Tell the people who can read these rows, live, that they changed (see the module notes).
 
     One event per row with its database, id and version and nothing of its
     content, addressed to the readers of the row as it is when the event is
-    delivered (:func:`_row_readers`).
+    delivered (:func:`_row_readers`); with ``links``, only to who reads one of those pull
+    requests (:func:`_link_readers`).
     """
     if not row_ids:
         return
@@ -953,7 +962,14 @@ async def _announce(session: AsyncSession, type: str, row_ids: Sequence[uuid.UUI
             session,
             type,
             {"database_id": record.parent_id, "row_id": record.id, "version": record.version},
-            _to_rows(record.workspace_id, record.parent_id, [record.id]),
+            _to_rows(record.workspace_id, record.parent_id, [record.id])
+            if links is None
+            else realtime.to_recipients(
+                LINK_RECIPIENTS,
+                record.parent_id,
+                workspace_id=record.workspace_id,
+                ids=[record.id, *sorted(links)],
+            ),
         )
 
 
@@ -961,9 +977,43 @@ async def announce_automation_change(session: AsyncSession, row_id: uuid.UUID) -
     await _announce(session, "database_row.automation_changed", [row_id])
 
 
-async def announce_links_change(session: AsyncSession, row_ids: Sequence[uuid.UUID]) -> None:
-    """The pull requests of these rows may have changed: who shows them reads them again."""
-    await _announce(session, "database_row.links_changed", row_ids)
+async def _link_readers(
+    session: AsyncSession, recipients: realtime.Recipients, user_ids: Collection[uuid.UUID]
+) -> Collection[uuid.UUID]:
+    """Who may hear that the pull requests of a row changed: its readers who read one of
+    those (``recipients.ids``: the row, then the pull requests), also of one now removed."""
+    row_id, *item_ids = recipients.ids
+    readers = set(await _row_readers(session, replace(recipients, ids=(row_id,)), user_ids))
+    scopes = await session.execute(
+        select(MemoryItem.project_id, MemoryItem.level_rank, MemoryItem.audience_id)
+        .where(MemoryItem.id.in_(item_ids), MemoryItem.workspace_id == recipients.workspace_id)
+        .distinct()
+    )
+    allowed: set[uuid.UUID] = set()
+    for project_id, level_rank, audience_id in scopes.all():
+        waiting = readers - allowed
+        if audience_id is not None:
+            waiting &= await list_audience_members(session, audience_id)
+        if waiting and recipients.workspace_id is not None:
+            allowed |= set(
+                await permissions.readers_of(
+                    session, recipients.workspace_id, project_id, level_rank, waiting
+                )
+            )
+    return allowed
+
+
+LINK_RECIPIENTS = "database_row_links"
+realtime.register_recipients(LINK_RECIPIENTS, _link_readers)
+
+
+async def announce_links_change(
+    session: AsyncSession, changed: Mapping[uuid.UUID, Collection[uuid.UUID]]
+) -> None:
+    """The pull requests of these rows changed (``changed``: those of each row): who shows
+    them reads them again. The others do not hear that there is anything to read."""
+    for row_id in sorted(changed):
+        await _announce(session, "database_row.links_changed", [row_id], links=changed[row_id])
 
 
 async def _announce_page_rename(session: AsyncSession, event: events.Event) -> None:
