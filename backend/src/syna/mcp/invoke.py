@@ -253,6 +253,9 @@ async def _refusal_unless_revoked(call: tools.Call, refusal: tools.ToolError) ->
     except tools.ToolError as exc:
         await call.session.rollback()
         return exc
+    except HTTPException as exc:
+        await call.session.rollback()
+        return _from_http_error(exc, tools.TOOLS[call.tool])
     return refusal
 
 
