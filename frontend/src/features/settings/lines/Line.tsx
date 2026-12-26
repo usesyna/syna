@@ -100,7 +100,7 @@ function Chevron({ open }: { open: boolean }) {
 }
 
 /** "Saved" and "Undo" beside the line for a few seconds; a failure with its reason below. */
-function SaveNote({ save, offset }: { save?: SaveState; offset: boolean }) {
+function SaveNote({ save, right }: { save?: SaveState; right: string }) {
   const { t } = useTranslation('settings')
   return (
     <>
@@ -109,7 +109,7 @@ function SaveNote({ save, offset }: { save?: SaveState; offset: boolean }) {
           <span
             className={cn(
               'absolute top-0 z-1 flex h-14.5 items-center gap-2 bg-linear-to-r from-transparent to-surface to-25% pl-8 text-sm font-semibold text-secondary-text anim-fade group-data-open/line:to-raised min-[761px]:h-12',
-              offset ? 'right-7' : 'right-0',
+              right,
             )}
           >
             {t('page.saved')}
@@ -250,7 +250,7 @@ function Row({ id, name, value, why, icon, thing, full, end, lockedBy, children 
           <div className={cn(rowClasses, end && 'min-w-0 flex-1')}>{inside}</div>
         )}
         {end}
-        <SaveNote save={save} offset={opens || Boolean(end)} />
+        <SaveNote save={save} right={opens || end ? 'right-7' : 'right-0'} />
       </div>
       {open ? (
         <div
@@ -382,7 +382,7 @@ export function SwitchLine({
             <Chevron open={open} />
           </button>
         ) : null}
-        <SaveNote save={save} offset />
+        <SaveNote save={save} right={children != null ? 'right-20' : 'right-10'} />
       </div>
       {open ? (
         <div
