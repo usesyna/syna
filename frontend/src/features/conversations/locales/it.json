@@ -942,6 +942,7 @@
     "again": "Registra di nuovo",
     "use": "Aggiungi al messaggio",
     "refused": {
+      "size": "Il video ha superato il limite di invio e la fine è andata persa. Registrane uno più breve.",
       "camera": "La fotocamera o il microfono non sono disponibili. Consentili per questo sito nel browser, poi riprova.",
       "screen": "Lo schermo non è stato condiviso. Scegli cosa mostrare, poi riprova."
     }

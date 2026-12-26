@@ -942,6 +942,7 @@
     "again": "Record again",
     "use": "Add to the message",
     "refused": {
+      "size": "The video outgrew what can be sent, so its end was lost. Record a shorter one.",
       "camera": "The camera or the microphone is not available. Allow them for this site in the browser, then try again.",
       "screen": "The screen was not shared. Choose what to show, then try again."
     }

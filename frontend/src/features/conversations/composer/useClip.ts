@@ -68,7 +68,7 @@ type State = 'idle' | 'asking' | 'recording' | 'done'
 export function useClip(maxBytes: number) {
   const [state, setState] = useState<State>('idle')
   const [seconds, setSeconds] = useState(0)
-  const [failed, setFailed] = useState<ClipSource | null>(null)
+  const [failed, setFailed] = useState<ClipSource | 'size' | null>(null)
   const [silent, setSilent] = useState(false)
   const [stream, setStream] = useState<MediaStream | null>(null)
   const [clip, setClip] = useState<File | null>(null)
@@ -109,9 +109,14 @@ export function useClip(maxBytes: number) {
         })
         const parts: Blob[] = []
         let bytes = 0
+        // Without one of its pieces a file may not play, or ends early without a word.
+        let lost = false
         next.ondataavailable = ({ data }) => {
-          if (!data.size || bytes + data.size > maxBytes)
-            return next.state === 'recording' && finish()
+          if (!data.size) return
+          if (lost || bytes + data.size > maxBytes) {
+            lost = true
+            return finish()
+          }
           bytes += data.size
           parts.push(data)
           // Whatever the browser made of the quality asked for, the file has to fit.
@@ -122,9 +127,9 @@ export function useClip(maxBytes: number) {
           if (mine !== attempt.current) return
           recorder.current = null
           setStream(null)
-          if (!parts.length) {
+          if (lost || !parts.length) {
             setState('idle')
-            setFailed(source)
+            setFailed(lost ? 'size' : source)
             return
           }
           const type = (next.mimeType || mimeType || 'video/webm').split(';')[0]!

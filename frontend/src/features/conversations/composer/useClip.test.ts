@@ -107,3 +107,28 @@ it('lets go of the screen at once when closed while the microphone is asked for'
   await act(async () => allow({ getTracks: () => [voice], getAudioTracks: () => [voice] }))
   expect(voice.stop).toHaveBeenCalled()
 })
+
+it('gives no clip that lost its end', async () => {
+  const { recorders } = stub()
+  const { result } = renderHook(() => useClip(1000))
+  await act(() => result.current.start('camera'))
+  act(() => recorders[0]!.ondataavailable({ data: new Blob(['a'.repeat(900)]) }))
+  act(() => recorders[0]!.ondataavailable({ data: new Blob(['a'.repeat(200)]) }))
+  expect([result.current.state, result.current.failed]).toEqual(['idle', 'size'])
+  expect(result.current.clip).toBeNull()
+})
+
+it('gives no clip whose last piece, told while stopping, does not fit', async () => {
+  const { recorders } = stub()
+  const { result } = renderHook(() => useClip(1000))
+  await act(() => result.current.start('camera'))
+  const recorder = recorders[0]! as (typeof recorders)[number] & { stop: () => void }
+  const stop = recorder.stop.bind(recorder)
+  recorder.stop = () => {
+    recorder.state = 'inactive'
+    recorder.ondataavailable({ data: new Blob(['a'.repeat(60)]) })
+    stop()
+  }
+  act(() => recorder.ondataavailable({ data: new Blob(['a'.repeat(960)]) }))
+  expect([result.current.state, result.current.failed]).toEqual(['idle', 'size'])
+})
