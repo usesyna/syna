@@ -24,28 +24,26 @@ def _states(*states: str) -> None:
     op.create_check_constraint(name, "memory_files", f"extraction_state IN ({allowed})")
 
 
-def _waiting(where: str) -> None:
-    op.drop_index("ix_memory_files_queued", table_name="memory_files")
-    op.create_index(
-        "ix_memory_files_queued",
-        "memory_files",
-        ["extraction_requested_at"],
-        postgresql_where=sa.text(where),
-    )
-
-
 def upgrade() -> None:
+    # On its own and first: files are never held, what came before is saved and its locks
+    # end, and it can run again.
+    with op.get_context().autocommit_block():
+        op.execute("DROP INDEX CONCURRENTLY IF EXISTS ix_memory_files_queued")
+        op.execute(
+            "CREATE INDEX CONCURRENTLY ix_memory_files_queued "
+            "ON memory_files (extraction_requested_at) "
+            "WHERE extraction_state IN ('queued', 'scanning')"
+        )
     op.execute("SET LOCAL lock_timeout = '2s'")
     op.add_column("memory_files", sa.Column("scanned_pages", sa.Integer(), nullable=True))
     _states("queued", "scanning", *STATES[1:])
-    _waiting("extraction_state IN ('queued', 'scanning')")
 
 
 def downgrade() -> None:
+    # The index stays as it is: it finds the queued files of the version before too.
     op.execute("SET LOCAL lock_timeout = '2s'")
     op.execute(
         "UPDATE memory_files SET extraction_state = 'queued' WHERE extraction_state = 'scanning'"
     )
     _states(*STATES)
-    _waiting("extraction_state = 'queued'")
     op.drop_column("memory_files", "scanned_pages")

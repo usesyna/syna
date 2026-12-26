@@ -16,6 +16,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # What came before is saved, and its locks end.
+    with op.get_context().autocommit_block():
+        pass
     op.execute("SET LOCAL lock_timeout = '2s'")
     op.add_column(
         "memory_fact_contradictions",
