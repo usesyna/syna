@@ -8,6 +8,7 @@ from syna import jobs, mail
 from syna.automations import notices as _automation_notices  # noqa: F401
 from syna.claude_code import notifications as _claude_code_notifications  # noqa: F401
 from syna.notifications import email, push
+from syna.workspaces import end_notices as _end_notices  # noqa: F401
 from syna.workspaces import invites
 
 

@@ -27,6 +27,7 @@ from syna.permissions import (
 )
 from syna.templates.projects import apply_project_template
 from syna.workspaces import activity, project_merge, service
+from syna.workspaces.access import SAME
 from syna.workspaces.models import Project, ProjectVisibility, Role, Workspace
 from syna.workspaces.schemas import (
     ProjectCreate,
@@ -392,7 +393,9 @@ async def add_project_member(
     Needs a browser session: a membership gives access to the project, or a role in it.
     """
     permissions.ensure_browser_session(principal)
-    member = await service.add_project_member(session, access, payload.user_id, payload.role)
+    member = await service.add_project_member(
+        session, access, payload.user_id, payload.role, ends_on=payload.ends_on
+    )
     await session.commit()
     return member
 
@@ -405,8 +408,16 @@ async def update_project_member(
     principal: PrincipalDep,
     session: SessionDep,
 ) -> ProjectMemberOut:
-    """Change the role of a project member; a higher role needs a browser session."""
-    member = await service.update_project_member(session, access, user_id, payload.role, principal)
+    """Change the role of who was added to the project, or until when they are in it; a higher
+    role, or another last day, needs a browser session."""
+    member = await service.update_project_member(
+        session,
+        access,
+        user_id,
+        payload.role,
+        principal,
+        ends_on=payload.ends_on if "ends_on" in payload.model_fields_set else SAME,
+    )
     await session.commit()
     return member
 

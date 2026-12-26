@@ -254,8 +254,7 @@ async def summary(
             .join(User, User.id == WorkspaceMember.user_id)
             .where(
                 WorkspaceMember.workspace_id == workspace_id,
-                WorkspaceMember.status == MembershipStatus.ACTIVE,
-                User.is_active,
+                permissions.HAS_ACCESS,
             )
         )
     else:

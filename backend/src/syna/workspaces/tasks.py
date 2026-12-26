@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs
 from syna.db import SessionLocal
-from syna.workspaces import access, access_check, trash
+from syna.workspaces import access, access_check, end_notices, trash
 from syna.workspaces.models import Workspace
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,13 @@ async def end_access() -> None:
         except Exception:
             # The other workspaces do not wait for this one, which is tried again in a minute.
             logger.exception("Could not end the access of people in %s", workspace_id)
+
+
+@jobs.periodic("workspaces.tell_ends", cron="*/10 * * * *")
+async def tell_ends() -> None:
+    async with SessionLocal() as session:
+        await end_notices.tell(session)
+        await session.commit()
 
 
 @jobs.periodic("workspaces.check_access", cron="20 3 * * *")

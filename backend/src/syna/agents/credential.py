@@ -8,7 +8,8 @@ admin removed or suspended, their role or clearance lowered, a project closed to
 it reaches beyond projects is narrower than the admin's (``permissions.audiences_reached``).
 
 Deleting the token ends the run at once: a write already waiting for its last check is
-refused with it, and one that passed it is finished first.
+refused with it, and one that passed it is finished first. It happens in the change that takes
+something the run uses away from who asked for it, and by itself when that comes to its end.
 """
 
 import uuid
@@ -18,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
+from syna import events, permissions
 from syna.agents.models import Agent, AgentRun
 from syna.agents.schemas import RunReason
 from syna.auth.models import PersonalAccessToken, User
@@ -26,6 +27,7 @@ from syna.auth.principal import Principal, principal_of_token, principal_of_user
 from syna.auth.token_locks import lock_tokens_for_change
 from syna.permissions import ProjectAccess, Role
 from syna.security import PAT_PREFIX, hash_token, new_token
+from syna.workspaces.models import ProjectMember, WorkspaceMember
 
 
 class Refused(Exception):
@@ -84,6 +86,22 @@ async def reach_of(session: AsyncSession, agent: Agent, asked_by_id: uuid.UUID |
     return Reach(sponsor.id, tuple(read), frozenset(write), level)
 
 
+async def _lasts_until(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID, reach: Reach
+) -> datetime | None:
+    """When something the run uses of the access of who asked for it comes to its end."""
+    ends = await session.scalars(
+        select(WorkspaceMember.valid_until)
+        .where(WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == user_id)
+        .union_all(
+            select(ProjectMember.valid_until).where(
+                ProjectMember.user_id == user_id, ProjectMember.project_id.in_(reach.read)
+            )
+        )
+    )
+    return min((end for end in ends if end is not None), default=None)
+
+
 async def issue(
     session: AsyncSession,
     agent: Agent,
@@ -97,6 +115,11 @@ async def issue(
     await session.execute(
         select(User.id).where(User.id == reach.sponsor_id).with_for_update(read=True)
     )
+    expires_at = datetime.now(UTC) + lasts
+    if run.asked_by_id is not None and (
+        end := await _lasts_until(session, agent.workspace_id, run.asked_by_id, reach)
+    ):
+        expires_at = min(expires_at, end)
     token = PersonalAccessToken(
         user_id=reach.sponsor_id,
         name=name,
@@ -104,7 +127,7 @@ async def issue(
         token_hash=hash_token(new_token(PAT_PREFIX)),
         workspace_id=agent.workspace_id,
         read_only=False,
-        expires_at=datetime.now(UTC) + lasts,
+        expires_at=expires_at,
         project_ids=sorted(reach.read),
         max_level_rank=reach.max_level_rank,
         include_conversations="conversations" in agent.abilities,
@@ -141,3 +164,39 @@ async def revoke(session: AsyncSession, run_ids: list[uuid.UUID]) -> None:
         .values(token_id=None)
         .execution_options(synchronize_session=False)
     )
+
+
+async def _follow_access(session: AsyncSession, event: events.Event) -> None:
+    """End the runs asked for by people who reach less now, in the change itself. What they
+    may still write is compared with all the agent writes: in doubt the run stops."""
+    if event.action == "access.settled":
+        people = event.payload["access_user_ids"]
+    else:
+        people = [uuid.UUID(str(event.target_id))]
+    going = select(AgentRun, Agent, PersonalAccessToken).where(
+        AgentRun.agent_id == Agent.id,
+        AgentRun.token_id == PersonalAccessToken.id,
+        AgentRun.asked_by_id.in_(people),
+    )
+    if event.workspace_id is not None:
+        going = going.where(AgentRun.workspace_id == event.workspace_id)
+    lost = []
+    for run, agent, token in (await session.execute(going)).all():
+        read = set(token.project_ids or ())
+        try:
+            alone = await reach_of(session, agent, None)
+            now = await reach_of(session, agent, run.asked_by_id)
+        except Refused:
+            lost.append(run.id)
+            continue
+        if (
+            not read <= set(now.read)
+            or not alone.write & read <= now.write
+            or now.max_level_rank < (token.max_level_rank or 0)
+        ):
+            lost.append(run.id)
+    if lost:
+        await revoke(session, lost)
+
+
+events.subscribe(_follow_access, actions=["access.settled", "member.remove", "user.deactivate"])

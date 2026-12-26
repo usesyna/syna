@@ -11,7 +11,8 @@ import unicodedata
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import status
 from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, update
@@ -27,6 +28,7 @@ from syna.errors import ApiError, raise_on_unique, unique_constraint
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
 from syna.skills.models import Skill
 from syna.workspaces import access, ends
+from syna.workspaces.access import SAME, Same
 from syna.workspaces.models import (
     ConfidentialityLevel,
     FactReviewMode,
@@ -51,8 +53,8 @@ from syna.workspaces.schemas import (
     AccessProject,
     AudienceGain,
     ContentMoveChange,
-    InviteProject,
     MemberOut,
+    MemberProject,
     MemberReach,
     ProjectMemberOut,
     ProjectOut,
@@ -494,6 +496,7 @@ def _member_out(member: WorkspaceMember, user: User) -> MemberOut:
         status=member.status,
         account_active=user.is_active,
         all_projects=member.all_projects,
+        is_external=member.is_external,
         joined_at=member.created_at,
     )
 
@@ -586,6 +589,13 @@ async def _revoke_workspace_tokens(
     return len(revoked)
 
 
+async def _on_end_of_stay(session: AsyncSession, event: events.Event) -> None:
+    await _revoke_workspace_tokens(session, event.workspace_id, uuid.UUID(str(event.target_id)))
+
+
+events.subscribe(_on_end_of_stay, actions=["member.end_stay"])
+
+
 async def update_member(
     session: AsyncSession,
     actor: WorkspaceAccess,
@@ -595,13 +605,15 @@ async def update_member(
     clearance_rank: int | None,
     status: MembershipStatus | None,
     all_projects: bool | None = None,
-    projects: list[InviteProject] | None = None,
+    projects: list[MemberProject] | None = None,
     before: MemberReach | None = None,
+    ends_on: date | Same | None = SAME,
+    is_external: bool | None = None,
     principal: Principal | None = None,
 ) -> MemberOut:
     """``principal``: the caller, who needs a browser session to make someone an admin or
-    owner, to raise their clearance, to reactivate them or to
-    change their projects (None from the command line)."""
+    owner, to raise their clearance, to reactivate them, to change their projects, until when
+    they are here or whether they are external (None from the command line)."""
     member, is_last_owner = await _lock_member(session, actor.workspace_id, user_id)
     permissions.ensure_can_modify_member(actor, member.role)
     permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
@@ -610,7 +622,13 @@ async def update_member(
     reactivating = status is MembershipStatus.ACTIVE and member.status is not status
     opening = all_projects is True and not member.all_projects
     if principal is not None and (
-        promoting or raising or reactivating or opening or projects is not None
+        promoting
+        or raising
+        or reactivating
+        or opening
+        or projects is not None
+        or ends_on is not SAME
+        or is_external is not None
     ):
         permissions.ensure_browser_session(principal)
     if role is not None and role is not member.role and Role.GUEST in (role, member.role):
@@ -625,6 +643,30 @@ async def update_member(
     if member.role is Role.GUEST and (projects is not None or all_projects is not None):
         raise _conflict("member.guest_role", "A guest reaches no project: make them a member first")
     user = await session.get_one(User, user_id)
+    zone = ends.zone_of(await get_workspace(session, actor.workspace_id))
+    ends_at = SAME if isinstance(ends_on, Same) else ends.moved(member.ends_at, ends_on, zone)
+    if ends_at == member.ends_at:
+        ends_at = SAME
+    if user_id == actor.user_id and (raising or opening or ends_at is not SAME):
+        ensure_not_oneself(actor.role)
+    final_role = role or member.given_role
+    if ends_on is SAME:
+        stays_until = member.ends_at
+    else:
+        stays_until = ends_at if isinstance(ends_at, datetime) else ends_on
+    if final_role is Role.OWNER and stays_until is not None:
+        raise _conflict(
+            "member.owner_end", "An owner stays without an end: take the end or the role away"
+        )
+    external = member.is_external if is_external is None else is_external
+    everywhere = member.all_projects if all_projects is None else all_projects
+    if external and (everywhere or final_role not in (Role.EDITOR, Role.VIEWER)):
+        raise _conflict(
+            "member.external_limited",
+            "An external person reads or writes, and only in the projects chosen for them",
+        )
+    if external and not member.is_external:
+        await _ensure_not_responsible(session, member)
 
     async def record(action: str, old: object, new: object, **extra: object) -> None:
         await events.emit(
@@ -669,17 +711,50 @@ async def update_member(
         await record("member.change_status", previous, status, **extra)
     if projects is not None:
         await _replace_projects(session, actor, user, projects, before)
-    if all_projects is not None and all_projects is not member.all_projects:
+    if everywhere is not member.all_projects or external is not member.is_external:
         # Changed before it is announced: who hears of it reads the access as it is now.
-        previous = member.all_projects
-        await access.give(session, member, all_projects=all_projects)
+        previous, before_external = member.all_projects, member.is_external
+        await access.give(session, member, all_projects=everywhere, is_external=external)
         await record(
             "member.change_projects",
             "all" if previous else "some",
-            "all" if all_projects else "some",
+            "all" if everywhere else "some",
+            **({} if external is before_external else {"external": external}),
         )
+    if not isinstance(ends_at, Same):
+        previous_day = ends.last_day(member.ends_at, zone)
+        await access.give(session, member, ends_at=ends_at)
+        await record("member.change_end", previous_day, ends_on)
     await access.announce(session, actor.workspace_id, [user_id])
     return _member_out(member, user)
+
+
+def ensure_not_oneself(role: Role) -> None:
+    """Nobody but an owner gives themselves more, or until later, than others gave them: also
+    what they have by a group today is not theirs to keep."""
+    if role is not Role.OWNER:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "access.not_yourself",
+            "Somebody else has to change your own access",
+        )
+
+
+async def _ensure_not_responsible(session: AsyncSession, member: WorkspaceMember) -> None:
+    responsible = await session.scalar(
+        select(GroupMember.id)
+        .where(
+            GroupMember.workspace_id == member.workspace_id,
+            GroupMember.user_id == member.user_id,
+            GroupMember.is_responsible,
+        )
+        .limit(1)
+    )
+    if responsible is not None:
+        raise _conflict(
+            "member.external_responsible",
+            "They are responsible for a group: choose somebody else for it first",
+        )
 
 
 def _projects_changed() -> ApiError:
@@ -692,7 +767,7 @@ async def _replace_projects(
     session: AsyncSession,
     actor: WorkspaceAccess,
     user: User,
-    projects: list[InviteProject],
+    projects: list[MemberProject],
     before: MemberReach | None,
 ) -> None:
     """Leave the person added to exactly these projects, each change recorded as its own.
@@ -700,6 +775,8 @@ async def _replace_projects(
     ``before``: what the caller started from; others in their place are refused, so that
     access somebody took away meanwhile does not come back."""
     wanted = {entry.project_id: entry.role for entry in projects}
+    days = {e.project_id: e.ends_on for e in projects if "ends_on" in e.model_fields_set}
+    zone = ends.zone_of(await get_workspace(session, actor.workspace_id))
     rows = await session.execute(
         select(Project.id, Project.visibility)
         .where(
@@ -735,6 +812,16 @@ async def _replace_projects(
         project_id: row.given_role for project_id, row in current.items()
     }:
         raise _projects_changed()
+    until = {
+        project_id: ends.moved(row.ends_at if (row := current.get(project_id)) else None, day, zone)
+        for project_id, day in days.items()
+    }
+    if user.id == actor.user_id and any(
+        (row := current.get(project_id)) is None
+        or (project_id in until and until[project_id] != row.ends_at)
+        for project_id in wanted
+    ):
+        ensure_not_oneself(actor.role)
     # Chosen because everybody opened it: private now, it is a different thing to give.
     if before is not None and any(
         known.get(project_id) is ProjectVisibility.PRIVATE and project_id not in current
@@ -746,10 +833,20 @@ async def _replace_projects(
             actor.user_id, actor.workspace_id, project_id, actor.role, actor.clearance_rank
         )
         row = current.get(project_id)
+        ends_at = until.get(project_id)
         if row is None:
             role = wanted[project_id]
-            await access.add_to_projects(session, actor.workspace_id, user.id, {project_id: role})
-            await _record_project_member(session, "project_member.add", there, user, role=role)
+            await access.add_to_projects(
+                session, actor.workspace_id, user.id, {project_id: role}, ends_at=ends_at
+            )
+            await _record_project_member(
+                session,
+                "project_member.add",
+                there,
+                user,
+                role=role,
+                **({"ends_on": days[project_id]} if ends_at else {}),
+            )
         elif project_id not in wanted:
             role = row.given_role
             await access.take_from_projects(session, actor.workspace_id, user.id, [project_id])
@@ -764,6 +861,35 @@ async def _replace_projects(
                 user,
                 **{"from": previous, "to": role},
             )
+        if row is not None and project_id in until and until[project_id] != row.ends_at:
+            await _move_end(session, there, user, row, until[project_id], zone)
+
+
+async def _move_end(
+    session: AsyncSession,
+    there: ProjectAccess,
+    user: User,
+    member: ProjectMember,
+    ends_at: datetime | None,
+    zone: ZoneInfo,
+) -> None:
+    """Change until when somebody added by hand is in a project."""
+    previous = ends.last_day(member.ends_at, zone)
+    await access.add_to_projects(
+        session,
+        there.workspace_id,
+        user.id,
+        {there.project_id: member.given_role},
+        ends_at=ends_at,
+    )
+    await session.refresh(member)
+    await _record_project_member(
+        session,
+        "project_member.change_end",
+        there,
+        user,
+        **{"from": previous, "to": ends.last_day(ends_at, zone)},
+    )
 
 
 async def remove_member(session: AsyncSession, actor: WorkspaceAccess, user_id: uuid.UUID) -> None:
@@ -890,6 +1016,8 @@ async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> Acc
                 given_clearance_rank=permissions.UNLIMITED_CLEARANCE
                 if member.given_role is Role.OWNER
                 else member.given_clearance_rank,
+                is_external=member.is_external,
+                ends_on=ends.last_day(member.ends_at, zone),
                 groups=[places[user.id][g.id] for g in groups if g.id in places[user.id]],
                 projects=grants[user.id],
             )
@@ -1017,8 +1145,7 @@ async def _visibility_gain(session: AsyncSession, project: Project) -> list[Audi
         .join(User, User.id == WorkspaceMember.user_id)
         .where(
             WorkspaceMember.workspace_id == project.workspace_id,
-            WorkspaceMember.status == MembershipStatus.ACTIVE,
-            User.is_active,
+            permissions.HAS_ACCESS,
             # Limited to the projects they are added to: opening one changes nothing for them.
             WorkspaceMember.all_projects,
             WorkspaceMember.role != Role.GUEST,
@@ -1383,10 +1510,29 @@ async def _record_project_member(
     )
 
 
+async def _ensure_not_own(session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID) -> None:
+    if user_id == actor.user_id:
+        role = await session.scalar(
+            select(WorkspaceMember.role).where(
+                WorkspaceMember.workspace_id == actor.workspace_id,
+                WorkspaceMember.user_id == user_id,
+            )
+        )
+        ensure_not_oneself(role or Role.VIEWER)
+
+
 async def add_project_member(
-    session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID, role: Role | None
+    session: AsyncSession,
+    actor: ProjectAccess,
+    user_id: uuid.UUID,
+    role: Role | None,
+    *,
+    ends_on: date | None = None,
 ) -> ProjectMemberOut:
     await _lock_membership(session, actor, user_id)
+    await _ensure_not_own(session, actor, user_id)
+    zone = ends.zone_of(await get_workspace(session, actor.workspace_id))
+    ends_at = ends.end_of(ends_on, zone)
     user = await session.scalar(
         select(User)
         .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
@@ -1411,8 +1557,17 @@ async def add_project_member(
     if already_member is not None:
         raise _project_member_exists()
     with raise_on_unique({"uq_project_members_project_id_user_id": _project_member_exists}):
-        await access.add_to_projects(session, actor.workspace_id, user_id, {actor.project_id: role})
-    await _record_project_member(session, "project_member.add", actor, user, role=role)
+        await access.add_to_projects(
+            session, actor.workspace_id, user_id, {actor.project_id: role}, ends_at=ends_at
+        )
+    await _record_project_member(
+        session,
+        "project_member.add",
+        actor,
+        user,
+        role=role,
+        **({"ends_on": ends_on} if ends_on else {}),
+    )
     await access.announce(session, actor.workspace_id, [user_id])
     return await _project_member_out(session, actor.project_id, user_id)
 
@@ -1423,9 +1578,12 @@ async def update_project_member(
     user_id: uuid.UUID,
     role: Role | None,
     principal: Principal | None = None,
+    *,
+    ends_on: date | Same | None = SAME,
 ) -> ProjectMemberOut:
     """``principal``: the caller, who needs a browser session to give a higher role inside
-    the project than the member has there now (None replaces it with the workspace role)."""
+    the project than the member has there now (None replaces it with the workspace role), and
+    to change until when they are in it."""
     member = await _get_project_member(session, actor, user_id)
     user = await session.get_one(User, user_id)
     if principal is not None and role is not member.given_role:
@@ -1445,6 +1603,16 @@ async def update_project_member(
         await _record_project_member(
             session, "project_member.change_role", actor, user, **{"from": previous, "to": role}
         )
+        await access.announce(session, actor.workspace_id, [user_id])
+    zone = ends.zone_of(await get_workspace(session, actor.workspace_id))
+    if (
+        not isinstance(ends_on, Same)
+        and (ends_at := ends.moved(member.ends_at, ends_on, zone)) != member.ends_at
+    ):
+        await _ensure_not_own(session, actor, user_id)
+        if principal is not None:
+            permissions.ensure_browser_session(principal)
+        await _move_end(session, actor, user, member, ends_at, zone)
         await access.announce(session, actor.workspace_id, [user_id])
     return await _project_member_out(session, actor.project_id, user_id)
 

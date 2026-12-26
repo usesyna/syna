@@ -105,6 +105,15 @@ def tasks(workspace_slug: str) -> str:
     return f"/w/{workspace_slug}/tasks"
 
 
+def workspace(workspace_slug: str) -> str:
+    return f"/w/{workspace_slug}"
+
+
+def people(workspace_slug: str) -> str:
+    """Who is in the workspace and what each reaches, in its settings."""
+    return f"/settings/w/{workspace_slug}/people"
+
+
 def notifications(workspace_slug: str) -> str:
     return f"/w/{workspace_slug}/notifications"
 

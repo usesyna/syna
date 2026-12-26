@@ -139,6 +139,11 @@ class MemberOut(BaseModel):
         description="False: of the projects open to the workspace, the person reaches only "
         "those they were added to. It says nothing for owners and admins, who reach them all.",
     )
+    is_external: bool = Field(
+        default=False,
+        description="From outside the company: sees only the people of their projects and "
+        "conversations.",
+    )
     joined_at: datetime
 
 
@@ -151,11 +156,26 @@ class InviteProject(BaseModel):
     )
 
 
+LastDay = Annotated[
+    date | None,
+    Field(
+        description="The last day, in the time zone of the workspace: from the midnight after "
+        "it, nothing is given any more. Null takes the end away; omit it to leave what is there."
+    ),
+]
+
+
+class MemberProject(InviteProject):
+    """A project a person is added to."""
+
+    ends_on: LastDay = None
+
+
 class MemberReach(BaseModel):
     """The projects a person is added to, and whether they reach the open ones too."""
 
     all_projects: bool
-    projects: list[InviteProject]
+    projects: list[MemberProject]
     open_projects: list[uuid.UUID] = Field(
         default=[],
         description="The projects that were open to the workspace. Adding the person to one of "
@@ -170,9 +190,15 @@ class MemberUpdate(BaseModel):
     all_projects: bool | None = Field(
         default=None, description="False limits the person to the projects they are added to."
     )
-    projects: list[InviteProject] | None = Field(
+    projects: list[MemberProject] | None = Field(
         default=None,
         description="Replaces the projects the person is added to, with their role in each.",
+    )
+    ends_on: LastDay = None
+    is_external: bool | None = Field(
+        default=None,
+        description="From outside the company: limited to some projects, and sees only the "
+        "people of those and of their own conversations.",
     )
     before: MemberReach | None = Field(
         default=None,
@@ -247,6 +273,7 @@ class InviteOut(BaseModel):
     projects: list[InviteProject]
     group_ids: list[uuid.UUID] = Field(default=[], description="The groups they are put in.")
     all_projects: bool = True
+    is_external: bool = False
     conversation_ids: list[uuid.UUID] = Field(
         default_factory=list, description="Guests: the conversations they join on acceptance."
     )
@@ -478,10 +505,12 @@ class ProjectMemberOut(BaseModel):
 class ProjectMemberAdd(BaseModel):
     user_id: uuid.UUID
     role: ProjectRole | None = None
+    ends_on: LastDay = None
 
 
 class ProjectMemberUpdate(BaseModel):
     role: ProjectRole | None
+    ends_on: LastDay = None
 
 
 # --- Access overview --------------------------------------------------------
@@ -547,6 +576,11 @@ class AccessMember(BaseModel):
         description="The role given to the person. `role` is higher when a group gives more."
     )
     given_clearance_rank: ClearanceRank
+    is_external: bool = Field(
+        description="From outside the company: sees only the people of their projects and "
+        "conversations."
+    )
+    ends_on: date | None = Field(description="Their last day in the workspace.")
     groups: list[AccessPlace] = Field(default=[], description="The groups they are in.")
     projects: list[AccessGrant] = Field(
         description="Projects the member reaches, up to their clearance. Empty without access."

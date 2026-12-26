@@ -6,7 +6,7 @@ place they can no longer read is neither listed nor counted.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 
 from fastapi import status
@@ -49,6 +49,14 @@ class NotificationPlace(BaseModel):
     path: str = Field(description="Where the web app opens it, from its root.")
 
 
+class EndingAccess(BaseModel):
+    """What ends, for the kind `access_end`."""
+
+    of: Literal["workspace", "project", "group"]
+    person: str | None = Field(description="Whose access it is. Null: the caller's own.")
+    ends_on: date
+
+
 class NotificationItem(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
@@ -78,6 +86,7 @@ class NotificationItem(BaseModel):
     places: list[NotificationPlace] = Field(
         default=[], description="Of these places, the latest the caller can open now."
     )
+    ending: EndingAccess | None = None
     created_at: datetime
     read_at: datetime | None
 
@@ -259,6 +268,7 @@ def item(notification: Notification, shown: registry.Rendered) -> NotificationIt
             NotificationPlace(kind=place.kind, title=place.title, path=place.path)
             for place in shown.places
         ],
+        ending=EndingAccess(**shown.extra) if notification.kind == "access_end" else None,
         created_at=notification.created_at,
         read_at=notification.read_at,
     )

@@ -474,6 +474,38 @@ async def end(
     )
 
 
+type WithEnd = WorkspaceMember | ProjectMember | GroupMember
+
+
+async def ending(session: AsyncSession, before: datetime) -> list[WithEnd]:
+    """What people have that ends before then and was not told yet, locked."""
+    found: list[WithEnd] = []
+    for model in (WorkspaceMember, ProjectMember, GroupMember):
+        found += await session.scalars(
+            select(model)
+            .where(
+                model.ends_at > func.now(),
+                model.ends_at <= before,
+                model.told_end.is_distinct_from(model.ends_at),
+            )
+            .order_by(model.id)
+            .limit(500)
+            .with_for_update(skip_locked=True)
+        )
+    return found
+
+
+async def told(session: AsyncSession, rows: Collection[WithEnd]) -> None:
+    """The ends of these are told: once each, unless they are moved."""
+    for model in (WorkspaceMember, ProjectMember, GroupMember):
+        await session.execute(
+            update(model)
+            .where(matches_ids(model.id, [row.id for row in rows if type(row) is model]))
+            .values(told_end=model.ends_at)
+            .execution_options(synchronize_session=False)
+        )
+
+
 type _Offers[T] = list[tuple[T, datetime | None]]
 
 

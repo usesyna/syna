@@ -194,6 +194,7 @@ from syna.workspaces.models import (
 )
 
 __all__ = [
+    "HAS_ACCESS",
     "UNLIMITED_CLEARANCE",
     "ContentTarget",
     "Principal",
@@ -297,7 +298,7 @@ def _counts(valid_until: ColumnElement[datetime | None]) -> ColumnElement[bool]:
 _ended = aliased(ProjectMember)
 # Someone limited to some projects, one of which came to its end, may still find in the others
 # what was written from it: they reach nothing until that is worked out
-# (``access.end_expired``). Who reaches every open project finds nothing of the kind.
+# (``access.end``). Who reaches every open project finds nothing of the kind.
 _WORKED_OUT = or_(
     WorkspaceMember.all_projects,
     _IS_MANAGER,
@@ -310,8 +311,9 @@ _WORKED_OUT = or_(
     .correlate(WorkspaceMember),
 )
 
-# A membership gives access only while it is active, its account is active and it counts.
-_HAS_ACCESS = and_(
+# A membership gives access only while it is active, its account is active and it counts: the
+# condition for whoever reads ``workspace_members`` directly.
+HAS_ACCESS = and_(
     WorkspaceMember.status == MembershipStatus.ACTIVE,
     _counts(WorkspaceMember.valid_until),
     _WORKED_OUT,
@@ -459,7 +461,7 @@ def _reachable_projects(stmt: Select, *, include_trashed_projects: bool = False)
             ),
         )
         .where(
-            _HAS_ACCESS,
+            HAS_ACCESS,
             active_workspace(Project.workspace_id),
             # A guest reaches no project, whatever the project memberships say.
             _NOT_GUEST,
@@ -530,7 +532,7 @@ def workspace_scope(
         ),
         _clearance(principal).label("clearance_rank"),
     ).where(
-        _HAS_ACCESS,
+        HAS_ACCESS,
         active_workspace(WorkspaceMember.workspace_id),
         *_memberships(principal, workspace_id),
     )
@@ -549,7 +551,7 @@ def guest_scope(principal: Principal, *, workspace_id: uuid.UUID | None = None) 
     stmt = select(
         WorkspaceMember.workspace_id, _clearance(principal).label("clearance_rank")
     ).where(
-        _HAS_ACCESS,
+        HAS_ACCESS,
         active_workspace(WorkspaceMember.workspace_id),
         WorkspaceMember.role == Role.GUEST,
         *_memberships(principal, workspace_id),
@@ -597,7 +599,7 @@ def owned_workspaces(principal: Principal) -> Select:
     """Owner memberships usable by the browser session, including trashed workspaces."""
     ensure_browser_session(principal)
     return select(WorkspaceMember.workspace_id).where(
-        _HAS_ACCESS, WorkspaceMember.role == Role.OWNER, *_memberships(principal, None)
+        HAS_ACCESS, WorkspaceMember.role == Role.OWNER, *_memberships(principal, None)
     )
 
 
@@ -907,7 +909,7 @@ def workspace_members_with_access(
     When supplied, ``verified_users`` limits membership in workspaces that require two-step.
     """
     stmt = select(WorkspaceMember.user_id, WorkspaceMember.role).where(
-        _HAS_ACCESS, WorkspaceMember.workspace_id == workspace_id
+        HAS_ACCESS, WorkspaceMember.workspace_id == workspace_id
     )
     if verified_users is not None:
         stmt = stmt.where(
@@ -951,7 +953,7 @@ async def guests_with_access(
         return set()
     rows = await session.scalars(
         select(WorkspaceMember.user_id).where(
-            _HAS_ACCESS,
+            HAS_ACCESS,
             active_workspace(WorkspaceMember.workspace_id),
             WorkspaceMember.role == Role.GUEST,
             WorkspaceMember.workspace_id == workspace_id,

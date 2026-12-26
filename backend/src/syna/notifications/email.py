@@ -67,6 +67,7 @@ PHRASES = {
         "automation_paused": "stopped and needs you",
         "invited_assignments": "waiting for you",
         "invited_mentions": "where you were mentioned before you joined",
+        "access_end": "ends in a few days",
     },
     "it": {
         "mention": "ti ha menzionato",
@@ -89,6 +90,7 @@ PHRASES = {
         "automation_paused": "si è fermata e ha bisogno di te",
         "invited_assignments": "in attesa di te",
         "invited_mentions": "in cui ti hanno menzionato prima del tuo ingresso",
+        "access_end": "finisce tra pochi giorni",
     },
 }
 
@@ -102,6 +104,9 @@ _TEXT = {
         "the_task": "Your task",
         "the_automation": "Your automation",
         "automation_paused": "An automation stopped",
+        "your_access": "Your access",
+        "access_of": "The access of {person}",
+        "access_end": "An access is about to end",
         "the_meeting": "Your meeting",
         "assigned_row_due": "Task due",
         "assigned_one": "You have 1 thing assigned",
@@ -147,6 +152,9 @@ _TEXT = {
         "the_task": "La tua attività",
         "the_automation": "La tua automazione",
         "automation_paused": "Automazione ferma",
+        "your_access": "Il tuo accesso",
+        "access_of": "L'accesso di {person}",
+        "access_end": "Un accesso sta per finire",
         "the_meeting": "La tua riunione",
         "assigned_row_due": "Attività in scadenza",
         "assigned_one": "Hai 1 cosa assegnata",
@@ -437,7 +445,7 @@ def headline(
         return text["automation_paused"] + where
     if kind == "meeting_prep":
         return text["meeting_prep_named"].format(place=place) if place else text[kind]
-    if kind in ("database_form_submission", "page_date"):
+    if kind in ("database_form_submission", "page_date", "access_end"):
         return text[kind] + where
     return f"{who or text['someone']} {_phrase(language, kind)}{where}"
 
@@ -589,6 +597,11 @@ async def _send(
             who = mail.Person(_counted(language, "things", shown[row.id].count), "✓")
         elif row.kind == "invited_mentions":
             who = mail.Person(_counted(language, "places", shown[row.id].count), "@")
+        elif row.kind == "access_end":
+            person = shown[row.id].extra["person"]
+            who = mail.Person(
+                text["access_of"].format(person=person) if person else text["your_access"], "◷"
+            )
         else:
             who = mail.Person(names.get(row.actor_id, text["someone"]))
         items.append(

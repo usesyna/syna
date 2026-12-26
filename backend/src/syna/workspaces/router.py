@@ -18,6 +18,7 @@ from syna.permissions import (
     require_workspace_role,
 )
 from syna.workspaces import groups, invites, projects, service, settings, trash
+from syna.workspaces.access import SAME
 from syna.workspaces.changes import retried
 from syna.workspaces.models import Role, WorkspaceKind
 from syna.workspaces.schemas import (
@@ -182,8 +183,8 @@ async def update_member(
 ) -> MemberOut:
     """Change the role, the clearance or the status (active or suspended) of a member.
 
-    Making someone an admin or owner, raising their clearance or changing their
-    projects needs a browser session.
+    Making someone an admin or owner, raising their clearance, or changing their projects,
+    their last day or whether they are external needs a browser session.
     """
     return await retried(
         session,
@@ -200,6 +201,8 @@ async def update_member(
             all_projects=payload.all_projects,
             projects=payload.projects,
             before=payload.before,
+            ends_on=payload.ends_on if "ends_on" in payload.model_fields_set else SAME,
+            is_external=payload.is_external,
             principal=principal,
         ),
     )

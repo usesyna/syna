@@ -1771,7 +1771,8 @@ async def _pause_for_owner(session: AsyncSession, event: events.Event) -> None:
 
 
 events.subscribe(
-    _pause_for_owner, actions=("user.deactivate", "member.remove", "member.change_status")
+    _pause_for_owner,
+    actions=("user.deactivate", "member.remove", "member.change_status", "member.end_stay"),
 )
 
 
