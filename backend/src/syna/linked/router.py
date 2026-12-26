@@ -10,8 +10,8 @@ import json
 import logging
 import re
 import uuid
-from collections import Counter
 from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
@@ -31,6 +31,7 @@ from syna.linked import accepting, schemas, service
 from syna.linked.client import LinkFailure
 from syna.linked.document import safe_document
 from syna.linked.files import LinkedFileResponse
+from syna.linked.limits import Slots
 from syna.linked.models import LinkedServer
 from syna.linked.schemas import read
 from syna.linked.service import Link, ask, ensure_offered, failure
@@ -42,8 +43,11 @@ SETTINGS_PATH = "/settings/you/servers"
 # What one person may ask of their linked servers: in a minute, and at the same time.
 requests = RateLimiter(limit=300, window=60.0)
 starts = RateLimiter(limit=10, window=600.0)
-AT_ONCE = 12
-_open: Counter[uuid.UUID] = Counter()
+per_link = Slots(12)
+# More than one link takes: a server that hangs leaves room for the others.
+per_person = Slots(48)
+# A page with many pictures asks for all of them together: they wait their turn this long.
+WAIT_FOR_A_SLOT = 8.0
 
 
 class _LinkRoute(APIRoute):
@@ -87,15 +91,16 @@ async def _link(
     user_id = principal.user_id
     if (wait := requests.hit(str(user_id))) is not None:
         raise _too_many(wait)
-    if _open[user_id] >= AT_ONCE:
-        raise _too_many(1)
-    _open[user_id] += 1
-    try:
+    # No connection to the database is held while waiting.
+    await session.commit()
+    async with AsyncExitStack() as slots:
+        try:
+            async with asyncio.timeout(WAIT_FOR_A_SLOT):
+                await slots.enter_async_context(per_link.one((user_id, server_id)))
+                await slots.enter_async_context(per_person.one(user_id))
+        except TimeoutError:
+            raise _too_many(1) from None
         yield await service.open_link(session, user_id, server_id)
-    finally:
-        _open[user_id] -= 1
-        if _open[user_id] <= 0:
-            del _open[user_id]
 
 
 LinkDep = Annotated[Link, Depends(_link)]

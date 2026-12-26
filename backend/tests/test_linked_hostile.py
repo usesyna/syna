@@ -23,6 +23,7 @@ from syna.db import SessionLocal
 from syna.linked import client, service
 from syna.linked import router as linked_router
 from syna.linked.document import MAX_DEPTH, safe_document
+from syna.linked.limits import Slots
 from syna.linked.models import LinkedServer, LinkedServerRevocation
 from syna.oauth import LINK_CALLBACK_PATH
 
@@ -608,27 +609,57 @@ async def test_one_person_cannot_flood(
     assert codes == [200, 200, 200, 429, 429]
 
 
-async def test_few_requests_wait_at_the_same_time(
+def _slots(monkeypatch: pytest.MonkeyPatch, *, link: int, person: int, wait: float) -> None:
+    monkeypatch.setattr(linked_router, "per_link", Slots(link))
+    monkeypatch.setattr(linked_router, "per_person", Slots(person))
+    monkeypatch.setattr(linked_router, "WAIT_FOR_A_SLOT", wait)
+
+
+async def test_many_requests_at_once_take_turns(
     world: World, hostile: Hostile, linked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(linked_router, "AT_ONCE", 2)
-    release, both = asyncio.Event(), asyncio.Barrier(3)
+    """A page with many pictures asks for all of them together."""
+    _slots(monkeypatch, link=2, person=4, wait=8)
+    now = most = 0
 
-    async def wait(writer: asyncio.StreamWriter) -> None:
-        if not release.is_set():
-            await both.wait()
+    async def answer(writer: asyncio.StreamWriter) -> None:
+        nonlocal now, most
+        now += 1
+        most = max(most, now)
+        await asyncio.sleep(0.05)
+        now -= 1
+        writer.write(http_answer(b"[]"))
+
+    hostile.answers["/api/v1/workspaces"] = answer
+    url = f"{linked}/workspaces"
+    answers = await asyncio.gather(*(world.editor.client.get(url) for _ in range(15)))
+    assert {answer.status_code for answer in answers} == {200}
+    assert most == 2
+
+
+async def test_a_server_that_hangs_leaves_room_for_the_others(
+    world: World, hostile: Hostile, linked: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _slots(monkeypatch, link=2, person=4, wait=0.5)
+    release = asyncio.Event()
+
+    async def hang(writer: asyncio.StreamWriter) -> None:
         await release.wait()
         writer.write(http_answer(b"[]"))
 
-    hostile.answers["/api/v1/workspaces"] = wait
-    url = f"{linked}/workspaces"
-    waiting = [asyncio.create_task(world.editor.client.get(url)) for _ in range(2)]
-    await asyncio.wait_for(both.wait(), 10)
-    assert (await world.editor.client.get(url)).status_code == 429
-    release.set()
-    assert [(await task).status_code for task in waiting] == [200, 200]
-    assert (await world.editor.client.get(url)).status_code == 200
-    assert not linked_router._open
+    hostile.answers["/api/v1/workspaces"] = hang
+    editor = world.editor.client
+    async with hostile_server() as healthy:
+        healthy.json("/api/v1/workspaces", [])
+        other = f"/linked-servers/{await link_hostile(world.editor, healthy)}/workspaces"
+        waiting = [asyncio.create_task(editor.get(f"{linked}/workspaces")) for _ in range(3)]
+        done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+        # The third found no room there in time.
+        assert [task.result().status_code for task in done] == [429]
+        assert (await editor.get(other)).status_code == 200
+        release.set()
+        assert [(await task).status_code for task in waiting] == [200, 200]
+    assert (await editor.get(f"{linked}/workspaces")).status_code == 200
 
 
 # --- Pages --------------------------------------------------------------------

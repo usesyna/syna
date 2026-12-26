@@ -277,9 +277,8 @@ const countQuery = (serverId: string, enabled: boolean) => ({
       }),
     ),
   staleTime: 60_000,
-  // One that does not answer is asked again when the person opens it.
-  refetchInterval: (query: { state: { status: string } }) =>
-    query.state.status === 'error' ? false : COUNT_EVERY,
+  // Also after a failure: it may answer the next time.
+  refetchInterval: COUNT_EVERY,
   enabled,
 })
 
