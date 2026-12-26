@@ -1,7 +1,7 @@
 """Syna connector SDK: the contract between a source connector and the Syna core."""
 
 from .connector import Action, CheckResult, Connector, Estimate, Resource, Target, action
-from .context import Context, next_link, open_context
+from .context import Context, FileReader, FileText, next_link, open_context
 from .errors import (
     AuthenticationError,
     ConnectorError,
@@ -50,6 +50,8 @@ __all__ = [
     "Cursor",
     "Estimate",
     "Event",
+    "FileReader",
+    "FileText",
     "InvalidConfigurationError",
     "Item",
     "ItemDelete",

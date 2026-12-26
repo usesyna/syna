@@ -19,7 +19,7 @@ import httpx
 from pydantic import BaseModel
 
 from .connector import CheckResult, Connector, Estimate, Resource, Target
-from .context import Context, open_context
+from .context import Context, FileReader, open_context
 from .errors import ConnectorError, WebhookRejectedError
 from .items import Checkpoint, Cursor, Event, Item, ItemDelete, ItemUpsert
 from .manifest import Capability
@@ -233,12 +233,14 @@ class ConnectorTester:
         source: MockSource | None = None,
         config: Mapping[str, Any] | None = None,
         secrets: Mapping[str, Any] | None = None,
+        files: FileReader | None = None,
     ) -> None:
         self.connection_id = str(uuid4())
         self.connector = connector
         self.source = source or MockSource()
         self.config = dict(config or {})
         self.secrets = dict(secrets or {})
+        self.files = files
         self.sleeps: list[float] = []
         self.logs: list[str] = []
         #: Delivery identifiers dropped by ``webhook`` because they, or their replay key,
@@ -324,6 +326,7 @@ class ConnectorTester:
                 config=self.config,
                 secrets=self.secrets,
                 connection_id=self.connection_id,
+                files=self.files,
                 cursor=cursor,
                 transport=self.source.transport,
                 sleep=sleep,

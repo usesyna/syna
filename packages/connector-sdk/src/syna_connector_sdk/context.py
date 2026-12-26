@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from typing import Any
+from typing import Any, Literal, Protocol
 
 import httpx
 from pydantic import BaseModel, SecretStr, ValidationError
@@ -46,6 +46,29 @@ def next_link(response: httpx.Response) -> str | None:
     return response.links.get("next", {}).get("url")
 
 
+@dataclass(frozen=True)
+class FileText:
+    """What the core read in a file: its text, or why there is none, in plain language."""
+
+    state: Literal["done", "no_text", "unsupported", "too_large", "failed"]
+    text: str = ""
+    body_format: Literal["markdown", "text"] = "text"
+    detail: str | None = None
+    #: Only the beginning of the text was kept.
+    truncated: bool = False
+
+
+class FileReader(Protocol):
+    """Reads the text of a document (PDF, Word, HTML...) within the limits of the core."""
+
+    #: Larger files are not read: do not download them.
+    max_bytes: int
+
+    async def read(self, data: bytes, file_name: str) -> FileText:
+        """Never raises for a bad file: the outcome says what happened."""
+        ...
+
+
 @dataclass
 class Context[ConfigT: BaseModel, SecretsT: BaseModel]:
     """Everything an operation needs. Built by the engine, never by the connector."""
@@ -65,6 +88,8 @@ class Context[ConfigT: BaseModel, SecretsT: BaseModel]:
 
     #: Stable identifier assigned by the engine across checks, webhooks and syncs.
     connection_id: str | None = None
+    #: Reads documents the connector downloads; None where the core cannot.
+    files: FileReader | None = None
     #: Persist trust learned during setup before using credentials.
     persist_cursor: Callable[[], Awaitable[None]] | None = None
 
@@ -174,6 +199,7 @@ async def open_context(
     cursor: Cursor | None = None,
     persist_cursor: Callable[[], Awaitable[None]] | None = None,
     connection_id: str | None = None,
+    files: FileReader | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     max_rate_limit_wait: float = DEFAULT_MAX_RATE_LIMIT_WAIT,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -202,6 +228,7 @@ async def open_context(
             cursor=dict(cursor or {}),
             persist_cursor=persist_cursor,
             connection_id=connection_id,
+            files=files,
             max_rate_limit_wait=max_rate_limit_wait,
             sleep=sleep,
         )

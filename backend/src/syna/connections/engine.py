@@ -77,6 +77,7 @@ from syna.connections.models import (
 )
 from syna.connections.routing import Destination, Hold, Routes
 from syna.db import SessionLocal
+from syna.files.reader import DocumentReader
 from syna.google import connections as google_connections
 from syna.memory import service as memory
 from syna.memory.content import SourceItem
@@ -187,6 +188,7 @@ async def connection_context(
         secrets=secrets,
         cursor=dict(cursor or {}),
         persist_cursor=persist_cursor,
+        files=DocumentReader(),
         **options,
     ) as ctx:
         yield connector, ctx
