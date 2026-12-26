@@ -159,6 +159,8 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
     capabilities = {*domains.capabilities(), *registry.capabilities}
     if not settings.mcp_enabled:
         capabilities.discard("mcp")
+    if settings.linking == "off":
+        capabilities.discard("linked_servers")
     return InstanceInfo(
         edition="community",
         setup_required=await setup.setup_required(session),

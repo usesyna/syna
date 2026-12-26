@@ -203,6 +203,9 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "font_pair": "syna",
         "page_layout": "stacked",
         "ask_agent_mode": True,
+        "linking": "off",
+        "linking_hosts": [],
+        "accept_links": False,
     }
     assert (await member.get("/instance")).json()["can_create_workspace"] is True
     assert (await member.post("/workspaces", json={"name": "Side project"})).status_code == 201
@@ -218,6 +221,9 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "font_pair": "syna",
         "page_layout": "stacked",
         "ask_agent_mode": True,
+        "linking": "off",
+        "linking_hosts": [],
+        "accept_links": False,
     }
 
     assert (await member.get("/instance")).json()["can_create_workspace"] is False
@@ -297,6 +303,9 @@ async def test_only_instance_admins_reach_the_operator_endpoints(
         "font_pair": "syna",
         "page_layout": "stacked",
         "ask_agent_mode": True,
+        "linking": "off",
+        "linking_hosts": [],
+        "accept_links": False,
     }
 
 

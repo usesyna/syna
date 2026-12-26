@@ -5,9 +5,10 @@ They live in the ``instance_settings`` key/value table, one row per field of
 field with its default here; no migration is needed.
 """
 
-from typing import Any, Literal
+import re
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +23,26 @@ FontPair = Literal["syna", "inter", "editorial", "system"]
 
 # The values of ``syna.workspaces.models.RowPageLayout``.
 RowLayout = Literal["stacked", "panel", "tabs"]
+
+
+_HOST = re.compile(
+    r"(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*"
+)
+
+
+def _host(value: str) -> str:
+    """A host name as an address has it: lower case, international names in their ASCII form."""
+    host = value.strip().rstrip(".").lower()
+    try:
+        host = host.encode("idna").decode() if not host.isascii() else host
+    except UnicodeError:
+        raise ValueError("Not a host name") from None
+    if not _HOST.fullmatch(host):
+        raise ValueError("Not a host name: write it without https:// and without a path")
+    return host
+
+
+Host = Annotated[str, AfterValidator(_host)]
 
 
 class InstanceSettings(BaseModel):
@@ -39,6 +60,12 @@ class InstanceSettings(BaseModel):
     # Where the pages of database rows show their properties, unless a workspace, a project,
     # a database or the row says otherwise.
     page_layout: RowLayout = "stacked"
+    # Whether people may add other Syna servers to this one (``syna.linked``): nobody, any
+    # server, or those of ``linking_hosts``.
+    linking: Literal["off", "everyone", "hosts"] = "off"
+    linking_hosts: list[Host] = Field(default=[], max_length=200)
+    # Whether other Syna servers may ask people for access to this one.
+    accept_links: bool = False
 
 
 async def get_value(session: AsyncSession, key: str) -> Any | None:
