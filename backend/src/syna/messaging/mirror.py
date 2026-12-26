@@ -75,14 +75,14 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import events, jobs, permissions
 from syna.auth.models import User
 from syna.memory import service as memory
-from syna.memory.content import Author, Provenance, SourceItem
+from syna.memory.content import HELD_MESSAGES, Author, Provenance, SourceItem
 from syna.memory.errors import RuleViolation
 from syna.memory.models import MemoryItem
 from syna.messaging import groups
@@ -106,6 +106,9 @@ SYNC_TASK = "messaging.sync_memory"
 MIRROR_DELAY = timedelta(seconds=5)
 # Marked messages mirrored per transaction.
 BATCH = 200
+# How long an item remembers a message that went to the item of its thread: longer than a run
+# of an agent, which may have read it before (``syna.agents.said``).
+LEFT_KEPT = timedelta(hours=1)
 
 
 # --- Marking ----------------------------------------------------------------
@@ -401,14 +404,7 @@ def _live(conversation_id: uuid.UUID):
         )
         .where(
             Message.conversation_id == conversation_id,
-            Message.deleted_at.is_(None),
-            Message.body != "",
-            # What automation rules post and what the assistant answers come from the
-            # memory: they are not mirrored back.
-            func.coalesce(Message.integration["source"].astext, "").not_like(
-                f"{RULE_SOURCE_PREFIX}%"
-            ),
-            Message.author_kind != AuthorKind.ASSISTANT,
+            mirrored(),
         )
         .order_by(Message.seq)
     )
@@ -420,6 +416,32 @@ _HAS_REPLIES = (
     .where(_reply.thread_root_id == Message.id, _reply.deleted_at.is_(None))
     .correlate(Message)
 )
+
+
+def _held(before: dict | None, lines: list[_Line]) -> dict[str, Any]:
+    """The messages a transcript is made from, and those that left it lately, with when."""
+    now = datetime.now(UTC)
+    ids = [str(line.id) for line in lines]
+    earlier = (before or {}).get(HELD_MESSAGES) or {"ids": [], "left": {}}
+    left = {
+        message_id: at
+        for message_id, at in earlier["left"].items()
+        if datetime.fromisoformat(at) > now - LEFT_KEPT
+    }
+    left |= dict.fromkeys(earlier["ids"], now.isoformat())
+    return {"ids": ids, "left": {key: at for key, at in left.items() if key not in ids}}
+
+
+def mirrored():
+    """Whether a message is one a transcript may hold."""
+    return and_(
+        Message.deleted_at.is_(None),
+        Message.body != "",
+        # What automation rules post and what the assistant answers come from the memory: they
+        # are not mirrored back.
+        func.coalesce(Message.integration["source"].astext, "").not_like(f"{RULE_SOURCE_PREFIX}%"),
+        Message.author_kind != AuthorKind.ASSISTANT,
+    )
 
 
 async def _write(
@@ -436,13 +458,13 @@ async def _write(
     """``moved``: the messages that left the item for that of their thread. An item they leave
     empty stays, for what was written from it."""
     body = await _transcript(session, conversation, lines)
-    if not lines and await session.scalar(
-        select(
-            exists().where(
-                MemoryItem.connection_id == conversation.id, MemoryItem.external_id == external_id
-            )
+    before = await session.scalar(
+        select(MemoryItem.meta).where(
+            MemoryItem.connection_id == conversation.id, MemoryItem.external_id == external_id
         )
-    ):
+    )
+    held = _held(before, lines)
+    if not lines and before is not None:
         lines = list(moved)
     if not lines:
         await memory.delete_source_item(
@@ -474,6 +496,7 @@ async def _write(
             metadata={
                 "conversation_id": str(conversation.id),
                 "message_id": str(first.id),
+                HELD_MESSAGES: held,
                 **({"untrusted_authors": True} if untrusted else {}),
             },
         ),

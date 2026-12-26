@@ -281,8 +281,12 @@ async def test_a_thread_is_one_item_and_the_rest_of_a_day_another(
     assert thread.body.index("Which date") < thread.body.index("Friday")
     assert thread.author_name == "Editor"
     # The link back to the conversation and the message.
-    assert thread.meta == {"conversation_id": channel["id"], "message_id": question["id"]}
-    assert day.meta == {"conversation_id": channel["id"], "message_id": aside["id"]}
+    for item, message in ((thread, question), (day, aside)):
+        shown = await world.editor.client.get(f"/memory/items/{item.id}")
+        assert shown.json()["metadata"] == {
+            "conversation_id": channel["id"],
+            "message_id": message["id"],
+        }
     assert "Lunch is here @everyone" in day.body
     assert "Which date" not in day.body
     assert (thread.project_id, thread.level_rank) == (

@@ -199,6 +199,7 @@ class AgentWork(AgentTurn):
     reached: Provenance = field(default_factory=Provenance)
     # The messages it read in items of the memory (``said``), and when each was last edited.
     messages_read: dict[uuid.UUID, datetime | None] = field(default_factory=dict)
+    began_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     written: list[str] = field(default_factory=list)
     actions: int = 0
     limit: RunReason | None = None
@@ -465,7 +466,12 @@ class AgentWork(AgentTurn):
         """Keep what was read and done so far, whatever happens next. What was changed is kept
         already, with each change (``writing.Record``)."""
         await said.hold_messages(
-            self.session, self.principal, self.held, self.sources, self.messages_read
+            self.session,
+            self.principal,
+            self.held,
+            self.sources,
+            self.messages_read,
+            self.began_at,
         )
         await self.session.execute(
             update(AgentRun)

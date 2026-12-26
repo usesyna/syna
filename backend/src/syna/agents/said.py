@@ -17,8 +17,9 @@ from syna.ask.conversations import tool_source
 from syna.ask.provenance import Provenance, Source, SourceKind, readable_rows
 from syna.ask.service import AskSource
 from syna.db import matches_ids
+from syna.memory.content import HELD_MESSAGES
 from syna.memory.models import MemoryItem
-from syna.messaging.mirror import SOURCE_TYPE
+from syna.messaging.mirror import SOURCE_TYPE, mirrored
 from syna.messaging.models import Conversation, Message
 from syna.permissions import Principal
 
@@ -26,9 +27,23 @@ from syna.permissions import Principal
 MAX_MESSAGES = 5000
 
 
+# The clock of who wrote an item, and the time it took to save it, are not those of the run.
+MARGIN = timedelta(minutes=1)
+
+
+def _read_in(item, since: datetime) -> list[uuid.UUID] | None:
+    """The messages an item was made from since the run began: those in it, and those that
+    left it meanwhile. None for an item that does not say."""
+    held = item.meta.get(HELD_MESSAGES)
+    if held is None:
+        return None
+    left = [key for key, at in held["left"].items() if datetime.fromisoformat(at) >= since - MARGIN]
+    return [uuid.UUID(key) for key in (*held["ids"], *left)]
+
+
 def _of(external_id: str):
-    """The messages an item may hold. Of a day also those with replies: they may have left it
-    since it was read."""
+    """The messages an item that does not say may hold. Of a day also those with replies: they
+    may have left it since it was read."""
     kind, _, name = external_id.partition(":")
     if kind == "thread":
         root_id = uuid.UUID(name)
@@ -47,33 +62,42 @@ async def hold_messages(
     held: Provenance,
     sources: list[AskSource],
     read_at: dict[uuid.UUID, datetime | None],
+    since: datetime,
 ) -> None:
     """Hold in ``held``, and cite in ``sources``, messages and their conversation in place of
-    the items they were read in. ``read_at``: when each was last edited, as it was read."""
+    the items they were read in since ``since``. ``read_at``: when each was last edited, as it
+    was read."""
     ids = [row_id for kind, row_id in held.sources if kind is SourceKind.ITEM]
     if not ids:
         return
     items = (
         await session.execute(
-            select(MemoryItem.id, MemoryItem.connection_id, MemoryItem.external_id).where(
-                matches_ids(MemoryItem.id, ids), MemoryItem.source_type == SOURCE_TYPE
-            )
+            select(
+                MemoryItem.id, MemoryItem.connection_id, MemoryItem.external_id, MemoryItem.meta
+            ).where(matches_ids(MemoryItem.id, ids), MemoryItem.source_type == SOURCE_TYPE)
         )
     ).all()
     for item in items:
+        wanted = _read_in(item, since)
         found = {
             row.id: row.edited_at
             for row in await session.execute(
                 select(Message.id, Message.edited_at)
                 .where(
                     Message.conversation_id == item.connection_id,
-                    Message.deleted_at.is_(None),
-                    _of(item.external_id),
+                    mirrored(),
+                    _of(item.external_id) if wanted is None else matches_ids(Message.id, wanted),
                 )
                 .limit(MAX_MESSAGES + 1)
             )
         }
-        if not found or len(read_at.keys() | found.keys()) > MAX_MESSAGES:
+        if len(read_at.keys() | set(wanted or found)) > MAX_MESSAGES:
+            continue
+        if gone := set(wanted or ()) - found.keys():
+            # Deleted since it was read, and it had left the item (``edited_since``).
+            read_at.update(dict.fromkeys(gone, None))
+            continue
+        if not found:
             continue
         rows = await readable_rows(session, principal, {SourceKind.MESSAGE: found})
         conversation = await session.get(Conversation, item.connection_id)
@@ -107,6 +131,8 @@ async def edited_since(session: AsyncSession, read_at: dict[uuid.UUID, datetime 
     if not read_at:
         return False
     rows = await session.execute(
-        select(Message.id, Message.edited_at).where(matches_ids(Message.id, list(read_at)))
+        select(Message.id, Message.edited_at).where(
+            matches_ids(Message.id, list(read_at)), Message.deleted_at.is_(None)
+        )
     )
-    return any(row.edited_at != read_at[row.id] for row in rows)
+    return {row.id: row.edited_at for row in rows} != read_at

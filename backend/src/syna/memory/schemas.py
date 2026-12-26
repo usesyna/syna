@@ -17,7 +17,7 @@ from syna.config import get_settings
 from syna.limits import REVIEW_COUNT_MAX
 from syna.memory import derivations
 from syna.memory.access import EvidenceReference, Reference, ReferenceState
-from syna.memory.content import excerpt
+from syna.memory.content import excerpt, shown_metadata
 from syna.memory.models import (
     FactOrigin,
     MemoryItem,
@@ -178,7 +178,7 @@ class MemoryItemOut(BaseModel):
                 label: _label_origin(item.label_origins.get(label), rule_names or {})
                 for label in item.labels
             },
-            metadata=item.meta,
+            metadata=shown_metadata(item.meta),
             occurred_at=item.occurred_at,
             source_created_at=item.source_created_at,
             source_updated_at=item.source_updated_at,

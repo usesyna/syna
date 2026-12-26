@@ -47,6 +47,15 @@ class SourceItem(BaseModel):
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
 
 
+# In the metadata of a transcript, the messages it was made from: bookkeeping of
+# ``syna.messaging.mirror``, neither shown nor part of the content.
+HELD_MESSAGES = "held_messages"
+
+
+def shown_metadata(metadata: dict | None) -> dict:
+    return {key: value for key, value in (metadata or {}).items() if key != HELD_MESSAGES}
+
+
 @dataclass(frozen=True, slots=True)
 class Provenance:
     """Who wrote a row into the memory: the user, the token and the client they used."""
@@ -88,7 +97,7 @@ def content_hash(
             author_name,
             author_external_id,
             list(labels),
-            metadata or {},
+            shown_metadata(metadata),
             parent_external_id,
         ],
         sort_keys=True,
