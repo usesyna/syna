@@ -197,8 +197,8 @@ async def _mention_lookup(
     session: AsyncSession,
     principal: Principal,
     workspace_id: uuid.UUID,
-    members: MemberLookup,
     cells: Iterable[str],
+    people: Callable[[str], str | None],
 ) -> Callable[[str], str | None]:
     """What the mentions of these cells name among what the caller reads: people by name, email
     or id, and pages, rows and databases by id or by title (the oldest of a title)."""
@@ -228,7 +228,7 @@ async def _mention_lookup(
     def resolve(label: str) -> str | None:
         if not label.startswith("@"):
             return lookup.get(label.casefold())
-        user = members.resolve(label[1:])
+        user = people(label[1:])
         return f"@{user}" if user else None
 
     return resolve
@@ -459,7 +459,7 @@ async def import_csv(
             lookups[column.name] = await _relation_lookup(session, principal, prop)
         elif prop.type is T.MENTION and members is not None:
             lookups[column.name] = await _mention_lookup(
-                session, principal, workspace_id, members, cells
+                session, principal, workspace_id, cells, _choosing(members, people or {})
             )
         elif prop.type is T.PAGE:
             lookups[column.name] = await _page_lookup(session, principal, found.page.project_id)

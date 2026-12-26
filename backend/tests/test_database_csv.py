@@ -284,6 +284,27 @@ async def test_import_asks_again_when_the_chosen_namesake_changed_name(
     assert column["ambiguous_people"] == [{"name": "Andrea Rossi", "user_ids": [str(first.id)]}]
 
 
+async def test_import_reads_a_shared_name_in_a_mention_as_the_member_chosen_for_it(
+    world: World, andreas: tuple[Actor, Actor]
+) -> None:
+    _first, second = andreas
+    database = await create_database(world.editor, world.general)
+    about = await add_property(world.editor, database, "About", "mention")
+    url = f"/databases/{database['id']}/import"
+    body = {"csv": 'Name,About\nOne,"@Andrea Rossi, 2026-03-09"\n'}
+
+    asked = await world.editor.client.post(url, json=body)
+    column = next(c for c in asked.json()["columns"] if c["name"] == "About")
+    assert [entry["name"] for entry in column["ambiguous_people"]] == ["Andrea Rossi"]
+
+    body |= {"people": {"Andrea Rossi": str(second.id)}, "dry_run": False}
+    done = await world.editor.client.post(url, json=body)
+    assert done.status_code == 200, done.text
+    [row] = (await run_query(world.editor, database))["rows"]
+    named = [item["id"] for item in row["values"][about["id"]]]
+    assert named == [f"@{second.id}", "2026-03-09"]
+
+
 async def test_person_columns_share_one_lookup_and_preserve_distinct_emails(
     world: World, api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
