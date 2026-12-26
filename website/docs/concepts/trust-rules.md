@@ -13,7 +13,7 @@ Existence is content too. A reference to something that does not exist, or that 
 
 ## Derived content never widens the audience
 
-Facts, summaries, digests and saved answers live in the project of what they were made from and take the highest level among their inputs. A fact recorded by hand takes the highest level of its evidence. A living block on a page only uses content that every reader of that page can read.
+Facts, summaries, digests and saved answers live in the project of what they were made from and take the highest level among their inputs. A fact recorded by hand takes the highest level of its evidence. A living block on a page only uses content that every reader of that page can read. This is checked again when a source changes and when the readers do: text whose sources a reader does not reach is withdrawn before they can read it, and a page made from them is kept for the readers who reach them all. Messages and answers in a channel are checked for each reader, and stay for those who can read their sources.
 
 ## Widening is explicit
 

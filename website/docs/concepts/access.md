@@ -25,7 +25,7 @@ A project member can carry a role of their own for that project (`admin`, `edito
 
 A project with `workspace` visibility is open to every member of the workspace. A `private` project is open only to its members and to the workspace's owners and admins. People outside a private project do not see that it exists.
 
-An admin can also [limit a person to some projects](../admin/people.md#let-someone-see-only-some-projects). They reach only the projects they were added to, whatever the visibility of the others, and a project created later stays closed to them until someone adds them. Owners and admins cannot be limited. While a limited person does not reach an open project, Syna treats what comes from it as it treats a private project: the assistant and the rules do not carry its content where that person could read it. What was already copied elsewhere before stays where it is.
+An admin can also [limit a person to some projects](../admin/people.md#let-someone-see-only-some-projects). They reach only the projects they were added to, whatever the visibility of the others, and a project created later stays closed to them until someone adds them. Owners and admins cannot be limited. While a limited person does not reach an open project, Syna treats what comes from it as it treats a private project: the assistant and the rules do not carry its content where that person could read it. This holds also when it is the person who changes: when someone limited to some projects starts reading a place, what Syna wrote there from a project they do not reach is taken out in the same moment, or, for a whole page, kept for the readers who reach both. What people copied by hand stays where it is.
 
 ## Levels and clearance
 
