@@ -69,6 +69,7 @@ from syna.permissions import Principal, ProjectAccess, Role
 from syna.workspaces import hold
 from syna.workspaces.models import Project
 from syna.workspaces.service import ensure_level_exists
+from syna.workspaces.switches import changed_actions
 
 __all__ = [
     "MAX_SYNC_INTERVAL",
@@ -240,9 +241,13 @@ async def get_connection(
     connection_id: uuid.UUID,
     *,
     manage: bool = False,
+    uses: bool = False,
     lock: bool = False,
 ) -> Connection:
-    """A connection the caller can see, or can manage with ``manage``; 404 otherwise."""
+    """A connection the caller can see, or can manage with ``manage``; 404 otherwise.
+
+    ``uses``: to change or start it, which a personal one takes the right to have
+    (``Action.PERSONAL_SOURCES``); stopping and removing it does not."""
     connection = await session.get(
         Connection,
         connection_id,
@@ -268,6 +273,10 @@ async def get_connection(
     if manage:
         if connection.scope is ConnectionScope.PERSONAL:
             permissions.ensure_role(workspace, Role.EDITOR)
+            if uses:
+                await permissions.ensure_may(
+                    session, workspace, permissions.Action.PERSONAL_SOURCES
+                )
         elif not workspace.role.at_least(Role.ADMIN):
             raise HTTPException(
                 status.HTTP_403_FORBIDDEN, "Only workspace admins manage shared connections"
@@ -479,7 +488,9 @@ async def create_connection(
                 status.HTTP_403_FORBIDDEN, "Instance connections are created by instance admins"
             )
     minimum = Role.EDITOR if scope is ConnectionScope.PERSONAL else Role.ADMIN
-    await permissions.require_workspace_access(session, principal, workspace_id, minimum)
+    access = await permissions.require_workspace_access(session, principal, workspace_id, minimum)
+    if scope is ConnectionScope.PERSONAL:
+        await permissions.ensure_may(session, access, permissions.Action.PERSONAL_SOURCES)
     connector = _connector(connector_key)
     if scope is not ConnectionScope.PERSONAL and private:
         raise _invalid("Only a personal connection can keep what it imports private")
@@ -538,7 +549,9 @@ async def update_connection(
     Either stops a running sync before its next write: what it had not committed
     yet is imported again by the sync that follows, with the new settings.
     """
-    connection = await get_connection(session, principal, connection_id, manage=True, lock=True)
+    connection = await get_connection(
+        session, principal, connection_id, manage=True, uses=True, lock=True
+    )
     if connection.state is ConnectionState.DISABLED:
         raise _conflict("This connection is being removed")
     connector = _connector(connection.connector_key)
@@ -1033,7 +1046,7 @@ async def activate(
     Without ``schedule`` no sync is queued or due: the caller runs the one it
     wants inline (the sample data, against a fake service).
     """
-    connection = await get_connection(session, principal, connection_id, manage=True)
+    connection = await get_connection(session, principal, connection_id, manage=True, uses=True)
     if connection.state is not ConnectionState.DRAFT:
         raise _conflict("Only a connection being set up can be activated")
     config = connection.config
@@ -1043,7 +1056,9 @@ async def activate(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"{outcome.message} {outcome.fix}" if outcome.fix else outcome.message,
         )
-    connection = await get_connection(session, principal, connection_id, manage=True, lock=True)
+    connection = await get_connection(
+        session, principal, connection_id, manage=True, uses=True, lock=True
+    )
     if connection.state is not ConnectionState.DRAFT:
         raise _conflict("Only a connection being set up can be activated")
     pin = connection.cursor.get("ssh_host_key")
@@ -1145,7 +1160,9 @@ async def pause_connection(
 async def resume_connection(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID
 ) -> Connection:
-    connection = await get_connection(session, principal, connection_id, manage=True, lock=True)
+    connection = await get_connection(
+        session, principal, connection_id, manage=True, uses=True, lock=True
+    )
     if connection.state is not ConnectionState.PAUSED:
         raise _conflict("Only a paused connection can be resumed")
     problem = await engine.owner_problem(session, connection)
@@ -1276,7 +1293,10 @@ async def run_action(
         await permissions.require_project_access(
             session, principal, connection.project_id, Role.EDITOR
         )
-    if connection.state not in (ConnectionState.ACTIVE, ConnectionState.ERROR):
+    if (
+        connection.state not in (ConnectionState.ACTIVE, ConnectionState.ERROR)
+        or await engine.owner_problem(session, connection) is not None
+    ):
         raise _conflict("Actions are available once the connection is active")
     connector = registry.get_connector(connection.connector_key)
     spec = next(
@@ -1791,7 +1811,11 @@ async def _check_owners(session: AsyncSession, event: events.Event) -> None:
     verification concerns every person in it.
     """
     if event.action == "workspace.change_settings":
-        if not event.metadata.get("changes", {}).get("require_two_step", {}).get("to"):
+        changes = event.metadata.get("changes", {})
+        if not (
+            changes.get("require_two_step", {}).get("to")
+            or permissions.Action.PERSONAL_SOURCES in changed_actions(changes)
+        ):
             return
         user_id = project_id = None
     elif event.action == "member.change_access":

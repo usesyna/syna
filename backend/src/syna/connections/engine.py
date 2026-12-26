@@ -13,6 +13,7 @@ last checkpoint. When a run ends, :func:`_finish` records its totals in one
 audit event and decides when the next one happens.
 """
 
+import dataclasses
 import json
 import logging
 import random
@@ -1068,9 +1069,8 @@ async def owner_problem(session: AsyncSession, connection: Connection) -> Senten
     if connection.owner_id is None:
         return None
     active = await session.scalar(select(User.is_active).where(User.id == connection.owner_id))
-    access = await permissions.get_project_access(
-        session, await principal_of_user(session, connection.owner_id), connection.project_id
-    )
+    principal = await principal_of_user(session, connection.owner_id)
+    access = await permissions.get_project_access(session, principal, connection.project_id)
     if (
         not active
         or access is None
@@ -1081,6 +1081,17 @@ async def owner_problem(session: AsyncSession, connection: Connection) -> Senten
             "connection.state.owner_cannot_add",
             "Paused because its owner can no longer add content to the target project "
             "at this level.",
+        )
+    workspace = await permissions.get_workspace_access(session, principal, connection.workspace_id)
+    if workspace is not None and not workspace.role.at_least(Role.EDITOR):
+        # Somebody who writes in this project alone: what they connected goes on.
+        workspace = dataclasses.replace(workspace, role=Role.EDITOR)
+    if workspace is None or not await permissions.is_allowed(
+        session, workspace, permissions.Action.PERSONAL_SOURCES, kept=True
+    ):
+        return Sentence(
+            "connection.state.owner_not_allowed",
+            "Paused because this workspace no longer lets its owner connect sources of their own.",
         )
     return None
 
@@ -1955,6 +1966,7 @@ async def file_waiting(
             connection is None
             or connection.state is ConnectionState.DISABLED
             or not await target_is_active(session, connection)
+            or await owner_problem(session, connection) is not None
         ):
             return 0, None
         waiting = select(UnroutedItem.external_id, UnroutedItem.created_at, UnroutedItem.id).where(
