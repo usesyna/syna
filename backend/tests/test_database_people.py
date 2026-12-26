@@ -238,6 +238,9 @@ async def test_a_file_sent_without_its_page_follows_the_row_it_is_added_to(
         await attach(world.editor, world.general, None, f"{name}.png")
         for name in ("cell", "body", "deep", "made", "given")
     ]
+    # The dialog of the templates sends its files to the page of the database.
+    sent = await attach(world.editor, world.general, deals["id"], "sent.png")
+    assert (await rival.client.get(f"/attachments/{sent}")).status_code == 404
     saved = await world.editor.client.post(
         f"/databases/{deals['id']}/templates",
         json={"name": "Deal", "values": {held["id"]: [given]}},

@@ -599,8 +599,8 @@ async def lock_for_content(
 
 def project_attachment_level(page: Page, level_rank: int | None) -> int:
     """Project files may be attached at the page's level or higher."""
-    # The files of a restricted database row are read by who reads the row.
-    if page.audience_id is not None and page.kind is not PageKind.ROW:
+    # The files of a restricted database, or of its rows, are read by who reads it.
+    if page.audience_id is not None and page.kind not in (PageKind.ROW, PageKind.DATABASE):
         raise ApiError(409, "page.private_files", "Private pages cannot upload project files")
     return max(level_rank or 0, page.level_rank)
 
