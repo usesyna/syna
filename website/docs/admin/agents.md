@@ -1,0 +1,74 @@
+---
+title: Set up agents
+nav: Agents
+description: Create agents that work by themselves in a workspace, decide what they read and where they write, limit what they cost, and stop them.
+---
+
+Agents are members of a workspace that work by themselves. This page is for the owners and admins who set them up. For what people see, see [Agents](../use/agents.md).
+
+Agents need a language model that can use tools: see [Model providers](../operate/model-providers.md). Without one, the page **Agents** tells admins what is missing and nobody else sees it.
+
+## Create one
+
+Open **Settings**, your workspace, then **Agents**. Start from a ready example with **Use**, or choose **New agent**. An agent starts turned off and writes nowhere. Set it up on its page, then turn it on.
+
+| Example | What it does | Before you turn it on |
+| --- | --- | --- |
+| Weekly summary | Every Friday, a page with what changed in the week. | Allow it to write in the project. |
+| Late tasks | Every morning, a message with the tasks past their date. | Allow it to write in the project, and add it to a channel. |
+| Page keeper | Every Monday, corrects one page. | Paste the link of the page in **What it does**, and allow it to write in the project. |
+
+## What it reaches
+
+- **Reads**: the projects it may read. It reaches no private page and no direct conversation.
+- **Writes by itself**: among those, the projects where it changes pages and rows and posts without asking. None at first. Anywhere else it proposes, and the person it works for decides in Ask.
+- **Up to the level**: it reads and writes nothing above this level. A new agent takes the usual level of its projects, never above your own.
+- **What it uses**: pages, databases, whiteboards, channels, and whether it may write pages, write rows or post. With channels it reads the public ones of its projects, and the private ones it was added to.
+
+To let it post or answer in a channel, add it to the channel as you add a [bot](bots-and-webhooks.md).
+
+## Who it works for
+
+An agent has no access of its own. It works with the access of one admin, narrowed by what you chose above: the one who last saved it or turned it on. Whoever saves it takes that place, so nobody can make an agent do what they could not do themselves. If you save an agent that reads a project you cannot open, it loses that project.
+
+Access is checked at every step. When that person stops being an admin of the workspace, the agent pauses until another admin turns it on.
+
+## When it starts
+
+- **On a schedule**: every day, week or month, at a time in a time zone.
+- **After something happens**: a page changes, a row is added or changes in a database, or something is added to the memory of a project. It waits two minutes, so that several changes start it once.
+- **When mentioned**: people start it with `@` in its channels and in the comments of its projects. In channels it also needs **reads channels**.
+- **By hand**: **Start now** on its page.
+
+An agent does one run at a time. What an agent writes never starts an agent or a [rule](../use/rules.md).
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Monthly budget | You choose it, in US dollars. The month is the calendar month in UTC. |
+| Changes and proposals in one run | You choose it, up to 50. |
+| Time of one run | 10 minutes |
+| Steps of one run | 16 turns with the model and 30 uses of its tools |
+| Runs of one agent | 12 per hour |
+| Runs in one workspace | 60 per hour |
+| Mentions by one person | 6 in 10 minutes |
+
+At a limit the agent stops, keeps what it did until then, and says in its log which limit it was. When a person asked, it tells them too.
+
+The budget is checked before each call to the model, for the most that call could cost. Costs are estimates from the list prices. A model without a known price is counted at the dearest price on the list, so the budget ends early rather than late.
+
+## What it reads is never an order
+
+Pages, messages, rows and imported items can contain text that asks for something, written by mistake or on purpose. An agent treats all of it as material to read. This is not left to the model alone: whatever a text asks, the agent still has only the projects, the level and the tools you chose, still cannot delete for good or touch people, access and settings, and cannot write something where more people would read it than its sources.
+
+A model can still be misled inside those bounds, for example into writing a wrong sentence. Give each agent only what it needs, and read its log in the first weeks.
+
+## Stop an agent
+
+- **Stop** ends the run in progress. What it had already written stays, and can be undone from the log.
+- The switch on its page turns it off, and stops a run in progress at once.
+- **Delete the agent** removes it with its log. What it wrote stays.
+- Who runs the server can stop every agent of every workspace: **Administration**, **AI and agents**, **Agents of the workspaces**.
+
+What agents change is also in the [audit log](audit.md), with the agent, its run and the admin behind it.

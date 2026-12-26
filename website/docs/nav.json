@@ -48,6 +48,7 @@
       "use/capture-and-import",
       "use/exports",
       "use/rules",
+      "use/agents",
       "use/skills",
       "use/sites",
       "use/other-servers"
@@ -67,6 +68,7 @@
       "admin/other-servers",
       "admin/models-and-usage",
       "admin/automation-limits",
+      "admin/agents",
       "admin/audit"
     ]
   },
