@@ -377,6 +377,35 @@ async def test_page_cells_link_published_pages_only(world: World, api: Api):
         assert unpublished["id"] not in item.text
 
 
+async def test_mention_cells_name_published_pages_and_days_only(world: World, api: Api):
+    await allow(world)
+    editor = world.editor
+    database = await create_database(editor, world.general, "Projects", level_rank=0)
+    about = await add_property(editor, database, "About", "mention")
+    shown = await page(editor, world.general, "Published brief", level_rank=0)
+    hidden = await page(editor, world.general, "Internal plan", level_rank=10)
+    named = [f"@{world.owner.id}", shown["id"], "2026-03-09", hidden["id"]]
+    await create_row(editor, database, "Launch", values={about["id"]: named})
+    views = (await editor.client.get(f"/databases/{database['id']}/views")).json()
+    configured = await editor.client.patch(
+        f"/database-views/{views[0]['id']}",
+        json={"config": {"visible_properties": ["title", about["id"]]}},
+    )
+    assert configured.status_code == 200, configured.text
+    await publish(world)
+
+    item = await api.client().get(f"{PUBLIC}/items/{database['id']}")
+    assert item.status_code == 200, item.text
+    cells = item.json()["views"][0]["groups"][0]["rows"][0]["cells"][about["id"]]
+    assert [(cell["text"], cell["target"], cell["placeholder"]) for cell in cells] == [
+        ("Published brief", shown["id"], False),
+        ("2026-03-09", None, False),
+        (cells[2]["text"], None, True),
+    ]
+    for secret in (hidden["title"], hidden["id"], str(world.owner.id)):
+        assert secret not in item.text
+
+
 async def test_search_stops_reading_snapshots_at_the_result_limit(
     world: World, api: Api, monkeypatch
 ):

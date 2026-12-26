@@ -357,6 +357,14 @@ async def _hidden_conditions(
             operands.setdefault(prop.id, []).append(leaf)
         elif prop is not None and prop.type is T.PAGE:
             linked.append(leaf)
+        elif (
+            prop is not None
+            and prop.type is T.MENTION
+            and _uuids([value])
+            and not await computer.mentions([value])
+        ):
+            # A person or a day hides nothing.
+            hidden.append(leaf)
     if linked and project_id is not None:
         pages = await computer.linked_pages([leaf["value"] for leaf in linked], project_id)
         readable = {str(page.id) for page in pages}
@@ -383,11 +391,14 @@ async def _hidden_conditions(
     return sorted(hidden, key=lambda leaf: order[id(leaf)])
 
 
+_PAGES = (T.PAGE, T.MENTION)
+
+
 def _hidden_marker(schema: Schema, leaf: Mapping[str, Any]) -> str:
     if leaf.get("needs_repair") is True:
         return HIDDEN_PAGE if leaf.get("reference") == REFERENCES[T.PAGE] else HIDDEN_ROW
     prop = schema.get(str(leaf.get("property")), deleted=True)
-    return HIDDEN_PAGE if prop is not None and prop.type is T.PAGE else HIDDEN_ROW
+    return HIDDEN_PAGE if prop is not None and prop.type in _PAGES else HIDDEN_ROW
 
 
 def saved_rollup_filter(tree: Any, schema: Schema) -> Any:

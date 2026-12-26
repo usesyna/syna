@@ -273,13 +273,19 @@ def _saved_filter(
         if isinstance(option, dict)
     }
     # Only the operand of a relation or a page condition names a row or a page.
-    linked = prop.get("type") in (PropertyType.RELATION, PropertyType.PAGE)
+    linked = prop.get("type") in (
+        PropertyType.RELATION,
+        PropertyType.PAGE,
+        PropertyType.MENTION,
+    )
     # Only a date condition reads a relative date, and a person condition `me`: any other
     # operand is matched as it is written.
     if prop.get("type") in _DATES:
         keywords = set(RELATIVE_DATES)
     elif prop.get("type") in _PEOPLE:
         keywords = {"me"}
+    elif prop.get("type") == PropertyType.MENTION:
+        keywords = {"@me"}
     else:
         keywords = set()
     value = node.get("value")

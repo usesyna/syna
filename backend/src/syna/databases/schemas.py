@@ -359,13 +359,15 @@ class DatabaseRowOut(BaseModel):
     ``multi_select``: option ids; ``date``: ``{start, end}`` or null;
     ``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,
     content_type, size_bytes}]``; ``relation``, ``page``: ``[{id, title, icon}]``;
+    ``mention``: ``[{id, kind, title, icon}]``, ``kind`` one of person, date and the kinds of
+    page (doc, row, database, html), ``id`` what a write takes back;
     ``formula``, ``rollup``: ``{type, value}`` or ``{error}``, the error with
     ``code: "too_large"`` when computing it would take too much; ``created_time``,
     ``last_edited_time``: ISO instant; ``created_by``, ``last_edited_by``: user
     id; ``unique_id``: number; ``sub_pages``: ``[{id, title, icon, kind}]`` for
     readable direct child pages; ``pull_requests``: ``[{id, title, number, repository,
     state, url}]`` for those that name the row, ``state`` one of open, draft, merged and
-    closed. Relation, page and files cells only list what the
+    closed. Relation, page, mention and files cells only list what the
     caller can read, and rollups only use it: a related row the caller cannot
     read counts as absent.
     """

@@ -75,6 +75,7 @@ from syna.databases.properties import (
     Schema,
     invalid,
     is_empty,
+    mention_key,
 )
 from syna.errors import ApiError
 from syna.pages.models import Page, PageKind
@@ -158,6 +159,7 @@ OPERATORS: dict[PropertyType, tuple[str, ...]] = {
     T.PERSON: _LIST_OPS,
     T.RELATION: _LIST_OPS,
     T.PAGE: _LIST_OPS,
+    T.MENTION: _LIST_OPS,
     T.FILES: ("is_empty", "is_not_empty"),
     T.DATE: _DATE_OPS,
     T.CREATED_TIME: _DATE_OPS,
@@ -171,7 +173,7 @@ OPERATORS: dict[PropertyType, tuple[str, ...]] = {
     T.PULL_REQUESTS: (),
     T.BUTTON: (),
 }
-NOT_SORTABLE = frozenset({T.RELATION, T.FILES, T.PAGE, T.PULL_REQUESTS})
+NOT_SORTABLE = frozenset({T.RELATION, T.FILES, T.PAGE, T.MENTION, T.PULL_REQUESTS})
 GROUPABLE = frozenset(
     {
         T.SELECT,
@@ -289,6 +291,12 @@ def _filter_value(prop: Property, operator: str, value: Any) -> Any:
         return THIS_PAGE if value == THIS_PAGE else _uuid_text(value, "a row")
     if kind is T.PAGE:
         return _uuid_text(value, "a page")
+    if kind is T.MENTION:
+        if value in ("me", "@me"):
+            return "@me"
+        if (key := mention_key(value) if isinstance(value, str) else None) is None:
+            raise invalid(f"{prop.name}: expected a mention")
+        return key
     if kind is T.CHECKBOX:
         if not isinstance(value, bool):
             raise invalid(f"{prop.name}: expected true or false")
@@ -313,7 +321,7 @@ def _filter_value(prop: Property, operator: str, value: Any) -> Any:
     raise invalid(f"{prop.name}: expected text, a number, a date or true/false")
 
 
-REFERENCE_OPERANDS = {T.RELATION: "row", T.PAGE: "page"}
+REFERENCE_OPERANDS = {T.RELATION: "row", T.PAGE: "page", T.MENTION: "page"}
 
 
 def has_reference_operand(leaf: Mapping[str, Any]) -> bool:
@@ -468,7 +476,7 @@ def clean_sorts(
 
 # A color never says what its reader could not see: conditions on related rows and pages only
 # ask whether there are any.
-_COLOR_REFERENCES = frozenset({T.RELATION, T.PAGE, T.ROLLUP})
+_COLOR_REFERENCES = frozenset({T.RELATION, T.PAGE, T.MENTION, T.ROLLUP})
 MAX_COLORS = 20
 
 
@@ -702,6 +710,14 @@ def _references(prop: Property, ctx: _Context, *, files: bool) -> ColumnElement[
     return exists(select(1).select_from(items).join(target, condition))
 
 
+def _names_no_page(prop: Property) -> ColumnElement[bool]:
+    """Whether a cell of mentions holds a person or a day."""
+    items = func.jsonb_array_elements_text(_list(prop)).table_valued("value")
+    return exists(
+        select(1).select_from(items).where(items.c.value.op("~")(r"^(@|\d{4}-\d{2}-\d{2}$)"))
+    )
+
+
 def _date_leaf(prop: Property, operator: str, value: Any, ctx: _Context) -> ColumnElement[bool]:
     def midnight(day: date) -> datetime:
         return datetime(day.year, day.month, day.day, tzinfo=ctx.zone).astimezone(UTC)
@@ -830,10 +846,15 @@ def _leaf(leaf: Mapping[str, Any], ctx: _Context) -> ColumnElement[bool]:
         return or_(column.is_(None), column != target)
     if kind in (T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME):
         return _date_leaf(prop, operator, value, ctx)
-    if kind in (T.RELATION, T.FILES, T.PAGE):
+    if kind in (T.RELATION, T.FILES, T.PAGE, T.MENTION):
         if operator in ("is_empty", "is_not_empty"):
             present = _references(prop, ctx, files=kind is T.FILES)
+            if kind is T.MENTION:
+                # People and days are for every reader.
+                present = or_(present, _names_no_page(prop))
             return present if operator == "is_not_empty" else not_(present)
+        if value == "@me":
+            value = f"@{ctx.user_id}"
         # Only a readable row or page can be looked for: anything else matches nothing.
         contains = (
             _bool(DatabaseRow.values.contains({prop.id: [value]}))
@@ -1616,9 +1637,13 @@ async def plan_for_reader(
     page_targets = []
     for leaf in leaves:
         prop = schema.get(leaf["property"])
-        if prop is None or prop.type not in (T.RELATION, T.PAGE):
+        if prop is None or prop.type not in (T.RELATION, T.PAGE, T.MENTION):
             continue
         if leaf["operator"] in ("contains", "does_not_contain"):
+            if prop.type is T.MENTION:
+                key = f"@{ctx.user_id}" if leaf["value"] == "@me" else leaf["value"]
+                ctx.readable_targets.update(item["id"] for item in await computer.mentions([key]))
+                continue
             try:
                 target = _uuid_text(leaf["value"], "a row")
             except ApiError:
@@ -1703,7 +1728,7 @@ async def _reference_targets(
         prop = schema.get(leaf["property"])
         if (
             prop is None
-            or prop.type not in (T.RELATION, T.FILES, T.PAGE)
+            or prop.type not in (T.RELATION, T.FILES, T.PAGE, T.MENTION)
             or leaf["operator"] not in ("is_empty", "is_not_empty")
         ):
             continue
@@ -1714,6 +1739,9 @@ async def _reference_targets(
             if prop.type is T.FILES:
                 await computer.load_files(batch)
                 computer.consume_files(batch)
+                continue
+            if prop.type is T.MENTION:
+                await computer.mentions([str(item) for item in batch])
                 continue
             if prop.type is T.PAGE:
                 if project_id is not None:

@@ -11,13 +11,14 @@ change of type (``properties.parse_text``), so an export imports back.
 
 import csv
 import io
+import itertools
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -42,6 +43,8 @@ from syna.databases.properties import (
     Schema,
     clean_value,
     invalid,
+    mention_key,
+    mention_texts,
     parse_text,
 )
 from syna.databases.query import QuerySpec, plan
@@ -132,7 +135,7 @@ async def _rows_csv(
     writer.writerow([_inert(prop.name) for prop in props])
     members = (
         await service.member_lookup(session, found.page.workspace_id)
-        if any(prop.type is T.PERSON for prop in props)
+        if any(prop.type in (T.PERSON, T.MENTION) for prop in props)
         else None
     )
     for row in loaded:
@@ -142,6 +145,8 @@ async def _rows_csv(
             if prop.type is T.PERSON and members is not None:
                 ids = fitting_value(row, prop) or []
                 cell = _person_cell(prop, cell, ids, members)
+            elif prop.type is T.MENTION and members is not None:
+                cell = _mention_cell(await computer.mentions(fitting_value(row, prop)), members)
             elif prop.type is T.PAGE:
                 cell = _page_cell(
                     await computer.linked_pages(fitting_value(row, prop), row.project_id)
@@ -170,6 +175,63 @@ def _page_cell(pages: list[Any]) -> str:
     """Each page by its title and its id, "Title (id)": the id imports back to the same page
     whoever imports it, where a title could name another page of the project for them."""
     return ", ".join(f"{page.title} ({page.id})".lstrip() for page in pages)
+
+
+def _mention_cell(items: list[dict[str, Any]], members: MemberLookup) -> str:
+    """Mentions as text that imports back to the same: ``@Name`` (the id when another member
+    has the name, or it holds a comma), a day, and pages with their id as :func:`_page_cell`."""
+    parts = []
+    for item in items:
+        if item["kind"] == "person":
+            user, name = item["id"][1:], item["title"]
+            plain = "," not in name and members.by_name.get(name.strip().casefold()) == user
+            parts.append(f"@{name.strip()}" if plain else item["id"])
+        elif item["kind"] == "date":
+            parts.append(item["id"])
+        else:
+            parts.append(f"{item['title']} ({item['id']})".lstrip())
+    return ", ".join(parts)
+
+
+async def _mention_lookup(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    members: MemberLookup,
+    cells: Iterable[str],
+) -> Callable[[str], str | None]:
+    """What the mentions of these cells name among what the caller reads: people by name, email
+    or id, and pages, rows and databases by id or by title (the oldest of a title)."""
+    wanted = {part for cell in cells for part in mention_texts(cell) if not part.startswith("@")}
+    ids = {uuid.UUID(key) for part in wanted if len(key := mention_key(part) or "") == 36}
+    titles = {part.casefold() for part in wanted if mention_key(part) is None}
+    reader = Reader(principal)
+    lookup: dict[str, str] = {}
+    for column, values in ((Page.id, ids), (func.lower(Page.title), titles)):
+        for batch in itertools.batched(sorted(values), rows.REFERENCE_CHUNK):
+            found = await session.execute(
+                select(Page.id, Page.title)
+                .where(
+                    column.in_(batch),
+                    Page.workspace_id == workspace_id,
+                    Page.trashed_at.is_(None),
+                    reader.page_visible(
+                        Page.id, Page.project_id, Page.level_rank, Page.audience_id
+                    ),
+                )
+                .order_by(Page.created_at, Page.id)
+            )
+            for page in found:
+                lookup[str(page.id)] = str(page.id)
+                lookup.setdefault(page.title.casefold(), str(page.id))
+
+    def resolve(label: str) -> str | None:
+        if not label.startswith("@"):
+            return lookup.get(label.casefold())
+        user = members.resolve(label[1:])
+        return f"@{user}" if user else None
+
+    return resolve
 
 
 @dataclass
@@ -365,7 +427,9 @@ async def import_csv(
     workspace_id = found.page.workspace_id
     members = (
         await service.member_lookup(session, workspace_id)
-        if any(column.action == "map" and column.type is T.PERSON for column in columns)
+        if any(
+            column.action == "map" and column.type in (T.PERSON, T.MENTION) for column in columns
+        )
         else None
     )
     lookups: dict[str, Callable[[str], str | None]] = {}
@@ -393,6 +457,10 @@ async def import_csv(
             lookups[column.name] = _choosing(members, people or {})
         elif prop.type is T.RELATION:
             lookups[column.name] = await _relation_lookup(session, principal, prop)
+        elif prop.type is T.MENTION and members is not None:
+            lookups[column.name] = await _mention_lookup(
+                session, principal, workspace_id, members, cells
+            )
         elif prop.type is T.PAGE:
             lookups[column.name] = await _page_lookup(session, principal, found.page.project_id)
         for cell in cells:

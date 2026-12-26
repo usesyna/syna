@@ -14,6 +14,8 @@ person             a list of user ids
 files              a list of attachment ids
 relation           a list of row ids of the related database
 page               a list of ids of standalone pages (kind ``doc``) of the project
+mention            a list that names anything: the id of a page, a row or a database, ``@``
+                   and the id of a person, or a day as ``YYYY-MM-DD``
 =================  ===========================================================
 
 An empty value is stored as an absent key. ``title`` lives in the page title,
@@ -60,6 +62,7 @@ class PropertyType(enum.StrEnum):
     FILES = "files"
     RELATION = "relation"
     PAGE = "page"
+    MENTION = "mention"
     SUB_PAGES = "sub_pages"
     PULL_REQUESTS = "pull_requests"
     ROLLUP = "rollup"
@@ -89,6 +92,7 @@ STORED = frozenset(
         T.FILES,
         T.RELATION,
         T.PAGE,
+        T.MENTION,
     }
 )
 COMPUTED = frozenset({T.FORMULA, T.ROLLUP})
@@ -97,8 +101,8 @@ AUTOMATIC = frozenset(
 )
 OPTION_TYPES = frozenset({T.SELECT, T.MULTI_SELECT, T.STATUS})
 # Lists of ids; reference types point at content with its own access.
-LIST_TYPES = frozenset({T.MULTI_SELECT, T.PERSON, T.FILES, T.RELATION, T.PAGE})
-REFERENCE_TYPES = frozenset({T.FILES, T.RELATION, T.PAGE})
+LIST_TYPES = frozenset({T.MULTI_SELECT, T.PERSON, T.FILES, T.RELATION, T.PAGE, T.MENTION})
+REFERENCE_TYPES = frozenset({T.FILES, T.RELATION, T.PAGE, T.MENTION})
 TEXT_TYPES = frozenset({T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE, T.PLACE})
 
 COLORS = ("default", "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red")
@@ -580,6 +584,23 @@ _PAGE_REFERENCE = re.compile(
 )
 
 
+_ID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+_DAY_TEXT = r"\d{4}-\d{2}-\d{2}"
+_DAY_KEY = re.compile(_DAY_TEXT)
+_MENTION = re.compile(
+    rf"(?:@|syna://user/)(?P<user>{_ID})|(?:syna://date/)?(?P<day>{_DAY_TEXT})"
+    rf"|(?:syna://(?:page|database)/)?(?P<page>{_ID})"
+)
+# One mention of a cell written as text: a person (after the quote an export puts before what a
+# spreadsheet would run), a day, a title with its id (a title may start with @), or a title.
+_MENTION_TEXT = re.compile(
+    rf"\s*(?:'?(?P<user>@(?![^,]*\({_ID}\)\s*(?:,|\Z))[^,]+)|(?P<day>{_DAY_TEXT})"
+    rf"|(?:.*?\((?P<page>{_ID})\))|(?P<title>[^,]+))"
+    r"\s*(?:,|\Z)",
+    re.DOTALL,
+)
+
+
 def _date_part(value: Any, what: str) -> str:
     """A date as ``YYYY-MM-DD``, or an instant as ``YYYY-MM-DDTHH:MM:SSZ``."""
     if not isinstance(value, str):
@@ -637,6 +658,43 @@ def _id_list(prop: Property, value: Any, limit: int | None) -> list[str]:
     if not all(_UUID.fullmatch(item) for item in unique):
         raise invalid(f"{prop.name}: expected a list of ids")
     return [str(uuid.UUID(item)) for item in unique]
+
+
+def mention_key(value: str) -> str | None:
+    """The stored form of one mention, from it or from its ``syna://`` address; None for any
+    other text. ``@me`` stands for the reader, in a filter alone."""
+    match = _MENTION.fullmatch(value.strip())
+    if match is None:
+        return None
+    if day := match["day"]:
+        try:
+            return date.fromisoformat(day).isoformat()
+        except ValueError:
+            return None
+    if user := match["user"]:
+        return f"@{uuid.UUID(user)}"
+    return str(uuid.UUID(match["page"]))
+
+
+def mentioned_users(value: Any) -> list[uuid.UUID]:
+    """The people among stored mentions."""
+    return [
+        uuid.UUID(item[1:])
+        for item in value or []
+        if isinstance(item, str) and item.startswith("@") and _UUID.fullmatch(item[1:])
+    ]
+
+
+def _mentions(prop: Property, value: Any, limit: int | None) -> list[str]:
+    if not isinstance(value, list) or (limit is not None and len(value) > limit):
+        raise invalid(f"{prop.name}: expected a list of at most {MAX_LIST} mentions")
+    keys = [mention_key(item) if isinstance(item, str) else None for item in value]
+    if None in keys:
+        raise invalid(
+            f"{prop.name}: a mention is the id of a page, a row or a database, @ and the id of a "
+            "person, or a day as YYYY-MM-DD"
+        )
+    return list(dict.fromkeys(key for key in keys if key is not None))
 
 
 def split_place(text: str) -> tuple[str, float | None, float | None]:
@@ -733,6 +791,8 @@ def clean_value(prop: Property, value: Any, *, stored: bool = False) -> Any:
         if not isinstance(value, list) or len(value) > MAX_LIST:
             raise invalid(f"{prop.name}: expected a list of at most {MAX_LIST} options")
         return list(dict.fromkeys(_option_id(prop, item) for item in value))
+    if kind is T.MENTION:
+        return _mentions(prop, value, None if stored else MAX_LIST)
     if stored and kind in REFERENCE_TYPES:
         return _id_list(prop, value, None)
     if kind is T.RELATION:
@@ -913,6 +973,19 @@ def page_references(text: str) -> list[str]:
     return ids if end == len(text) else []
 
 
+def mention_texts(text: str) -> list[str]:
+    """The mentions of a cell written as text, each as a lookup reads it: ``@Name``, a day, an
+    id (from ``Title (id)``, as an export writes a page, whatever the title holds) or a title."""
+    found, end = [], 0
+    while end < len(text):
+        match = _MENTION_TEXT.match(text, end)
+        if match is None:
+            break
+        found.append(next(part for part in match.groups() if part is not None).strip())
+        end = match.end()
+    return found
+
+
 def parse_text(
     prop: Property, text: str, lookup: Callable[[str], str | None] | None = None
 ) -> tuple[Any, bool]:
@@ -930,6 +1003,16 @@ def parse_text(
         return False, folded in _FALSE
     if not text:
         return ([] if kind in LIST_TYPES else None), True
+    if kind is T.MENTION:
+        parts = mention_texts(text)
+        named = [mention_key(part) or (lookup(part) if lookup else None) for part in parts]
+        # An id names something only when the reader of the text can reach it.
+        kept = [
+            key
+            for key in named
+            if key is not None and (_DAY_KEY.fullmatch(key) or lookup is None or lookup(key))
+        ]
+        return list(dict.fromkeys(kept)), len(kept) == len(parts)
     if kind in (T.PERSON, T.RELATION, T.PAGE):
         if lookup is None:
             return [], False

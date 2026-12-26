@@ -37,6 +37,7 @@ Writing values
   write and a change of the other side's schema never wait on each other.
 """
 
+import itertools
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -44,7 +45,7 @@ from math import inf, isfinite, nextafter
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import Select, Text, cast, func, select, text, tuple_, update
+from sqlalchemy import ColumnElement, Select, Text, and_, cast, func, select, text, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -87,6 +88,8 @@ from syna.databases.properties import (
     fits,
     invalid,
     is_empty,
+    mention_key,
+    mentioned_users,
 )
 from syna.databases.query import row_json
 from syna.databases.schemas import DatabaseRowDetail, DatabaseRowMove, DatabaseRowRevision
@@ -167,12 +170,19 @@ async def check_all_references(
     """:func:`check_references` for the values of many rows, in one query per property."""
     reader = Reader(principal)
     wanted: dict[str, set[uuid.UUID]] = {}
+    people: set[uuid.UUID] = set()
+    named: set[uuid.UUID] = set()
     for cleaned in cleaned_rows:
         for property_id, value in cleaned.items():
             prop = schema.get(property_id)
             if prop is None or not value or prop.type not in (T.PERSON, *REFERENCE_TYPES):
                 continue
+            if prop.type is T.MENTION:
+                people.update(mentioned_users(value))
+                named.update(_uuids(value))
+                continue
             wanted.setdefault(property_id, set()).update(uuid.UUID(item) for item in value)
+    await _check_mentions(session, reader, workspace_id, people, named)
     for property_id, ids in wanted.items():
         prop = schema.require(property_id)
         found: set[uuid.UUID] = set()
@@ -219,6 +229,38 @@ async def check_all_references(
             raise invalid(f"{prop.name}: {what}")
 
 
+async def _check_mentions(
+    session: AsyncSession,
+    reader: Reader,
+    workspace_id: uuid.UUID,
+    people: set[uuid.UUID],
+    named: set[uuid.UUID],
+) -> None:
+    """A mention names a member of the workspace, or a page, a row or a database of it that the
+    caller reads, in any project."""
+    for batch in itertools.batched(sorted(people), REFERENCE_CHUNK):
+        found = await session.scalars(
+            person_reference_ids(workspace_id).where(WorkspaceMember.user_id.in_(batch))
+        )
+        if set(batch) - set(found):
+            raise invalid("A mention names a person who is not a member of this workspace")
+    for batch in itertools.batched(sorted(named), REFERENCE_CHUNK):
+        found = await session.scalars(
+            select(Page.id).where(
+                Page.id.in_(batch), Page.workspace_id == workspace_id, _readable_page(reader)
+            )
+        )
+        if set(batch) - set(found):
+            raise invalid("A mention names a page, a row or a database that was not found")
+
+
+def _readable_page(reader: Reader) -> ColumnElement[bool]:
+    return and_(
+        Page.trashed_at.is_(None),
+        reader.page_visible(Page.id, Page.project_id, Page.level_rank, Page.audience_id),
+    )
+
+
 async def linkable_pages(
     session: AsyncSession,
     principal: Principal,
@@ -261,12 +303,23 @@ async def readable_references(
     rows: set[uuid.UUID] = set()
     linked: set[uuid.UUID] = set()
     files: set[uuid.UUID] = set()
+    named: set[uuid.UUID] = set()
+    readable: set[str] = set()
     for value in values:
         for prop in schema.all:
-            if prop.type in REFERENCE_TYPES:
+            if prop.type is T.MENTION:
+                items = _ids(value.get(prop.id))
+                named.update(_uuids(items))
+                # People and days are for every reader.
+                readable.update(item for item in items if not _uuids([item]))
+            elif prop.type in REFERENCE_TYPES:
                 target = {T.FILES: files, T.PAGE: linked}.get(prop.type, rows)
                 target.update(uuid.UUID(item) for item in _ids(value.get(prop.id)))
-    readable: set[str] = set()
+    if named:
+        found = await session.scalars(
+            select(Page.id).where(Page.id.in_(named), _readable_page(reader))
+        )
+        readable.update(str(item) for item in found)
     if rows:
         found = await session.scalars(
             select(Page.id).where(
@@ -302,8 +355,10 @@ async def readable_references(
 
 
 def _ids(value: Any) -> list[str]:
-    """The ids of a stored reference list; anything else reads as no ids."""
-    return [str(item) for item in _uuids(value)]
+    """The ids of a stored reference list, and its mentions; anything else reads as no ids."""
+    if not isinstance(value, list):
+        return []
+    return [key for item in value if (key := mention_key(str(item))) is not None]
 
 
 async def visible_values(
@@ -2050,7 +2105,7 @@ async def row_detail(session: AsyncSession, found: RowAccess) -> DatabaseRowDeta
 def reads_other_content(schema: Schema, prop: Property, seen: frozenset[str] = frozenset()) -> bool:
     """Whether a cell shows content of other rows, pages or files: relations, files, pages,
     rollups, and formulas that read one of them, directly or through other formulas."""
-    if prop.type in (T.RELATION, T.FILES, T.PAGE, T.ROLLUP, T.SUB_PAGES, T.PULL_REQUESTS):
+    if prop.type in (T.ROLLUP, T.SUB_PAGES, T.PULL_REQUESTS, *REFERENCE_TYPES):
         return True
     if prop.type is not T.FORMULA or prop.id in seen:
         return False

@@ -49,6 +49,7 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    true,
     tuple_,
     update,
 )
@@ -672,7 +673,11 @@ def depend_on(call: Call, used: Used, workspace_id: uuid.UUID) -> None:
             [(item_id, *place[1:]) for item_id, place in used.items.items()],
             "busy",
         )
-    for kind, places in ((PageKind.DOC, used.pages), (PageKind.DATABASE, used.databases)):
+    for kind, places in (
+        (PageKind.DOC, used.pages),
+        (None, used.mentions),
+        (PageKind.DATABASE, used.databases),
+    ):
         if not places:
             continue
         # A page a cell or a filter named leaves only while still readable where it was read
@@ -683,7 +688,7 @@ def depend_on(call: Call, used: Used, workspace_id: uuid.UUID) -> None:
         )
         query = select(Page.id, Page.project_id).where(
             Page.id == any_(literal(sorted(places), ARRAY(Uuid))),
-            Page.kind == kind,
+            true() if kind is None else Page.kind == kind,
             Page.trashed_at.is_(None),
             visible,
         )

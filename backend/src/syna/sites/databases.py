@@ -25,7 +25,14 @@ from syna.databases.compute import (
 )
 from syna.databases.formula import FormulaError, Value, format_value
 from syna.databases.models import Database, DatabaseView
-from syna.databases.properties import OPTION_TYPES, TITLE_ID, Property, Schema, default_schema
+from syna.databases.properties import (
+    OPTION_TYPES,
+    TITLE_ID,
+    Property,
+    Schema,
+    default_schema,
+    mention_key,
+)
 from syna.databases.properties import PropertyType as T
 from syna.pages.models import Page
 from syna.sharing import content
@@ -380,6 +387,16 @@ class Cells:
                 SiteCell(text=self.scope.nodes[target].title, target=target) for target in shown
             ]
             return [*cells, SiteCell(placeholder=True)] if len(shown) != len(targets) else cells
+        if kind == T.MENTION:
+            # Only what the site publishes, and days: a person is for the workspace to know.
+            cells = []
+            for item in value or []:
+                if mention_key(item) == item and len(item) == 10:
+                    cells.append(SiteCell(text=item))
+                elif node := self.scope.nodes.get(_uuid(item)):
+                    cells.append(SiteCell(text=node.title, target=node.id))
+            hidden = len(cells) != len(value or [])
+            return [*cells, SiteCell(placeholder=True)] if hidden else cells
         if kind in OPTION_TYPES:
             keys = (value or []) if kind == T.MULTI_SELECT else [value]
             return [

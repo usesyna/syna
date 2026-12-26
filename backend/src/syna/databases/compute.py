@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import Select, func, literal, select, tuple_
+from sqlalchemy import Select, func, literal, select, true, tuple_
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -55,6 +55,7 @@ from syna.databases.properties import (
     default_schema,
     fits,
     format_date,
+    mentioned_users,
     render,
 )
 from syna.pages.models import Page, PageKind
@@ -359,6 +360,8 @@ class Used:
 
     rows: dict[uuid.UUID, tuple[uuid.UUID, int]] = field(default_factory=dict)
     pages: dict[uuid.UUID, tuple[uuid.UUID, int]] = field(default_factory=dict)
+    # The pages, rows and databases mentions named, as ``pages``.
+    mentions: dict[uuid.UUID, tuple[uuid.UUID, int]] = field(default_factory=dict)
     # Readable rollup targets whose schema was used, even when no rows matched.
     databases: dict[uuid.UUID, tuple[uuid.UUID, int]] = field(default_factory=dict)
     files: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = field(
@@ -377,6 +380,8 @@ class Used:
         self.rows.update(computer.consumed_subpages)
         self.rows.update(computer.consumed_pages)
         self.pages.update(computer.consumed_pages)
+        self.rows.update(computer.consumed_mentions)
+        self.mentions.update(computer.consumed_mentions)
         self.databases.update(
             (key, place) for key, place in computer.database_places.items() if place
         )
@@ -417,6 +422,9 @@ class Computer:
         self.subpages: dict[uuid.UUID, list[Any]] = {}
         # Standalone pages named by page cells: readable ones, None for the others.
         self.pages: dict[uuid.UUID, Any] = {}
+        # What mentions name: readable pages, rows and databases, None for the others.
+        self.named: dict[uuid.UUID, Any] = {}
+        self.consumed_mentions: dict[uuid.UUID, tuple[uuid.UUID, int]] = {}
         # Where each readable file is: workspace, project and level.
         self.file_places: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = {}
         # What a result was made from, apart from what was only preloaded for it: the rows
@@ -607,24 +615,31 @@ class Computer:
             self.pages.setdefault(page_id, None)
 
     async def pages_unchanged(self) -> bool:
-        """Whether the standalone pages a result named (:attr:`consumed_pages`) are all still
-        readable where they were read: a result made from one raised, made private, trashed
-        or moved meanwhile is to be made again."""
-        for batch in itertools.batched(self.consumed_pages.items(), PAGE_BATCH):
-            found = await self.session.execute(
-                select(Page.id, Page.project_id).where(
-                    Page.id.in_([page_id for page_id, _ in batch]),
-                    Page.kind == PageKind.DOC,
-                    Page.trashed_at.is_(None),
-                    self.reader.page_visible(
-                        Page.id, Page.project_id, Page.level_rank, Page.audience_id
-                    ),
-                )
-            )
-            expected = {(page_id, project_id) for page_id, (project_id, _) in batch}
-            if {tuple(page) for page in found} != expected:
-                return False
+        """Whether the pages a result named (:attr:`consumed_pages`, standalone, and those of
+        mentions) are all still readable where they were read: a result made from one raised,
+        made private, trashed or moved meanwhile is to be made again."""
+        for places, kind in (
+            (self.consumed_pages, Page.kind == PageKind.DOC),
+            (self.consumed_mentions, true()),
+        ):
+            for batch in itertools.batched(places.items(), PAGE_BATCH):
+                if not await self._unchanged(batch, kind):
+                    return False
         return True
+
+    async def _unchanged(self, batch: Sequence[Any], kind: Any) -> bool:
+        found = await self.session.execute(
+            select(Page.id, Page.project_id).where(
+                Page.id.in_([page_id for page_id, _ in batch]),
+                kind,
+                Page.trashed_at.is_(None),
+                self.reader.page_visible(
+                    Page.id, Page.project_id, Page.level_rank, Page.audience_id
+                ),
+            )
+        )
+        expected = {(page_id, project_id) for page_id, (project_id, _) in batch}
+        return {tuple(page) for page in found} == expected
 
     async def linked_pages(self, value: Any, project_id: uuid.UUID) -> list[Any]:
         """The readable standalone pages a page cell of a row of ``project_id`` names: a page
@@ -638,6 +653,49 @@ class Computer:
         ]
         self.consumed_pages.update((page.id, (page.project_id, page.level_rank)) for page in pages)
         return pages
+
+    async def load_named(self, ids: Iterable[uuid.UUID]) -> None:
+        """The pages, rows and databases mentions name: those the reader can read."""
+        missing = list({page_id for page_id in ids if page_id not in self.named})
+        for batch in itertools.batched(missing, PAGE_BATCH):
+            found = await self.session.execute(
+                select(
+                    Page.id, Page.title, Page.icon, Page.kind, Page.project_id, Page.level_rank
+                ).where(
+                    Page.id.in_(batch),
+                    Page.trashed_at.is_(None),
+                    self.reader.page_visible(
+                        Page.id, Page.project_id, Page.level_rank, Page.audience_id
+                    ),
+                )
+            )
+            self.named.update((page.id, page) for page in found)
+        for page_id in missing:
+            self.named.setdefault(page_id, None)
+
+    async def mentions(self, value: Any) -> list[dict[str, Any]]:
+        """What the mentions of a cell name, in order; what the reader cannot read is left
+        out silently."""
+        ids = _uuids(value)
+        await self.load_named(ids)
+        await self.load_users(mentioned_users(value))
+        shown: list[dict[str, Any]] = []
+        for item in value or []:
+            if users := mentioned_users([item]):
+                # A public site names nobody of the workspace.
+                if self.reader.published_pages is not None:
+                    continue
+                if (name := self.users.get(users[0])) is not None:
+                    shown.append({"id": item, "kind": "person", "title": name, "icon": None})
+            elif pages := _uuids([item]):
+                if (page := self.named.get(pages[0])) is not None:
+                    self.consumed_mentions[page.id] = (page.project_id, page.level_rank)
+                    shown.append(
+                        {"id": item, "kind": page.kind, "title": page.title, "icon": page.icon}
+                    )
+            else:
+                shown.append({"id": item, "kind": "date", "title": item, "icon": None})
+        return shown
 
     async def readable_subpages(self, row: RowData, *, budgeted: bool = False) -> list[Any]:
         await self.load_subpages([row], budgeted=budgeted)
@@ -661,6 +719,7 @@ class Computer:
         files: set[uuid.UUID] = set()
         related: set[uuid.UUID] = set()
         linked: set[uuid.UUID] = set()
+        named: set[uuid.UUID] = set()
         props = schema.active if properties is None else properties
         for row in rows:
             if properties is None:
@@ -675,8 +734,12 @@ class Computer:
                     related.update(_uuids(value))
                 elif prop.type is T.PAGE:
                     linked.update(_uuids(value))
+                elif prop.type is T.MENTION:
+                    users.update(mentioned_users(value))
+                    named.update(_uuids(value))
         await self.load_users(users)
         await self.load_pages(linked)
+        await self.load_named(named)
         await self.load_files(files)
         await self.load_rows(related)
         if any(prop.type is T.SUB_PAGES for prop in props):
@@ -765,6 +828,8 @@ class Computer:
                 {"id": str(page.id), "title": page.title, "icon": page.icon}
                 for page in await self.linked_pages(stored, row.project_id)
             ]
+        if kind is T.MENTION:
+            return await self.mentions(stored)
         if kind is T.SUB_PAGES:
             return [
                 {"id": str(child.id), "title": child.title, "icon": child.icon, "kind": child.kind}
@@ -829,6 +894,8 @@ class Computer:
             names = {file["id"]: file["file_name"] for file in await self.readable_files(stored)}
         elif kind is T.RELATION:
             names = {str(item.id): item.title for item in await self.related(row, prop)}
+        elif kind is T.MENTION:
+            names = {item["id"]: item["title"] for item in await self.mentions(stored)}
         elif kind is T.PAGE:
             names = {
                 str(page.id): page.title for page in await self.linked_pages(stored, row.project_id)
@@ -1053,13 +1120,16 @@ class Computer:
                 return False
             return query.matches(operator, value, target, today)
 
-        if prop.type in (T.RELATION, T.PAGE, T.FILES, T.SUB_PAGES):
+        if prop.type in (T.RELATION, T.PAGE, T.MENTION, T.FILES, T.SUB_PAGES):
             if prop.type is T.SUB_PAGES:
                 return bool(await self.readable_subpages(row, budgeted=True)) == (
                     operator == "is_not_empty"
                 )
             self._spend(_reference_filter_cost(prop))
             stored = fitting_value(row, prop) or []
+            if target == "@me" and prop.type is T.MENTION:
+                me = self.reader.principal
+                target = f"@{me.user_id}" if me else None
             if operator in ("contains", "does_not_contain"):
                 # Only this operand's visibility can affect membership.
                 stored = [target] if target in stored else []
@@ -1067,6 +1137,8 @@ class Computer:
                 present = bool(await self.readable_files(stored))
             elif prop.type is T.RELATION:
                 present = bool(await self.related_rows(prop, _uuids(stored)))
+            elif prop.type is T.MENTION:
+                present = bool(await self.mentions(stored))
             else:
                 present = bool(await self.linked_pages(stored, row.project_id))
             return present == (operator in ("contains", "is_not_empty"))
@@ -1124,7 +1196,7 @@ class Computer:
                 raise FormulaError("The filter of this rollup reads a property that changed type")
             if column.type is T.SUB_PAGES:
                 filter_subpages = True
-            elif column.type in (T.RELATION, T.PAGE, T.FILES):
+            elif column.type in (T.RELATION, T.PAGE, T.MENTION, T.FILES):
                 if leaf["operator"] in ("is_empty", "is_not_empty"):
                     emptiness_props[column.id] = column
                 else:
@@ -1225,6 +1297,8 @@ class Computer:
             return [file["file_name"] for file in await self.readable_files(stored)]
         if kind is T.RELATION:
             return [item.title for item in await self.related(row, prop)]
+        if kind is T.MENTION:
+            return [item["title"] for item in await self.mentions(stored)]
         if kind is T.PAGE:
             return [page.title for page in await self.linked_pages(stored, row.project_id)]
         if kind is T.SUB_PAGES:

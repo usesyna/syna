@@ -1843,6 +1843,51 @@ async def test_rollup_filters_that_name_rows_or_pages_point_at_the_copies(
     assert read["values"][rollups["Briefed"]["id"]]["value"] == 1
 
 
+async def test_mentions_point_at_the_copies_and_leave_people_behind(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    about = await add_property(world.owner, parts["clients"], "About", "mention")
+    rossi = await db.scalar(
+        select(Page).where(
+            Page.parent_id == uuid.UUID(parts["clients"]["id"]), Page.title == "Rossi"
+        )
+    )
+    assert rossi is not None
+    person = f"@{world.owner.id}"
+    named = [person, parts["brief"]["id"], "2026-03-09"]
+    await update_row(world.owner, {"id": str(rossi.id)}, {about["id"]: named})
+    for name, value in (("On the brief", parts["brief"]["id"]), ("Of the owner", person)):
+        made = await world.owner.client.post(
+            f"/databases/{parts['clients']['id']}/views",
+            json={
+                "name": name,
+                "layout": "table",
+                "config": {
+                    "filter": {"property": about["id"], "operator": "contains", "value": value}
+                },
+            },
+        )
+        assert made.status_code == 201, made.text
+    template = await save(world.owner, project, "Studio mentions", include_content=True)
+
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    copy = await db.scalar(
+        select(Page).where(Page.parent_id == pages["Clients"].id, Page.title == "Rossi")
+    )
+    assert copy is not None
+    values = (await get_row(world.admin, {"id": str(copy.id)}))["values"][about["id"]]
+    assert [item["id"] for item in values] == [str(pages["Brief"].id), "2026-03-09"]
+    views = {
+        view.name: view
+        for view in await db.scalars(
+            select(DatabaseView).where(DatabaseView.database_id == pages["Clients"].id)
+        )
+    }
+    assert views["On the brief"].config["filter"]["value"] == str(pages["Brief"].id)
+    assert "Of the owner" not in views
+
+
 async def test_the_plan_shows_every_condition_of_a_view_filter(
     world: World, api: Api, db: AsyncSession
 ) -> None:

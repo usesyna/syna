@@ -114,10 +114,13 @@ MAX_FILES = 200
 # Actions that reach outside Syna stay with the project they were set up for.
 _OUTGOING = frozenset({"webhook", "connection_action"})
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _DETACHED_BLOCKS = frozenset(
     {document.WHITEBOARD_BLOCK, document.HTML_PAGE_BLOCK, document.SYNCED_BLOCK}
 )
-_REFERENCES = frozenset({PropertyType.RELATION, PropertyType.PAGE, PropertyType.FILES})
+_REFERENCES = frozenset(
+    {PropertyType.RELATION, PropertyType.PAGE, PropertyType.MENTION, PropertyType.FILES}
+)
 # Blocks a reader's browser loads from their address (see "Attachments" in syna.pages.document).
 _MEDIA = frozenset({"image", "video", "audio", "file"})
 
@@ -542,8 +545,9 @@ def _form_settings(name: str, form: Json, properties: list[Json]) -> Json:
 
 def _uuids(value: Any) -> Iterable[str]:
     if isinstance(value, str):
-        if _UUID.fullmatch(value):
-            yield value.lower()
+        # A mention writes a person as @ and the id.
+        if _UUID.fullmatch(bare := value.removeprefix("@")):
+            yield bare.lower()
     elif isinstance(value, dict):
         for item in value.values():
             yield from _uuids(item)
@@ -1342,6 +1346,7 @@ _NAMING = frozenset(
     {
         PropertyType.RELATION,
         PropertyType.PAGE,
+        PropertyType.MENTION,
         PropertyType.PERSON,
         PropertyType.CREATED_BY,
         PropertyType.LAST_EDITED_BY,
@@ -2306,6 +2311,11 @@ async def apply_saved_template(
                 await copy_files(keys)
             targets = files if prop.get("type") == PropertyType.FILES else ids
             mapped = [targets[key] for key in keys if key in targets]
+            if prop.get("type") == PropertyType.MENTION:
+                # Days name nobody: they come along. People stay with their workspace.
+                mapped = [
+                    targets.get(key, key) for key in keys if key in targets or _DAY.fullmatch(key)
+                ]
             if mapped:
                 linked[prop["id"]] = mapped
         return linked

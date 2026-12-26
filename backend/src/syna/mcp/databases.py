@@ -157,7 +157,8 @@ FILTER_HELP = (
     "greater_than, less_than, greater_than_or_equal_to, less_than_or_equal_to; select and "
     "status: equals, does_not_equal, is_any_of, is_none_of (option names or ids); "
     "multi_select, person (user id or 'me'), relation (row id, or 'this_page' for the page the "
-    "view is shown in), page (page id): contains, does_not_contain; "
+    "view is shown in), page (page id), mention (the id of a page, a "
+    "row or a database, @ and a user id, '@me', or a day): contains, does_not_contain; "
     "date: equals, before, after, on_or_before, on_or_after, between and overlaps (two "
     "dates), with YYYY-MM-DD or today, tomorrow, yesterday, one_week_ago, one_week_from_now, "
     "one_month_ago, one_month_from_now, and is_within a period: this_week, last_week, "
@@ -372,6 +373,8 @@ def _cell(prop: Property, cell: Any, users: Mapping[str, str]) -> Any:
         return {"id": cell, "name": users.get(cell)} if cell else None
     if kind in (T.RELATION, T.PAGE):
         return [{"id": item["id"], "title": item["title"]} for item in cell or []]
+    if kind is T.MENTION:
+        return [{key: item[key] for key in ("id", "kind", "title")} for item in cell or []]
     if kind is T.SUB_PAGES:
         return [{key: child[key] for key in ("id", "title", "icon")} for child in cell or []]
     return cell
@@ -1303,7 +1306,9 @@ VALUES_HELP = (
     "files: a list of attachment ids (attachment_id from upload_file or the PUT to a link "
     'from create_upload_link), for example {"Files": ["<attachment_id>"]}; '
     "relation: a list of row ids of the related database; page: a list of ids of pages (not "
-    "rows, databases or whiteboards) of the same project, from list_pages or search. null "
+    "rows, databases or whiteboards) of the same project, from list_pages or search; mention: a "
+    "list that names anything: the id of any page, row or database of the workspace, @ and a "
+    "user id (@<id>), or a day as YYYY-MM-DD. null "
     "empties a value (a status "
     "given as null on create_rows stays empty instead of taking its default when an "
     "agent calls it; a row Ask Syna proposes takes the default once confirmed). The title "

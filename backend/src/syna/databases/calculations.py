@@ -80,12 +80,17 @@ _ID_TYPES = frozenset(
         T.FILES,
         T.RELATION,
         T.PAGE,
+        T.MENTION,
         T.SUB_PAGES,
         T.PULL_REQUESTS,
         T.CREATED_BY,
         T.LAST_EDITED_BY,
     }
 )
+
+
+# Those whose cell lists objects.
+_LISTED = (T.FILES, T.RELATION, T.PAGE, T.MENTION, T.SUB_PAGES, T.PULL_REQUESTS)
 
 
 def functions_for(kind: PropertyType) -> tuple[str, ...]:
@@ -152,7 +157,7 @@ async def _value(computer: Computer, schema: Schema, row: RowData, prop: Propert
             return None
     if prop.type in _ID_TYPES:
         cell = await computer.cell(row, schema, prop)
-        if prop.type in (T.FILES, T.RELATION, T.PAGE, T.SUB_PAGES, T.PULL_REQUESTS):
+        if prop.type in _LISTED:
             return [item["id"] for item in cell]
         return cell
     return await computer.value(row, schema, prop)
