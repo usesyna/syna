@@ -40,7 +40,7 @@ import type {
   View,
   ViewConfig,
 } from './model/types'
-import { optionsOf } from './model/types'
+import { EDITABLE_TYPES, optionsOf } from './model/types'
 import { clearRedoOffers, offerTime, offerUndo, settleOffer, takeOffer } from './undoOffer'
 import type { ReplayAction } from './undoOffer'
 import { cellValue, sameCellValue } from './model/values'
@@ -222,7 +222,8 @@ export function useDatabaseActions(database: Database) {
         void invalidateDatabase(queryClient, id)
         if (prop.type === 'sub_pages') {
           void invalidateSubpageValues(queryClient)
-        } else if (prop.type === 'formula' || prop.type === 'rollup' || prop.type === 'relation') {
+        } else if (prop.type === 'relation' || !EDITABLE_TYPES.has(prop.type)) {
+          // Its cells have a value already.
           void invalidateRows(queryClient, id)
         }
         return prop
