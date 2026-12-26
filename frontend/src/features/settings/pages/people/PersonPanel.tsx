@@ -231,7 +231,7 @@ export function PersonPanel({
             value={given}
             disabled={saving}
             onChoose={changeRole}
-            options={grantableRoles(workspace.role).map((role) => ({
+            options={grantableRoles(workspace.role, member.is_external).map((role) => ({
               value: role,
               label: t(`wsPeople.does.${role as Exclude<Role, 'guest'>}`),
             }))}

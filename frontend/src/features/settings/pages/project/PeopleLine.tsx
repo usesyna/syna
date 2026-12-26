@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
-import type { Project, Role } from '@/api/hooks'
+import type { Project } from '@/api/hooks'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
@@ -62,8 +62,7 @@ function People({ project, members }: { project: Project; members: ProjectMember
   const { save, saving } = useSaveLine('project.people')
   const [removing, setRemoving] = useState<ProjectMember | null>(null)
   const isPrivate = project.visibility === 'private'
-  const roleInWorkspace = (userId: string): Role | undefined =>
-    everyone.data?.find((member) => member.user_id === userId)?.role
+  const inWorkspace = (userId: string) => everyone.data?.find((member) => member.user_id === userId)
 
   const change = (run: () => Promise<unknown>) =>
     save(
@@ -114,7 +113,8 @@ function People({ project, members }: { project: Project; members: ProjectMember
       {members.length ? (
         <ul>
           {members.map((member) => {
-            const own = roleInWorkspace(member.user_id)
+            const known = inWorkspace(member.user_id)
+            const own = known?.role
             return (
               <li
                 key={member.user_id}
@@ -156,7 +156,7 @@ function People({ project, members }: { project: Project; members: ProjectMember
                       }
                       className="w-46"
                     >
-                      <RoleOptions />
+                      <RoleOptions external={known?.is_external} />
                     </Select>
                   </>
                 ) : null}
@@ -223,12 +223,13 @@ function People({ project, members }: { project: Project; members: ProjectMember
   )
 }
 
-function RoleOptions() {
+/** Who comes from outside does not manage the project. */
+function RoleOptions({ external = false }: { external?: boolean }) {
   const { t } = useTranslation('settings')
   return (
     <>
       <option value="">{t('projectPage.people.roles.same')}</option>
-      {ROLES.map((role) => (
+      {ROLES.filter((role) => !external || role !== 'admin').map((role) => (
         <option key={role} value={role}>
           {t(`projectPage.people.roles.${role}`)}
         </option>
@@ -242,7 +243,7 @@ function AddPerson({
   saving,
   onAdd,
 }: {
-  candidates: { user_id: string; name: string }[]
+  candidates: { user_id: string; name: string; is_external: boolean }[]
   saving: boolean
   onAdd: (userId: string, role: ProjectRole | null) => Promise<boolean>
 }) {
@@ -250,6 +251,7 @@ function AddPerson({
   const [adding, setAdding] = useState(false)
   const [userId, setUserId] = useState('')
   const [role, setRole] = useState<ProjectRole | ''>('')
+  const external = candidates.find((member) => member.user_id === userId)?.is_external
   if (!candidates.length) return null
   if (!adding)
     return (
@@ -273,7 +275,10 @@ function AddPerson({
         autoFocus
         aria-label={t('projectPage.people.who')}
         value={userId}
-        onChange={(event) => setUserId(event.target.value)}
+        onChange={(event) => {
+          setUserId(event.target.value)
+          setRole('')
+        }}
         className="w-44"
       >
         <option value="" disabled>
@@ -291,7 +296,7 @@ function AddPerson({
         onChange={(event) => setRole(event.target.value as ProjectRole | '')}
         className="w-40"
       >
-        <RoleOptions />
+        <RoleOptions external={external} />
       </Select>
       <Button type="submit" variant="primary" disabled={!userId} loading={saving}>
         {t('projectPage.people.addDo')}

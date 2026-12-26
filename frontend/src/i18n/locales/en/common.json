@@ -359,6 +359,7 @@
     "agentRunRunning": "The agent is still working. Stop it first.",
     "agentChangedSince": "Someone changed this after the agent, so it was left as it is.",
     "groupChanged": "Somebody changed the group meanwhile. Look at it again, then retry.",
+    "accessExternalAdmin": "An external person can read or write in a project, not manage it.",
     "groupConfirm": "With this change somebody sees more or less. Read who, then confirm.",
     "groupPeopleOnly": "You can only add and remove people. Whoever manages the workspace changes the rest.",
     "groupNotYourself": "Nobody can put themselves in a group or extend their own access. Ask somebody else who manages the workspace.",
@@ -369,7 +370,7 @@
     "accessNotYourself": "Nobody can extend their own access. Ask somebody else who manages the workspace.",
     "accessInvalidEnd": "Choose today or a later day, within ten years.",
     "memberOwnerEnd": "Whoever owns the workspace cannot have an end date.",
-    "memberExternalLimited": "An external person sees only the projects chosen for them: choose some, not all.",
+    "memberExternalLimited": "An external person can only read or write, in the projects chosen for them, and not in all of them.",
     "memberExternalResponsible": "This person looks after a group or a project. First put somebody else in charge.",
     "inviteExternalLimited": "An external person can only read or write, in the projects you choose.",
     "inviteUnknownGroup": "One of the chosen groups is gone. Reload the page."

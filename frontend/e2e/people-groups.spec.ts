@@ -127,6 +127,9 @@ test('an external person joins with the group and learns only who is there', asy
   await dialog.getByRole('textbox', { name: 'Email' }).fill(outside.email)
   await dialog.getByRole('radio', { name: 'Only the ones I choose' }).click()
   await dialog.getByRole('checkbox', { name: 'This person is external' }).click()
+  // Nor do they manage anything: it is not offered.
+  await expect(dialog.getByRole('radio', { name: 'Write', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('radio', { name: 'Manage', exact: true })).toHaveCount(0)
   await dialog.getByRole('checkbox', { name: 'Sales' }).click()
   const answer = dialog.getByRole('group', { name: 'What they will see' })
   await expect(answer).toContainText('will open only Offers')
@@ -150,6 +153,9 @@ test('an external person joins with the group and learns only who is there', asy
 
   await page.goto(people())
   await expect(personLine(outside.name)).toContainText('external')
+  await open(personLine(outside.name))
+  await expect(personLine(outside.name).getByRole('radio', { name: 'Writes' })).toBeVisible()
+  await expect(personLine(outside.name).getByRole('radio', { name: 'Manages' })).toHaveCount(0)
 })
 
 test('who is taken out of the group stops opening the project at once', async () => {

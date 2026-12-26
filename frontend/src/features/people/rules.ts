@@ -60,7 +60,9 @@ export function canManage(actorRole: Role, member: Member): boolean {
 }
 
 /** The roles `actor` can give: the owner role only by an owner. */
-export function grantableRoles(actorRole: Role): Role[] {
+export function grantableRoles(actorRole: Role, external = false): Role[] {
+  // Who comes from outside administers nothing.
+  if (external) return ['viewer', 'editor']
   return actorRole === 'owner'
     ? ['viewer', 'editor', 'admin', 'owner']
     : ['viewer', 'editor', 'admin']

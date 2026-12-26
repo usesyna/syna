@@ -128,6 +128,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'access.invalid_end': 'accessInvalidEnd',
   'member.owner_end': 'memberOwnerEnd',
   'member.external_limited': 'memberExternalLimited',
+  'access.external_admin': 'accessExternalAdmin',
   'member.external_responsible': 'memberExternalResponsible',
   'invite.external_limited': 'inviteExternalLimited',
   'invite.unknown_group': 'inviteUnknownGroup',
@@ -317,6 +318,7 @@ type ErrorKey =
   | 'lastOwner'
   | 'memberProjectsChanged'
   | 'groupChanged'
+  | 'accessExternalAdmin'
   | 'groupConfirm'
   | 'groupPeopleOnly'
   | 'groupNotYourself'

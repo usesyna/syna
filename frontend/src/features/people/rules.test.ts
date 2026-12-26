@@ -74,6 +74,7 @@ describe('canManage and grantableRoles', () => {
     expect(canManage('editor', member('e', 'viewer'))).toBe(false)
     expect(grantableRoles('admin')).not.toContain('owner')
     expect(grantableRoles('owner')).toContain('owner')
+    expect(grantableRoles('owner', true)).toEqual(['viewer', 'editor'])
   })
 })
 

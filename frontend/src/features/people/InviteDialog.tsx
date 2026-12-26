@@ -48,6 +48,7 @@ import { Segments } from './Segments'
 import { useReachProjects, useReachWords } from './words'
 
 type InviteRole = Exclude<Role, 'owner' | 'guest'>
+const ROLES: InviteRole[] = ['viewer', 'editor', 'admin']
 type Created = Schemas['InviteBulkResult']['invites'][number]
 
 /** On a phone the dialog rises from the bottom. */
@@ -106,7 +107,6 @@ function InviteForm({
   const [role, setRole] = useState<InviteRole>('editor')
   const [reach, setReach] = useState<Reach>(NEW_REACH)
   const [groupIds, setGroupIds] = useState<string[]>([])
-  const inGroups = groups.filter((group) => groupIds.includes(group.id))
   const [isExternal, setExternal] = useState(false)
   const [chosenRank, setRank] = useState<number | null>(null)
   const [advanced, setAdvanced] = useState(false)
@@ -140,6 +140,11 @@ function InviteForm({
   const limited = role !== 'admin' && !reach.all
   // Only who is limited to some projects can be external.
   const external = isExternal && limited
+  // Nor do they administer: neither here nor by a group.
+  const offered = external
+    ? groups.filter((group) => !group.projects?.some((one) => one.role === 'admin'))
+    : groups
+  const inGroups = offered.filter((group) => groupIds.includes(group.id))
   const nothing = limited && !reach.only.length && !inGroups.some((group) => group.projects?.length)
 
   const create = useMutation({
@@ -209,7 +214,7 @@ function InviteForm({
       clearance_rank: rank,
       all_projects: role === 'admin' || reach.all,
       projects: role === 'admin' ? [] : grantsOf(reach),
-      group_ids: groupIds,
+      group_ids: inGroups.map((group) => group.id),
       is_external: external,
     })
   }
@@ -286,7 +291,7 @@ function InviteForm({
             label={t('wsPeople.invite.role')}
             value={role}
             onChoose={setRole}
-            options={(['viewer', 'editor', 'admin'] as const).map((value) => ({
+            options={ROLES.filter((value) => !external || value !== 'admin').map((value) => ({
               value,
               label: t(`wsPeople.can.${value}`),
             }))}
@@ -328,11 +333,11 @@ function InviteForm({
             </div>
           ) : null}
         </div>
-        {groups.length ? (
+        {offered.length ? (
           <div className="grid gap-1">
             <p className="text-sm font-semibold">{t('wsPeople.groups.invite')}</p>
             <div className="grid gap-x-5 sm:grid-cols-2">
-              {groups.map((group) => (
+              {offered.map((group) => (
                 <Checkbox
                   key={group.id}
                   checked={groupIds.includes(group.id)}

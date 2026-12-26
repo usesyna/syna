@@ -212,10 +212,16 @@ function GroupPanel({
   const known = new Map(group.people.map((one) => [one.user_id, one]))
   const nameOf = (userId: string) =>
     members?.find((member) => member.user_id === userId)?.name ?? known.get(userId)?.name
+  // Who comes from outside manages no project: a group has them, or it gives that.
+  const managing = state.projects?.some((one) => one.role === 'admin')
+  const withExternal = state.people.some(
+    (one) => members?.find((member) => member.user_id === one.user_id)?.is_external,
+  )
   const candidates = (members ?? []).filter(
     (member) =>
       isIn(member) &&
       member.role !== 'guest' &&
+      !(managing && member.is_external) &&
       !state.people.some((one) => one.user_id === member.user_id) &&
       // Nobody but an owner puts themselves in a group.
       (member.user_id !== me || workspace.role === 'owner'),
@@ -380,7 +386,9 @@ function GroupPanel({
                           }
                           className="w-36"
                         >
-                          {ROLES.map((one) => (
+                          {ROLES.filter(
+                            (one) => one !== 'admin' || role === one || !withExternal,
+                          ).map((one) => (
                             <option key={one} value={one}>
                               {t(`wsPeople.does.${one}`)}
                             </option>
