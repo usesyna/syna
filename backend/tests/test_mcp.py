@@ -126,6 +126,9 @@ WRITE_TOOLS = {
     "run_automation",
 }
 READ_TOOLS = {
+    "list_agents",
+    "list_agent_runs",
+    "get_agent_run",
     "get_skill_draft",
     "find_place",
     "list_comment_threads",
@@ -731,6 +734,9 @@ async def test_no_tool_reaches_a_privilege_path(
             "list_databases": {},
             "map_databases": {"project_id": world.general},
             "list_automations": {},
+            "list_agents": {"workspace_id": world.acme},
+            "list_agent_runs": {"agent_id": str(uuid.uuid4())},
+            "get_agent_run": {"id": str(uuid.uuid4())},
             "get_automation": {"id": str(uuid.uuid4())},
             "create_automation": {
                 "workspace_id": world.acme,

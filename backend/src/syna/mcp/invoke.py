@@ -26,6 +26,7 @@ from syna.errors import LOCK_NOT_AVAILABLE
 
 # The tools, registered when their modules are imported: the knowledge tools of
 # ``syna.mcp.tools`` first (every area imports it), then one module per area.
+from syna.mcp import agents as _agents  # noqa: F401
 from syna.mcp import automations as _automations  # noqa: F401
 from syna.mcp import comments as _comments  # noqa: F401
 from syna.mcp import content, idempotency, tools
