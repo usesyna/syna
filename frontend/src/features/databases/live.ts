@@ -4,7 +4,14 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { RESYNC } from '@/api/realtime'
 import { rowAutomationHistoryKey } from './automation/api'
-import { databaseKeys, hasPendingWrites, invalidateRows, knownRowVersion } from './api'
+import {
+  databaseKeys,
+  fetchRow,
+  hasPendingWrites,
+  invalidateRows,
+  knownRowVersion,
+  mergeSpreadsheetRow,
+} from './api'
 
 /** What a burst of events asks for: these rows, or the whole open view. */
 export interface Batch {
@@ -20,6 +27,8 @@ interface RefresherOptions {
   /** Whether the person is typing: reading again would pull the text from under them. */
   busy: () => boolean
   refresh: (batch: Batch) => void
+  /** While they are typing: shows these changed rows where they stand, moving nothing. */
+  show?: (rows: Set<string>) => void
 }
 
 /**
@@ -27,8 +36,10 @@ interface RefresherOptions {
  * `maxWait` at most), and not while `busy` says someone is typing, then it asks
  * again after another `delay`.
  */
-export function createRefresher({ delay, maxWait, busy, refresh }: RefresherOptions) {
+export function createRefresher({ delay, maxWait, busy, refresh, show }: RefresherOptions) {
   let batch: Batch = { rows: new Set(), all: false }
+  // Rows changed since they were last shown while the person types.
+  let unseen = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | null = null
   let first = 0
   let pending = false
@@ -37,11 +48,14 @@ export function createRefresher({ delay, maxWait, busy, refresh }: RefresherOpti
     timer = null
     if (!pending) return
     if (busy()) {
+      if (unseen.size) show?.(unseen)
+      unseen = new Set()
       timer = setTimeout(flush, delay)
       return
     }
     const ready = batch
     batch = { rows: new Set(), all: false }
+    unseen = new Set()
     pending = false
     refresh(ready)
   }
@@ -57,6 +71,7 @@ export function createRefresher({ delay, maxWait, busy, refresh }: RefresherOpti
   return {
     row(id: string) {
       batch.rows.add(id)
+      unseen.add(id)
       schedule()
     },
     all() {
@@ -95,6 +110,33 @@ export function refreshBatch(queryClient: QueryClient, databaseId: string, batch
   void queryClient.invalidateQueries({ queryKey: databaseKeys.detail(databaseId) })
 }
 
+/** Rows read one by one while the person types; a larger burst waits for the whole view. */
+const SHOWN_WHILE_TYPING = 10
+
+/**
+ * Shows what others changed in rows already on the screen while the person writes in a
+ * cell: the values change in place, and no row comes, goes or moves until they stop.
+ * The cell being written keeps its text, and saving it still says if someone changed it.
+ */
+export async function showInPlace(
+  queryClient: QueryClient,
+  databaseId: string,
+  rows: Set<string>,
+): Promise<void> {
+  // An open row has text fields of its own, and a write on its way brings the row back.
+  const inGrid = () =>
+    !hasPendingWrites() && Boolean(document.activeElement?.closest('[data-database-grid]'))
+  if (rows.size > SHOWN_WHILE_TYPING || !inGrid()) return
+  const known = [...rows].filter((id) => knownRowVersion(queryClient, databaseId, id) >= 0)
+  await Promise.all(
+    known.map(async (id) => {
+      // A row out of reach now leaves with the next reading of the view.
+      const row = await fetchRow(id).catch(() => null)
+      if (row && inGrid()) mergeSpreadsheetRow(queryClient, databaseId, row)
+    }),
+  )
+}
+
 interface RowEvent {
   database_id: string
   row_id: string
@@ -103,8 +145,9 @@ interface RowEvent {
 
 /**
  * Keeps the rows of an open database in step with what others do: a row created,
- * changed, trashed or restored, or many imported at once, is read again soon after,
- * never while someone is typing in the table or in an open row.
+ * changed, trashed or restored, or many imported at once, is read again soon after. While
+ * someone is typing in the table or in an open row, only values already on the screen
+ * change (`showInPlace`).
  */
 /** Open row listeners per database. */
 const rowListeners = new Map<string, number>()
@@ -140,6 +183,7 @@ export function useLiveRows(databaseId: string) {
       maxWait: 3000,
       busy: isTypingInRows,
       refresh: (batch) => refreshBatch(queryClient, databaseId, batch),
+      show: (rows) => void showInPlace(queryClient, databaseId, rows),
     })
     refresher.current = instance
     return () => {

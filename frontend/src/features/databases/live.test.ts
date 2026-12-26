@@ -47,6 +47,29 @@ describe('the live refetch of rows', () => {
     expect(batches[0]!.all).toBe(true)
   })
 
+  it('shows each change once while someone is typing, and still reads after', () => {
+    let typing = true
+    const shown: string[][] = []
+    const batches: Batch[] = []
+    const refresher = createRefresher({
+      delay: 600,
+      maxWait: 3000,
+      busy: () => typing,
+      refresh: (batch) => batches.push(batch),
+      show: (rows) => shown.push([...rows]),
+    })
+    refresher.row('a')
+    vi.advanceTimersByTime(1800)
+    expect(shown).toEqual([['a']])
+    refresher.row('a')
+    refresher.row('b')
+    vi.advanceTimersByTime(600)
+    expect(shown).toEqual([['a'], ['a', 'b']])
+    typing = false
+    vi.advanceTimersByTime(600)
+    expect([...batches[0]!.rows].sort()).toEqual(['a', 'b'])
+  })
+
   it('waits while someone is typing, then reads', () => {
     let typing = true
     const { batches, refresher } = setup(() => typing)
