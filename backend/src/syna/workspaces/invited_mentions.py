@@ -21,14 +21,30 @@ from datetime import timedelta
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import func, or_, select, text, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    Uuid,
+    and_,
+    exists,
+    func,
+    or_,
+    select,
+    text,
+    true,
+    update,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from syna import weblinks
+from syna import permissions, weblinks
 from syna.comments import targets
 from syna.comments.models import Comment, CommentThread
 from syna.databases import invited
 from syna.errors import ApiError
+from syna.memory import access as memory_access
+from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation, Message
 from syna.notifications.registry import Place
 from syna.pages.models import Page, PageReference, ReferenceTarget
@@ -232,6 +248,56 @@ async def places(
     return [place for _, place, _ in found], max((rank for _, _, rank in found), default=None)
 
 
+def any_open(principal: Principal, invite_id: ColumnElement[uuid.UUID]) -> ColumnElement[bool]:
+    """Whether the reader can open now one of the places kept for the invitation: in one
+    query, what ``places`` finds."""
+    scope = permissions.access_scope_cte(principal)
+    ref = func.jsonb_array_elements(Invite.mentioned_in).table_valued("value")
+    kind = ref.c.value.cast(JSONB)["type"].astext
+    ref_id = ref.c.value.cast(JSONB)["id"].astext.cast(Uuid)
+
+    def page(id_: ColumnElement) -> ColumnElement[bool]:
+        return exists().where(
+            Page.id == id_,
+            Page.workspace_id == Invite.workspace_id,
+            Page.trashed_at.is_(None),
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
+        )
+
+    item = exists().where(
+        MemoryItem.id == CommentThread.target_id,
+        MemoryItem.workspace_id == Invite.workspace_id,
+        MemoryItem.kind != MemoryKind.PAGE,
+        memory_access.readable(principal, scope),
+        memory_access.evidence_readable(principal, scope),
+    )
+    comment = exists().where(
+        Comment.id == ref_id,
+        Comment.deleted_at.is_(None),
+        CommentThread.id == Comment.thread_id,
+        or_(
+            and_(CommentThread.target_type == "page", page(CommentThread.target_id)),
+            and_(CommentThread.target_type == "memory_item", item),
+        ),
+    )
+    message = exists(_open_messages(principal, Invite.workspace_id).where(Message.id == ref_id))
+    return exists(
+        select(1)
+        .select_from(Invite)
+        .join(ref, true())
+        .where(
+            Invite.id == invite_id,
+            or_(
+                and_(kind == "page", page(ref_id)),
+                and_(kind == "comment", comment),
+                and_(kind == "message", message),
+            ),
+        )
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class _Found:
     # Two mentions in the same page, discussion or conversation are one place.
@@ -337,6 +403,30 @@ async def _comment_places(
     return found
 
 
+def _open_messages(principal: Principal, workspace_id: Any) -> Select:
+    from syna.messaging.access import readable_conversations
+    from syna.messaging.messages import content_visible
+
+    conversations = readable_conversations(principal).with_only_columns(Conversation.id)
+    place = aliased(Conversation)
+    return (
+        select(
+            Message.id,
+            Message.thread_root_id,
+            place.id.label("conversation_id"),
+            place.name,
+            place.level_rank,
+        )
+        .join(place, place.id == Message.conversation_id)
+        .where(
+            Message.deleted_at.is_(None),
+            content_visible(principal),
+            place.workspace_id == workspace_id,
+            exists(conversations.where(Conversation.id == place.id)),
+        )
+    )
+
+
 async def _message_places(
     session: AsyncSession,
     principal: Principal,
@@ -344,31 +434,9 @@ async def _message_places(
     slug: str,
     ids: set[uuid.UUID],
 ) -> _FoundBy:
-    from syna.messaging.access import readable_conversations
-    from syna.messaging.messages import content_visible
-
     if not ids:
         return {}
-    rows = await session.execute(
-        select(
-            Message.id,
-            Message.thread_root_id,
-            Conversation.id.label("conversation_id"),
-            Conversation.name,
-            Conversation.level_rank,
-        )
-        .join(Conversation, Conversation.id == Message.conversation_id)
-        .where(
-            Message.id.in_(ids),
-            Message.deleted_at.is_(None),
-            content_visible(principal),
-            Conversation.id.in_(
-                readable_conversations(principal, workspace_id=workspace_id).with_only_columns(
-                    Conversation.id
-                )
-            ),
-        )
-    )
+    rows = await session.execute(_open_messages(principal, workspace_id).where(Message.id.in_(ids)))
     return {
         ("message", row.id): _Found(
             ("conversation", row.conversation_id),

@@ -20,7 +20,8 @@ from .automation_support import run_due
 from .conftest import Actor, Api, World, wait_until_blocked
 from .database_support import create_row
 from .mcp_support import call, connect, ok
-from .messaging import create_channel, history, open_direct, post
+from .messaging import add_member, create_channel, history, open_direct, post
+from .search_support import note
 from .test_comments import open_thread, reply
 from .test_invited_people import (
     EMAIL,
@@ -35,6 +36,7 @@ from .test_invited_people import (
 )
 from .test_mail import Outbox, send_due, smtp  # noqa: F401
 from .test_mcp_conversations import token as mcp_token
+from .test_push import PushService, device, run_push, service, subscribe  # noqa: F401
 from .test_sharing import page, paragraph, person, store, t
 from .test_sso import FakeIdentityProvider, add_provider, idp, sign_in, sso_error  # noqa: F401
 
@@ -190,6 +192,72 @@ async def test_a_place_closed_after_joining_leaves_the_notice(api: Api, world: W
     trashed = await world.owner.client.delete(f"/pages/{other['id']}")
     assert trashed.is_success, trashed.text
     assert await told(luca) == []
+
+
+@pytest.mark.parametrize("kind", ["page", "comment", "source", "message"])
+async def test_a_notice_without_open_places_is_not_counted(
+    api: Api,
+    world: World,
+    db: AsyncSession,
+    smtp: Outbox,  # noqa: F811
+    service: PushService,  # noqa: F811
+    kind: str,
+) -> None:
+    email, owner = "luca@corp-mail.org", world.owner
+    invited = await invite(world, email)
+    if kind == "message":
+        channel = await create_channel(owner, world.general, "launch", level_rank=0)
+        path = f"/messages/{(await post(owner, channel, said(invited)))['id']}"
+    elif kind == "source":
+        item = await note(db, owner, world.general, "Contract", "Signed", level_rank=0)
+        await db.commit()
+        path = f"/memory/items/{item.id}"
+        await open_thread(owner, str(item.id), [named(invited)], target_type="memory_item")
+    else:
+        plan = await page(owner, world.general, "Plan", level_rank=0)
+        path = f"/pages/{plan['id']}"
+        if kind == "comment":
+            await open_thread(owner, plan["id"], [named(invited)])
+        else:
+            await store(plan["id"], paragraph(person(SimpleNamespace(id=invited.id))))
+            await run_due()
+    luca = await accept(api, invited, email)
+    subscription, _ = device()
+    await subscribe(luca, subscription)
+
+    async def unread() -> tuple[int, int, int]:
+        listed = (await luca.client.get("/notifications")).json()
+        counted = (await luca.client.get("/notifications/counts")).json()
+        return len(listed["items"]), listed["unread_count"], counted["total"]
+
+    assert await unread() == (1, 1, 1)
+    if kind == "message":
+        closed = await owner.client.delete(path)
+    else:
+        closed = await owner.client.put(f"{path}/level", json={"level_rank": 30})
+    assert closed.is_success, closed.text
+    assert await unread() == (0, 0, 0)
+    smtp.messages.clear()
+    assert await send_due(db, luca, invited.id, source_type="invite") == 0
+    assert smtp.messages == []
+    assert await run_push(db, luca) == 0
+    assert service.requests == []
+
+
+async def test_closed_notices_leave_no_gap_in_the_list(api: Api, world: World) -> None:
+    """What does not show takes no place from what does."""
+    invited = await invite(world)
+    plan = await written(world.owner, world.general, invited, "Plan", level_rank=0)
+    channel = await create_channel(world.owner, world.general, "launch", level_rank=0)
+    luca = await accept(api, invited)
+    added = await add_member(world.owner, channel, luca)
+    assert added.is_success, added.text
+    await post(world.owner, channel, f"[[user:{luca.id}]] welcome")
+    raised = await world.owner.client.put(f"/pages/{plan['id']}/level", json={"level_rank": 30})
+    assert raised.is_success, raised.text
+    listed = (await luca.client.get("/notifications", params={"limit": 2})).json()
+    # Being added to the channel, and the message in it.
+    assert (len(listed["items"]), listed["has_more"], listed["unread_count"]) == (2, False, 2)
 
 
 async def test_a_page_read_after_they_joined_counts_too(api: Api, world: World) -> None:

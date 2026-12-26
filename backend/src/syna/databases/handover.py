@@ -16,6 +16,7 @@ from typing import Any
 from fastapi import status
 from sqlalchemy import (
     ARRAY,
+    ColumnElement,
     Select,
     Text,
     Uuid,
@@ -496,6 +497,13 @@ class _InviteSource:
         return select(Invite.id).where(
             Invite.accepted_by_id == principal.user_id,
             Invite.workspace_id.in_(select(reached.c.workspace_id)),
+        )
+
+    def delivery_visible(self, principal: Principal) -> ColumnElement[bool]:
+        """Mentions alone are listed and counted while one of their places can be opened."""
+        return or_(
+            Notification.kind != MENTIONED,
+            invited_mentions.any_open(principal, Notification.source_id),
         )
 
     async def readers(
