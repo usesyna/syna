@@ -151,7 +151,7 @@ async def _workspace_log(
     project_scope = access_scope(reader, workspace_id=workspace_id).subquery()
     conditions.append(
         or_(
-            AuditEvent.action != "mcp.write",
+            AuditEvent.action.not_in(("mcp.write", "agent.write")),
             AuditEvent.target_type.is_distinct_from("project"),
             AuditEvent.target_id.in_(select(cast(project_scope.c.project_id, Text))),
         )

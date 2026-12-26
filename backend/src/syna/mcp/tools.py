@@ -149,9 +149,21 @@ class AssistantActor:
     provenance: tuple[dict, ...] = ()
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AgentActor(AssistantActor):
+    """An agent of the workspace (``syna.agents``) in one of its runs, with the credential of
+    the run. It is held to what it read as the assistant is (``provenance``), and signs what
+    it writes: the pages and rows by its name, the messages and comments by its account."""
+
+    agent_id: uuid.UUID
+    run_id: uuid.UUID
+    account_id: uuid.UUID
+    name: str
+
+
 # Who a call is made for. It decides how what the call writes is recorded: the source of a
 # note or fact, the revision of a page, the client name and the audit action.
-type Actor = McpActor | AssistantActor
+type Actor = McpActor | AssistantActor | AgentActor
 
 MCP = McpActor()
 
@@ -798,7 +810,8 @@ async def _audit_write(
 ) -> None:
     """Record a write made through MCP (``mcp.write``: the token's user, the token and the
     tool) or by the assistant (``assistant.write``: the person, their session, the
-    conversation, the proposal and the tool).
+    conversation, the proposal and the tool) or by an agent (``agent.write``: the admin
+    behind it, the agent, its run and the tool).
 
     Every write ends here, before its commit: the token is read again first
     (:func:`still_authorized`), so a write of a token revoked meanwhile is rolled back."""
@@ -848,10 +861,19 @@ async def _audit_entry(
     # The person, whichever request or room transaction records it; an MCP write keeps the
     # caller of its request.
     actor_user_id = None
-    if isinstance(call.actor, AssistantActor):
-        action = "assistant.write"
+    if isinstance(call.actor, AgentActor):
+        action = "agent.write"
         actor_user_id = call.principal.user_id
         recorded: Json = {
+            "tool": call.tool,
+            "agent_id": call.actor.agent_id,
+            "run_id": call.actor.run_id,
+            "client_name": call.client_name,
+        }
+    elif isinstance(call.actor, AssistantActor):
+        action = "assistant.write"
+        actor_user_id = call.principal.user_id
+        recorded = {
             "tool": call.tool,
             "session_id": call.principal.session_id,
             "conversation_id": call.actor.conversation_id,
@@ -887,7 +909,7 @@ def source_type(call: Call) -> str:
 
 def revision_agent(call: Call) -> PageRevisionAgent:
     """Who a page revision the call saves says wrote it for the person."""
-    if isinstance(call.actor, AssistantActor):
+    if isinstance(call.actor, AssistantActor) and not isinstance(call.actor, AgentActor):
         return PageRevisionAgent.ASSISTANT
     return PageRevisionAgent.MCP
 
@@ -3122,12 +3144,16 @@ def agent_revision(call: Call, **fields: Any) -> pages.AgentRevision:
         revision_agent(call),
         _agent_label(call),
         token_id=call.principal.token_id,
-        client_name=None if isinstance(call.actor, AssistantActor) else call.client_name,
+        client_name=call.client_name
+        if isinstance(call.actor, AgentActor) or not isinstance(call.actor, AssistantActor)
+        else None,
         **fields,
     )
 
 
 def _agent_label(call: Call) -> str:
+    if isinstance(call.actor, AgentActor):
+        return f"Written by the agent {call.actor.name}"[:120]
     if isinstance(call.actor, AssistantActor):
         return f"Written by {ASSISTANT_CLIENT_NAME}, as confirmed by the person"
     return f"Written by an agent through MCP ({call.client_name or 'unknown client'})"[:120]

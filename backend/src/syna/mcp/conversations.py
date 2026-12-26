@@ -39,6 +39,7 @@ from syna import permissions
 from syna.auth.models import User
 from syna.mcp import content
 from syna.mcp.tools import (
+    AgentActor,
     Arguments,
     AssistantActor,
     Call,
@@ -52,6 +53,7 @@ from syna.mcp.tools import (
     tool,
 )
 from syna.messaging import (
+    bots,
     citations,
     groups,
     messages,
@@ -697,8 +699,21 @@ class PostMessage(Arguments):
 )
 async def post_message(call: Call, args: PostMessage) -> Outcome:
     access = await _locked_access(call, args.conversation_id)
+    integration = None
+    if isinstance(call.actor, AgentActor):
+        # An agent posts with its own account, in the conversations it was added to.
+        access = await bots.agent_access(call.session, access, call.actor.account_id)
+        integration = await messages.of_agent(
+            call.session,
+            call.actor.agent_id,
+            [uuid.UUID(source["id"]) for source in call.actor.provenance],
+        )
     message = await messages.post_message(
-        call.session, access, body=args.text, thread_root_id=args.thread_root_id
+        call.session,
+        access,
+        body=args.text,
+        thread_root_id=args.thread_root_id,
+        integration=integration,
     )
     await _audit(call, access.conversation, message_id=message.id)
     posted = await _one(call, message)

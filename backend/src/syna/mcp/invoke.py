@@ -248,7 +248,8 @@ async def invoke(
     """Call the tool ``name`` with ``arguments`` as ``principal``, for ``actor``.
 
     ``client_name`` is the name the MCP client gives itself; the assistant calls as
-    ``tools.ASSISTANT_CLIENT_NAME``. ``before`` runs in the call, right before the tool:
+    ``tools.ASSISTANT_CLIENT_NAME``, an agent by its name. ``before`` runs in the call,
+    right before the tool:
     the rows it loads are checked again with the call's final check (under its locks for
     a write), and a ``ToolError`` it raises refuses the call. ``after`` runs in the call,
     right after the tool and before its final check: the agent guides it returns leave
@@ -272,7 +273,9 @@ async def invoke(
     if getattr(args, "dry_run", False):
         # A preview writes nothing: its key stays free for the write that follows it.
         key = None
-    if isinstance(actor, tools.AssistantActor):
+    if isinstance(actor, tools.AgentActor):
+        client_name = actor.name
+    elif isinstance(actor, tools.AssistantActor):
         client_name = tools.ASSISTANT_CLIENT_NAME
     outcome: tools.Outcome | None = None
     error: tools.ToolError | None = None

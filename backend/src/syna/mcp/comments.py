@@ -10,6 +10,7 @@ from syna.comments.models import Comment, CommentThread, SuggestionAction
 from syna.comments.schemas import MAX_BODY_CHARACTERS, MAX_BODY_NODES, CommentOut, CommentThreadOut
 from syna.comments.targets import Target
 from syna.mcp.tools import (
+    AgentActor,
     Arguments,
     Call,
     Id,
@@ -26,7 +27,7 @@ from syna.memory.models import MemoryItem
 from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
-from syna.permissions import Role
+from syna.permissions import Principal, Role
 
 
 class CommentTarget(Arguments):
@@ -325,7 +326,11 @@ async def reply_to_comment_thread(call: Call, args: Reply) -> Outcome:
     thread, target = await service.get_thread(
         call.session, call.principal, args.thread_id, lock=True
     )
-    comment, _ = await service.reply(call.session, call.principal, thread, target, _body(args.body))
+    author = call.principal
+    if isinstance(call.actor, AgentActor):
+        # The access was checked with the credential of the run: the agent signs the reply.
+        author = Principal(user_id=call.actor.account_id)
+    comment, _ = await service.reply(call.session, author, thread, target, _body(args.body))
     return await _written(call, target, thread, "Replied to", comment_id=comment.id)
 
 
