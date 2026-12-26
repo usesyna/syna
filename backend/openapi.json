@@ -16941,6 +16941,12 @@
             "title": "Id",
             "type": "string"
           },
+          "invited": {
+            "default": false,
+            "description": "Invited to the workspace and not joined yet: `id` is the one of the invitation.",
+            "title": "Invited",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -16948,7 +16954,8 @@
         },
         "required": [
           "id",
-          "name"
+          "name",
+          "invited"
         ],
         "title": "DatabaseUser",
         "type": "object"
@@ -21834,6 +21841,18 @@
             ],
             "title": "Actor Id"
           },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many things it sums up, when it is one for several.",
+            "title": "Count"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -21940,6 +21959,7 @@
           "place",
           "excerpt",
           "path",
+          "count",
           "created_at",
           "read_at",
           "project_id"
@@ -23196,6 +23216,18 @@
             ],
             "title": "Actor Id"
           },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many things it sums up, when it is one for several.",
+            "title": "Count"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -23289,6 +23321,7 @@
           "place",
           "excerpt",
           "path",
+          "count",
           "created_at",
           "read_at",
           "actor"
@@ -25076,6 +25109,20 @@
         "title": "InviteAccept",
         "type": "object"
       },
+      "InviteAssignments": {
+        "properties": {
+          "count": {
+            "description": "Rows assigned to the invited person that the caller can read.",
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "InviteAssignments",
+        "type": "object"
+      },
       "InviteBulkCreate": {
         "properties": {
           "all_projects": {
@@ -25541,6 +25588,58 @@
           "reason"
         ],
         "title": "InviteSkipped",
+        "type": "object"
+      },
+      "InvitedPerson": {
+        "description": "Who a person property names with the id of an invitation instead of an account.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "description": "`joined`: read `user_id` in its place. `invited`: they have not joined yet; whether the invitation is `pending` or `expired`, and its `email`, is only for who can see the invitations.",
+            "enum": [
+              "pending",
+              "expired",
+              "invited",
+              "joined"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "email",
+          "user_id"
+        ],
+        "title": "InvitedPerson",
         "type": "object"
       },
       "ItemAdded": {
@@ -30813,6 +30912,18 @@
             ],
             "title": "Actor Id"
           },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many things it sums up, when it is one for several.",
+            "title": "Count"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -30906,6 +31017,7 @@
           "place",
           "excerpt",
           "path",
+          "count",
           "created_at",
           "read_at"
         ],
@@ -120880,9 +120992,118 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/invited-people": {
+      "get": {
+        "description": "People who are invited and have not joined yet: a person property takes their id like the\none of a member, and names the account once they join.\n\nWithout `ids`, the people to choose from: only who can see the invitations gets them, and\nthe others an empty list.",
+        "operationId": "list_invited_people",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Ids found in person properties, to know who they are.",
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Ids found in person properties, to know who they are.",
+              "title": "Ids"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InvitedPerson"
+                  },
+                  "title": "Response List Invited People",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Invited People",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/invites": {
       "get": {
-        "description": "Invites that are still waiting to be accepted.",
+        "description": "Invites that nobody accepted yet. The link of an expired one no longer works until it\nis regenerated (`expires_at`).",
         "operationId": "list_invites",
         "parameters": [
           {
@@ -121170,7 +121391,141 @@
     },
     "/api/v1/workspaces/{workspace_id}/invites/{invite_id}": {
       "delete": {
+        "description": "Withdraw an invite. Rows of databases can be assigned to the invited person: say what\nbecomes of them with `assignments=clear` or `reassign_to`. The choice applies to every\ndatabase of the workspace, also those you cannot open.\n\nWithout a choice nothing changes and the answer is 409 `invite.has_assignments`, with the\n`count` of the rows you can read, unless there is none.",
         "operationId": "revoke_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invite Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`clear`: leave the rows assigned to the person unassigned.",
+            "in": "query",
+            "name": "assignments",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "clear",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`clear`: leave the rows assigned to the person unassigned.",
+              "title": "Assignments"
+            }
+          },
+          {
+            "description": "Pass the rows assigned to the person to this member (a user id).",
+            "in": "query",
+            "name": "reassign_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Pass the rows assigned to the person to this member (a user id).",
+              "title": "Reassign To"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Revoke Invite",
+        "tags": [
+          "invites"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/invites/{invite_id}/assignments": {
+      "get": {
+        "description": "How many rows you can read are assigned to an invited person, to say before withdrawing\nthe invite. Databases you cannot open are never counted.",
+        "operationId": "count_invite_assignments",
         "parameters": [
           {
             "in": "path",
@@ -121194,7 +121549,14 @@
           }
         ],
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteAssignments"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "401": {
@@ -121246,7 +121608,7 @@
             "APIKeyCookie": []
           }
         ],
-        "summary": "Revoke Invite",
+        "summary": "Count Invite Assignments",
         "tags": [
           "invites"
         ]
@@ -121254,7 +121616,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/invites/{invite_id}/regenerate": {
       "post": {
-        "description": "Replace the link of a pending invite, for example when it was lost.\n\nThe previous link stops working; the new one is shown once and the invite\ngets a new expiry. It needs a browser session, like creating it.",
+        "description": "Replace the link of an invite, for example when it was lost or it expired.\n\nThe previous link stops working; the new one is shown once and the invite\ngets a new expiry. It needs a browser session, like creating it.",
         "operationId": "regenerate_invite_link",
         "parameters": [
           {

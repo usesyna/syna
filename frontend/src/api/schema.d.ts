@@ -12657,6 +12657,30 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/invited-people': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Invited People
+     * @description People who are invited and have not joined yet: a person property takes their id like the
+     *     one of a member, and names the account once they join.
+     *
+     *     Without `ids`, the people to choose from: only who can see the invitations gets them, and
+     *     the others an empty list.
+     */
+    get: operations['list_invited_people']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/invites': {
     parameters: {
       query?: never
@@ -12666,7 +12690,8 @@ export interface paths {
     }
     /**
      * List Invites
-     * @description Invites that are still waiting to be accepted.
+     * @description Invites that nobody accepted yet. The link of an expired one no longer works until it
+     *     is regenerated (`expires_at`).
      */
     get: operations['list_invites']
     put?: never
@@ -12713,8 +12738,37 @@ export interface paths {
     get?: never
     put?: never
     post?: never
-    /** Revoke Invite */
+    /**
+     * Revoke Invite
+     * @description Withdraw an invite. Rows of databases can be assigned to the invited person: say what
+     *     becomes of them with `assignments=clear` or `reassign_to`. The choice applies to every
+     *     database of the workspace, also those you cannot open.
+     *
+     *     Without a choice nothing changes and the answer is 409 `invite.has_assignments`, with the
+     *     `count` of the rows you can read, unless there is none.
+     */
     delete: operations['revoke_invite']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/invites/{invite_id}/assignments': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Count Invite Assignments
+     * @description How many rows you can read are assigned to an invited person, to say before withdrawing
+     *     the invite. Databases you cannot open are never counted.
+     */
+    get: operations['count_invite_assignments']
+    put?: never
+    post?: never
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -12731,7 +12785,7 @@ export interface paths {
     put?: never
     /**
      * Regenerate Invite Link
-     * @description Replace the link of a pending invite, for example when it was lost.
+     * @description Replace the link of an invite, for example when it was lost or it expired.
      *
      *     The previous link stops working; the new one is shown once and the invite
      *     gets a new expiry. It needs a browser session, like creating it.
@@ -20419,6 +20473,12 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /**
+       * Invited
+       * @description Invited to the workspace and not joined yet: `id` is the one of the invitation.
+       * @default false
+       */
+      invited: boolean
       /** Name */
       name: string
     }
@@ -22437,6 +22497,11 @@ export interface components {
       /** Actor Id */
       actor_id: string | null
       /**
+       * Count
+       * @description How many things it sums up, when it is one for several.
+       */
+      count: number | null
+      /**
        * Created At
        * Format: date-time
        */
@@ -23040,6 +23105,11 @@ export interface components {
       actor: string | null
       /** Actor Id */
       actor_id: string | null
+      /**
+       * Count
+       * @description How many things it sums up, when it is one for several.
+       */
+      count: number | null
       /**
        * Created At
        * Format: date-time
@@ -23822,6 +23892,14 @@ export interface components {
       /** Password */
       password?: string | null
     }
+    /** InviteAssignments */
+    InviteAssignments: {
+      /**
+       * Count
+       * @description Rows assigned to the invited person that the caller can read.
+       */
+      count: number
+    }
     /** InviteBulkCreate */
     InviteBulkCreate: {
       /**
@@ -24055,6 +24133,27 @@ export interface components {
        * @constant
        */
       reason: 'already_member'
+    }
+    /**
+     * InvitedPerson
+     * @description Who a person property names with the id of an invitation instead of an account.
+     */
+    InvitedPerson: {
+      /** Email */
+      email: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * State
+       * @description `joined`: read `user_id` in its place. `invited`: they have not joined yet; whether the invitation is `pending` or `expired`, and its `email`, is only for who can see the invitations.
+       * @enum {string}
+       */
+      state: 'pending' | 'expired' | 'invited' | 'joined'
+      /** User Id */
+      user_id: string | null
     }
     /**
      * ItemAdded
@@ -26247,6 +26346,11 @@ export interface components {
     NotificationItem: {
       /** Actor Id */
       actor_id: string | null
+      /**
+       * Count
+       * @description How many things it sums up, when it is one for several.
+       */
+      count: number | null
       /**
        * Created At
        * Format: date-time
@@ -79581,6 +79685,67 @@ export interface operations {
       }
     }
   }
+  list_invited_people: {
+    parameters: {
+      query?: {
+        /** @description Ids found in person properties, to know who they are. */
+        ids?: string[] | null
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['InvitedPerson'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_invites: {
     parameters: {
       query?: never
@@ -79783,7 +79948,12 @@ export interface operations {
   }
   revoke_invite: {
     parameters: {
-      query?: never
+      query?: {
+        /** @description `clear`: leave the rows assigned to the person unassigned. */
+        assignments?: 'clear' | null
+        /** @description Pass the rows assigned to the person to this member (a user id). */
+        reassign_to?: string | null
+      }
       header?: never
       path: {
         invite_id: string
@@ -79799,6 +79969,74 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  count_invite_assignments: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        invite_id: string
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['InviteAssignments']
+        }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
