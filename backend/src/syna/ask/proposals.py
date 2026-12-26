@@ -180,6 +180,8 @@ _EDITABLE: dict[str, tuple[ProposalField, ...]] = {
 _CONFLICTS = frozenset({"page.version_conflict", "database.conflict"})
 
 EXPIRY = timedelta(hours=24)
+# What an agent proposes waits longer: nobody is there when it does (``syna.agents``).
+AGENT_EXPIRY = timedelta(days=7)
 
 type Json = dict[str, Any]
 
@@ -498,6 +500,9 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
                 read=[conversation],
                 thread=await _thread(session, conversation, args.thread_root_id),
             )
+        case "reply_to_comment_thread":
+            # Never proposed: an agent answers where it was mentioned (``syna.agents``).
+            return await _commented(session, principal, args.thread_id)
     raise ProposalRefused("tool.not_proposable", f"{tool} cannot be proposed.")
 
 
@@ -525,6 +530,30 @@ async def _rows_to_change(session: AsyncSession, principal: Principal, args: Any
     resolved.read += resolved.rows
     resolved.row_versions = {row.id: version for row, version in changed}
     return resolved
+
+
+async def _commented(
+    session: AsyncSession, principal: Principal, thread_id: uuid.UUID
+) -> _Resolved:
+    """What a comment thread is on: a reply is read by whoever reads it."""
+    from syna.comments import service as comments
+
+    try:
+        thread, _ = await comments.get_thread(session, principal, thread_id)
+    except ApiError:
+        raise _unreachable() from None
+    model = Page if thread.target_type == "page" else MemoryItem
+    row = await session.get(model, thread.target_id, populate_existing=True)
+    if row is None or row.audience_id is not None:
+        raise _unreachable()
+    return _Resolved(
+        row.workspace_id,
+        row.project_id,
+        Place(row.workspace_id, row.project_id, row.level_rank),
+        row.level_rank,
+        subject=(thread.target_type, row.id, row.title),
+        read=[row],
+    )
 
 
 async def _thread(
@@ -968,15 +997,20 @@ async def propose(
     tool: str,
     arguments: Mapping[str, Any],
     provenance: Provenance,
+    *,
+    by_agent: bool = False,
 ) -> Proposed:
     """Store a proposal of the write ``tool`` with ``arguments``, derived from
     ``provenance``, for the person to confirm; the caller commits.
 
     ``principal`` is the person's browser session, narrowed to the conversation's
-    workspace. Raises :class:`ProposalRefused` when it cannot be proposed: a tool that is
-    not a proposable write, invalid arguments, a target out of reach, an input no longer
-    readable, or a target that would widen who reads an input."""
-    _require_session(principal)
+    workspace; with ``by_agent``, the credential of a run of an agent the person is behind
+    (``syna.agents``), who confirms it like any other. Raises :class:`ProposalRefused` when
+    it cannot be proposed: a tool that is not a proposable write, invalid arguments, a
+    target out of reach, an input no longer readable, or a target that would widen who reads
+    an input."""
+    if not by_agent:
+        _require_session(principal)
     if conversation.user_id != principal.user_id:
         raise conversations.conversation_not_found()
     model = _validated(tool, arguments)
@@ -1062,7 +1096,7 @@ async def propose(
         provenance=stored.dump(),
         level_floor=floor,
         status="pending",
-        expires_at=datetime.now(UTC) + EXPIRY,
+        expires_at=datetime.now(UTC) + (AGENT_EXPIRY if by_agent else EXPIRY),
     )
     session.add(proposal)
     await session.flush()
