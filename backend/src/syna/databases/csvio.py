@@ -236,7 +236,11 @@ def _plan_columns(
             if prop.id in used:
                 raise invalid(f"Two columns map to {prop.name!r}")
             column.property_id, column.property_name, column.type = prop.id, prop.name, prop.type
-            if prop.type in COMPUTED | AUTOMATIC or prop.type in (T.FILES, T.SUB_PAGES):
+            if prop.type in COMPUTED | AUTOMATIC or prop.type in (
+                T.FILES,
+                T.SUB_PAGES,
+                T.PULL_REQUESTS,
+            ):
                 column.reason = "This property is computed or holds files: it cannot be imported"
             else:
                 column.action = "map"

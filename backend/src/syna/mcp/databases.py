@@ -2058,7 +2058,10 @@ CONFIG_HELP = (
     '"target_property_id" (ids or names), "function", optional "filter"}; rollup and formula '
     'also take "show_as" and "target" when they give a number; ' + ROLLUP_HELP + " Formula: "
     '{"expression"}, see the formula language in add_property; unique_id: '
-    '{"prefix"}. To change options give the whole list: keep the "id" of an option to keep '
+    '{"prefix"}; pull_requests (the pull requests naming the unique_id of the row, which needs '
+    'a prefix): empty, or {"status_property_id", "opened_option_id", "merged_option_id"} (names '
+    "or ids) to move a status or select when one opens or merges. "
+    'To change options give the whole list: keep the "id" of an option to keep '
     "it; an option left out is removed from every row. Text, number, select, multi_select, "
     'status, date, checkbox, url, email and phone also take "ai_prompt" (what a model writes '
     'there from the rest of the row; empty to stop) and "ai_auto" (true: rows a person writes '

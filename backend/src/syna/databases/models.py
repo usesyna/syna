@@ -149,6 +149,22 @@ class DatabaseSourceRow(Base):
     withdrawn: Mapped[bool] = mapped_column(server_default=text("false"), default=False)
 
 
+class RowPullRequest(Base):
+    """A pull request that names a row, found in the background (``pull_requests``)."""
+
+    __tablename__ = "row_pull_requests"
+    __table_args__ = (UniqueConstraint("row_id", "item_id"),)
+
+    row_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("database_rows.id", ondelete="CASCADE"))
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("memory_items.id", ondelete="CASCADE"), index=True
+    )
+    # Named only by the branch, which the source does not always tell.
+    by_branch: Mapped[bool] = mapped_column(server_default=text("false"), default=False)
+    # Open, draft, merged or closed, as last acted on: null before the first time.
+    state: Mapped[str | None] = mapped_column(String(8))
+
+
 class DatabaseViewLayout(enum.StrEnum):
     TABLE = "table"
     BOARD = "board"

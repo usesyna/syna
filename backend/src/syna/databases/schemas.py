@@ -46,7 +46,9 @@ class DatabasePropertyOut(BaseModel):
     ``{date_format, time_format}``; ``relation``: ``{database_id, two_way,
     related_property_id}``; ``rollup``: ``{relation_property_id,
     target_property_id, function, filter}``; ``formula``: ``{expression}``;
-    ``unique_id``: ``{prefix}``; the others: ``{}``.
+    ``unique_id``: ``{prefix}``; ``pull_requests``: ``{}``, or ``{status_property_id,
+    opened_option_id, merged_option_id}`` to move a status when one opens or merges; the
+    others: ``{}``.
 
     A rollup's optional filter uses the view filter tree (and/or groups and
     property/operator/value conditions) with property ids of the related database.
@@ -361,7 +363,9 @@ class DatabaseRowOut(BaseModel):
     ``code: "too_large"`` when computing it would take too much; ``created_time``,
     ``last_edited_time``: ISO instant; ``created_by``, ``last_edited_by``: user
     id; ``unique_id``: number; ``sub_pages``: ``[{id, title, icon, kind}]`` for
-    readable direct child pages. Relation, page and files cells only list what the
+    readable direct child pages; ``pull_requests``: ``[{id, title, number, repository,
+    state, url}]`` for those that name the row, ``state`` one of open, draft, merged and
+    closed. Relation, page and files cells only list what the
     caller can read, and rollups only use it: a related row the caller cannot
     read counts as absent.
     """

@@ -18,7 +18,8 @@ page               a list of ids of standalone pages (kind ``doc``) of the proje
 
 An empty value is stored as an absent key. ``title`` lives in the page title,
 ``created_*``, ``last_edited_*`` and ``unique_id`` come from the row and its
-page, ``formula``, ``rollup`` and ``sub_pages`` are computed for the reader.
+page, ``formula``, ``rollup``, ``sub_pages`` and ``pull_requests`` are computed for the
+reader.
 
 Everything here is pure: checks that need the database (that a user is a
 member, that a row or a file is readable) belong to the service.
@@ -60,6 +61,7 @@ class PropertyType(enum.StrEnum):
     RELATION = "relation"
     PAGE = "page"
     SUB_PAGES = "sub_pages"
+    PULL_REQUESTS = "pull_requests"
     ROLLUP = "rollup"
     FORMULA = "formula"
     CREATED_TIME = "created_time"
@@ -355,6 +357,7 @@ CONFIG_KEYS: dict[PropertyType, frozenset[str]] = {
     T.DATE: frozenset({"date_format", "time_format"}),
     T.UNIQUE_ID: frozenset({"prefix"}),
     T.BUTTON: frozenset({"label"}),
+    T.PULL_REQUESTS: frozenset({"status_property_id", "opened_option_id", "merged_option_id"}),
     T.FORMULA: frozenset({"expression", "show_as", "target"}),
     T.RELATION: frozenset(
         {
@@ -665,7 +668,16 @@ def clean_value(prop: Property, value: Any, *, stored: bool = False) -> Any:
     however many, since a cell keeps those hidden from an editor on top of its choice.
     """
     kind = prop.type
-    if kind in COMPUTED or kind in AUTOMATIC or kind in (T.SUB_PAGES, T.BUTTON):
+    if (
+        kind in COMPUTED
+        or kind in AUTOMATIC
+        or kind
+        in (
+            T.SUB_PAGES,
+            T.PULL_REQUESTS,
+            T.BUTTON,
+        )
+    ):
         raise invalid(f"{prop.name} is computed and cannot be written")
     if value is None:
         return [] if kind in LIST_TYPES else None
@@ -1061,7 +1073,15 @@ def convert(
         return ([] if new.type in LIST_TYPES else None), False
     if old.type in REFERENCE_TYPES or new.type in REFERENCE_TYPES:
         return ([] if new.type in LIST_TYPES else None), True
-    if new.type in COMPUTED or new.type in AUTOMATIC or new.type is T.SUB_PAGES:
+    if (
+        new.type in COMPUTED
+        or new.type in AUTOMATIC
+        or new.type
+        in (
+            T.SUB_PAGES,
+            T.PULL_REQUESTS,
+        )
+    ):
         return None, True
     if old.type in OPTION_TYPES and new.type in OPTION_TYPES:
         source = value if isinstance(value, list) else [value]

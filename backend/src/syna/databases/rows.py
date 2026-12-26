@@ -906,6 +906,11 @@ async def announce_automation_change(session: AsyncSession, row_id: uuid.UUID) -
     await _announce(session, "database_row.automation_changed", [row_id])
 
 
+async def announce_links_change(session: AsyncSession, row_ids: Sequence[uuid.UUID]) -> None:
+    """The pull requests of these rows may have changed: who shows them reads them again."""
+    await _announce(session, "database_row.links_changed", row_ids)
+
+
 async def _announce_page_rename(session: AsyncSession, event: events.Event) -> None:
     # A rename through the page endpoint moves the row version on.
     if event.target_id is not None:
@@ -2045,7 +2050,7 @@ async def row_detail(session: AsyncSession, found: RowAccess) -> DatabaseRowDeta
 def reads_other_content(schema: Schema, prop: Property, seen: frozenset[str] = frozenset()) -> bool:
     """Whether a cell shows content of other rows, pages or files: relations, files, pages,
     rollups, and formulas that read one of them, directly or through other formulas."""
-    if prop.type in (T.RELATION, T.FILES, T.PAGE, T.ROLLUP, T.SUB_PAGES):
+    if prop.type in (T.RELATION, T.FILES, T.PAGE, T.ROLLUP, T.SUB_PAGES, T.PULL_REQUESTS):
         return True
     if prop.type is not T.FORMULA or prop.id in seen:
         return False

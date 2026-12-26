@@ -656,6 +656,22 @@ def depend_on(call: Call, used: Used, workspace_id: uuid.UUID) -> None:
             project_id=project_id,
             level_rank=level_rank,
         )
+    for item_id, (in_workspace, project_id, level_rank) in used.items.items():
+        call.authorization.depend(
+            MemoryItem,
+            item_id,
+            workspace_id=in_workspace,
+            project_id=project_id,
+            level_rank=level_rank,
+        )
+    if used.items:
+        call.authorization.recheck(
+            memory_access.readable_items(call.principal)
+            .where(MemoryItem.id.in_(used.items), MemoryItem.trashed_at.is_(None))
+            .with_only_columns(MemoryItem.id, MemoryItem.project_id, MemoryItem.level_rank),
+            [(item_id, *place[1:]) for item_id, place in used.items.items()],
+            "busy",
+        )
     for kind, places in ((PageKind.DOC, used.pages), (PageKind.DATABASE, used.databases)):
         if not places:
             continue

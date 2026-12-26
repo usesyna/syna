@@ -41,7 +41,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import User
-from syna.databases import formula
+from syna.databases import formula, pull_requests
 from syna.databases.access import Reader, readable_subpage
 from syna.databases.formula import Failed, FormulaError
 from syna.databases.models import Database, DatabaseRow
@@ -365,6 +365,9 @@ class Used:
         default_factory=dict
     )
 
+    # The pull requests cells named, with their workspace, project and level.
+    items: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID, int]] = field(default_factory=dict)
+
     def take(self, computer: "Computer") -> None:
         """What the computer used: the rows whose cells or values it gave, those related and
         rolled up, those filtered on, the page owning the view it ran, and the files it named;
@@ -378,6 +381,7 @@ class Used:
             (key, place) for key, place in computer.database_places.items() if place
         )
         self.files.update(computer.consumed_files)
+        self.items.update(computer.consumed_items)
 
     async def count(self, session: AsyncSession, matching: Select) -> None:
         """The rows a total, a group count or a calculation counts."""
@@ -423,6 +427,8 @@ class Computer:
         # block owns the view queried.
         self.consumed_pages: dict[uuid.UUID, tuple[uuid.UUID, int]] = {}
         self.consumed_files: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = {}
+        self.pull_requests: dict[uuid.UUID, list[Any]] = {}
+        self.consumed_items: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID, int]] = {}
         self.results: dict[tuple[uuid.UUID, str], tuple[bool, Any]] = {}
         # An error met through a value still being computed (a circular or too deep reference)
         # holds only while that value is: by its position in the chain, the results to forget
@@ -566,6 +572,19 @@ class Computer:
         for child in children:
             self.subpages[child.parent_id].append(child)
 
+    async def load_pull_requests(self, rows: Iterable[RowData]) -> None:
+        missing = {row.id for row in rows if row.id not in self.pull_requests}
+        if missing:
+            self.pull_requests.update(await pull_requests.load(self.session, self.reader, missing))
+
+    async def readable_pull_requests(self, row: RowData) -> list[Any]:
+        await self.load_pull_requests([row])
+        items = self.pull_requests[row.id]
+        self.consumed_items.update(
+            (item.id, (item.workspace_id, item.project_id, item.level_rank)) for item in items
+        )
+        return items
+
     async def load_pages(self, ids: Iterable[uuid.UUID]) -> None:
         missing = list({page_id for page_id in ids if page_id not in self.pages})
         if not missing:
@@ -662,6 +681,8 @@ class Computer:
         await self.load_rows(related)
         if any(prop.type is T.SUB_PAGES for prop in props):
             await self.load_subpages(rows)
+        if any(prop.type is T.PULL_REQUESTS for prop in props):
+            await self.load_pull_requests(rows)
 
     def consume(self, row: RowData) -> None:
         """Note a row a result is made from (see :class:`Used`)."""
@@ -749,6 +770,8 @@ class Computer:
                 {"id": str(child.id), "title": child.title, "icon": child.icon, "kind": child.kind}
                 for child in await self.readable_subpages(row)
             ]
+        if kind is T.PULL_REQUESTS:
+            return pull_requests.cell(await self.readable_pull_requests(row))
         if kind is T.CREATED_TIME:
             return iso(row.created_at)
         if kind is T.LAST_EDITED_TIME:
@@ -780,6 +803,8 @@ class Computer:
             return row.title
         if kind is T.SUB_PAGES:
             return ", ".join(child.title for child in await self.readable_subpages(row))
+        if kind is T.PULL_REQUESTS:
+            return pull_requests.text(await self.readable_pull_requests(row))
         if kind in COMPUTED:
             try:
                 return formula.format_value(await self.value(row, schema, prop))

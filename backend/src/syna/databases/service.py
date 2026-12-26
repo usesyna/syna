@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import change_history, events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
-from syna.databases import formula, query, row_access, views
+from syna.databases import formula, pull_requests, query, row_access, views
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -410,6 +410,8 @@ async def _complete_config(
     ):
         raise invalid("A database can have only one Sub-pages property")
     cleaned = clean_config(prop.type, config, previous)
+    if prop.type is T.PULL_REQUESTS:
+        return cleaned | pull_requests.complete_config(schema, config, previous, principal.user_id)
     if prop.type is T.FORMULA:
         _check_formula(schema, cleaned["expression"], prop.name)
     elif prop.type is T.RELATION:

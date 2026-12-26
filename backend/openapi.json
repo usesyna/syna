@@ -13243,7 +13243,7 @@
         "type": "object"
       },
       "DatabasePropertyOut": {
-        "description": "A property of a database.\n\n``config`` depends on ``type``: ``number``: ``{format, precision}``;\n``select``, ``multi_select``: ``{options: [{id, name, color}]}``; ``status``:\n``{options: [{id, name, color, group}], default_option_id}``; ``date``:\n``{date_format, time_format}``; ``relation``: ``{database_id, two_way,\nrelated_property_id}``; ``rollup``: ``{relation_property_id,\ntarget_property_id, function, filter}``; ``formula``: ``{expression}``;\n``unique_id``: ``{prefix}``; the others: ``{}``.\n\nA rollup's optional filter uses the view filter tree (and/or groups and\nproperty/operator/value conditions) with property ids of the related database.\nFunctions are count, count_values, count_unique, count_empty, count_not_empty,\npercent_empty, percent_not_empty, sum, average, median, range, min, max,\nearliest, latest, date_range, count_checked, count_unchecked, percent_checked,\npercent_unchecked, show_original and show_unique.",
+        "description": "A property of a database.\n\n``config`` depends on ``type``: ``number``: ``{format, precision}``;\n``select``, ``multi_select``: ``{options: [{id, name, color}]}``; ``status``:\n``{options: [{id, name, color, group}], default_option_id}``; ``date``:\n``{date_format, time_format}``; ``relation``: ``{database_id, two_way,\nrelated_property_id}``; ``rollup``: ``{relation_property_id,\ntarget_property_id, function, filter}``; ``formula``: ``{expression}``;\n``unique_id``: ``{prefix}``; ``pull_requests``: ``{}``, or ``{status_property_id,\nopened_option_id, merged_option_id}`` to move a status when one opens or merges; the\nothers: ``{}``.\n\nA rollup's optional filter uses the view filter tree (and/or groups and\nproperty/operator/value conditions) with property ids of the related database.\nFunctions are count, count_values, count_unique, count_empty, count_not_empty,\npercent_empty, percent_not_empty, sum, average, median, range, min, max,\nearliest, latest, date_range, count_checked, count_unchecked, percent_checked,\npercent_unchecked, show_original and show_unique.",
         "properties": {
           "config": {
             "additionalProperties": true,
@@ -14069,7 +14069,7 @@
         "type": "object"
       },
       "DatabaseRowOut": {
-        "description": "A row with its cells, keyed by property id.\n\nCells: ``title``, ``text``, ``url``, ``email``, ``phone``: string or null;\n``number``: number or null; ``select``, ``status``: option id or null;\n``multi_select``: option ids; ``date``: ``{start, end}`` or null;\n``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,\ncontent_type, size_bytes}]``; ``relation``, ``page``: ``[{id, title, icon}]``;\n``formula``, ``rollup``: ``{type, value}`` or ``{error}``, the error with\n``code: \"too_large\"`` when computing it would take too much; ``created_time``,\n``last_edited_time``: ISO instant; ``created_by``, ``last_edited_by``: user\nid; ``unique_id``: number; ``sub_pages``: ``[{id, title, icon, kind}]`` for\nreadable direct child pages. Relation, page and files cells only list what the\ncaller can read, and rollups only use it: a related row the caller cannot\nread counts as absent.",
+        "description": "A row with its cells, keyed by property id.\n\nCells: ``title``, ``text``, ``url``, ``email``, ``phone``: string or null;\n``number``: number or null; ``select``, ``status``: option id or null;\n``multi_select``: option ids; ``date``: ``{start, end}`` or null;\n``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,\ncontent_type, size_bytes}]``; ``relation``, ``page``: ``[{id, title, icon}]``;\n``formula``, ``rollup``: ``{type, value}`` or ``{error}``, the error with\n``code: \"too_large\"`` when computing it would take too much; ``created_time``,\n``last_edited_time``: ISO instant; ``created_by``, ``last_edited_by``: user\nid; ``unique_id``: number; ``sub_pages``: ``[{id, title, icon, kind}]`` for\nreadable direct child pages; ``pull_requests``: ``[{id, title, number, repository,\nstate, url}]`` for those that name the row, ``state`` one of open, draft, merged and\nclosed. Relation, page and files cells only list what the\ncaller can read, and rollups only use it: a related row the caller cannot\nread counts as absent.",
         "properties": {
           "automation_suggestions": {
             "additionalProperties": true,
@@ -33519,6 +33519,7 @@
           "relation",
           "page",
           "sub_pages",
+          "pull_requests",
           "rollup",
           "formula",
           "created_time",

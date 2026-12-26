@@ -22,7 +22,7 @@ from syna.connections.models import (
     UnroutedItem,
     WebhookDelivery,
 )
-from syna.databases import synced
+from syna.databases import pull_requests, synced
 from syna.db import SessionLocal
 
 #: Deliveries are kept this long: it is also how long a replayed delivery is recognised.
@@ -34,9 +34,11 @@ _STALE = timedelta(minutes=5)
 
 
 async def _fill_databases(connection_id: uuid.UUID) -> None:
-    """The databases that follow this connection take what it just imported."""
+    """The databases that follow this connection take what it just imported, and the rows a
+    pull request names are linked to it."""
     async with SessionLocal() as session:
         await synced.enqueue(session, await synced.followers(session, connection_id))
+        await pull_requests.imported(session, connection_id)
         await session.commit()
 
 

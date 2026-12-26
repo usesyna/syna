@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import jobs
 from syna.auth.models import User, UserKind
 from syna.auth.principal import principal_of_user
-from syna.databases import ai_fill, synced
+from syna.databases import ai_fill, pull_requests, synced
 from syna.databases.assigned import assigned_query, assignment_date, parse_assignment_date
 from syna.databases.models import ReminderSweep
 from syna.db import SessionLocal
@@ -133,6 +133,16 @@ async def sync_source(database_id: str) -> None:
         if await synced.sync(session, uuid.UUID(database_id)):
             await synced.enqueue(session, [uuid.UUID(database_id)])
             await session.commit()
+
+
+@jobs.task(pull_requests.LINK, retries=3)
+async def link_pull_requests(database_id: str, connection_id: str | None = None) -> None:
+    async with SessionLocal() as session:
+        await pull_requests.link(
+            session,
+            uuid.UUID(database_id),
+            uuid.UUID(connection_id) if connection_id is not None else None,
+        )
 
 
 @jobs.periodic("databases.sync_sources", cron="*/10 * * * *")
