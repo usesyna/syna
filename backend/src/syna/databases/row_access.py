@@ -428,7 +428,8 @@ async def _restrict(
         )
     ):
         current[audience_id].add(user_id)
-    added, removed, narrowed, touched = [], [], [], set()
+    added, removed, touched = [], [], set()
+    lost: dict[uuid.UUID, uuid.UUID | None] = {}
     for row_id, audience_id in audience_of.items():
         now, then = wanted[row_id] & members, current[audience_id]
         added += [
@@ -440,13 +441,14 @@ async def _restrict(
             (AudienceMember.audience_id == audience_id) & AudienceMember.user_id.in_(gone)
         ] * bool(gone)
         if gone:
-            narrowed.append(row_id)
+            lost[row_id] = audience_id
         if row_id not in new:
             touched |= now ^ then
     if added:
         await session.execute(insert(AudienceMember), added)
     if removed:
         await session.execute(delete(AudienceMember).where(or_(*removed)))
+    narrowed = list(await _inside(session, lost)) if lost else []
     if new:
         inside = await _inside(session, {row_id: audience_of[row_id] for row_id in new})
         await _carry(session, inside)

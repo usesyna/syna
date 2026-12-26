@@ -296,6 +296,31 @@ async def test_who_joins_leaves_or_becomes_an_admin(world: World, rival: Actor) 
     assert await titles(rival, deals) is None
 
 
+async def test_the_pages_in_a_row_close_with_it(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deals = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    who = await add_property(world.owner, deals, "Who", "person")
+    mine = {who["id"]: [str(world.editor.id)]}
+    row = await create_row(world.owner, deals, "One", values=mine)
+    inside = await page(world.owner, world.general, "Notes", parent_id=row["id"], level_rank=0)
+    url = f"/databases/{deals['id']}"
+    by = await world.owner.client.patch(url, json={"restricted_by": [who["id"]]})
+    assert by.is_success, by.text
+    closed: set[str] = set()
+    emit = events.emit
+
+    async def listen(session: AsyncSession, action: str, **fields):
+        if action == "page.change_privacy":
+            closed.update(map(str, fields["payload"]["page_ids"]))
+        return await emit(session, action, **fields)
+
+    monkeypatch.setattr(events, "emit", listen)
+    await update_row(world.owner, row, {who["id"]: []})
+    # Its open editors and what was derived from it follow, as those of the row.
+    assert closed == {row["id"], inside["id"]}
+
+
 async def test_many_rows_change_readers_as_one(
     world: World, rival: Actor, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
