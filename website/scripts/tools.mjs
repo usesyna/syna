@@ -42,8 +42,17 @@ function pythonStrings(source, constants) {
     });
 }
 
+/** The texts about writing pages that several tools share. */
+function sharedTexts(repo) {
+  const source = readFileSync(join(repo, 'backend', 'src', 'syna', 'pages', 'markdown.py'), 'utf8');
+  return Object.fromEntries(
+    [...source.matchAll(/^([A-Z][A-Z0-9_]*_HELP) = \(\n([\s\S]*?)\n\)$/gm)].map((m) => [m[1], pythonStrings(m[2], {})]),
+  );
+}
+
 /** Every tool of the agent server, by area. */
 export function agentTools(repo) {
+  const shared = sharedTexts(repo);
   const registry = readFileSync(join(repo, ...MCP, 'tools.py'), 'utf8');
   const [, sessionTools] = registry.match(/ASSISTANT_ONLY = frozenset\(\s*\{([^}]+)\}/);
   const sessionOnly = new Set([...sessionTools.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]));
@@ -56,7 +65,8 @@ export function agentTools(repo) {
   }
   return AREAS.map((area) => {
     const source = readFileSync(join(repo, ...MCP, area.file), 'utf8');
-    const constants = Object.fromEntries([...source.matchAll(/^([A-Z_][A-Z0-9_]*) = (\d+)$/gm)].map((m) => [m[1], m[2]]));
+    const numbers = [...source.matchAll(/^([A-Z_][A-Z0-9_]*) = (\d+)$/gm)].map((m) => [m[1], m[2]]);
+    const constants = { ...shared, ...Object.fromEntries(numbers) };
     const tools = [];
     for (const [, call] of source.matchAll(/\n@tool\(([\s\S]*?)\)\n(?:async )?def /g)) {
       const name = call.match(/^\s*"([a-z_]+)"/)?.[1];
