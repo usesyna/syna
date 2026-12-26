@@ -39,7 +39,7 @@ from pydantic_core import to_jsonable_python
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
+from syna.agents import credential
 from syna.agents.credential import Reach
 from syna.agents.models import AgentRunChange
 from syna.agents.schemas import WRITE_TOOLS
@@ -55,7 +55,6 @@ from syna.ask.provenance import (
     recheck,
 )
 from syna.ask.service import _CITATION, AskSource
-from syna.auth.principal import principal_of_user
 from syna.automations import origin
 from syna.comments import service as comments
 from syna.databases import rows
@@ -556,7 +555,7 @@ async def write(
             actor.of(stored, record),
             tool,
             args,
-            before=_still_admin(proposals._hold(stored, tool, model, target, readers), record),
+            before=_still_allowed(proposals._hold(stored, tool, model, target, readers), record),
             # A page is written by its room, which keeps the record itself.
             after=None if tool == "update_page" else _recorded(record),
         )
@@ -621,22 +620,20 @@ def _recorded(record: "Record") -> Callable[["tools.Call", "tools.Outcome"], Awa
     return after
 
 
-def _still_admin(
+def _still_allowed(
     hold: Callable[["tools.Call"], Awaitable[None]], record: "Record"
 ) -> Callable[["tools.Call"], Awaitable[None]]:
-    """``hold``, for an agent whose admin still administers the workspace."""
+    """``hold``, for an agent of somebody who may still have agents in the workspace."""
 
     async def before(call: "tools.Call") -> None:
         call.session.info[rows.ROWS_BEFORE] = record.before
         await hold(call)
         workspace_id = call.principal.workspace_id
         assert workspace_id is not None
-        # The credential is narrower than the person: their own role is what counts.
-        admin = await principal_of_user(call.session, call.principal.user_id)
-        access = await permissions.get_workspace_access(call.session, admin, workspace_id)
-        if access is None or not access.role.at_least(Role.ADMIN):
+        # The credential is narrower than the person: what counts is what they may do.
+        if not await credential.may_run(call.session, call.principal.user_id, workspace_id):
             raise tools.ToolError(
-                "agent.not_allowed", "The admin behind you no longer runs this workspace."
+                "agent.not_allowed", "The person behind you may no longer have agents here."
             )
 
     return before

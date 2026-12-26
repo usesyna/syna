@@ -19,18 +19,19 @@ from syna.llm.models import LlmUsage
 from syna.llm.settings import ModelSlotOut, ModelSlotUpdate
 from syna.llm.types import LlmError, Message, Slot
 from syna.permissions import (
+    Duty,
     Principal,
     Role,
     WorkspaceAccess,
+    require_duty,
     require_instance_admin,
-    require_workspace_role,
 )
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Workspace
 
 router = APIRouter(tags=["models"])
 
-AsAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))]
+LooksAfterAi = Annotated[WorkspaceAccess, Depends(require_duty(Duty.AI))]
 InstanceAdmin = Annotated[Principal, Depends(require_instance_admin)]
 Days = Annotated[int, Query(ge=1, le=366, description="Period ending now, in days.")]
 
@@ -87,7 +88,7 @@ class InstanceUsageReport(BaseModel):
 
 
 @router.get("/workspaces/{workspace_id}/models")
-async def get_workspace_models(access: AsAdmin, session: SessionDep) -> list[ModelSlotOut]:
+async def get_workspace_models(access: LooksAfterAi, session: SessionDep) -> list[ModelSlotOut]:
     """Effective model of each slot, without any key."""
     workspace = await workspaces.get_workspace(session, access.workspace_id)
     return await settings.describe(session, workspace)
@@ -97,15 +98,18 @@ async def get_workspace_models(access: AsAdmin, session: SessionDep) -> list[Mod
 async def update_workspace_model(
     slot: Slot,
     payload: ModelSlotUpdate,
-    access: AsAdmin,
+    access: LooksAfterAi,
     principal: PrincipalDep,
     session: SessionDep,
 ) -> list[ModelSlotOut]:
     """Use another provider, model or key for a slot in this workspace.
 
-    It decides where the workspace's content is sent: a browser session is needed.
+    It decides where the workspace's content is sent: a browser session is needed. Who looks
+    after AI without being an admin chooses among the ``choices`` of the slot.
     """
     permissions.ensure_browser_session(principal)
+    if not access.role.at_least(Role.ADMIN):
+        await settings.ensure_approved(session, access.workspace_id, slot, payload)
     workspace = await settings.update_slot(session, access.workspace_id, slot, payload)
     await session.commit()
     return await settings.describe(session, workspace)
@@ -113,9 +117,12 @@ async def update_workspace_model(
 
 @router.delete("/workspaces/{workspace_id}/models/{slot}")
 async def reset_workspace_model(
-    slot: Slot, access: AsAdmin, session: SessionDep
+    slot: Slot, access: LooksAfterAi, session: SessionDep
 ) -> list[ModelSlotOut]:
-    """Go back to the instance default for a slot; the workspace key is deleted."""
+    """Go back to the instance default for a slot; the workspace key is deleted, which takes
+    an admin."""
+    if not access.role.at_least(Role.ADMIN):
+        await settings.ensure_approved(session, access.workspace_id, slot, None)
     workspace = await settings.reset_slot(session, access.workspace_id, slot)
     await session.commit()
     return await settings.describe(session, workspace)
@@ -152,7 +159,7 @@ async def _test(slot: Slot, workspace_id: uuid.UUID | None, user_id: uuid.UUID) 
 
 
 @router.post("/workspaces/{workspace_id}/models/{slot}/test")
-async def run_workspace_model_test(slot: Slot, access: AsAdmin) -> ModelTestResult:
+async def run_workspace_model_test(slot: Slot, access: LooksAfterAi) -> ModelTestResult:
     """Send a tiny request with the effective configuration of the slot."""
     return await _test(slot, access.workspace_id, access.user_id)
 
@@ -187,7 +194,7 @@ async def _rows(session: AsyncSession, stmt: Select) -> list[dict]:
 
 @router.get("/workspaces/{workspace_id}/usage")
 async def get_workspace_usage(
-    access: AsAdmin, session: SessionDep, days: Days = 30
+    access: LooksAfterAi, session: SessionDep, days: Days = 30
 ) -> WorkspaceUsageReport:
     """Model usage of the workspace by feature, member and day (UTC)."""
     since = _since(days)

@@ -1,6 +1,6 @@
 """The access one run of an agent has, and how it ends.
 
-A run works with a token of the admin behind the agent, made for that run alone: nobody ever
+A run works with a token of the person behind the agent, made for that run alone: nobody ever
 sees its value, it is left out of the admin's tokens and it expires with the run. It is
 narrowed to the projects and level of the agent and, when a person asked for the run, to
 what that person reaches too. Everything that checks a token therefore checks the run: the
@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -25,7 +25,7 @@ from syna.agents.schemas import RunReason
 from syna.auth.models import PersonalAccessToken, User
 from syna.auth.principal import Principal, principal_of_token, principal_of_user
 from syna.auth.token_locks import lock_tokens_for_change
-from syna.permissions import ProjectAccess, Role
+from syna.permissions import Action, ProjectAccess, Role
 from syna.security import PAT_PREFIX, hash_token, new_token
 from syna.workspaces.models import ProjectMember, WorkspaceMember
 
@@ -60,14 +60,23 @@ def _editors(accesses: dict[uuid.UUID, ProjectAccess]) -> set[uuid.UUID]:
     return {key for key, access in accesses.items() if access.role.at_least(Role.EDITOR)}
 
 
+async def may_run(session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID) -> bool:
+    """Whether agents may work here with the access of this person: they may have agents
+    (``Action.CREATE_AGENTS``), or could when these were left going."""
+    principal = await principal_of_user(session, user_id)
+    access = await permissions.get_workspace_access(session, principal, workspace_id)
+    return access is not None and await permissions.is_allowed(
+        session, access, Action.CREATE_AGENTS, kept=True
+    )
+
+
 async def reach_of(session: AsyncSession, agent: Agent, asked_by_id: uuid.UUID | None) -> Reach:
     """What a run of ``agent`` reaches now; :class:`Refused` when it may not run."""
     sponsor = await session.get(User, agent.sponsor_id) if agent.sponsor_id else None
     if sponsor is None or not sponsor.is_active:
         raise Refused("access_changed", pauses="admin_lost")
     principal = await principal_of_user(session, sponsor.id)
-    workspace = await permissions.get_workspace_access(session, principal, agent.workspace_id)
-    if workspace is None or not workspace.role.at_least(Role.ADMIN):
+    if not await may_run(session, sponsor.id, agent.workspace_id):
         raise Refused("access_changed", pauses="admin_lost")
     accesses = await _projects(session, principal, agent.workspace_id)
     read = [project_id for project_id in agent.read_project_ids if project_id in accesses]
@@ -167,7 +176,8 @@ async def revoke(session: AsyncSession, run_ids: list[uuid.UUID]) -> None:
 
 
 async def _follow_access(session: AsyncSession, event: events.Event) -> None:
-    """End the runs asked for by people who reach less now, in the change itself. What they
+    """End the runs asked for by people who reach less now, and those of the agents of such
+    people, in the change itself. What they
     may still write is compared with all the agent writes: in doubt the run stops."""
     if event.action == "access.settled":
         people = event.payload["access_user_ids"]
@@ -176,7 +186,7 @@ async def _follow_access(session: AsyncSession, event: events.Event) -> None:
     going = select(AgentRun, Agent, PersonalAccessToken).where(
         AgentRun.agent_id == Agent.id,
         AgentRun.token_id == PersonalAccessToken.id,
-        AgentRun.asked_by_id.in_(people),
+        or_(AgentRun.asked_by_id.in_(people), Agent.sponsor_id.in_(people)),
     )
     if event.workspace_id is not None:
         going = going.where(AgentRun.workspace_id == event.workspace_id)

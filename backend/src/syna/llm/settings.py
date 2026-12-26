@@ -54,6 +54,15 @@ class ModelSlotUpdate(BaseModel):
         return value.rstrip("/") if value else value
 
 
+class ModelChoice(BaseModel):
+    """A model this workspace or this server already sends texts to."""
+
+    provider: ProviderName
+    model: str
+    base_url: str | None
+    tools: bool
+
+
 class ModelSlotOut(BaseModel):
     slot: Slot
     configured: bool
@@ -63,6 +72,10 @@ class ModelSlotOut(BaseModel):
     base_url: str | None
     has_workspace_key: bool = Field(description="An encrypted key is stored for this workspace.")
     tools: bool = Field(description="The model accepts tools: agent mode is available.")
+    choices: list[ModelChoice] = Field(
+        description="The models already approved that the slot can use as it is, without another "
+        "key: those who looks after AI chooses from."
+    )
 
 
 def supports_tools(config: ModelConfig | ModelOverride) -> bool:
@@ -111,6 +124,61 @@ async def resolve(session: AsyncSession, workspace: Workspace | None, slot: Slot
     )
 
 
+def _choice(model: ModelConfig | ModelOverride | ModelSlotUpdate) -> ModelChoice:
+    return ModelChoice(
+        provider=model.provider,
+        model=model.model,
+        base_url=_base_url(model.provider, model.base_url),
+        tools=supports_tools(model),
+    )
+
+
+def _choices(workspace: Workspace, slot: Slot, *, has_key: bool) -> list[ModelChoice]:
+    """Approved by who chose them: the operator for the server, the admins for the workspace.
+    With a key of its own the slot stays where the key is for; without, on the server's."""
+    models = get_settings(workspace).models
+    current = models.get(slot)
+    default = config.instance_config(slot)
+    place = current if has_key else default
+    if place is None:
+        return []
+    known = [
+        _choice(model)
+        for other in SLOTS
+        if (other == "embedding") == (slot == "embedding")
+        for model in (models.get(other), config.instance_config(other))
+        if model is not None
+    ]
+    at = _choice(place)
+    return [
+        choice
+        for index, choice in enumerate(known)
+        if (choice.provider, choice.base_url) == (at.provider, at.base_url)
+        and choice not in known[:index]
+    ]
+
+
+async def ensure_approved(
+    session: AsyncSession, workspace_id: uuid.UUID, slot: Slot, payload: ModelSlotUpdate | None
+) -> None:
+    """What who looks after AI may choose: no new address, model or key, and no key deleted.
+    ``payload`` None: back to the default of the server."""
+    workspace = await workspaces.get_workspace(session, workspace_id)
+    has_key = await _stored_key(session, workspace_id, slot) is not None
+    if payload is None:
+        approved = not has_key
+    else:
+        approved = payload.api_key is None and _choice(payload) in _choices(
+            workspace, slot, has_key=has_key
+        )
+    if not approved:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "models.not_approved",
+            "Only an admin adds a model, an address or a key",
+        )
+
+
 async def describe(session: AsyncSession, workspace: Workspace) -> list[ModelSlotOut]:
     stored = set(
         await session.scalars(select(LlmApiKey.slot).where(LlmApiKey.workspace_id == workspace.id))
@@ -133,6 +201,7 @@ async def describe(session: AsyncSession, workspace: Workspace) -> list[ModelSlo
                 base_url=_base_url(shown.provider, shown.base_url) if shown else None,
                 has_workspace_key=slot in stored,
                 tools=slot != "embedding" and shown is not None and supports_tools(shown),
+                choices=_choices(workspace, slot, has_key=slot in stored),
             )
         )
     return slots
@@ -142,7 +211,7 @@ def _save(workspace: Workspace, models: dict[Slot, ModelOverride]) -> None:
     current = get_settings(workspace)
     workspace.settings = WorkspaceSettings.model_validate(
         {**current.model_dump(), "models": models}
-    ).model_dump()
+    ).model_dump(mode="json")
 
 
 async def update_slot(

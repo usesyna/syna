@@ -95,8 +95,8 @@ async def list_agent_runs(call: Call, args: ListAgentRuns) -> Outcome:
 async def get_agent_run(call: Call, args: GetAgentRun) -> Outcome:
     from syna.agents import log
 
-    run, seen, admin = await log.find(call.session, call.principal, args.id)
-    shown = await log.detail(call.session, call.principal, run, seen=seen, admin=admin)
+    run, seen, oversees = await log.find(call.session, call.principal, args.id)
+    shown = await log.detail(call.session, call.principal, run, seen=seen, oversees=oversees)
     data = shown.model_dump()
     parts = [_run_line(data)]
     if shown.answer:

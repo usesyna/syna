@@ -244,6 +244,10 @@ class AgentEnabled(BaseModel):
     enabled: bool
 
 
+class AgentBudget(BaseModel):
+    monthly_budget_usd: Decimal = Field(gt=0, le=MAX_BUDGET, decimal_places=2)
+
+
 class AgentNamed(BaseModel):
     id: uuid.UUID
     name: str
@@ -284,11 +288,11 @@ class AgentModelOut(BaseModel):
 
 
 class AgentSetup(BaseModel):
-    """What an agent was set up with: for the admins of the workspace."""
+    """What an agent was set up with: for who may change it."""
 
     instructions: str
     template: str | None
-    sponsor: AgentNamed | None = Field(description="The admin it works with the access of.")
+    sponsor: AgentNamed | None = Field(description="The person it works with the access of.")
     read_projects: list[AgentNamed]
     write_project_ids: list[uuid.UUID]
     hidden_projects: int = Field(
@@ -307,8 +311,20 @@ class AgentSetup(BaseModel):
     next_run_at: datetime | None
 
 
+class AgentCosts(BaseModel):
+    monthly_budget_usd: Decimal
+    spent_this_month_usd: Decimal
+
+
 class AgentDetail(AgentOut):
-    can_manage: bool
+    can_manage: bool = Field(
+        description="The caller may change it: an admin, or who may create agents, of theirs."
+    )
+    costs: AgentCosts | None = Field(
+        default=None,
+        description="For who looks after AI and costs too, who may also stop the agent and "
+        "limit what it spends.",
+    )
     setup: AgentSetup | None = None
 
 

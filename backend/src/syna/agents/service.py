@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 from fastapi import status
@@ -10,9 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.agents import triggers
+from syna.agents.credential import may_run
 from syna.agents.models import Agent, AgentRun
 from syna.agents.runner import models_of, spent_this_month, unavailable
 from syna.agents.schemas import (
+    AgentCosts,
     AgentCreate,
     AgentDetail,
     AgentList,
@@ -32,9 +35,10 @@ from syna.messaging import bots
 from syna.messaging.integration_models import Bot
 from syna.messaging.integration_schemas import BotCreate, BotUpdate
 from syna.pages import service as pages
-from syna.permissions import Principal, Role, WorkspaceAccess
+from syna.permissions import Action, Duty, Principal, Role, WorkspaceAccess
 from syna.workspaces import hold
 from syna.workspaces.models import ConfidentialityLevel, Project
+from syna.workspaces.switches import changed_actions
 
 # Agents one workspace may have.
 MAX_AGENTS = 50
@@ -63,11 +67,12 @@ async def get_agent(
     session: AsyncSession,
     principal: Principal,
     agent_id: uuid.UUID,
-    role: Role = Role.VIEWER,
     *,
+    manage: bool = False,
     lock: bool = False,
 ) -> tuple[Agent, Bot, WorkspaceAccess]:
-    """The agent, for a member of its workspace with ``role``: 404 for anyone else."""
+    """The agent, for a member of its workspace, or with ``manage`` for who may change it:
+    404 for who is not in the workspace."""
     stmt = select(Agent).where(Agent.id == agent_id).execution_options(populate_existing=True)
     agent = await session.scalar(stmt.with_for_update() if lock else stmt)
     access = (
@@ -77,8 +82,27 @@ async def get_agent(
     )
     if agent is None or access is None:
         raise _not_found()
-    permissions.ensure_role(access, role)
+    if manage:
+        await ensure_may_manage(session, access, agent)
     return agent, await session.get_one(Bot, agent.bot_id), access
+
+
+async def may_manage(session: AsyncSession, access: WorkspaceAccess, agent: Agent) -> bool:
+    """Admins manage every agent, and who may have agents those that work with their access."""
+    return access.role.at_least(Role.ADMIN) or (
+        agent.sponsor_id == access.user_id
+        and await permissions.is_allowed(session, access, Action.CREATE_AGENTS)
+    )
+
+
+async def ensure_may_manage(session: AsyncSession, access: WorkspaceAccess, agent: Agent) -> None:
+    if not await may_manage(session, access, agent):
+        permissions.ensure_role(access, Role.ADMIN)
+
+
+async def may_oversee(session: AsyncSession, access: WorkspaceAccess, agent: Agent) -> bool:
+    """Who sees that it runs and what it costs, stops it and limits what it spends."""
+    return permissions.has_duty(access, Duty.AI) or await may_manage(session, access, agent)
 
 
 async def last_runs(session: AsyncSession, agent_ids: list[uuid.UUID]) -> dict[uuid.UUID, datetime]:
@@ -109,8 +133,9 @@ def agent_out(
 
 
 async def shown_agents(session: AsyncSession, access: WorkspaceAccess) -> AgentList:
-    """The agents as a member sees them: those that cannot run are for admins only."""
-    admin = access.role.at_least(Role.ADMIN)
+    """The agents as a member sees them: those that cannot run are for who oversees them."""
+    may_create = await permissions.is_allowed(session, access, Action.CREATE_AGENTS)
+    admin = may_create or permissions.has_duty(access, Duty.AI)
     why = {
         entry.model: entry.unavailable for entry in await models_of(session, access.workspace_id)
     }
@@ -122,7 +147,7 @@ async def shown_agents(session: AsyncSession, access: WorkspaceAccess) -> AgentL
             for agent, bot in found
             if admin or why[agent.model] is None
         ],
-        can_manage=admin,
+        can_manage=may_create,
         unavailable=why["chat"] if admin and all(why.values()) else None,
     )
 
@@ -131,8 +156,13 @@ async def detail(
     session: AsyncSession, principal: Principal, agent: Agent, bot: Bot, access: WorkspaceAccess
 ) -> AgentDetail:
     shown = agent_out(agent, bot, (await last_runs(session, [agent.id])).get(agent.id))
-    if not access.role.at_least(Role.ADMIN):
-        return AgentDetail(**shown.model_dump(), can_manage=False)
+    oversees = await may_oversee(session, access, agent)
+    if not await may_manage(session, access, agent):
+        return AgentDetail(
+            **shown.model_dump(),
+            can_manage=False,
+            costs=await _costs(session, agent) if oversees else None,
+        )
     models = await models_of(session, agent.workspace_id)
     shown.unavailable = next(entry.unavailable for entry in models if entry.model == agent.model)
     # An admin is told only of the projects they reach themselves.
@@ -155,6 +185,7 @@ async def detail(
     return AgentDetail(
         **shown.model_dump(),
         can_manage=True,
+        costs=await _costs(session, agent),
         setup=AgentSetup(
             instructions=agent.instructions,
             template=agent.template,
@@ -173,6 +204,13 @@ async def detail(
             max_actions=agent.max_actions,
             next_run_at=agent.next_run_at,
         ),
+    )
+
+
+async def _costs(session: AsyncSession, agent: Agent) -> AgentCosts:
+    return AgentCosts(
+        monthly_budget_usd=agent.monthly_budget_usd,
+        spent_this_month_usd=await spent_this_month(session, agent.id),
     )
 
 
@@ -202,7 +240,7 @@ async def _validated(
     payload: AgentSave,
     model: str,
 ) -> None:
-    """Refuse what the admin does not reach themselves: an agent never has more; and a change
+    """Refuse what the caller does not reach themselves: an agent never has more; and a change
     from ``model`` to one it could not work with."""
     if payload.model not in (None, model):
         models = await models_of(session, workspace_id)
@@ -244,7 +282,7 @@ async def _validated(
 
 
 def _apply(agent: Agent, principal: Principal, payload: AgentSave) -> list[str]:
-    """The names of what changed. Whoever saves becomes the admin behind the agent."""
+    """The names of what changed. Whoever saves becomes the person behind the agent."""
     values: dict[str, Any] = {
         "instructions": payload.instructions,
         "read_project_ids": payload.read_project_ids,
@@ -290,6 +328,7 @@ async def create(
 ) -> tuple[Agent, Bot]:
     """A new agent, off until it is turned on."""
     permissions.ensure_browser_session(principal)
+    await permissions.ensure_may(session, access, Action.CREATE_AGENTS)
     if payload.template is not None and payload.template not in KEYS:
         raise _refused("agent.unknown_template", "There is no such example")
     await _validated(session, principal, access.workspace_id, payload, "chat")
@@ -378,6 +417,44 @@ async def set_enabled(
     if not enabled:
         await triggers.stop_agent(session, agent.id)
     await _emit(session, "agent.enable" if enabled else "agent.disable", agent)
+
+
+async def set_budget(
+    session: AsyncSession, principal: Principal, agent: Agent, monthly_budget_usd: Decimal
+) -> None:
+    """The most it may spend in a month: nothing else of it changes, nor who is behind it."""
+    permissions.ensure_browser_session(principal)
+    before = agent.monthly_budget_usd
+    if before == monthly_budget_usd:
+        return
+    agent.monthly_budget_usd = monthly_budget_usd
+    await session.flush()
+    await _emit(
+        session,
+        "agent.change_budget",
+        agent,
+        **{"from": str(before), "to": str(monthly_budget_usd)},
+    )
+
+
+async def _on_settings(session: AsyncSession, event: events.Event) -> None:
+    """The agents of who may no longer have them pause at once, unless they were left going."""
+    if Action.CREATE_AGENTS not in changed_actions(event.metadata.get("changes", {})):
+        return
+    assert event.workspace_id is not None
+    for agent, _ in await list_agents(session, event.workspace_id):
+        if (
+            agent.enabled
+            and agent.sponsor_id is not None
+            and not await may_run(session, agent.sponsor_id, agent.workspace_id)
+        ):
+            agent.enabled, agent.pause_reason, agent.next_run_at = False, "admin_lost", None
+            await session.flush()
+            await triggers.stop_agent(session, agent.id)
+            await _emit(session, "agent.pause", agent, reason="admin_lost")
+
+
+events.subscribe(_on_settings, actions=["workspace.change_settings"])
 
 
 async def delete(session: AsyncSession, principal: Principal, agent: Agent, bot: Bot) -> None:

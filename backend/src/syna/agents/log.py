@@ -20,7 +20,7 @@ from sqlalchemy import and_, exists, false, func, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.agents import writing
+from syna.agents import service, writing
 from syna.agents.models import Agent, AgentRun, AgentRunChange
 from syna.agents.schemas import (
     AgentChangeOut,
@@ -126,7 +126,7 @@ async def _reached(
     return {access.project_id for access in found}
 
 
-def _out(run: AgentRun, *, seen: Seen, admin: bool) -> dict[str, Any]:
+def _out(run: AgentRun, *, seen: Seen, oversees: bool) -> dict[str, Any]:
     restricted = seen != "all" and bool(run.project_ids)
     return {
         "id": run.id,
@@ -140,7 +140,7 @@ def _out(run: AgentRun, *, seen: Seen, admin: bool) -> dict[str, Any]:
         "started_at": run.started_at,
         "finished_at": run.finished_at,
         "actions": run.actions,
-        "cost_usd": run.cost_usd if admin else None,
+        "cost_usd": run.cost_usd if oversees else None,
         "model": run.model,
         "unverified": len((run.verification or {}).get("unverified") or ()) if seen == "all" else 0,
     }
@@ -156,7 +156,7 @@ async def list_runs(
     limit: int = PAGE_SIZE,
 ) -> AgentRunPage:
     """The runs the caller may know of, the latest first."""
-    admin = access.role.at_least(Role.ADMIN)
+    oversees = await service.may_oversee(session, access, agent)
     reached = await _reached(session, principal, agent.workspace_id)
     shown: list[AgentRunOut] = []
     while len(shown) <= limit:
@@ -172,8 +172,8 @@ async def list_runs(
         )
         for run in batch:
             seen = await _seen(session, principal, run, reached)
-            if seen == "all" or admin:
-                shown.append(AgentRunOut(**_out(run, seen=seen, admin=admin)))
+            if seen == "all" or oversees:
+                shown.append(AgentRunOut(**_out(run, seen=seen, oversees=oversees)))
         if len(batch) <= limit:
             break
         before = batch[-1].created_at
@@ -183,7 +183,7 @@ async def list_runs(
 async def find(
     session: AsyncSession, principal: Principal, run_id: uuid.UUID
 ) -> tuple[AgentRun, Seen, bool]:
-    """``(run, what is told of it, administers it)``; 404 for who may not know of it."""
+    """``(run, what is told of it, oversees the agent)``; 404 for who may not know of it."""
     run = await session.get(AgentRun, run_id, populate_existing=True)
     access = (
         await permissions.get_workspace_access(session, principal, run.workspace_id)
@@ -192,12 +192,13 @@ async def find(
     )
     if run is None or access is None:
         raise _not_found()
-    admin = access.role.at_least(Role.ADMIN)
+    agent = await session.get_one(Agent, run.agent_id)
+    oversees = await service.may_oversee(session, access, agent)
     reached = await _reached(session, principal, run.workspace_id)
     seen = await _seen(session, principal, run, reached)
-    if not (seen == "all" or admin):
+    if not (seen == "all" or oversees):
         raise _not_found()
-    return run, seen, admin
+    return run, seen, oversees
 
 
 def _target(row: ContentRow | None, kind: str, row_id: uuid.UUID) -> AgentTarget | None:
@@ -214,9 +215,9 @@ def _target(row: ContentRow | None, kind: str, row_id: uuid.UUID) -> AgentTarget
 
 
 async def detail(
-    session: AsyncSession, principal: Principal, run: AgentRun, *, seen: Seen, admin: bool
+    session: AsyncSession, principal: Principal, run: AgentRun, *, seen: Seen, oversees: bool
 ) -> AgentRunDetail:
-    base = _out(run, seen=seen, admin=admin)
+    base = _out(run, seen=seen, oversees=oversees)
     if seen != "all":
         return AgentRunDetail(**base)
     read_ids = [uuid.UUID(entry["id"]) for entry in run.provenance]
@@ -234,6 +235,7 @@ async def detail(
         *(row_id for change in made for row_id in writing.ids_of(change.data)),
     }
     rows = await readable_by_id(session, principal, wanted, in_trash=True)
+    is_admin = await _is_admin(session, principal, run)
     editable = {
         access.project_id
         for access in await permissions.list_project_access(
@@ -249,7 +251,7 @@ async def detail(
         proposed = bool(change.get("proposal_id"))
         words = change["tool"] in ("post_message", writing.REPLY_TOOL)
         lost = entry.undone_at is not None or change.get("forgotten")
-        may = admin if words else getattr(found, "project_id", None) in editable
+        may = is_admin if words else getattr(found, "project_id", None) in editable
         changes.append(
             AgentChangeOut(
                 index=entry.position,
@@ -301,10 +303,15 @@ async def detail(
     )
 
 
+async def _is_admin(session: AsyncSession, principal: Principal, run: AgentRun) -> bool:
+    access = await permissions.get_workspace_access(session, principal, run.workspace_id)
+    return access is not None and access.role.at_least(Role.ADMIN)
+
+
 async def undo(session: AsyncSession, principal: Principal, run_id: uuid.UUID, index: int) -> None:
     """Undo one change of a run with the caller's own access; commits."""
     permissions.ensure_browser_session(principal)
-    run, seen, admin = await find(session, principal, run_id)
+    run, seen, _ = await find(session, principal, run_id)
     change = await session.scalar(
         select(AgentRunChange).where(
             AgentRunChange.run_id == run_id, AgentRunChange.position == index
@@ -340,7 +347,8 @@ async def undo(session: AsyncSession, principal: Principal, run_id: uuid.UUID, i
             metadata={"run_id": run.id, "tool": change.data["tool"]},
         )
 
-    await writing.undo(session, principal, change, is_admin=admin, mark=mark)
+    is_admin = await _is_admin(session, principal, run)
+    await writing.undo(session, principal, change, is_admin=is_admin, mark=mark)
     await session.commit()
 
 
