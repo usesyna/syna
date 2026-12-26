@@ -94,6 +94,9 @@ class Settings(BaseSettings):
     connector_allowed_hosts: Annotated[list[str], NoDecode] = []
     # The same for the addresses bots receive their events at (a bot on this machine or the LAN).
     bot_allowed_hosts: Annotated[list[str], NoDecode] = []
+    # The same for the other Syna servers people link to this one (one on the LAN, or on this
+    # machine for a test). Any other linked server is reached over https at public addresses.
+    linked_allowed_hosts: Annotated[list[str], NoDecode] = []
     # Lets workspaces publish pages with public links; false forbids them on the instance.
     public_links_enabled: bool = True
     # Synced blocks (one block shown and edited on several pages). While off, their endpoints
@@ -166,6 +169,7 @@ class Settings(BaseSettings):
         "connector_allowed_hosts",
         "push_service_hosts",
         "bot_allowed_hosts",
+        "linked_allowed_hosts",
         mode="before",
     )
     @classmethod
