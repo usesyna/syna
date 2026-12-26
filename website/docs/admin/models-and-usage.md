@@ -103,6 +103,8 @@ The features you will see are:
 | `automation.fill_property`, `database.fill` | Filling a database property, by a rule or on request. |
 | `messaging.catch_up` | What someone missed in a conversation. |
 | `messaging.translate` | A message translated for one reader. |
+| `messaging.rewrite` | A message being written, changed on request. |
+| `page.rewrite`, `page.answer` | The assistant of a page: changes to its text, and questions about it. |
 | `messaging.voice` | Writing out a voice message. |
 | `admin.model_test` | The test of a slot. |
 

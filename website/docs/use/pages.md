@@ -77,6 +77,10 @@ The handle of a block also opens **Turn into**, **Duplicate** and **Delete**. In
 
 A checklist copied from Notion or another tool as text, with `[ ]` and `[x]` in front of each item, becomes checkboxes when you paste it.
 
+### Change a text with the model
+
+When the workspace has a model, select some text and choose **Assistant**, or press Ctrl+J (⌘J on a Mac): summarise, continue, make it shorter, longer, clearer, more formal, friendlier or more direct, correct it, translate it into English, Italian, French, German, Spanish or Portuguese, or turn it into a list or a table. For anything else, write what you want in the field at the top. You see the proposal before you apply it. A page above the [external processing limit](../admin/models-and-usage.md#the-external-processing-ceiling) is not sent.
+
 ## More blocks
 
 | In the `/` menu | What it does |

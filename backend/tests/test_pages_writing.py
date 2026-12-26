@@ -104,6 +104,24 @@ async def test_writing_proposes_without_updating_the_page(
     assert usage.user_id == world.editor.id
 
 
+async def test_a_free_request_reaches_the_model_as_the_persons_own(
+    world: World, model: FakeChat
+) -> None:
+    page = await create(world.editor, world.general, "Launch plan")
+    before = await write(world.editor, page, "Launch in March.")
+    model.reply = "We launch in March!"
+    url = f"/pages/{page['id']}/writing"
+    body = {"action": "custom", "version": before["version"]}
+    refused = await world.editor.client.post(url, json=body)
+    assert (refused.status_code, refused.json()["code"]) == (422, "page.writing_no_request")
+    assert model.requests == []
+    answer = await world.editor.client.post(url, json={**body, "request": "With more energy"})
+    assert answer.json()["text"] == model.reply
+    system, passage = model.requests[-1]["messages"]
+    assert '"With more energy"' in system["content"]
+    assert json.loads(passage["content"]) == {"passage": before["text"]}
+
+
 async def test_ceiling_blocks_both_operations_before_any_provider_call(
     world: World, model: FakeChat
 ) -> None:

@@ -3373,6 +3373,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/conversations/{conversation_id}/rewrite': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Rewrite Draft
+     * @description The text of a message being written, changed as asked. Nothing is posted or saved.
+     */
+    post: operations['rewrite_draft']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/conversations/{conversation_id}/scheduled-messages': {
     parameters: {
       query?: never
@@ -27153,6 +27173,38 @@ export interface components {
       /** Text */
       text: string
     }
+    /** RewriteRequest */
+    RewriteRequest: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      action:
+        | 'shorter'
+        | 'longer'
+        | 'clearer'
+        | 'formal'
+        | 'friendly'
+        | 'direct'
+        | 'correct'
+        | 'english'
+        | 'italian'
+        | 'french'
+        | 'german'
+        | 'spanish'
+        | 'portuguese'
+        | 'custom'
+      /**
+       * Request
+       * @description For `custom`: how the text should change, in the person's words.
+       */
+      request?: string | null
+      /**
+       * Text
+       * @description Markdown, as a message body.
+       */
+      text: string
+    }
     /**
      * Role
      * @enum {string}
@@ -31893,21 +31945,6 @@ export interface components {
      * @enum {string}
      */
     TranscriptState: 'pending' | 'done' | 'failed'
-    /** Translation */
-    Translation: {
-      /**
-       * State
-       * @description `limited`: the message is above the external processing ceiling, or was written from sources with readers of their own. Nothing was sent.
-       * @enum {string}
-       */
-      state: 'ready' | 'no_model' | 'limited' | 'too_long' | 'failed'
-      /**
-       * Text
-       * @description Markdown written by a model, as a message body.
-       * @default
-       */
-      text: string
-    }
     /** TranslationRequest */
     TranslationRequest: {
       /**
@@ -33569,17 +33606,44 @@ export interface components {
         | 'longer'
         | 'clearer'
         | 'formal'
+        | 'friendly'
+        | 'direct'
         | 'correct'
         | 'english'
         | 'italian'
+        | 'french'
+        | 'german'
+        | 'spanish'
+        | 'portuguese'
         | 'list'
         | 'table'
         | 'checklist'
         | 'actions'
+        | 'custom'
+      /**
+       * Request
+       * @description For `custom`: how the text should change, in the person's words.
+       */
+      request?: string | null
       /** Selection */
       selection?: [number, number] | null
       /** Version */
       version: number
+    }
+    /** WrittenText */
+    WrittenText: {
+      /**
+       * State
+       * @description `limited`: the message is above the external processing ceiling, or was written from sources with readers of their own. Nothing was sent.
+       * @enum {string}
+       */
+      state: 'ready' | 'no_model' | 'limited' | 'too_long' | 'failed'
+      /**
+       * Text
+       * @description Markdown written by a model, as a message body.
+       * @default
+       */
+      text: string
     }
   }
   responses: never
@@ -44372,6 +44436,77 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  rewrite_draft: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RewriteRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WrittenText']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }
@@ -56668,7 +56803,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['Translation']
+          'application/json': components['schemas']['WrittenText']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

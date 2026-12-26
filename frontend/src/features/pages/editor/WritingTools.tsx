@@ -91,6 +91,8 @@ interface Props {
 type WritingPanel = {
   snapshot: WritingSnapshot
   action?: WritingAction
+  /** What the person asked for in their own words, with the action `custom`. */
+  request?: string
   result?: Schemas['RewriteProposal']
   busy?: boolean
   error?: WritingError | 'noText'
@@ -179,7 +181,7 @@ export function WritingTools({
     return () => window.removeEventListener('keydown', onKey, true)
   })
 
-  async function run(action: WritingAction) {
+  async function run(action: WritingAction, wish?: string) {
     if (!panel || panel.busy || blocked) return
     const snapshot = panel.error === 'changed' ? writingSnapshot(editor) : panel.snapshot
     if (!snapshot.text || snapshot.text.length > 48_000) {
@@ -187,24 +189,26 @@ export function WritingTools({
       return
     }
     const request = ++revision.current
-    setPanel({ snapshot, action, busy: true })
+    const asked = { snapshot, action, request: wish }
+    setPanel({ ...asked, busy: true })
     try {
       const { version } = await writingPageContent(pageId)
       if (!editor.prosemirrorState.doc.eq(snapshot.doc)) {
-        if (request === revision.current) setPanel({ snapshot, action, error: 'changed' })
+        if (request === revision.current) setPanel({ ...asked, error: 'changed' })
         return
       }
       const result = await proposeWriting(pageId, {
         action,
+        request: wish,
         version,
         selection: snapshot.whole ? null : [snapshot.selection.from, snapshot.selection.to],
       })
       if (request !== revision.current) return
       if (result.replace) checkedProposal(editor, result.replace)
       checkedProposal(editor, result.insert)
-      setPanel({ snapshot, action, result })
+      setPanel({ ...asked, result })
     } catch (cause) {
-      if (request === revision.current) setPanel({ snapshot, action, error: writingError(cause) })
+      if (request === revision.current) setPanel({ ...asked, error: writingError(cause) })
     }
   }
 
@@ -294,8 +298,10 @@ export function WritingTools({
             >
               <header className="flex items-center gap-2 text-xs font-semibold text-fg-muted">
                 <Sparkles aria-hidden className="size-4 text-secondary-text" />
-                {t(`writing.actions.${panel.action}`)}
-                <span className="ml-auto">{t('writing.preview')}</span>
+                <span className="min-w-0 truncate">
+                  {panel.request ?? t(`writing.actions.${panel.action}`)}
+                </span>
+                <span className="ml-auto shrink-0">{t('writing.preview')}</span>
               </header>
               {panel.result ? <ProposalPreview blocks={blocks} /> : null}
               {panel.busy && !panel.result ? (
@@ -350,7 +356,7 @@ export function WritingTools({
                   label={t('writing.retry')}
                   icon={<RotateCcw aria-hidden className="size-4" />}
                   disabled={panel.busy}
-                  onClick={() => void run(panel.action!)}
+                  onClick={() => void run(panel.action!, panel.request)}
                 />
               </div>
             </section>
@@ -405,8 +411,8 @@ const transforms = [
   ['checklist', CheckSquare],
   ['actions', Flag],
 ] as const
-const rewrites = ['shorter', 'longer', 'clearer', 'formal'] as const
-const languages = ['english', 'italian'] as const
+const rewrites = ['shorter', 'longer', 'clearer', 'formal', 'friendly', 'direct'] as const
+const languages = ['english', 'italian', 'french', 'german', 'spanish', 'portuguese'] as const
 const actionList = [
   ...first.map(([action]) => action),
   ...rewrites,
@@ -424,7 +430,7 @@ function Actions({
   whole: boolean
   slot: Schemas['WritingAvailability']['slot'] | undefined
   error: WritingPanel['error']
-  onAction: (action: WritingAction) => void
+  onAction: (action: WritingAction, request?: string) => void
   onAsk: () => void
 }) {
   const { t } = useTranslation('pages')
@@ -457,10 +463,13 @@ function Actions({
           aria-label={t('writing.search')}
           placeholder={t('writing.search')}
           className="w-full bg-transparent text-fg outline-none placeholder:text-fg-subtle"
+          maxLength={500}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && query.trim() && matches[0]) onAction(matches[0])
+            if (event.key !== 'Enter' || !query.trim()) return
+            if (matches[0]) onAction(matches[0])
+            else onAction('custom', query.trim())
           }}
         />
       </label>
@@ -469,7 +478,20 @@ function Actions({
           {t(whole ? 'writing.whole' : 'writing.selection')}
         </p>
         {query.trim() ? (
-          matches.map((name) => action(name))
+          <>
+            {matches.map((name) => action(name))}
+            <Button
+              size="sm"
+              variant="ghost"
+              className="w-full justify-start px-2"
+              onClick={() => onAction('custom', query.trim())}
+            >
+              <Sparkles aria-hidden className="size-4" />
+              <span className="min-w-0 truncate">
+                {t('writing.request', { request: query.trim() })}
+              </span>
+            </Button>
+          </>
         ) : (
           <>
             {first.slice(0, 2).map(([name, Icon]) => action(name, Icon))}

@@ -64,6 +64,8 @@ import { mayAskSyna, withTypedSyna } from './syna'
 import type { MessageEditor } from './schema'
 import { useAttachments } from './useAttachments'
 import { VoiceButton } from './VoiceButton'
+import { WritingButton } from './WritingButton'
+import { useLanguageTools } from '../message/Translation'
 import type { Refused } from './useAttachments'
 
 // A typing signal lasts a few seconds on the other side: repeat it while typing.
@@ -229,6 +231,8 @@ function ComposerEditor({
       dismissCommandPrompt()
     }
   }, [dismissCommandPrompt])
+  // Asked for once there is something to change.
+  const writes = useLanguageTools(conversation.id, !empty)
   const scheduler = useScheduleSender(conversation, rootId, globalAnchor)
   const slash = useSlashCommands(conversation, rootId)
   const menuCount = useRef(0)
@@ -733,6 +737,19 @@ function ComposerEditor({
             onClick={() => setAsking(true)}
           />
         )}
+        {writes && !empty ? (
+          <WritingButton
+            conversationId={conversation.id}
+            me={people.me}
+            disabled={locked}
+            read={() => blocksToMarkdown(document())}
+            replace={(markdown) => {
+              if (pendingSendRef.current === 'send') return
+              editor.replaceBlocks(editor.document, markdownToBlocks(markdown) as never)
+              focus()
+            }}
+          />
+        ) : null}
         {asking ? (
           <PollDialog
             conversation={conversation}

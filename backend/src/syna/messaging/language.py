@@ -1,4 +1,5 @@
-"""The model of the workspace on the text of messages: a message in the reader's language.
+"""The model of the workspace on the text of messages: one in the reader's language, or the one
+being written with another tone, length or language.
 
 Asked for by one person and answered to them alone: nothing is stored and nobody else is told.
 The text leaves only within the external processing ceiling of the workspace, as for the
@@ -20,6 +21,7 @@ from syna.messaging.messages import require_message
 from syna.messaging.models import AuthorKind, Conversation
 from syna.messaging.references import literal_references, reference_spans, without_unreadable
 from syna.messaging.throttle import admit
+from syna.pages.writing import Request, instruction_for
 from syna.permissions import Principal
 from syna.ratelimit import RateLimiter
 
@@ -50,7 +52,30 @@ class TranslationRequest(BaseModel):
     language: Literal["en", "it"]
 
 
-class Translation(BaseModel):
+class RewriteRequest(BaseModel):
+    action: Literal[
+        "shorter",
+        "longer",
+        "clearer",
+        "formal",
+        "friendly",
+        "direct",
+        "correct",
+        "english",
+        "italian",
+        "french",
+        "german",
+        "spanish",
+        "portuguese",
+        "custom",
+    ]
+    text: str = Field(min_length=1, max_length=40_000, description="Markdown, as a message body.")
+    request: Request | None = Field(
+        default=None, description="For `custom`: how the text should change, in the person's words."
+    )
+
+
+class WrittenText(BaseModel):
     state: Literal["ready", "no_model", "limited", "too_long", "failed"] = Field(
         description="`limited`: the message is above the external processing ceiling, or was "
         "written from sources with readers of their own. Nothing was sent."
@@ -92,12 +117,12 @@ async def _write(
     text: str,
     instruction: str,
     feature: str,
-) -> Translation:
+) -> WrittenText:
     if len(text) > MAX_TEXT:
-        return Translation(state="too_long")
+        return WrittenText(state="too_long")
     model = await usable_model(session, principal, conversation.workspace_id, [conversation])
     if isinstance(model, str):
-        return Translation(state=model)
+        return WrittenText(state=model)
     admit(_requests, principal.user_id)
     sent, kept = _without_references(text)
     try:
@@ -112,28 +137,28 @@ async def _write(
             max_tokens=4096,
         )
     except llm.CeilingExceeded:
-        return Translation(state="limited")
+        return WrittenText(state="limited")
     except llm.LlmError:
-        return Translation(state="failed")
+        return WrittenText(state="failed")
     written = completion.text.strip()
     if not written or completion.stop_reason in ("refusal", "max_tokens"):
-        return Translation(state="failed")
-    return Translation(state="ready", text=_with_references(written, kept))
+        return WrittenText(state="failed")
+    return WrittenText(state="ready", text=_with_references(written, kept))
 
 
 async def translate(
     session: AsyncSession, principal: Principal, message_id: uuid.UUID, language: str
-) -> Translation:
+) -> WrittenText:
     message, access = await require_message(session, principal, message_id)
     if (
         message.deleted_at is not None
         or not message.body
         or message.author_kind == AuthorKind.SYSTEM
     ):
-        return Translation(state="failed")
+        return WrittenText(state="failed")
     # Written from sources with readers and levels of their own.
     if message.author_kind == AuthorKind.ASSISTANT or "input_ids" in (message.integration or {}):
-        return Translation(state="limited")
+        return WrittenText(state="limited")
     result = await _write(
         session,
         principal,
@@ -146,3 +171,22 @@ async def translate(
     # Writing takes a while: what the person can still read is checked again.
     await require_message(session, principal, message_id)
     return result
+
+
+async def rewrite(
+    session: AsyncSession,
+    principal: Principal,
+    conversation: Conversation,
+    payload: RewriteRequest,
+) -> WrittenText:
+    """A proposal for the message the person is writing. They decide whether to use it."""
+    return await _write(
+        session,
+        principal,
+        conversation,
+        payload.text,
+        f"The text is a chat message to colleagues. "
+        f"{instruction_for(payload.action, payload.request)} "
+        "Keep its language unless translating or asked for another.",
+        "messaging.rewrite",
+    )

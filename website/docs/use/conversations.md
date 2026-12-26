@@ -58,6 +58,8 @@ Type in the box at the bottom and press Enter to send; Shift+Enter starts a new 
 - **Snippets**: type `/` and part of the name of a [snippet](pages.md#blocks-columns-and-the--menu) to insert its text, at the start or in the middle of a message. Nothing is sent until you press Enter.
 - **Emoji**: the emoji button, or `:name:` for the workspace's custom emoji. New ones are added in **Settings, Chat and calls**, **Workspace emoji**, by everyone or only by the people who manage the workspace.
 
+When the workspace has a model, **Improve the text** appears next to the box once you have written something: shorter, longer, clearer, more formal, friendlier, more direct, corrected, in another language, or what you ask for in your own words. You see the proposal first and **Replace** puts it in the box; nothing is sent until you press Enter. It is not offered in a conversation above the [external processing limit](../admin/models-and-usage.md#the-external-processing-ceiling), nor to guests.
+
 In a direct conversation, a line above the box shows the other person's local time when it differs from yours.
 
 ### Undo a message just sent

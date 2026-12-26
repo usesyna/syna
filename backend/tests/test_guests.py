@@ -115,6 +115,7 @@ NOT_FOR_GUESTS = {
     ("POST", "/global-messages/conversations/{conversation_id}/catch-up"),
     ("GET", "/conversations/{conversation_id}/language"),
     ("POST", "/messages/{message_id}/translation"),
+    ("POST", "/conversations/{conversation_id}/rewrite"),
     # An approval is for the people of the workspace.
     ("POST", "/messages/{message_id}/button"),
 }

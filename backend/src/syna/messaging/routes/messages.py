@@ -84,13 +84,24 @@ async def get_language_tools(
     return await language.availability(session, principal, access.conversation)
 
 
+@router.post("/conversations/{conversation_id}/rewrite", responses=responses(404, 422, 429))
+async def rewrite_draft(
+    payload: language.RewriteRequest,
+    access: ConversationDep,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> language.WrittenText:
+    """The text of a message being written, changed as asked. Nothing is posted or saved."""
+    return await language.rewrite(session, principal, access.conversation, payload)
+
+
 @router.post("/messages/{message_id}/translation", responses=responses(404, 429))
 async def translate_message(
     message_id: uuid.UUID,
     payload: language.TranslationRequest,
     principal: SessionPrincipalDep,
     session: SessionDep,
-) -> language.Translation:
+) -> language.WrittenText:
     """A message in the caller's language, for them alone: nothing is saved."""
     return await language.translate(session, principal, message_id, payload.language)
 

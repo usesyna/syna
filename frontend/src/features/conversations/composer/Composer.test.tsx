@@ -43,6 +43,7 @@ vi.mock('@/features/shell/WorkspaceContext', () => ({
   useCurrentWorkspace: () => ({ role: 'guest' }),
 }))
 vi.mock('@/lib/toast', () => ({ useToast: () => () => {} }))
+vi.mock('../message/Translation', () => ({ useLanguageTools: () => false }))
 vi.mock('./menus', () => ({ ComposerMenus: () => null }))
 vi.mock('../emoji/EmojiPicker', () => ({
   EmojiPicker: ({ children }: { children: ReactNode }) => children,

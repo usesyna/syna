@@ -21,6 +21,7 @@ vi.mock('../emoji/EmojiPicker', () => ({ EmojiPicker: () => null }))
 vi.mock('../emoji/data', () => ({ useEmojiSections: () => ({ data: [] }) }))
 vi.mock('../groups', () => ({ useMentionGroups: () => ({ data: [] }) }))
 vi.mock('@/features/snippets/api', () => ({ useSnippets: () => ({ data: [] }) }))
+vi.mock('../message/Translation', () => ({ useLanguageTools: () => false }))
 vi.mock('../people', () => ({ usePeopleDirectory: () => ({ name: () => 'Andrea Rossi' }) }))
 
 async function mentionSecondNamesake(role: 'member' | 'guest') {

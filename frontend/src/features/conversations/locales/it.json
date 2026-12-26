@@ -915,5 +915,16 @@
       "too_long": "Questo messaggio è troppo lungo da tradurre.",
       "failed": "Syna non è riuscita a tradurre il messaggio."
     }
+  },
+  "writing": {
+    "open": "Migliora il testo",
+    "ask": "Di' cosa cambiare",
+    "go": "Vai",
+    "state": {
+      "no_model": "Questo spazio non ha ancora un modello di AI: un admin può sceglierlo nelle Impostazioni.",
+      "limited": "Questa conversazione è sopra il livello che lo spazio manda a un modello di AI.",
+      "too_long": "Questo testo è troppo lungo.",
+      "failed": "Syna non è riuscita a cambiare il testo."
+    }
   }
 }

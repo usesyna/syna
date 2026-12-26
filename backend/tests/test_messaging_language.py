@@ -64,6 +64,37 @@ async def test_a_translation_keeps_the_references_and_makes_none(
     ]
 
 
+async def rewrite(actor: Actor, conversation: dict, status: int = 200, **body) -> dict:
+    response = await actor.client.post(f"/conversations/{conversation['id']}/rewrite", json=body)
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+async def test_a_draft_is_rewritten_as_asked_and_nothing_is_posted(
+    api: Api, world: World, model: FakeChat
+) -> None:
+    channel = await create_channel(world.owner, world.general, "launch", level_rank=0)
+    model.reply = "Dear ⟦0⟧, thanks"
+    draft = f"hey [[user:{world.editor.id}]] thx"
+    found = await rewrite(world.owner, channel, action="formal", text=draft)
+    assert found == {"state": "ready", "text": f"Dear [[user:{world.editor.id}]], thanks"}
+    assert "formal tone" in model.requests[-1]["messages"][0]["content"]
+    await rewrite(world.owner, channel, action="custom", text=draft, request='As a "poem"')
+    assert 'As a \\"poem\\"' in model.requests[-1]["messages"][0]["content"]
+    refused = await rewrite(world.owner, channel, 422, action="custom", text=draft)
+    assert refused["code"] == "page.writing_no_request"
+    await rewrite(world.outsider, channel, 404, action="formal", text=draft)
+    guest = await invite_guest(api, world.owner, world.acme, "visitor@example.com", channel)
+    await rewrite(guest, channel, 403, action="formal", text=draft)
+    messages = await world.owner.client.get(f"/conversations/{channel['id']}/messages")
+    assert not [item for item in messages.json()["items"] if item["body"]]
+    await set_ceiling(world, 0)
+    secret = await create_channel(world.owner, world.general, "board", level_rank=20)
+    count = len(model.requests)
+    assert (await rewrite(world.owner, secret, action="formal", text="x"))["state"] == "limited"
+    assert len(model.requests) == count
+
+
 async def test_nothing_leaves_above_the_ceiling_or_without_a_model(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

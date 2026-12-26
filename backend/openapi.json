@@ -35774,6 +35774,57 @@
         "title": "RewriteProposal",
         "type": "object"
       },
+      "RewriteRequest": {
+        "properties": {
+          "action": {
+            "enum": [
+              "shorter",
+              "longer",
+              "clearer",
+              "formal",
+              "friendly",
+              "direct",
+              "correct",
+              "english",
+              "italian",
+              "french",
+              "german",
+              "spanish",
+              "portuguese",
+              "custom"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `custom`: how the text should change, in the person's words.",
+            "title": "Request"
+          },
+          "text": {
+            "description": "Markdown, as a message body.",
+            "maxLength": 40000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "text"
+        ],
+        "title": "RewriteRequest",
+        "type": "object"
+      },
       "Role": {
         "enum": [
           "owner",
@@ -46944,34 +46995,6 @@
         "title": "TranscriptState",
         "type": "string"
       },
-      "Translation": {
-        "properties": {
-          "state": {
-            "description": "`limited`: the message is above the external processing ceiling, or was written from sources with readers of their own. Nothing was sent.",
-            "enum": [
-              "ready",
-              "no_model",
-              "limited",
-              "too_long",
-              "failed"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "text": {
-            "default": "",
-            "description": "Markdown written by a model, as a message body.",
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "state",
-          "text"
-        ],
-        "title": "Translation",
-        "type": "object"
-      },
       "TranslationRequest": {
         "properties": {
           "language": {
@@ -50435,16 +50458,37 @@
               "longer",
               "clearer",
               "formal",
+              "friendly",
+              "direct",
               "correct",
               "english",
               "italian",
+              "french",
+              "german",
+              "spanish",
+              "portuguese",
               "list",
               "table",
               "checklist",
-              "actions"
+              "actions",
+              "custom"
             ],
             "title": "Action",
             "type": "string"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `custom`: how the text should change, in the person's words.",
+            "title": "Request"
           },
           "selection": {
             "anyOf": [
@@ -50478,6 +50522,34 @@
           "version"
         ],
         "title": "WritingRequest",
+        "type": "object"
+      },
+      "WrittenText": {
+        "properties": {
+          "state": {
+            "description": "`limited`: the message is above the external processing ceiling, or was written from sources with readers of their own. Nothing was sent.",
+            "enum": [
+              "ready",
+              "no_model",
+              "limited",
+              "too_long",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "description": "Markdown written by a model, as a message body.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "text"
+        ],
+        "title": "WrittenText",
         "type": "object"
       }
     },
@@ -66229,6 +66301,108 @@
           }
         ],
         "summary": "Mark Conversation Read",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/rewrite": {
+      "post": {
+        "description": "The text of a message being written, changed as asked. Nothing is posted or saved.",
+        "operationId": "rewrite_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrittenText"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Rewrite Draft",
         "tags": [
           "messaging"
         ]
@@ -85968,7 +86142,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Translation"
+                  "$ref": "#/components/schemas/WrittenText"
                 }
               }
             },
