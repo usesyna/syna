@@ -11,6 +11,18 @@ vi.mock('./CommentsContext', () => ({
     mentionable: [
       { id: 'first', name: 'Andrea Rossi', email: 'first@example.com', canRead: true },
       { id: 'second', name: 'Andrea Rossi', email: 'second@example.com', canRead: true },
+      {
+        id: 'invitation',
+        name: 'luca@partner.example',
+        email: '',
+        canRead: true,
+        invited: {
+          id: 'invitation',
+          state: 'pending',
+          email: 'luca@partner.example',
+          user_id: null,
+        },
+      },
     ],
   }),
 }))
@@ -33,4 +45,23 @@ it('submits the comment mention selected by email from two people with the same 
   fireEvent.click(second)
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   expect(submit).toHaveBeenCalledWith([{ type: 'userMention', attrs: { userId: 'second' } }])
+})
+
+it('offers who is invited with their state and keeps the id of the invitation', () => {
+  const submit = vi.fn().mockResolvedValue(undefined)
+  render(
+    <TooltipProvider>
+      <Composer label="Comment" placeholder="Comment" submitLabel="Send" onSubmit={submit} />
+    </TooltipProvider>,
+  )
+  const input = screen.getByRole('textbox', { name: 'Comment' })
+  const trigger = document.createTextNode('@luca')
+  input.append(trigger)
+  window.getSelection()!.collapse(trigger, 5)
+  fireEvent.input(input)
+  const option = screen.getByRole('option', { name: /luca@partner.example/ })
+  expect(option).toHaveTextContent('Pending')
+  fireEvent.click(option)
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  expect(submit).toHaveBeenCalledWith([{ type: 'userMention', attrs: { userId: 'invitation' } }])
 })

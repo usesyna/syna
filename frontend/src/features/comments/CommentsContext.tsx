@@ -9,6 +9,8 @@ import { errorMessage } from '@/api/errors'
 import { useMe } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useMembers } from '@/features/people/api'
+import { useInvitedPeople } from '@/features/people/invited'
+import type { InvitedPerson } from '@/features/people/invited'
 import { useCallableAgents } from '@/features/workspaceAgents/api'
 import { useToast } from '@/lib/toast'
 import { useMediaQuery } from '@/lib/useMediaQuery'
@@ -65,6 +67,8 @@ export interface Mentionable {
   email: string
   /** False when the person cannot open the page, as far as the workspace tells. */
   canRead: boolean
+  /** Someone who has not joined yet. */
+  invited?: InvitedPerson
 }
 
 type Draft = { id: string } & ({ quote: string } | { blockId: string })
@@ -486,6 +490,7 @@ export function CommentsProvider({
 
   const [writing, setWriting] = useState(false)
   const startWriting = useCallback(() => setWriting(true), [])
+  const { choices } = useInvitedPeople(writing ? workspace : undefined)
   const agents = useCallableAgents(writing ? workspace.id : undefined)
   const mentionable = useMemo<Mentionable[]>(
     () => [
@@ -500,6 +505,14 @@ export function CommentsProvider({
             member.account_active &&
             member.clearance_rank >= page.level_rank,
         })),
+      // What an invitation opens is known when they join: they hear of it then, if they can.
+      ...choices.map((person) => ({
+        id: person.id,
+        name: person.email!,
+        email: '',
+        canRead: true,
+        invited: person,
+      })),
       // Whether an agent reads the page is found when it starts: it answers that it cannot.
       ...agents.map((agent) => ({
         id: agent.user_id,
@@ -508,7 +521,7 @@ export function CommentsProvider({
         canRead: true,
       })),
     ],
-    [members.data, agents, me.id, page.level_rank, t],
+    [members.data, choices, agents, me.id, page.level_rank, t],
   )
 
   const openCount = threads.filter((thread) => thread.status === 'open').length
@@ -517,7 +530,7 @@ export function CommentsProvider({
     () => ({
       page,
       workspace,
-      me: { id: me.id, name: me.name },
+      me: { id: me.id, name: me.name, invited: null },
       canAnchor,
       loading: query.isPending,
       error: query.error,

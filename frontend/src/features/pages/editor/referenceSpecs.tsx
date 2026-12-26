@@ -2,6 +2,7 @@ import { createReactInlineContentSpec } from '@blocknote/react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMembers } from '@/features/people/api'
+import { InvitedMention, useInvitedPerson } from '@/features/people/invited'
 import { MemoryCitationView, PageMentionView, WhiteboardMentionView } from './ReferenceChips'
 import { useReferences } from './references'
 
@@ -96,8 +97,16 @@ export const userMention = createReactInlineContentSpec(
       const workspace = useReferences()?.workspace
       const members = useMembers(workspace?.id ?? '', Boolean(workspace))
       const { t } = useTranslation('pages')
-      const person = members.data?.find((member) => member.user_id === inlineContent.props.userId)
-      return <span className="text-secondary-text">@{person?.name ?? t('references.person')}</span>
+      const { userId } = inlineContent.props
+      const named = (id: string) => members.data?.find((member) => member.user_id === id)?.name
+      // The page keeps the id of the invitation, also once they have joined.
+      const invited = useInvitedPerson(
+        workspace,
+        members.data && !named(userId) ? userId : undefined,
+      )
+      if (invited && invited.state !== 'joined') return <InvitedMention person={invited} />
+      const name = named(invited?.user_id ?? userId)
+      return <span className="text-secondary-text">@{name ?? t('references.person')}</span>
     },
   },
 )

@@ -111,6 +111,7 @@
   },
   "body": {
     "someone": "someone",
+    "invited": "invited person",
     "untitled": "Untitled",
     "formerMember": "Former member",
     "restrictedPage": "Not available to you",

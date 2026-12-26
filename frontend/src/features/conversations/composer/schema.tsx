@@ -6,14 +6,15 @@ import {
   pageMention,
   whiteboardMention,
 } from '@/features/pages/editor/referenceSpecs'
+import { InvitedMention } from '@/features/people/invited'
 import { useConversation } from '../api'
-import { GroupMention, Mention } from '../message/MessageBody'
-import { usePeopleDirectory } from '../people'
+import { GroupMention, Mention, useMentioned } from '../message/MessageBody'
 
 function UserChip({ userId }: { userId: string }) {
   const { t } = useTranslation('conversations')
-  const people = usePeopleDirectory()
-  return <Mention>@{people.name(userId) ?? t('people.someone')}</Mention>
+  const { name, invited } = useMentioned(userId)
+  if (invited) return <InvitedMention person={invited} />
+  return <Mention>@{name ?? t('people.someone')}</Mention>
 }
 
 function ChannelChip({ conversationId }: { conversationId: string }) {

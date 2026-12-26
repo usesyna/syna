@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
@@ -70,15 +71,17 @@ async function mentionSecondNamesake(role: 'member' | 'guest') {
     timeZone: () => null,
   } satisfies PeopleDirectory
   render(
-    <TooltipProvider>
-      <Composer
-        conversation={{ id: 'channel', kind: 'channel' } as Conversation}
-        people={people}
-        channels={[]}
-        placeholder="Message"
-        onSend={send}
-      />
-    </TooltipProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <Composer
+          conversation={{ id: 'channel', kind: 'channel' } as Conversation}
+          people={people}
+          channels={[]}
+          placeholder="Message"
+          onSend={send}
+        />
+      </TooltipProvider>
+    </QueryClientProvider>,
   )
   await user.click(screen.getByRole('button', { name: 'Mention someone or something' }))
   const namesakes = await screen.findAllByRole('option', { name: /Andrea Rossi/ })

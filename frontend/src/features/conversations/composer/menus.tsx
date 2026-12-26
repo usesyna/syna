@@ -14,6 +14,13 @@ import { iconSm } from '@/components/ui/icon'
 import { ItemIcon, ItemLevel, useTypeName } from '@/features/memories/marks'
 import { PageIcon } from '@/features/pages/PageIcon'
 import { useReferences } from '@/features/pages/editor/references'
+import {
+  InvitedMark,
+  InvitedState,
+  invitedMatching,
+  useInvitedPeople,
+} from '@/features/people/invited'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { suggest, suggestionPlace } from '@/features/search/api'
 import { useFindSnippets } from '@/features/snippets/api'
@@ -166,6 +173,8 @@ export function ComposerMenus({
   onCount,
 }: MenusProps) {
   const { t } = useTranslation('conversations')
+  const { t: tPeople } = useTranslation('people')
+  const workspace = useCurrentWorkspace()
   const references = useReferences()
   const typeName = useTypeName()
   const projects = useProjects(people.workspaceId).data
@@ -190,7 +199,11 @@ export function ComposerMenus({
     channel && callable.length > 0,
   )
   const agentsComing = useAgents(people.workspaceId).isLoading
-  const coming = groupsComing || botsComing || agentsComing
+  // Someone who joins opens the open channels, never a conversation between others.
+  const { choices, coming: invitedComing } = useInvitedPeople(
+    channel && !conversation.is_private ? workspace : undefined,
+  )
+  const coming = groupsComing || botsComing || agentsComing || invitedComing
   const agents = useMemo(
     () => callable.filter((agent) => inside?.some((bot) => bot.id === agent.bot_id)),
     [callable, inside],
@@ -254,6 +267,17 @@ export function ComposerMenus({
           insert: () => insert([{ type: 'userMention', props: { userId: person.user_id } }]),
         }))
       found.push(...named)
+      for (const person of invitedMatching(choices, query).slice(0, 5)) {
+        found.push({
+          key: `user-${person.id}`,
+          title: person.email!,
+          group: tPeople('invited.group'),
+          icon: <InvitedMark />,
+          trailing: <InvitedState person={person} />,
+          onItemClick: () => {},
+          insert: () => insert([{ type: 'userMention', props: { userId: person.id } }]),
+        })
+      }
       for (const agent of agents) {
         if (!matches(agent.name, query)) continue
         found.push({
@@ -358,7 +382,20 @@ export function ComposerMenus({
       }
       return answer()
     },
-    [people, conversation.kind, references, insert, t, typeName, assistant, groups, agents, coming],
+    [
+      people,
+      conversation.kind,
+      references,
+      insert,
+      t,
+      tPeople,
+      typeName,
+      assistant,
+      groups,
+      agents,
+      choices,
+      coming,
+    ],
   )
 
   const getChannels = useCallback(

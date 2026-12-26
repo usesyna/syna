@@ -15,10 +15,37 @@ export type InvitedPerson = Schemas['InvitedPerson']
 const ASKED = 200
 
 /**
+ * Who a mention names when it is no member (pass no id when it is one): someone invited, who
+ * reads without the address for who may not see the invitations, or who joined since.
+ */
+export function useInvitedPerson(workspace: Workspace | undefined, id: string | undefined) {
+  const { data } = useQuery({
+    queryKey: [...peopleKeys.invites(workspace?.id ?? ''), 'named', [id]],
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/invited-people', {
+          params: { path: { workspace_id: workspace!.id }, query: { ids: [id!] } },
+          signal,
+        }),
+      ),
+    // A guest is told nothing of the invitations.
+    enabled: Boolean(workspace && id) && workspace!.role !== 'guest',
+    staleTime: 30_000,
+  })
+  return data?.[0]
+}
+
+/** The invited people whose address contains what is typed, for the menus of mentions. */
+export function invitedMatching(choices: InvitedPerson[], text: string) {
+  const needle = text.trim().toLocaleLowerCase()
+  return choices.filter((person) => person.email?.toLocaleLowerCase().includes(needle))
+}
+
+/**
  * The people invited: those to choose from, only for who sees the invitations, and who the
  * ids met in the rows stand for. Others read them without their address.
  */
-export function useInvitedPeople(workspace: Workspace) {
+export function useInvitedPeople(workspace: Workspace | undefined) {
   const { t } = useTranslation('people')
   const [met, setMet] = useState<string[]>([])
   const learn = useCallback((users: { id: string; invited?: boolean }[]) => {
@@ -27,19 +54,20 @@ export function useInvitedPeople(workspace: Workspace) {
       return fresh.length ? [...current, ...fresh.map((user) => user.id)] : current
     })
   }, [])
-  const manages = workspace.role === 'owner' || workspace.role === 'admin'
-  const choices = useQuery({
-    queryKey: [...peopleKeys.invites(workspace.id), 'choices'],
+  const workspaceId = workspace?.id ?? ''
+  const manages = workspace?.role === 'owner' || workspace?.role === 'admin'
+  const { data: choices, isLoading: coming } = useQuery({
+    queryKey: [...peopleKeys.invites(workspaceId), 'choices'],
     queryFn: ({ signal }) =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/invited-people', {
-          params: { path: { workspace_id: workspace.id } },
+          params: { path: { workspace_id: workspaceId } },
           signal,
         }),
       ),
-    enabled: manages && workspace.kind !== 'personal',
+    enabled: manages && workspace?.kind !== 'personal',
     staleTime: 30_000,
-  }).data
+  })
   const asked = useMemo(
     () =>
       met
@@ -49,11 +77,11 @@ export function useInvitedPeople(workspace: Workspace) {
     [met, choices],
   )
   const named = useQuery({
-    queryKey: [...peopleKeys.invites(workspace.id), 'named', asked],
+    queryKey: [...peopleKeys.invites(workspaceId), 'named', asked],
     queryFn: ({ signal }) =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/invited-people', {
-          params: { path: { workspace_id: workspace.id }, query: { ids: asked } },
+          params: { path: { workspace_id: workspaceId }, query: { ids: asked } },
           signal,
         }),
       ),
@@ -82,7 +110,7 @@ export function useInvitedPeople(workspace: Workspace) {
     },
     [invited, t],
   )
-  return { choices: choices ?? NOBODY, learn, invited, invitedName }
+  return { choices: choices ?? NOBODY, coming, learn, invited, invitedName }
 }
 
 const NOBODY: InvitedPerson[] = []
@@ -112,6 +140,22 @@ export function InvitedMark() {
       className="grid size-4.5 shrink-0 place-items-center rounded-full border border-dashed border-border-control text-fg-subtle"
     >
       <Mail className="size-2.5" />
+    </span>
+  )
+}
+
+/** The name in a mention of someone invited, with the state for who sees the invitations. */
+export function InvitedMention({
+  person,
+  className,
+}: {
+  person: InvitedPerson
+  className?: string
+}) {
+  const { t } = useTranslation('people')
+  return (
+    <span className={cn('font-medium text-fg-subtle', className)}>
+      @{person.email || t('invited.name')} <InvitedState person={person} />
     </span>
   )
 }

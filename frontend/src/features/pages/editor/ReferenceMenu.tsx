@@ -1,6 +1,13 @@
 import { BellRing, CalendarDays, UserRound } from 'lucide-react'
 import { useMe } from '@/api/hooks'
 import { useMembers } from '@/features/people/api'
+import {
+  InvitedMark,
+  InvitedState,
+  invitedMatching,
+  useInvitedPeople,
+} from '@/features/people/invited'
+import type { InvitedPerson } from '@/features/people/invited'
 import { SuggestionMenu } from '@blocknote/core/extensions'
 import { SuggestionMenuController, useBlockNoteEditor, useExtensionState } from '@blocknote/react'
 import type { DefaultReactSuggestionItem, SuggestionMenuProps } from '@blocknote/react'
@@ -58,6 +65,8 @@ interface ReferenceItem extends DefaultReactSuggestionItem {
   /** Where the server says it lives, for results; recent pages use the project list. */
   place?: string
   levelRank?: number
+  /** Someone who has not joined yet. */
+  invited?: InvitedPerson
   /** A page's emoji, when known. */
   pageIcon?: string | null
 }
@@ -93,6 +102,25 @@ export function personReferences(
     }))
 }
 
+/** People invited who have not joined yet, for who sees the invitations. */
+export function invitedReferences(
+  choices: InvitedPerson[],
+  text: string,
+  group: string,
+): ReferenceItem[] {
+  return invitedMatching(choices, text)
+    .slice(0, RECENT)
+    .map((person) => ({
+      key: `person-${person.id}`,
+      target: 'person',
+      id: person.id,
+      title: person.email!,
+      invited: person,
+      group,
+      onItemClick: () => {},
+    }))
+}
+
 /** The dates a text stands for; with an hour, first the one that reminds who writes it. */
 export function dateReferences(
   text: string,
@@ -122,12 +150,14 @@ export function dateReferences(
  */
 export function ReferenceMenu() {
   const { t, i18n } = useTranslation('pages')
+  const { t: tPeople } = useTranslation('people')
   const me = useMe().data?.user.id
   const editor = useBlockNoteEditor() as unknown as PageEditor
   const references = useReferences()
   const queryClient = useQueryClient()
   const workspace = references?.workspace
   const members = useMembers(workspace?.id ?? '', Boolean(workspace)).data
+  const { choices } = useInvitedPeople(workspace)
   // The mode chosen in the slash menu lasts until the picker closes.
   const open = useExtensionState(SuggestionMenu, {
     selector: (state) => Boolean(state?.show) && state?.triggerCharacter === TRIGGER,
@@ -178,7 +208,12 @@ export function ReferenceMenu() {
       const kinds =
         mode === 'memory' ? MEMORY_KINDS : mode === 'page' ? ['page' as const] : undefined
       const people =
-        mode === 'all' ? personReferences(members ?? [], text, t('references.people')) : []
+        mode === 'all'
+          ? [
+              ...personReferences(members ?? [], text, t('references.people')),
+              ...invitedReferences(choices, text, tPeople('invited.group')),
+            ]
+          : []
       const dates = mode === 'all' ? dateReferences(text, me, i18n.language, t) : []
       try {
         const found = await suggest({ q: text, workspaceId: workspace.id, kinds, limit: 8 })
@@ -224,7 +259,7 @@ export function ReferenceMenu() {
         return [...dates, ...people]
       }
     },
-    [workspace, references, queryClient, members, me, i18n.language, t],
+    [workspace, references, queryClient, members, choices, me, i18n.language, t, tPeople],
   )
 
   const insert = useCallback(
@@ -331,6 +366,8 @@ function ReferenceList({
                   ) : (
                     <CalendarDays aria-hidden className={iconSm} />
                   )
+                ) : item.invited ? (
+                  <InvitedMark />
                 ) : item.target === 'person' ? (
                   <UserRound aria-hidden className={iconSm} />
                 ) : item.target === 'page' ? (
@@ -358,6 +395,7 @@ function ReferenceList({
                       .join(' · ')}
                   </span>
                 </span>
+                {item.invited ? <InvitedState person={item.invited} /> : null}
                 {personal || item.levelRank === undefined ? null : (
                   <ItemLevel rank={item.levelRank} plain className="shrink-0 text-xs" />
                 )}

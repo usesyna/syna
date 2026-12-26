@@ -7,6 +7,8 @@ import type { Components } from 'react-markdown'
 import { Link } from 'react-router'
 import remarkGfm from 'remark-gfm'
 import { MemoryCitationView, WhiteboardMentionView } from '@/features/pages/editor/ReferenceChips'
+import { InvitedMention, useInvitedPerson } from '@/features/people/invited'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { iconSm } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
@@ -74,10 +76,20 @@ export function Mention({ children, mine = false }: { children: ReactNode; mine?
   )
 }
 
+/** Who a mention names: a person or a bot of the workspace, or someone who has not joined yet. */
+export function useMentioned(userId: string) {
+  const people = usePeopleDirectory()
+  const id = userId.toLowerCase()
+  const known = people.loading || Boolean(people.name(id))
+  const invited = useInvitedPerson(useCurrentWorkspace(), known ? undefined : id)
+  const waiting = invited && invited.state !== 'joined' ? invited : undefined
+  return { name: people.name(invited?.user_id ?? id), invited: waiting }
+}
+
 function UserMention({ userId, me }: { userId: string; me: string }) {
   const { t } = useTranslation('conversations')
-  const people = usePeopleDirectory()
-  const name = people.name(userId)
+  const { name, invited } = useMentioned(userId)
+  if (invited) return <InvitedMention person={invited} className="whitespace-nowrap" />
   return <Mention mine={userId === me}>@{name ?? t('people.someone')}</Mention>
 }
 

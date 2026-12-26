@@ -10,7 +10,10 @@ export function referenceLabel(
   t: TFunction<'comments'>,
 ): string {
   if (kind === 'userMention') {
-    return references.users.find((user) => user.id === id)?.name ?? t('body.someone')
+    const user = references.users.find((item) => item.id === id)
+    // Who may not see the invitations reads no address.
+    if (user?.invited === 'invited') return t('body.invited')
+    return user?.name ?? t('body.someone')
   }
   if (kind === 'pageMention') {
     const page = references.pages.find((item) => item.page_id === id)

@@ -8,6 +8,8 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { iconSm } from '@/components/ui/icon'
 import { ItemIcon } from '@/features/memories/marks'
 import { suggest } from '@/features/search/api'
+import { InvitedMark, InvitedState } from '@/features/people/invited'
+import type { InvitedPerson } from '@/features/people/invited'
 import { cn } from '@/lib/cn'
 import type { CommentNode } from './api'
 import { hasContent, mentionedUsers, readComposer, referenceChip, writeComposer } from './body'
@@ -23,6 +25,8 @@ interface PickerItem {
   detail?: string
   /** People only: false when they cannot open the page. */
   canRead?: boolean
+  /** Someone who has not joined yet. */
+  invited?: InvitedPerson
   memoryKind?: string
   sourceType?: string
 }
@@ -168,8 +172,9 @@ export function Composer({
         kind: 'userMention',
         id: person.id,
         label: person.name,
-        detail: person.email || person.id,
+        detail: person.invited ? undefined : person.email || person.id,
         canRead: person.canRead,
+        invited: person.invited,
       }))
   }, [query, needle, mentionable])
   const [found, setFound] = useState<{ needle: string; items: PickerItem[] }>({
@@ -402,7 +407,9 @@ export function Composer({
                 index === selected ? 'bg-muted' : undefined,
               )}
             >
-              {item.kind === 'userMention' ? (
+              {item.invited ? (
+                <InvitedMark />
+              ) : item.kind === 'userMention' ? (
                 <Avatar name={item.label} userId={item.id} size="xs" decorative />
               ) : item.kind === 'pageMention' ? (
                 <FileText aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
@@ -418,6 +425,7 @@ export function Composer({
                   <span className="block truncate text-xs text-fg-subtle">{item.detail}</span>
                 ) : null}
               </span>
+              {item.invited ? <InvitedState person={item.invited} /> : null}
               {item.canRead === false ? (
                 <span className="shrink-0 text-xs text-warning-text">
                   {t('mention.cannotRead')}

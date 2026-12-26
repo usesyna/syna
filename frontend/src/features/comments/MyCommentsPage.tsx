@@ -96,7 +96,12 @@ function ThreadList({ threads }: { threads: MyCommentThread[] }) {
             ? `${pagePaths.page(workspace.slug, slug, page.id)}?thread=${thread.id}`
             : undefined
         const first = detail?.thread.comments.find((comment) => !comment.deleted)
-        const names = new Map(detail?.references.users.map((user) => [user.id, user.name]))
+        const names = new Map(
+          detail?.references.users.map((user) => [
+            user.id,
+            user.invited === 'invited' ? t('body.invited') : user.name,
+          ]),
+        )
         const title = page ? page.title || t('body.untitled') : null
         return (
           <li key={thread.id} className="py-3.5">

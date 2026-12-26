@@ -8,6 +8,7 @@ import type { Workspace } from '@/api/hooks'
 import { iconXs } from '@/components/ui/icon'
 import { ItemIcon } from '@/features/memories/marks'
 import { pagePaths } from '@/features/pages/paths'
+import { InvitedMention } from '@/features/people/invited'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import type { CommentNode, CommentReferences } from './api'
@@ -61,6 +62,16 @@ export function CommentBody({
       return <Fragment key={index}>{content}</Fragment>
     }
     if (node.type === 'userMention') {
+      const user = references.users.find((item) => item.id === node.attrs.userId)
+      if (user?.invited) {
+        const email = user.invited === 'invited' ? null : user.name
+        return (
+          <InvitedMention
+            key={index}
+            person={{ id: user.id, state: user.invited, email, user_id: null }}
+          />
+        )
+      }
       return (
         <span key={index} className="font-semibold text-secondary-text">
           @{referenceLabel(references, 'userMention', node.attrs.userId, t)}
