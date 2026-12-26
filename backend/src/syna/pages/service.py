@@ -18,6 +18,7 @@ step, and deletes the ones a purge detached.
 """
 
 import uuid
+from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -99,7 +100,7 @@ from syna.storage.download import INLINE_TYPES
 from syna.storage.models import LISTED_PURPOSES, Attachment, AttachmentPurpose
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import ConfidentialityLevel, Project, Role
-from syna.workspaces.schemas import ContentMoveChange, StayingFile
+from syna.workspaces.schemas import AudienceGain, ContentMoveChange, StayingFile
 from syna.workspaces.service import (
     ensure_level_exists,
     ensure_widening_confirmed,
@@ -115,6 +116,56 @@ AUTO_REVISION_INTERVAL = timedelta(minutes=10)
 # Set by ``syna.sharing``: whether a page is published with a public link, for the
 # level-change preview. Pages do not depend on sharing.
 public_link_lookup: Callable[[AsyncSession, uuid.UUID], Awaitable[bool]] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Given:
+    """A person a page was shared with on its own, or with a page it is inside of."""
+
+    user_id: uuid.UUID
+    name: str
+    role: Role
+    # The highest level they read of it.
+    ceiling: int
+    # Whether they read the pages inside it too.
+    inside: bool
+
+
+# Set by ``syna.grants``: the people without its project a page was shared with, whatever its
+# level, for what is said before a change lets them read more.
+given_lookup: Callable[[AsyncSession, uuid.UUID], Awaitable[list[Given]]] | None = None
+
+
+async def _given(session: AsyncSession, page_id: uuid.UUID | None) -> list[Given]:
+    return await given_lookup(session, page_id) if given_lookup and page_id else []
+
+
+async def _shared_by_moving(
+    session: AsyncSession, page: Page, parent: Page | None, project_id: uuid.UUID
+) -> ContentMoveChange | None:
+    """Who reads the page only because it goes inside one that was shared with them."""
+    if parent is None:
+        return None
+    now = {given.user_id for given in await _given(session, page.id)}
+    level = max(page.level_rank, parent.level_rank)
+    gained = Counter(
+        (given.role, given.ceiling)
+        for given in await _given(session, parent.id)
+        if given.inside and given.ceiling >= level and given.user_id not in now
+    )
+    if not gained:
+        return None
+    return ContentMoveChange(
+        from_project_id=page.project_id,
+        to_project_id=project_id,
+        items=await session.scalar(select(func.count()).select_from(_subtree(page.id))) or 1,
+        gained_total=gained.total(),
+        gained_access=[
+            AudienceGain(role=role, clearance_rank=rank, count=count)
+            for (role, rank), count in sorted(gained.items())
+        ],
+        widening=True,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1722,6 +1773,13 @@ async def move_page(
                 else PublicSite.root_id == page.id,
             )
         )
+        shared = await _shared_by_moving(session, page, parent, target_project)
+        if change is None:
+            change = shared
+        elif shared is not None:
+            change.gained_total += shared.gained_total
+            change.gained_access += shared.gained_access
+            change.widening = True
         if change is not None:
             change.site_offline = site_offline
     if dry_run:
@@ -1883,7 +1941,12 @@ async def _audience(
         )
         .order_by(User.name, User.id)
     )
-    return [PageAudienceMember(user_id=row.id, name=row.name) for row in rows]
+    members = [PageAudienceMember(user_id=row.id, name=row.name) for row in rows]
+    return members + [
+        PageAudienceMember(user_id=given.user_id, name=given.name)
+        for given in await _given(session, page.id)
+        if low <= given.ceiling < high
+    ]
 
 
 async def change_level(
