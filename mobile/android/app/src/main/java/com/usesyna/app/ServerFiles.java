@@ -32,7 +32,7 @@ import java.util.UUID;
  */
 final class ServerFiles extends BridgeWebViewClient {
 
-    private static final String[] PASSED_ON = { "Accept", "Range", "If-None-Match" };
+    private static final String[] PASSED_ON = { "Accept", "Range" };
     private static final String FOLDER = "opened";
     private static final String ENCODED_NAME = "filename*=UTF-8''";
     private final Bridge bridge;

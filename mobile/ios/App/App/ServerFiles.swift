@@ -127,7 +127,7 @@ final class ServerFiles: NSObject, WKURLSchemeHandler {
     ) async throws -> (Body, HTTPURLResponse) {
         var request = URLRequest(url: try address(url, on: server))
         request.httpMethod = asked.httpMethod
-        for name in ["Accept", "Range", "If-None-Match"] {
+        for name in ["Accept", "Range"] {
             request.setValue(asked.value(forHTTPHeaderField: name), forHTTPHeaderField: name)
         }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
