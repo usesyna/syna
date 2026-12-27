@@ -27,7 +27,7 @@ You can add up to 200 captures an hour, with up to 20 pages being read at a time
 
 The Syna app has two widgets for the home screen of iPhone, iPad and Android. **Capture** opens a note, the camera or a recording; on iPhone it also goes on the lock screen. **My things today** shows the rows assigned to you that are due today or late, and a tap opens the row. If you use several servers, choose which one in the settings of the widget: until you do, it is the one in use.
 
-What **My things today** shows is updated when you open or leave Syna and when a notification arrives, and is kept encrypted on the device. When it is more than three hours old, it says when it was updated. With the app lock on, it shows only how many there are, never a name. Signing out or removing a server clears it.
+What **My things today** shows is updated when you open or leave Syna and when a notification arrives, and is kept encrypted on the device: after adding the widget, open Syna once. When it is more than three hours old, it says when it was updated. While the phone is locked its content is hidden, and on Android it does not go on the lock screen. With the app lock on, it shows only how many there are, never a name, and the settings of the widgets number the servers instead of naming them. Signing out or removing a server clears it.
 
 ## File a capture
 
