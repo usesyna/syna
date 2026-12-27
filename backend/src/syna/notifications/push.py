@@ -489,7 +489,7 @@ def _payload(
     actor: str | None,
     detail: str,
     language: str,
-    unread: int,
+    unread: int | None,
 ) -> dict[str, Any]:
     title = headline(language, actor, notification.kind, shown.place, shown.count, shown.mentions)
     body = (shown.excerpt or "")[:BODY_LENGTH] if detail == "full" else ""
@@ -501,7 +501,7 @@ def _payload(
         "kind": notification.kind,
         "notification_id": str(notification.id),
         "workspace_id": str(notification.workspace_id),
-        # For the number on the icon of the app.
+        # For the number on the icon of the app: null when no device of these is one.
         "unread": unread,
     }
 
@@ -607,7 +607,8 @@ async def _send(
     for verified, devices in contexts.items():
         principal = Principal(user_id=user_id, two_step_verified=verified)
         shown = await service.render(session, principal, rows)
-        unread = (await service.counts(session, principal)).total
+        app = any(_to_app(device.endpoint) for device in devices)
+        unread = (await service.counts(session, principal)).total if app else None
         # One message per place on each device, using the newest it is eligible to receive.
         latest = {(row.source_type, row.source_id): row for row in rows if row.id in shown}
         for row in latest.values():
