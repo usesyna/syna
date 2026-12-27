@@ -46,8 +46,16 @@ final class Servers: ObservableObject {
         save()
     }
 
-    /// The storage of servers that were removed while it could not be, as when the app was closed.
+    /// Where files wait to be shown, those of each server apart. None outlives the view it is for.
+    static func files(of server: UUID?) -> URL {
+        FileManager.default.temporaryDirectory
+            .appending(path: "files").appending(path: server?.uuidString ?? "none")
+    }
+
+    /// When a view opens: the files another one left halfway, and the storage of servers that
+    /// were removed while it could not be, as when the app was closed.
     func removeOldStorage() async {
+        try? FileManager.default.removeItem(at: Self.files(of: nil).deletingLastPathComponent())
         for id in await WKWebsiteDataStore.allDataStoreIdentifiers where !all.contains(where: { $0.id == id }) {
             try? await WKWebsiteDataStore.remove(forIdentifier: id)
         }
@@ -76,6 +84,7 @@ final class Servers: ObservableObject {
         all.removeAll { $0.id == id }
         if active?.id == id { active = nil }
         save()
+        try? FileManager.default.removeItem(at: Self.files(of: id))
         // Refused while a web view still uses it: the one of this server is going away.
         for _ in 0..<10 {
             do {

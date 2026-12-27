@@ -106,12 +106,17 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
     /// A file the page made arrives in pieces: one large message could end its process.
     @objc func write(_ call: CAPPluginCall) {
         answer(call) {
-            guard let data = Data(base64Encoded: call.getString("data") ?? "") else { throw URLError(.badURL) }
-            let id = try call.getString("file").map(Self.uuid) ?? UUID()
-            let file = Self.written(id)
+            let text = call.getString("data") ?? ""
             let first = call.getString("file") == nil
+            let id = try call.getString("file").map(Self.uuid) ?? UUID()
+            let file = self.written(id)
             try await Task.detached {
-                if first { try Data().write(to: file) }
+                guard let data = Data(base64Encoded: text) else { throw URLError(.badURL) }
+                if first {
+                    try FileManager.default.createDirectory(
+                        at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try Data().write(to: file)
+                }
                 let handle = try FileHandle(forWritingTo: file)
                 defer { try? handle.close() }
                 try handle.seekToEnd()
@@ -124,7 +129,7 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
     /// Shows a file the page wrote, from where the person can save it or send it on.
     @objc func open(_ call: CAPPluginCall) {
         answer(call) {
-            let file = Self.written(try Self.uuid(call.getString("file") ?? ""))
+            let file = self.written(try Self.uuid(call.getString("file") ?? ""))
             try self.present(file, name: call.getString("name") ?? "file")
             return [:]
         }
@@ -135,8 +140,8 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
         return id
     }
 
-    private static func written(_ id: UUID) -> URL {
-        FileManager.default.temporaryDirectory.appending(path: "written-\(id.uuidString)")
+    private func written(_ id: UUID) -> URL {
+        Servers.files(of: server?.id).appending(path: id.uuidString)
     }
 
     /// https only, but for a server on this very Mac while the app is being written.
@@ -223,7 +228,7 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
     @MainActor
     private func present(_ file: URL, name: String) throws {
         // In a folder of its own, so that it keeps its name.
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let folder = Servers.files(of: server?.id).appending(path: UUID().uuidString)
         let place = folder.appending(path: name.replacingOccurrences(of: "/", with: "-"))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try FileManager.default.moveItem(at: file, to: place)
