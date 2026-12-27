@@ -466,7 +466,7 @@ async def update_settings(
         target_id=workspace.id,
         metadata={"changes": changes},
         # What lets go of it does, whatever the settings are.
-        payload={"stopped": await switches.ended(session, workspace, going, public)},
+        payload={"stopped": await switches.ended(session, workspace, going, public, keep=keep)},
     )
     return updated
 
@@ -487,9 +487,12 @@ async def preview(
         if getattr(patch, name) != getattr(current, name)
     }
     going = await switches.going(session, workspace, changes)
+    public = await switches.confirmed(session, workspace.id, going)
     updated = current.model_copy(update={name: c["to"] for name, c in changes.items()})
     await switches.settle(session, workspace, updated, going, {}, keep=False)
-    return switches.counted(await switches.stopping(session, workspace.id, going))
+    stopped = await switches.stopping(session, workspace.id, going)
+    # Also what nobody opens now: it does not stop for good without being asked about.
+    return switches.counted(stopped | await switches.stopping_public(session, workspace, public))
 
 
 def indexes_more_messages(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:

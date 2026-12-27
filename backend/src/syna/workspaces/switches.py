@@ -89,9 +89,7 @@ async def settle(
     await session.flush()
     if keep:
         stopped = await stopping(session, workspace.id, before)
-        for action, things in public.items():
-            still = await _published(session, workspace.id, _let_publish)
-            stopped[action] = {key: things[key] for key in things.keys() - still.keys()}
+        stopped |= await stopping_public(session, workspace, public, keep=True)
         for action, things in stopped.items():
             if things and action is not Action.CONNECT_APPS:
                 updated.kept[action] = sorted({user_id for user_id in things.values() if user_id})
@@ -100,18 +98,29 @@ async def settle(
     return updated
 
 
+async def stopping_public(
+    session: AsyncSession, workspace: Workspace, public: Going, *, keep: bool = False
+) -> Going:
+    """What stops for good of what was ``public`` (:func:`confirmed`), with the settings as they
+    are now. With nothing public any more, also what its people could not have open already,
+    which with ``keep`` stays as it is."""
+    if Action.PUBLISH not in public:
+        return {}
+    was = public[Action.PUBLISH]
+    if not keep and get_settings(workspace).public_links == "off":
+        was = await _published(session, workspace.id, _any)
+    now = await _published(session, workspace.id, _let_publish)
+    return {Action.PUBLISH: {key: was[key] for key in was.keys() - now.keys()}}
+
+
 async def ended(
-    session: AsyncSession, workspace: Workspace, before: Going, public: Going
+    session: AsyncSession, workspace: Workspace, before: Going, public: Going, *, keep: bool
 ) -> dict[str, list[uuid.UUID]]:
     """What stops for good, by kind, once the settings are changed: of what was going, and of
     what was ``public`` (:func:`confirmed`) also what nobody opens now, as in the trash."""
     found: dict[str, list[uuid.UUID]] = {}
-    if Action.PUBLISH in public:
-        was = public[Action.PUBLISH]
-        if get_settings(workspace).public_links == "off":
-            was = await _published(session, workspace.id, _any)
-        now = await _published(session, workspace.id, _let_publish)
-        for kind, thing in sorted(was.keys() - now.keys()):
+    for things in (await stopping_public(session, workspace, public, keep=keep)).values():
+        for kind, thing in sorted(things):
             found.setdefault(kind, []).append(thing)
     if sources := before.get(Action.PERSONAL_SOURCES):
         found["source"] = sorted(sources.keys() - await _sources(session, workspace.id))

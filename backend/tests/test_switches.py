@@ -457,6 +457,11 @@ async def test_what_nobody_opens_now_is_left_too(
     else:
         gone = await owner.post(f"/trash/project/{world.general}", json={"name": "General"})
         assert gone.status_code < 300, gone.text
+    # Asked about first: it would stop for good.
+    asked = await owner.post(
+        f"/workspaces/{world.acme}/settings/preview", json={"public_links": who}
+    )
+    assert asked.json() == [{"action": "public_links", "people": 1, "things": 2}]
     left = await switch(world, existing="keep", public_links=who)
     assert left["kept"] == {"public_links": [str(world.editor.id)]}
     if state == "suspended":

@@ -60,7 +60,7 @@ A person who cannot do something sees why, in the place where they would do it: 
 
 ### What is already there
 
-When you take a permission away, Syna first counts what depends on it: the pages, forms and sites on the web, the connected sources, the agents. Then it asks:
+When you take a permission away, Syna first counts what depends on it: the pages, forms and sites on the web (also those nobody can open right now, because they are in the trash or their person is suspended), the connected sources, the agents. Then it asks:
 
 - **Turn off** stops them at once. Allowing it again does not turn them back on: whoever owns them does.
 - **Leave it** lets what those people have go on as it is. New things take the permission. The page says how many people this is about.
