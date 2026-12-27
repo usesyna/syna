@@ -38,6 +38,7 @@ from syna.automations.models import (
     PublicationState,
 )
 from syna.automations.schemas import RuleRowScope
+from syna.databases.rows import people_lost
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.memory.models import MemoryItem, MemoryKind
@@ -631,8 +632,10 @@ async def readable_by(
     readable = await search.readable_now(
         session, principal, needed, workspace_ids=[draft.workspace_id]
     )
-    return readable.keys() == needed and await recorded_sources_readable(
-        session, principal, draft.provenance
+    return (
+        readable.keys() == needed
+        and await recorded_sources_readable(session, principal, draft.provenance)
+        and not await people_lost(session, [principal], draft.provenance)
     )
 
 

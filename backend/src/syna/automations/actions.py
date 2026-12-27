@@ -12,7 +12,7 @@ import logging
 import re
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -29,6 +29,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, llm, permissions
+from syna.auth.principal import principal_of_user
 from syna.automations import envelope, gradual, living, shapes
 from syna.automations.models import (
     AutomationModelUsage,
@@ -1877,7 +1878,9 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
     # Their text with what it was derived from and where everything was read, as it was
     # before the model wrote from it: the checks below load the same items again as they
     # are now.
-    changed, inputs, frozen = await _read_together(ctx.principal, changed, private)
+    changed, inputs, frozen = await _read_together(
+        ctx, changed, private, await conversation_assistant.reader_principals(ctx.session, channel)
+    )
     ctx.read += len(changed)
     provenance = _digest_provenance(changed, private)
     statements = await _digest_statements(ctx, changed, provenance, channel=channel)
@@ -1885,7 +1888,9 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
     # What was read a while ago, as it is now: nothing of it is posted, or shown by a dry
     # run, unless every reader of the channel still reads all of it. Held until the post
     # is committed.
-    if await current_levels(ctx, inputs, channel=channel, lock=not ctx.dry_run) is None:
+    if await current_levels(
+        ctx, inputs, channel=channel, lock=not ctx.dry_run
+    ) is None or await _names_too_many(ctx, channel, frozen):
         raise SourcesChanged()
     ctx.preview["statements"] = statements
     ctx.preview["conversation_id"] = channel.id
@@ -1956,14 +1961,33 @@ def _digest_provenance(items, private):
     return marked(read, private).dump()
 
 
+async def _names_too_many(
+    ctx: RunContext, channel: Conversation, provenance: list[dict[str, Any]]
+) -> bool:
+    """Whether the rows a digest was written from named somebody to it that one of those who
+    read the channel now may not know of. The caller holds the channel."""
+    from syna.databases.rows import people_lost
+
+    readers = await conversation_assistant.reader_principals(ctx.session, channel)
+    if ctx.caller is not None:
+        readers.append(ctx.caller)
+    return bool(await people_lost(ctx.session, readers, provenance))
+
+
 async def _read_together(
-    principal: Principal, changed: list[MemoryItem], private
+    ctx: RunContext, changed: list[MemoryItem], private, readers: Sequence[Principal] = ()
 ) -> tuple[list[MemoryItem], list[uuid.UUID], list[dict[str, Any]]]:
     """The items read, what they were derived from (``derived.all_inputs``: a fact, a page
     mirror) and where all of it was read, from one snapshot of the database: a source
     rebuilt meanwhile never pairs its old text with its new inputs. Taken before the model
     writes from them, so a change meanwhile does not lower what is kept; the items are
-    returned as the snapshot has them, without those purged meanwhile."""
+    returned as the snapshot has them, without those purged meanwhile, with the text the
+    owner, the caller of a dry run, the approver and ``readers`` read together."""
+    from syna.databases.rows import with_people
+
+    told = [ctx.principal, *([ctx.caller] if ctx.caller is not None else []), *readers]
+    if (approval := ctx.action.approval) is not None:
+        told.append(await principal_of_user(ctx.session, approval.approver_id))
     ids = [item.id for item in changed]
     if not ids:
         return [], [], _digest_provenance([], private)
@@ -1979,8 +2003,8 @@ async def _read_together(
         items = list(read)
         if upstream:
             items += await snapshot.scalars(select(MemoryItem).where(MemoryItem.id.in_(upstream)))
-        provenance = _digest_provenance(items, private)
-        await as_read(snapshot, principal, read)
+        provenance = await with_people(snapshot, told, _digest_provenance(items, private))
+        await as_read(snapshot, told, read)
         # Closed, the snapshot leaves the items as it read them.
         snapshot.expunge_all()
     return read, inputs, provenance
@@ -2151,8 +2175,11 @@ async def digest(ctx: RunContext) -> None:
         if action.approval is not None and not ctx.dry_run:
             # What a draft is derived from, read with its text before the model writes
             # from it: a source rebuilt meanwhile keeps what the text came from.
-            changed, derived_from, frozen = await _read_together(ctx.principal, changed, private)
+            changed, derived_from, frozen = await _read_together(ctx, changed, private)
             drafted = (derived_from, frozen)
+        else:
+            told = [ctx.principal, *([ctx.caller] if ctx.caller is not None else [])]
+            await as_read(ctx.session, told, changed)
         ctx.read += len(changed)
         provenance = _digest_provenance(changed, private)
         statements = await _digest_statements(
@@ -2255,9 +2282,11 @@ async def publish_draft(
         if await channel_has_guests(ctx.session, channel):
             ctx.skip("confidentiality")
             return
-        if await current_levels(
-            ctx, inputs, channel=channel, lock=True
-        ) is None or await _left_rule_project(ctx, draft.read_ids):
+        if (
+            await current_levels(ctx, inputs, channel=channel, lock=True) is None
+            or await _names_too_many(ctx, channel, draft.provenance)
+            or await _left_rule_project(ctx, draft.read_ids)
+        ):
             raise SourcesChanged()
         with rule_writes():
             await _post(
