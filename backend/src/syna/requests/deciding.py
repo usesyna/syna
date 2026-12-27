@@ -25,7 +25,7 @@ from syna.pages.schemas import PagePrivacyChange
 from syna.permissions import Principal, Role, WorkspaceAccess
 from syna.requests import asking, notices, things
 from syna.requests.models import AccessRequest, RequestStatus, ThingKind
-from syna.workspaces import ends, groups
+from syna.workspaces import ends, groups, people
 from syna.workspaces import service as workspaces
 from syna.workspaces.changes import retried
 from syna.workspaces.groups import GroupOut, GroupPerson, GroupUpdate
@@ -142,7 +142,9 @@ async def _load(
     if row is None:
         raise _not_found()
     request, title, kept_for, project, level_rank, workspace = row
-    if await things.reads(session, request.user_id, request.kind, request.target_id):
+    if await people.unknown(session, principal, [request.user_id]) or await things.reads(
+        session, request.user_id, request.kind, request.target_id
+    ):
         raise _not_found()
     member, user = (
         await session.execute(
@@ -316,7 +318,7 @@ async def _add_to_group(
             409, "access_request.group_changed", "This group does not open it, or is not yours"
         )
     kept = group.model_dump(include=set(groups.GroupState.model_fields) - {"people"})
-    people = [
+    there = [
         GroupPerson(**p.model_dump(include=set(GroupPerson.model_fields))) for p in group.people
     ]
     await groups.update(
@@ -326,7 +328,7 @@ async def _add_to_group(
         group.id,
         GroupUpdate(
             **kept | {"people_duty_adds": None},
-            people=[*people, GroupPerson(user_id=found.request.user_id, ends_on=answer.ends_on)],
+            people=[*there, GroupPerson(user_id=found.request.user_id, ends_on=answer.ends_on)],
             revision=group.revision,
             confirm=answer.confirm,
         ),

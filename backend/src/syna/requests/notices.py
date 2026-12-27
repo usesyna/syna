@@ -12,6 +12,7 @@ from syna.notifications.models import Notification
 from syna.permissions import UNLIMITED_CLEARANCE, Principal, Role
 from syna.requests import things
 from syna.requests.models import AccessRequest, RequestStatus, ThingKind
+from syna.workspaces import people
 from syna.workspaces.models import Project, Workspace, WorkspaceMember
 
 SOURCE = "access_request"
@@ -113,8 +114,13 @@ class _RequestSource:
         user_ids: Collection[uuid.UUID],
     ) -> set[uuid.UUID]:
         found = set()
+        asker = await session.scalar(
+            select(AccessRequest.user_id).where(AccessRequest.id == source_id)
+        )
         for user_id in user_ids:
             principal = Principal(user_id=user_id, two_step_verified=True)
+            if await people.unknown(session, principal, [asker]):
+                continue
             ids = self.readable(principal, workspace_id).where(AccessRequest.id == source_id)
             if await session.scalar(ids.limit(1)) is not None:
                 found.add(user_id)
@@ -130,8 +136,12 @@ class _RequestSource:
     ) -> dict[uuid.UUID, registry.Rendered]:
         ids = {item.source_id for item in notifications}
         rows = await session.execute(readable_requests(principal).where(AccessRequest.id.in_(ids)))
+        rows = rows.all()
+        unknown = await people.unknown(session, principal, [row[0].user_id for row in rows])
         shown = {}
         for request, title, _, project, level_rank, workspace in rows:
+            if request.user_id in unknown:
+                continue
             given = request.status is RequestStatus.APPROVED
             shown[request.id] = registry.Rendered(
                 place=title or None,
