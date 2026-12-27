@@ -1,9 +1,9 @@
 ---
 title: Captures
-description: Keep a link, a passage or a thought in a private inbox while you do something else, from Syna, a bookmarklet, the installed app or a phone shortcut, and file it into a project later.
+description: Keep a link, a passage, a photo, a voice note or a thought in a private inbox while you do something else, from Syna, a bookmarklet, the installed app or a phone shortcut, and file it into a project later.
 ---
 
-Captures are your inbox for things worth keeping: a web page, a passage you selected, a note to yourself. You drop them in without choosing where they go, and file them into a project when you have a moment. Only you see your captures: not workspace owners or admins, not instance admins. A capture is not searchable or citable until you file it.
+Captures are your inbox for things worth keeping: a web page, a passage you selected, a photo, something you said aloud, a note to yourself. You drop them in without choosing where they go, and file them into a project when you have a moment. Only you see your captures: not workspace owners or admins, not instance admins. A capture is not searchable or citable until you file it.
 
 **Captures** at the top of the sidebar opens the inbox, with the number waiting.
 
@@ -11,9 +11,10 @@ Captures are your inbox for things worth keeping: a web page, a passage you sele
 
 From anywhere:
 
-- **In Syna**: **New capture** in the inbox, or **Capture a link or a note** in the palette (⌘K). Fill any one of **Link**, **Title**, **Text** and **Note**, then **Save to inbox** (⌘Enter).
+- **In Syna**: **New capture** in the inbox, or **Capture a link or a note** in the palette (⌘K). One thing is enough: a **Link**, a **Title**, a **Text**, a **Note**, or up to 10 files. Choose them with **File**, paste them or drop them on the form; **Voice** records a note, and on a phone **Photo** opens the camera. Then **Save to inbox** (⌘Enter).
 - **From any web page**: the bookmarklet. Open **Settings, Agents and apps**, **From the browser**, and drag **Save to Syna** to your browser's bookmarks bar. On any page, click it: a small window sends the page, or the text you selected, to your captures with your session.
-- **From your phone**: install Syna from the browser (add it to the Home Screen) and use the system's **Share** menu to send a page to it.
+- **From the Syna app**: in any other app choose **Share**, then **Syna**. You see which server it goes to, and can choose another one if you use several. What you share is kept encrypted on the phone and leaves the next time you open Syna, which tells you when it has arrived; until then it is listed in **Settings, Security**, **Waiting to be sent**. Removing the server from the app removes what was waiting for it.
+- **From your phone without the app**: install Syna from the browser (add it to the Home Screen) and use the system's **Share** menu to send a page to it.
 - **By e-mail**: forward or send mail to your capture address (below).
 - **From a shortcut or a script**: a key for saving on the fly (below).
 
@@ -29,7 +30,7 @@ You can add up to 200 captures an hour, with up to 20 pages being read at a time
 2. **File as**: a **Memory note**, which joins what Syna remembers about the project with the link as its source, or a **Page** you can keep writing in.
 3. The level, which starts at the project's default. The dialog says who will be able to read it.
 
-Filing creates the note or the page in that project, under its rules, and removes the capture from your inbox. The files of a mailed capture join the files of the project at the same level. **Edit** and **Delete** (with **Undo**) work on any capture before you file it; deleting a mailed capture deletes its files too, without undo.
+Filing creates the note or the page in that project, under its rules, and removes the capture from your inbox. The files of a capture join the files of the project at the same level. **Edit** and **Delete** (with **Undo**) work on any capture before you file it; deleting a capture with files deletes them too, without undo.
 
 ## Capture by e-mail
 
@@ -49,6 +50,17 @@ curl -X POST https://syna.example.com/api/v1/capture \
   -H "Content-Type: application/json" \
   -d '{"url": "https://example.com/article", "note": "For the pricing page"}'
 ```
+
+Files go to `/api/v1/capture/files` as a form, with the same fields and up to 10 `files`:
+
+```bash
+curl -X POST https://syna.example.com/api/v1/capture/files \
+  -H "Authorization: Bearer <capture token>" \
+  -F "note=Receipt for the van" \
+  -F "files=@receipt.jpg"
+```
+
+A script that tries again after a lost connection can send an `attempt_id`, a UUID of its own choice, the same each time: the capture is kept once.
 
 The list shows when each token was last used; **Turn off** stops it at once. A read-write personal access token can also add captures.
 
