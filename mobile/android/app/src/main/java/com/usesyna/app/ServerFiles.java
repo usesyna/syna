@@ -57,6 +57,7 @@ final class ServerFiles extends BridgeWebViewClient {
         if (!ofServer(request.getUrl())) return super.shouldInterceptRequest(view, request);
         String method = request.getMethod();
         if (!method.equals("GET") && !method.equals("HEAD")) return failed(405, "Method Not Allowed");
+        if (!fromApp(request.getRequestHeaders())) return failed(403, "Forbidden");
         Map<String, String> headers = new HashMap<>();
         for (Map.Entry<String, String> header : request.getRequestHeaders().entrySet()) {
             for (String name : PASSED_ON) {
@@ -68,6 +69,28 @@ final class ServerFiles extends BridgeWebViewClient {
         } catch (Exception unreachable) {
             return failed(502, "Bad Gateway");
         }
+    }
+
+    /**
+     * Whether the page of the app asks, or a page somebody wrote. That one runs in a frame of its
+     * own, whose origin is {@code null}, but an image it asks for carries no origin: what tells it
+     * apart is that it comes from an address of the server, or says nothing of where from. The
+     * frame itself is opened without saying it, and only a document asks this way.
+     */
+    private boolean fromApp(Map<String, String> headers) {
+        String origin = header(headers, "Origin");
+        if (origin != null) return origin.equals(bridge.getLocalUrl());
+        String from = header(headers, "Referer");
+        if (from == null) return header(headers, "Upgrade-Insecure-Requests") != null;
+        Uri page = Uri.parse(from);
+        return ofApp(page) && !ofServer(page) && !"/".equals(page.getPath());
+    }
+
+    private static String header(Map<String, String> headers, String name) {
+        for (Map.Entry<String, String> header : headers.entrySet()) {
+            if (header.getKey().equalsIgnoreCase(name)) return header.getValue();
+        }
+        return null;
     }
 
     private static WebResourceResponse failed(int status, String reason) {
