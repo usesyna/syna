@@ -85,19 +85,24 @@ async def _record(
     )
 
 
-async def open_review(session: AsyncSession, workspace_id: uuid.UUID) -> AccessReview | None:
-    return await session.scalar(
-        select(AccessReview).where(
-            AccessReview.workspace_id == workspace_id, AccessReview.finished_at.is_(None)
-        )
+async def open_review(
+    session: AsyncSession, workspace_id: uuid.UUID, *, lock: bool = False
+) -> AccessReview | None:
+    """The open review. Who changes it or an answer of it locks it first, so that it does not
+    end under an answer and the last two do not miss each other."""
+    stmt = select(AccessReview).where(
+        AccessReview.workspace_id == workspace_id, AccessReview.finished_at.is_(None)
     )
+    if lock:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    return await session.scalar(stmt)
 
 
 async def start(
     session: AsyncSession, workspace_id: uuid.UUID, started_by: uuid.UUID | None
 ) -> AccessReview:
     plan = await _plan(session, workspace_id)
-    going = await open_review(session, workspace_id)
+    going = await open_review(session, workspace_id, lock=True)
     if going is not None:
         if started_by is not None:
             raise ApiError(409, "access_review.open", "A review is already open")

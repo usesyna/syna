@@ -10,7 +10,7 @@ from syna.auth.models import User
 from syna.errors import ApiError
 from syna.permissions import Principal, Role, WorkspaceAccess
 from syna.reviews import lists, running
-from syna.reviews.models import AccessReview, AccessReviewEntry, AccessReviewList, Answer, ListKind
+from syna.reviews.models import AccessReviewEntry, AccessReviewList, Answer, ListKind
 from syna.workspaces import groups
 from syna.workspaces import service as workspaces
 from syna.workspaces.groups import GroupPerson, GroupUpdate
@@ -26,20 +26,20 @@ async def give(
     keep: bool,
 ) -> None:
     """Answer for one person. The caller commits: a removal and its answer are saved together."""
+    review = await running.open_review(session, caller.workspace_id, lock=True)
     mine = lists.answerable(principal, caller.workspace_id)
     row = (
         await session.execute(
-            select(AccessReviewEntry, AccessReviewList, AccessReview)
+            select(AccessReviewEntry, AccessReviewList)
             .join(AccessReviewList, AccessReviewList.id == AccessReviewEntry.list_id)
-            .join(AccessReview, AccessReview.id == AccessReviewList.review_id)
             .where(AccessReviewEntry.id == entry_id, AccessReviewEntry.id.in_(mine))
             .with_for_update(of=AccessReviewEntry)
             .execution_options(populate_existing=True)
         )
     ).one_or_none()
-    if row is None:
+    if review is None or row is None:
         raise ApiError(404, "access_review.not_found", "Nothing to answer here")
-    entry, listed, review = row
+    entry, listed = row
     there = await session.scalar(
         lists.entries_of(lists.still_held()).where(AccessReviewEntry.id == entry.id)
     )
