@@ -1,5 +1,8 @@
 {
   "appId": "com.usesyna.app",
   "appName": "Syna",
-  "webDir": "../frontend/dist-app"
+  "webDir": "../frontend/dist-app",
+  "ios": {
+    "handleApplicationNotifications": false
+  }
 }

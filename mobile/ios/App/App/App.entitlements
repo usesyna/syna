@@ -8,5 +8,14 @@
 	<array>
 		<string>group.com.usesyna.app</string>
 	</array>
+	<key>aps-environment</key>
+	<string>development</string>
+	<!-- The first is where the app keeps what it names no group for, such as its tokens: the
+	     extension must not reach it. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.usesyna.app</string>
+		<string>$(AppIdentifierPrefix)com.usesyna.app.push</string>
+	</array>
 </dict>
 </plist>

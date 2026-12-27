@@ -29,6 +29,7 @@ final class Servers: ObservableObject {
         if saved == nil {
             Keychain.deleteAll()
             Waiting.deleteKey()
+            PushVault.delete(nil)
         }
         let all = saved.flatMap { try? JSONDecoder().decode([Server].self, from: $0) } ?? []
         self.all = all
@@ -73,6 +74,7 @@ final class Servers: ObservableObject {
             all[index].person = person
             // The device is there once: what it had before ends.
             await session(of: server).signOut()
+            Push.shared.signedInAgain(server.id.uuidString)
         } else {
             all.append(server)
         }
@@ -84,6 +86,7 @@ final class Servers: ObservableObject {
     func remove(_ id: UUID) async {
         guard let server = all.first(where: { $0.id == id }) else { return }
         await session(of: server).signOut()
+        await Push.shared.forget(id.uuidString)
         sessions[id] = nil
         all.removeAll { $0.id == id }
         if active?.id == id { active = nil }

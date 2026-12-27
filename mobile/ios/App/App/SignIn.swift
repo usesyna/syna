@@ -74,12 +74,3 @@ final class SignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
         return UIDevice.current.userInterfaceIdiom == .pad ? "ipados" : "ios"
     }
 }
-
-private extension Data {
-    var base64URL: String {
-        base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-    }
-}

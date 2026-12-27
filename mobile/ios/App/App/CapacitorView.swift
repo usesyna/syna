@@ -50,5 +50,6 @@ final class ServerViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(ServersPlugin(server: server))
         bridge?.registerPluginInstance(PhonePlugin(server: server))
+        bridge?.registerPluginInstance(PushPlugin(server: server))
     }
 }

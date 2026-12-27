@@ -44,6 +44,8 @@
 	<string>To record a voice message or a voice note, only while you are recording.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>To save to your photos a picture you found in Syna.</string>
+	<key>SynaPushGroup</key>
+	<string>$(AppIdentifierPrefix)com.usesyna.app.push</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

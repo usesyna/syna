@@ -1,9 +1,20 @@
 import UIKit
+import UserNotifications
 import Capacitor
 
 class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        // Before the app has started: a notification may be what started it.
+        UNUserNotificationCenter.current().delegate = Push.shared
         return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        Push.shared.answered(.success(token.map { String(format: "%02x", $0) }.joined()))
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Push.shared.answered(.failure(error))
     }
 
     func application(
