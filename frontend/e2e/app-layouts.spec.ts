@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { createWorkspace, signInAdmin, watchConsole } from './support'
+import { addMember, createWorkspace, signInAdmin, watchConsole } from './support'
 
 // The same page on a phone, a folding phone closed and open, a tablet and a desktop: which
 // layout applies follows the room, and changing the room loses nothing that is on the screen.
@@ -29,6 +29,7 @@ const SIZES = [
 let page: Page
 let problems: string[]
 let note: string
+let harbour: string
 let places: Record<
   'home' | 'inbox' | 'ask' | 'settings' | 'page' | 'database' | 'board' | 'chat' | 'row',
   string
@@ -47,6 +48,7 @@ test.beforeAll(async ({ browser }) => {
   const { request } = page.context()
   await signInAdmin(request)
   const workspace = await createWorkspace(request, 'Harbour', 'harbour')
+  harbour = workspace.id
   const project = await create(request, `workspaces/${workspace.id}/projects`, {
     name: 'Waterfront',
     visibility: 'workspace',
@@ -358,6 +360,49 @@ test('what the sidebar opened stays while the sidebar changes place', async () =
   await page.setViewportSize(DESKTOP)
   await expect(tree.getByRole('link', { name: 'Harbour guide' })).toBeVisible()
   await expect(page.getByRole('menu')).toBeHidden()
+})
+
+test('the sidebar rests while it is away', async ({ browser }) => {
+  // Someone to write to: the sidebar then asks who is there.
+  const { request: api } = page.context()
+  const ada = { name: 'Ada', email: 'ada@harbour.example', password: 'quayside-crane-lantern' }
+  await addMember(api, browser, harbour, ada)
+  const members = (await (await api.get(`/api/v1/workspaces/${harbour}/members`)).json()) as {
+    user_id: string
+    email: string
+  }[]
+  const direct = await create(api, `workspaces/${harbour}/direct-conversations`, {
+    user_ids: [members.find((person) => person.email === ada.email)!.user_id],
+  })
+  await create(api, `conversations/${direct.id}/messages`, { body: 'Tide at noon' })
+
+  let asked = 0
+  page.on('request', (request) => (asked += request.url().endsWith('/presence') ? 1 : 0))
+  const comeBack = async () => {
+    const before = asked
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await page.waitForTimeout(500)
+    return asked - before
+  }
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto('/w/harbour/tasks')
+  await expect(page.getByRole('heading', { name: 'My tasks' }).first()).toBeVisible()
+  const tree = page.getByRole('complementary', { name: 'Workspace' })
+  await expect(tree.getByRole('link', { name: 'Ada' })).toBeVisible()
+  await expect.poll(comeBack).toBe(1)
+
+  await page.setViewportSize(OPEN)
+  await expect(page.getByRole('button', { name: 'Open navigation' })).toBeVisible()
+  expect(await comeBack()).toBe(0)
+  await page.keyboard.press('c')
+  await page.waitForTimeout(300)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  await page.setViewportSize(DESKTOP)
+  await expect.poll(comeBack).toBe(1)
+  await page.keyboard.press('c')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
 })
 
 test('the menus of the history of Ask open over it on a phone', async () => {

@@ -1,4 +1,4 @@
-import { createElement, useCallback, useState } from 'react'
+import { Activity, createElement, useCallback, useState } from 'react'
 import type { ReactNode, SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -73,9 +73,10 @@ function createHost() {
  * Keeps `children` mounted while the place that shows them changes with the layout, such as a
  * panel that is a column on a wide screen and a sheet on a phone. Render `kept` once, always at
  * the same point, and give `place` to an empty element wherever they show. With `stays` they
- * remain mounted also while no place shows them, once they have had one.
+ * remain mounted also while no place shows them, once they have had one; with `rests` they keep
+ * their state then, and nothing of theirs runs: no timers, listeners or requests.
  */
-export function useKept(children: ReactNode, stays = false) {
+export function useKept(children: ReactNode, stays = false, rests = false) {
   const [host] = useState(createHost)
   // Nothing is drawn before it has a place: what takes the focus as it opens finds it on the page.
   const [placed, setPlaced] = useState(false)
@@ -93,7 +94,7 @@ export function useKept(children: ReactNode, stays = false) {
   const content = createElement(
     'div',
     { className: 'contents', onPointerDownCapture: host.touch, onFocusCapture: host.touch },
-    children,
+    createElement(Activity, { mode: rests && !placed ? 'hidden' : 'visible', children }),
   )
   return {
     kept: placed || (drawn && stays) ? createPortal(content, host.element) : null,

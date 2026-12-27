@@ -19,7 +19,7 @@ import type { PanelMode, ShellContextValue } from './ShellContext'
 import { SidebarEdge } from './SidebarEdge'
 import { useSidebarShortcut } from './sidebarPreference'
 import { useSidebarPeek } from './useSidebarPeek'
-import { ModalLayer } from '@/components/ui/layer'
+import { ModalLayer, useLayersAbove } from '@/components/ui/layer'
 
 interface AppShellProps {
   /** Usually a <Sidebar />. */
@@ -104,14 +104,19 @@ export function AppShell({
   const collapsed = canCollapseSidebar && sidebarCollapsed
   const { peeking, panelRef, reveal } = useSidebarPeek(collapsed)
   // The same sidebar in the column and in the drawer. Put away by a change of layout it stays,
-  // with the dialogs it opened, until the person closes the drawer.
+  // with the dialogs it opened, until the person closes the drawer. Without a dialog it rests.
   const [drawerSeen, setDrawerSeen] = useState(false)
   if (drawerSeen !== (hasDrawer && (drawerSeen || drawerOpen))) setDrawerSeen(!drawerSeen)
+  const { covered: sidebarCovered, watch: watchSidebar } = useLayersAbove()
   const {
     kept: keptSidebar,
     place: placeSidebar,
     holds: sidebarHolds,
-  } = useKept(<ModalLayer modal={hasDrawer}>{sidebar}</ModalLayer>, drawerOpen || !drawerSeen)
+  } = useKept(
+    <ModalLayer modal={hasDrawer}>{watchSidebar(sidebar)}</ModalLayer>,
+    drawerOpen || !drawerSeen,
+    hasDrawer && !drawerOpen && !sidebarCovered,
+  )
   // A menu whose button went away with the sidebar would hang from nothing.
   useEffect(() => {
     const menu = document.querySelector('[role="menu"][data-state="open"]')
