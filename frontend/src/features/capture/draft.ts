@@ -6,6 +6,15 @@ export const LIMITS = { url: 2048, title: 500, text: 50_000, note: 10_000 } as c
 /** The files of one capture (backend limits.CAPTURE_FILES). */
 export const MAX_FILES = 10
 
+/** The megabytes of its files together (backend limits.CAPTURE_TOTAL_MB); one always passes. */
+const TOTAL_MB = 100
+
+/** How many bytes the files of one capture may have together, where one may have `one`. */
+export const totalLimit = (one: number) => Math.max(TOTAL_MB * 2 ** 20, one)
+
+export const sizeOf = (files: { size: number }[]) =>
+  files.reduce((total, file) => total + file.size, 0)
+
 type Fields = Record<keyof typeof LIMITS, string>
 
 /** A capture needs at least one of its four fields: the others may stay empty. */

@@ -1,7 +1,8 @@
+import { act, renderHook } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/client'
 import type { WaitingItem } from '@/lib/server'
-import { retryWaiting, sendWaiting } from './waiting'
+import { forgetWaiting, retryWaiting, sendWaiting, useWaiting } from './waiting'
 
 const { phone, createCapture } = vi.hoisted(() => ({
   phone: { waiting: vi.fn(), read: vi.fn(), forget: vi.fn() },
@@ -15,7 +16,7 @@ vi.mock('@/features/capture/api', () => ({ createCapture }))
 
 const item = (id: string, files: WaitingItem['files'] = []): WaitingItem => ({
   id,
-  at: '2026-12-27T10:00:00Z',
+  at: new Date().toISOString(),
   note: id,
   files,
 })
@@ -60,4 +61,68 @@ it('sends once when asked twice at the same time', async () => {
   const both = [sendWaiting(1), sendWaiting(1)]
   expect(await Promise.all(both)).toEqual([1, 1])
   expect(createCapture).toHaveBeenCalledTimes(1)
+})
+
+it('lets go of what is deleted while something else is on its way', async () => {
+  phone.waiting.mockResolvedValue({ items: [item('one'), item('two'), item('three')] })
+  createCapture.mockImplementationOnce(() => forgetWaiting('two'))
+  expect(await sendWaiting(1)).toBe(2)
+  expect(createCapture.mock.calls.map(([body]) => (body as { note: string }).note)).toEqual([
+    'one',
+    'three',
+  ])
+})
+
+it('does not send what is deleted while its files are read, nor delete what is being sent', async () => {
+  const files = [{ name: 'a.bin', type: '', size: 1 }]
+  phone.waiting.mockResolvedValue({ items: [item('four', files), item('five')] })
+  phone.read.mockImplementationOnce(async () => {
+    await forgetWaiting('four')
+    return { data: btoa('x') }
+  })
+  createCapture.mockImplementationOnce(async () => {
+    await forgetWaiting('five')
+    expect(phone.forget.mock.calls).toEqual([[{ id: 'four' }]])
+  })
+  expect(await sendWaiting(1)).toBe(1)
+  expect(phone.forget.mock.calls).toEqual([[{ id: 'four' }], [{ id: 'five' }]])
+})
+
+it('keeps a file with a part missing, says so and goes on', async () => {
+  const files = [{ name: 'a.bin', type: '', size: 4 }]
+  phone.waiting.mockResolvedValue({
+    items: [item('six', files), item('seven', files), item('eight')],
+  })
+  phone.read.mockResolvedValueOnce({ data: btoa('xyz') }).mockRejectedValueOnce(new Error('key'))
+  const { result } = renderHook(() => useWaiting())
+  await act(async () => expect(await sendWaiting(1)).toBe(1))
+  expect(phone.forget.mock.calls).toEqual([[{ id: 'eight' }]])
+  expect(result.current.refused).toMatchObject({
+    six: expect.stringContaining('could not be read') as string,
+    seven: expect.stringContaining('could not be read') as string,
+  })
+})
+
+it('stops after a month, and at more than the server takes at once', async () => {
+  const day = 86_400_000
+  phone.waiting.mockResolvedValue({
+    items: [
+      { ...item('ios'), at: new Date(Date.now() - 31 * day).toISOString() },
+      { ...item('android'), at: Date.now() - 31 * day },
+      item(
+        'heavy',
+        Array(5).fill({ name: 'a.bin', type: '', size: 21 << 20 }) as WaitingItem['files'],
+      ),
+      { ...item('late'), at: Date.now() - 29 * day },
+    ],
+  })
+  const { result } = renderHook(() => useWaiting())
+  await act(async () => expect(await retryWaiting(25 << 20)).toBe(1))
+  expect(phone.read).not.toHaveBeenCalled()
+  expect(phone.forget.mock.calls).toEqual([[{ id: 'late' }]])
+  expect(result.current.refused).toMatchObject({
+    ios: expect.stringContaining('30 days') as string,
+    android: expect.stringContaining('30 days') as string,
+    heavy: expect.stringContaining('100 MB') as string,
+  })
 })

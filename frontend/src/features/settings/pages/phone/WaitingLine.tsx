@@ -15,7 +15,7 @@ export function WaitingLine() {
   const { t } = useTranslation('settings')
   const queryClient = useQueryClient()
   const maxBytes = useUploadLimit()
-  const { items, refused } = useWaiting()
+  const { items, refused, sending } = useWaiting()
   const [letting, setLetting] = useState<WaitingItem | null>(null)
   const send = useMutation({
     mutationFn: () => retryWaiting(maxBytes),
@@ -37,10 +37,11 @@ export function WaitingLine() {
                 <span className="min-w-0 flex-1 text-sm">
                   <span className="block truncate font-medium">{name(item)}</span>
                   <span className="block text-fg-muted">
-                    {refused[item.id] ?? t('youPhone.waiting.next')}
+                    {refused[item.id] ??
+                      t(sending === item.id ? 'youPhone.waiting.sending' : 'youPhone.waiting.next')}
                   </span>
                 </span>
-                <Button size="sm" onClick={() => setLetting(item)}>
+                <Button size="sm" disabled={sending === item.id} onClick={() => setLetting(item)}>
                   {t('youPhone.waiting.delete')}
                 </Button>
               </li>
@@ -61,7 +62,7 @@ export function WaitingLine() {
         title={t('youPhone.waiting.deleteTitle')}
         confirmLabel={t('youPhone.waiting.delete')}
         destructive
-        pending={drop.isPending}
+        pending={drop.isPending || (letting !== null && sending === letting.id)}
         onConfirm={() => letting && drop.mutate(letting.id)}
       >
         {t('youPhone.waiting.deleteBody')}

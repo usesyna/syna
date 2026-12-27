@@ -34,7 +34,8 @@ interface ServersPlugin {
 /** Something shared to Syna from another app, still on the phone. */
 export interface WaitingItem {
   id: string
-  at: string
+  /** When it was shared: a date on iOS, milliseconds on Android. */
+  at: string | number
   url?: string
   title?: string
   text?: string
