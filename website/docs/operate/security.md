@@ -61,12 +61,26 @@ Plain http is accepted only for listed hosts, except for identity providers and 
 - **The lock of the app** is a choice of each person, off by default, in **Settings, Security**, **This phone**: the app asks for the face, the finger or the code of the phone, as soon as they leave it or after a time. While it is locked no page of a server runs or can be read, and the list of open apps shows nothing of it. What is shared to Syna from another app waits on the phone encrypted with a key in its keychain or keystore, and the part of the app that receives it never holds the tokens of the person. A `syna://` link opens a page only on a server already in the app; for any other the app asks first.
 - **Revocation** is immediate: suspending or removing a member revokes their tokens for that workspace, and deactivating an account ends its sessions and revokes all its tokens.
 
+## Reading offline in the app
+
+The app keeps on the device what the person opened, so that they can read it again without a network: home, conversations, pages with their images, and database rows as they were last shown. The website keeps nothing.
+
+- **What is kept.** Only what was opened, at every confidentiality level: at most 300 answers of the server and 200 MB, the oldest removed first, nothing over 10 MB. Whiteboards, HTML pages, the lists of the administration, tokens, keys, invitations, exports, the audit log and the settings of connections are never kept.
+- **How.** Encrypted, with a key for each server in the keychain of the device (the keystore on Android) and outside its backups. With the lock of the app on, it stays behind the lock.
+- **When it is erased.** When the person signs out, removes the server from the app, or their session ends or is revoked, when their account is closed, and when an administrator turns off the app or this feature.
+- **When access changes.** Each time the server is reached again, what was kept is hidden until the server gives it again: when the person opens it or, for the 50 most recent items and not on a metered connection, in the background. What they may no longer read is deleted.
+
+**The limit to know: 7 days.** A device without a connection cannot be told that something changed. If you remove a person, or lower what they can read, while their phone is offline, they can still read what that phone had kept until it reaches the server, and for at most 7 days since it last did. After that it no longer opens. If that is too long for your organization, turn off **Reading in the app without a network** in **Settings, Accounts and access** (`app_offline_enabled`): devices erase what they kept as soon as they reach the server, and keep nothing more. A phone that is offline at that moment follows the same 7 days.
+
+**What is written offline** waits on the device, encrypted, and leaves once when the server answers: messages, captures, and the text someone was typing in a page when the network fell, which is not sent but can be copied. After 30 days it is no longer sent by itself, and the app says so. If the session ends first, it cannot be read until the same person signs in again on that device, and is deleted after 30 days. Removing the server from the app deletes it at once.
+
 ## Features you can switch off
 
 - **Public links.** `SYNA_PUBLIC_LINKS_ENABLED=false` forbids them on the whole instance and makes every existing link unavailable. Otherwise each workspace decides, and company workspaces start with them off. See [Public links](../admin/public-links.md).
 - **The agent server.** The instance setting `mcp_enabled` turns `/mcp` off for everyone. An instance admin turns it off and on in **Settings, AI and agents**, **Connection for assistants** under **Advanced**, or with `PATCH /api/v1/instance/settings` (recorded as `instance.change_settings`). Tokens are kept while it is off, and work again once it is back on. When it is on, each token may send `SYNA_MCP_RATE_LIMIT_PER_MINUTE` requests a minute (120 by default).
 - **Sending content to a model.** Each workspace sets an external processing ceiling, or uses no model at all. See [What leaves the instance](../concepts/what-leaves.md).
 - **Notifications on devices.** The instance setting `push_enabled` stops them all, and an empty `SYNA_PUSH_RELAY_URL` only those of the app. See [What leaves the instance](../concepts/what-leaves.md#notifications-on-phones).
+- **Reading offline in the app.** The instance setting `app_offline_enabled`. See [Reading offline in the app](#reading-offline-in-the-app).
 
 ## Untrusted input
 

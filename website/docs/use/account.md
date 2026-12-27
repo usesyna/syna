@@ -39,3 +39,13 @@ Accounts that sign in only with single sign-on are not offered passkeys: set a p
 ### Where you're signed in
 
 **Where you are signed in** lists the browsers signed in to your account, with when each session started and when it ends. A session opened with a passkey says "with the fingerprint". **Sign out** ends one, and **Sign out of all the others** ends every session but this one.
+
+## Without a connection, in the app
+
+The Syna app for phones shows again what you opened on that device when there is no network: home, conversations, pages and databases. A line at the bottom says that you are offline and how old what you see is. Pages, databases and whiteboards can only be read until the connection is back, and whiteboards need it to open.
+
+You can still write messages and make [captures](captures.md). They are marked as not sent yet and leave by themselves, once, when the server answers. Until then you find them in **Settings, Security**, **Waiting to be sent**, where you can delete them. If the server refuses one, the app tells you why and keeps your text. A file attached to a message needs a connection.
+
+If the network falls while you are typing in a page, the app keeps what had not been saved: when you are back it goes into the page, or the page shows it to you to copy.
+
+What is kept is encrypted and is deleted when you sign out. After 7 days without reaching the server it no longer opens. Your administrator can turn this off: see [Reading offline in the app](../operate/security.md#reading-offline-in-the-app).
