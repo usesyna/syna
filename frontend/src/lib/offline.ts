@@ -12,8 +12,8 @@ import { framed } from './frame'
  * opens it, or for the last ones by itself, slowly (`confirmRecent`). Without a network one then
  * finds what was confirmed since, and nothing that is still waiting.
  *
- * What the page has in memory follows the same rule: without the server it may be shown only if
- * the app may keep things, the server gave it in this round, and the days are not over
+ * What the page has in memory follows the same rule, but for what is on screen, which stays until
+ * it is left: without the server it may be opened again only if the app may keep things, the server gave it in this round, and the days are not over
  * (`mayShow`). The rest is forgotten (`onForget`) when a round begins, when the server goes away,
  * when keeping is turned off and when the days end.
  */
@@ -184,7 +184,6 @@ export function away(why: Away): void {
       setTimeout(() => {
         shared.readOnly = shared.away !== null
         changed()
-        if (shared.readOnly) forget()
       })
     field?.addEventListener('blur', close, { once: true })
   }
@@ -390,7 +389,7 @@ export const useAway = (): Away | null => useSyncExternalStore(subscribe, () => 
 /** Whether databases cannot be changed for now, in the app without its server. */
 export const useReadOnly = (): boolean => useSyncExternalStore(subscribe, () => shared.readOnly)
 export const isAway = () => shared.away !== null
-export const isReadOnly = () => shared.readOnly
+export const isExpired = () => shared.expired
 export const useExpired = (): boolean => useSyncExternalStore(subscribe, () => shared.expired)
 
 /** Calls `then` when the server is back. */

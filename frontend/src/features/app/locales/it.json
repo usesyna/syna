@@ -122,6 +122,9 @@
     "refusedBody": "È ancora su questo dispositivo, con il motivo."
   },
   "typed": {
+    "taken": "La pagina si è chiusa prima di salvare le tue parole",
+    "takenBody": "Copiale adesso: non restano su questo dispositivo.",
+    "done": "Fatto",
     "closed": "Il testo intero si apre quando il server risponde.",
     "body": "Potrebbe non essere nella pagina. Controlla, copia quello che manca, poi eliminalo da qui.",
     "title": "Stavi scrivendo questo quando è caduta la connessione"

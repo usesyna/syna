@@ -22,6 +22,7 @@ import type { AppServer } from '@/lib/server'
 import { useToast } from '@/lib/toast'
 import { AppPhone } from './AppPhone'
 import { AppPush } from './AppPush'
+import { ClosedWords } from './closedWords'
 import { refusalOf, serverName } from './model'
 import type { Refusal } from './model'
 import { ServersScreen } from './ServersScreen'
@@ -32,7 +33,13 @@ import { useAppSignIn } from './useAppSignIn'
  * saying why one cannot be used. Past it everything is as in the browser.
  */
 export function AppGate({ children }: { children: ReactNode }) {
-  return appServer ? <Admit server={appServer}>{children}</Admit> : <ServersScreen />
+  if (!appServer) return <ServersScreen />
+  return (
+    <>
+      <Admit server={appServer}>{children}</Admit>
+      <ClosedWords />
+    </>
+  )
 }
 
 /** Says that a file did not open: the native side opens it, and knows no language. */

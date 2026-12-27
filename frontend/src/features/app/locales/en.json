@@ -122,6 +122,9 @@
     "refusedBody": "It is still on this device, with the reason."
   },
   "typed": {
+    "taken": "This page closed before your words were saved",
+    "takenBody": "Copy them now: they are not kept on this device.",
+    "done": "Done",
     "closed": "The full text opens when the server answers.",
     "body": "It may not be in the page. Check, copy what is missing, then delete it from here.",
     "title": "You were writing this when the connection fell"

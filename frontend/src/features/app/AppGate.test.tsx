@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import type { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -142,40 +142,26 @@ it('shows without the server what was read in this round, and after another noth
   expect(screen.getByText('Secret words')).toBeInTheDocument()
 })
 
-it('takes from the screen what the server did not give again before it went away', async () => {
-  let gives = true
-  await show(() => (gives ? Promise.resolve('Secret words') : Promise.reject(new Error('busy'))))
-  await network(false)
-  gives = false
-  await network(true)
-  expect(screen.getByText('Secret words')).toBeInTheDocument()
-  await network(false)
-  expect(screen.queryByText('Secret words')).toBeNull()
-})
-
-it('shows nothing from memory without the server where reading offline is off', async () => {
-  answers['/api/v1/instance'] = { ...(answers['/api/v1/instance'] as object), app_offline: false }
-  let gives = true
-  const client = await show(() =>
-    gives ? Promise.resolve('Secret words') : Promise.reject(new Error('away')),
-  )
-  await leave(client)
-  gives = false
-  await network(false)
-  expect(inMemory(client)).toBeUndefined()
-  expect(screen.queryByText('Secret words')).toBeNull()
-})
-
-it('leaves what is on screen while a field is being written in', async () => {
-  answers['/api/v1/instance'] = { ...(answers['/api/v1/instance'] as object), app_offline: false }
-  let gives = true
-  await show(() => (gives ? Promise.resolve('Secret words') : Promise.reject(new Error('away'))))
-  const field = document.body.appendChild(document.createElement('input'))
-  field.focus()
-  gives = false
-  await network(false)
-  expect(screen.getByText('Secret words')).toBeInTheDocument()
-  field.blur()
-  await waitFor(() => expect(screen.queryByText('Secret words')).toBeNull())
-  field.remove()
-})
+it.each([true, false])(
+  'leaves the page on screen in a short drop, offline reading %s',
+  async (on) => {
+    answers['/api/v1/instance'] = { ...(answers['/api/v1/instance'] as object), app_offline: on }
+    let gives = true
+    const client = await show(() =>
+      gives ? Promise.resolve('Secret words') : Promise.reject(new Error('away')),
+    )
+    await leave(client)
+    const page = screen.getByText('Secret words')
+    gives = false
+    await network(false)
+    expect(inMemory(client)).toBe(on ? 'Left words' : undefined)
+    // Back for one answer, and away again before the page was given once more.
+    await network(true)
+    await network(false)
+    expect(page).toBeInTheDocument()
+    expect(client.getQueryData(['pages', 'one'])).toBe('Secret words')
+    // Once left it is asked again.
+    cleanup()
+    await waitFor(() => expect(client.getQueryData(['pages', 'one'])).toBeUndefined())
+  },
+)
