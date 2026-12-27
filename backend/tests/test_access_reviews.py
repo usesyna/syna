@@ -548,3 +548,22 @@ async def test_a_project_in_the_trash_is_not_an_access_that_was_lost(world: Worl
     assert (await owner.post(f"/trash/project/{world.secret}/restore")).is_success
     said = {what for _, what in await outcome(world, review, "Secret")}
     assert said == {"Not checked, the project was in the trash"}
+
+
+async def test_nobody_opens_a_project_in_the_trash_through_a_group(world: World) -> None:
+    group = await new_group(world, "Design", world.viewer)
+    await change(world, group, projects=[opens(world.secret)])
+    await add_to_secret(world, world.viewer, role="viewer")
+    review = await start(world)
+    listed = (await mine(world, world.owner))["Secret"]
+    await answer(world, world.owner, entry(listed, world.viewer), "remove")
+    path = f"/trash/project/{world.secret}"
+    trashed = await world.owner.client.post(path, json={"name": "Secret"})
+    assert trashed.is_success, trashed.text
+    assert "Removed" in [what for _, what in await outcome(world, review, "Secret")]
+    for listed in (await mine(world, world.owner)).values():
+        for item in listed["people"]:
+            if item["can_answer"] and item["answer"] is None:
+                await answer(world, world.owner, item, "keep")
+    assert (await world.owner.client.get(url(world))).json()["reviews"][0]["finished_at"]
+    assert "Removed" in [what for _, what in await outcome(world, review, "Secret")]

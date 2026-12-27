@@ -98,9 +98,11 @@ def by_group() -> ColumnElement[bool]:
         AccessReviewList.kind == ListKind.PROJECT,
         AccessReviewEntry.answer.is_distinct_from(Answer.KEEP),
         select(ProjectMember.id)
+        .join(Project, Project.id == ProjectMember.project_id)
         .where(
             ProjectMember.project_id == AccessReviewList.target_id,
             ProjectMember.user_id == AccessReviewEntry.user_id,
+            Project.trashed_at.is_(None),
             ~access.added_by_hand(),
             access.not_ended(ProjectMember.valid_until),
         )
