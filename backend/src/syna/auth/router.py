@@ -16,6 +16,7 @@ from syna.auth.principal import (
     Principal,
     PrincipalDep,
     SessionPrincipalDep,
+    principal_from_app_token,
     principal_from_session_token,
 )
 from syna.auth.providers import Identity, local_provider, provision_user
@@ -466,8 +467,14 @@ async def complete_single_sign_on(
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(response: Response, principal: OptionalPrincipalDep, session: SessionDep) -> None:
-    if principal is not None and principal.session_id is not None:
+async def logout(request: Request, response: Response, session: SessionDep) -> None:
+    """End the session of the cookie, whatever else comes with it, or else the one of the app."""
+    cookie = request.cookies.get(SESSION_COOKIE)
+    principal = await principal_from_session_token(session, cookie) if cookie else None
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if principal is None and scheme.lower() == "bearer":
+        principal = await principal_from_app_token(session, token.strip())
+    if principal is not None:
         await service.end_sessions(session, principal.user_id, session_id=principal.session_id)
         await events.emit(session, "auth.sign_out", actor_user_id=principal.user_id)
         await session.commit()
