@@ -329,21 +329,13 @@ def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-async def app_code(
-    client: AsyncClient, name: str = "Phone", *, only_for_app: bool = False
-) -> dict[str, str]:
+async def app_code(client: AsyncClient, name: str = "Phone") -> dict[str, str]:
     """The code the browser gives the Syna app, with the verifier of the app."""
     verifier = "v" * 43
     digest = hashlib.sha256(verifier.encode()).digest()
     challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
     response = await client.post(
-        "/auth/app/codes",
-        json={
-            "challenge": challenge,
-            "name": name,
-            "platform": "ios",
-            "only_for_app": only_for_app,
-        },
+        "/auth/app/codes", json={"challenge": challenge, "name": name, "platform": "ios"}
     )
     assert response.status_code == 201, response.text
     return {"code": response.json()["code"], "verifier": verifier}

@@ -176,16 +176,25 @@ async def test_asking_again_does_not_make_the_moment_longer(
     assert await status_of(anonymous, again) == 401
 
 
-async def test_who_holds_a_used_token_and_the_database_makes_no_other(
+async def test_an_old_token_and_the_key_do_not_give_the_present_ones(
     world: World, anonymous: AsyncClient, db: AsyncSession
 ) -> None:
     first = await app_tokens(world.editor.client)
     second = (await refresh(anonymous, first)).json()
-    device = str(vars(await db.scalar(select(AppDevice))))
+    device = await db.scalar(select(AppDevice))
     secret = second["refresh_token"].partition(".")[2]
-    assert not [part for part in (secret, second["access_token"]) if part in device]
+    kept = str(vars(device))
+    assert not [part for part in (secret, second["access_token"]) if part in kept]
+    # It takes the random value of the rotation too, and that one alone is not enough.
+    made = app_access._next(first["refresh_token"], device.rotation)
+    assert made.refresh_token == second["refresh_token"]
+    assert app_access._next(first["refresh_token"], "another") != made
     with patch.object(get_settings(), "secret_key", SecretStr("another key")):
-        assert app_access._next(first["refresh_token"]).refresh_token != second["refresh_token"]
+        assert app_access._next(first["refresh_token"], device.rotation) != made
+    await refresh(anonymous, second)
+    rotation = device.rotation
+    await db.refresh(device)
+    assert device.rotation != rotation
 
 
 @pytest.mark.parametrize("age", [1, 2])
@@ -337,20 +346,58 @@ async def test_a_browser_signs_out_whatever_token_comes_along(
     assert (await world.viewer.client.get("/auth/me")).status_code == 401
 
 
+CHALLENGE = app_access._challenge_of("v" * 43)
+
+
+@pytest.mark.parametrize(("for_app", "stays"), [(CHALLENGE, False), ("x" * 43, True), (None, True)])
 async def test_a_browser_signed_in_to_only_for_the_app_is_signed_out(
-    world: World, anonymous: AsyncClient
+    world: World, api: Api, anonymous: AsyncClient, for_app: str | None, stays: bool
 ) -> None:
-    browser = world.editor.client
-    stays = await app_tokens(browser)
-    assert (await browser.get("/auth/me")).status_code == 200
-    code = await app_code(browser, only_for_app=True)
+    """Only the session that this very question opened: not one from another tab."""
+    before = await app_tokens(world.editor.client)
+    browser = api.client()
+    signed_in = await browser.post(
+        "/auth/login",
+        params={"for_app": for_app} if for_app else None,
+        json={"email": world.editor.email, "password": PASSWORD},
+    )
+    assert signed_in.status_code == 200
+    code = await app_code(browser)
     assert (await browser.get("/auth/me")).status_code == 200
     exchanged = await anonymous.post("/auth/app/token", json=code)
     assert exchanged.status_code == 200
-    assert (await browser.get("/auth/me")).status_code == 401
-    rows = await anonymous.get("/auth/sessions", headers=bearer(exchanged.json()["access_token"]))
-    assert [bool(row["app"]) for row in rows.json()] == [True, True]
-    assert await status_of(anonymous, stays) == 200
+    assert await status_of(anonymous, exchanged.json()) == 200
+    assert (await browser.get("/auth/me")).status_code == (200 if stays else 401)
+    assert (await world.editor.client.get("/auth/me")).status_code == 200
+    assert await status_of(anonymous, before) == 200
+
+
+def test_a_sign_in_says_for_which_app_it_is() -> None:
+    asked = f"/app/authorize?challenge={CHALLENGE}&state=s"
+    assert app_access.asked_by(asked) == CHALLENGE
+    for other in (None, "/", f"/w/acme?challenge={CHALLENGE}", "/app/authorize?challenge=short"):
+        assert app_access.asked_by(other) is None
+
+
+async def test_signing_out_while_the_code_is_used_blocks_nobody(
+    world: World, api: Api, anonymous: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    browser = api.client()
+    login = {"email": world.editor.email, "password": PASSWORD}
+    await browser.post("/auth/login", params={"for_app": CHALLENGE}, json=login)
+    code = await app_code(browser)
+    check, leaving = app_access.principal_of_session, []
+
+    async def sign_out_meanwhile(*args: object, **options: object):
+        found = await check(*args, **options)
+        leaving.append(asyncio.create_task(browser.post("/auth/logout")))
+        await asyncio.sleep(0.5)
+        return found
+
+    monkeypatch.setattr(app_access, "principal_of_session", sign_out_meanwhile)
+    exchanged = await anonymous.post("/auth/app/token", json=code)
+    assert exchanged.status_code == 200
+    assert (await leaving[0]).status_code == 204
 
 
 async def test_the_instance_can_refuse_the_app(world: World, anonymous: AsyncClient) -> None:

@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto
 from syna.auth import oidc
-from syna.auth.models import IdentityLink, IdentityProvider, User
+from syna.auth.models import IdentityLink, IdentityProvider, SessionMethod, User, UserSession
 
 from .conftest import PASSWORD, Actor, Api, World
 
@@ -330,6 +330,19 @@ async def test_new_person_of_an_allowed_domain_gets_an_account(
     again = await sign_in(client, provider["id"], idp, email="nora.north@example.com")
     assert sso_error(again) is None
     assert (await client.get("/auth/me")).json()["user"]["id"] == me["user"]["id"]
+
+
+async def test_a_sign_in_for_the_app_is_marked(
+    api: Api, db: AsyncSession, idp: FakeIdentityProvider, world: World
+) -> None:
+    provider = await add_provider(world.owner)
+    challenge = "c" * 43
+    asked = f"/app/authorize?challenge={challenge}&state=s"
+    for next_path in (asked, "/w/acme"):
+        done = await sign_in(api.client(), provider["id"], idp, next_path=next_path)
+        assert sso_error(done) is None
+    marks = select(UserSession.for_app).where(UserSession.method == SessionMethod.OIDC)
+    assert set(await db.scalars(marks)) == {challenge, None}
 
 
 async def test_landing_page_never_leaves_the_app(
