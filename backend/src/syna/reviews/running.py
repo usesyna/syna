@@ -189,15 +189,10 @@ async def _finish(session: AsyncSession, review: AccessReview) -> None:
     )
     review.finished_at = datetime.now(UTC)
     await session.flush()
-    answers = select(AccessReviewEntry.answer, func.count()).join(
+    of_review = select(func.count(AccessReviewEntry.id)).join(
         AccessReviewList, AccessReviewList.id == AccessReviewEntry.list_id
     )
-    counted = await session.execute(
-        answers.where(AccessReviewList.review_id == review.id).group_by(AccessReviewEntry.answer)
-    )
-    await _record(
-        session,
-        review.workspace_id,
-        "finish",
-        {(answer.value if answer else "no_answer"): count for answer, count in counted},
-    )
+    of_review = of_review.where(AccessReviewList.review_id == review.id)
+    removed = await session.scalar(of_review.where(AccessReviewEntry.answer == Answer.REMOVE))
+    silent = await session.scalar(of_review.where(AccessReviewEntry.answer.is_(None)))
+    await _record(session, review.workspace_id, "finish", {"removed": removed, "no_answer": silent})
