@@ -3,7 +3,8 @@ import QuickLook
 import UIKit
 import WebKit
 
-/// What the web side may ask of the native one. The refresh token is not among it.
+/// What the web side of one server, or of none, may ask of the native one. The refresh token is
+/// not among it, nor anything of the other servers: only the list, which is of none, sees them.
 @objc(ServersPlugin)
 public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
     public let identifier = "ServersPlugin"
@@ -17,13 +18,28 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
         CAPPluginMethod(name: "token", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
     ]
+    /// What a page asks while its view is going away, or of a server that is not its own.
+    struct NotItsOwn: Error {}
+
+    let server: Server?
     private var signingIn: SignIn?
     private var shown: URL?
+
+    init(server: Server?) {
+        self.server = server
+        super.init()
+    }
+
+    /// Whether this page may choose what is on screen: only the one that is there.
+    @MainActor
+    private func inUse() throws {
+        guard Servers.shared.active?.id == server?.id else { throw NotItsOwn() }
+    }
 
     @objc func list(_ call: CAPPluginCall) {
         answer(call) {
             [
-                "servers": Servers.shared.all.map {
+                "servers": Servers.shared.all.filter { self.server == nil || $0.id == self.server?.id }.map {
                     ["id": $0.id.uuidString, "url": $0.url.absoluteString, "person": $0.person]
                 },
                 "active": Servers.shared.active?.id.uuidString as Any? ?? NSNull(),
@@ -46,18 +62,23 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
 
     @objc func signIn(_ call: CAPPluginCall) {
         answer(call) {
+            let address = try Self.server(call)
+            try self.inUse()
+            guard self.server == nil || address == self.server?.url else { throw NotItsOwn() }
             guard let window = self.bridge?.viewController?.view.window else { throw SignIn.Cancelled() }
             let signIn = SignIn(window: window)
             self.signingIn = signIn
             defer { self.signingIn = nil }
-            try await signIn.run(server: try Self.server(call))
+            try await signIn.run(server: address)
             return [:]
         }
     }
 
-    /// Without an id, back to the list of servers.
+    /// Without an id, back to the list of servers: another one is chosen there.
     @objc func activate(_ call: CAPPluginCall) {
         answer(call) {
+            try self.inUse()
+            guard self.server == nil || call.getString("id") == nil else { throw NotItsOwn() }
             Servers.shared.activate(call.getString("id").flatMap(UUID.init))
             return [:]
         }
@@ -65,15 +86,18 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
 
     @objc func remove(_ call: CAPPluginCall) {
         answer(call) {
-            if let id = call.getString("id").flatMap(UUID.init) { await Servers.shared.remove(id) }
+            guard let id = call.getString("id").flatMap(UUID.init), self.server == nil || self.server?.id == id
+            else { throw NotItsOwn() }
+            await Servers.shared.remove(id)
             return [:]
         }
     }
 
-    /// The short token of the server in use, for the requests of the web side.
+    /// The short token of its server, for the requests of the web side.
     @objc func token(_ call: CAPPluginCall) {
         answer(call) {
-            guard let session = Servers.shared.activeSession else { throw DeviceSession.SignedOut() }
+            guard let server = self.server else { throw DeviceSession.SignedOut() }
+            let session = Servers.shared.session(of: server)
             return ["token": try await session.token(refused: call.getString("refused"))]
         }
     }
@@ -113,6 +137,8 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
                 call.reject("Signed out", "signed_out")
             } catch is SignIn.Cancelled {
                 call.reject("Cancelled", "cancelled")
+            } catch is NotItsOwn {
+                call.reject("Not of this page", "not_its_own")
             } catch let refused as Refused {
                 call.reject("Refused with \(refused.status)", refused.code ?? "refused")
             } catch let error as URLError where [.badURL, .cannotParseResponse].contains(error.code) {
@@ -132,7 +158,7 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
             let local = bridge?.config.localURL
         else { return nil }
         let ofApp = url.scheme == local.scheme && url.host() == local.host()
-        guard ofApp || Self.origin(url) == Servers.shared.active.map({ Self.origin($0.url) }) else { return nil }
+        guard ofApp || Self.origin(url) == server.map({ Self.origin($0.url) }) else { return nil }
         if ServerFiles.isOfServer(url) {
             Task { @MainActor in await self.show(url) }
             return true
@@ -151,8 +177,8 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
 
     @MainActor
     private func show(_ url: URL) async {
-        guard let server = Servers.shared.active, let session = Servers.shared.activeSession,
-            let address = try? ServerFiles.address(url, on: server.url), let token = try? await session.token()
+        guard let server, let address = try? ServerFiles.address(url, on: server.url),
+            let token = try? await Servers.shared.session(of: server).token()
         else {
             notifyListeners("fileFailed", data: [:])
             return

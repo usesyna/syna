@@ -5,11 +5,19 @@ import WebKit
 /// videos and files, whose tags cannot carry a token. The rest comes from the app itself.
 final class ServerFiles: NSObject, WKURLSchemeHandler {
     private let app: WKURLSchemeHandler
+    private let server: Server?
     /// The requests under way, by their object: WebKit must not hear of one it stopped.
     private var running: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-    init(app: WKURLSchemeHandler) {
+    init(app: WKURLSchemeHandler, server: Server?) {
         self.app = app
+        self.server = server
+    }
+
+    /// A page somebody wrote runs in a frame of its own, whose origin is `null`: it gets nothing.
+    static func isFromApp(_ request: URLRequest) -> Bool {
+        guard let origin = request.value(forHTTPHeaderField: "Origin"), let url = request.url else { return true }
+        return origin == "\(url.scheme ?? "")://\(url.host() ?? "")"
     }
 
     static func isOfServer(_ url: URL) -> Bool { url.path.hasPrefix("/api/") }
@@ -43,7 +51,7 @@ final class ServerFiles: NSObject, WKURLSchemeHandler {
 
     @MainActor
     private func answer(_ task: WKURLSchemeTask, url: URL) async throws {
-        guard ["GET", "HEAD"].contains(task.request.httpMethod ?? "GET") else {
+        guard ["GET", "HEAD"].contains(task.request.httpMethod ?? "GET"), Self.isFromApp(task.request) else {
             throw URLError(.unsupportedURL)
         }
         if let range = ShortRange(task.request) {

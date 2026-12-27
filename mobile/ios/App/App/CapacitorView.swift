@@ -36,7 +36,7 @@ final class ServerViewController: CAPBridgeViewController {
         ours.userContentController = configuration.userContentController
         ours.userContentController.addUserScript(WKUserScript(
             source: "window.synaApp = \(described)", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        ours.setURLSchemeHandler(ServerFiles(app: app), forURLScheme: scheme)
+        ours.setURLSchemeHandler(ServerFiles(app: app, server: server), forURLScheme: scheme)
         return super.webView(with: frame, configuration: ours)
     }
 
@@ -48,6 +48,6 @@ final class ServerViewController: CAPBridgeViewController {
     }
 
     override func capacitorDidLoad() {
-        bridge?.registerPluginInstance(ServersPlugin())
+        bridge?.registerPluginInstance(ServersPlugin(server: server))
     }
 }
