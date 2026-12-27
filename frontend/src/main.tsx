@@ -1,3 +1,5 @@
+// First: in the native app it changes where requests go.
+import '@/lib/server'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/bricolage-grotesque/opsz.css'

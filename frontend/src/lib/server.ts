@@ -1,0 +1,279 @@
+/*
+ * Where the server is. On the web it is the address of the page, with the session in a cookie,
+ * and nothing here does anything. In the native app the page comes from the app itself: this
+ * sends what asks for `/api` to the server in use, with the token of this device and without
+ * cookies. Images, videos and links to files keep their address: the native side answers them.
+ *
+ * It must run before anything asks the server: main.tsx imports it first.
+ */
+import { framed } from './frame'
+
+export interface AppServer {
+  id: string
+  url: string
+  /** The email of who is signed in there. */
+  person: string
+}
+
+/** What the web side may ask of the native one: ServersPlugin in mobile/. */
+interface ServersPlugin {
+  list: () => Promise<{ servers: AppServer[]; active: string | null }>
+  /** `contract`: `app_contract` of `/instance`, or `missing` on a server older than the app. */
+  look: (options: { url: string }) => Promise<{ url: string; contract: number | null | 'missing' }>
+  signIn: (options: { url: string }) => Promise<void>
+  activate: (options: { id?: string }) => Promise<void>
+  remove: (options: { id: string }) => Promise<void>
+  token: (options: { refused?: string }) => Promise<{ token: string }>
+  open: (options: { name: string; data: string }) => Promise<void>
+  /** `fileFailed`: a file of the server the person tapped could not be opened. */
+  addListener: (event: 'fileFailed', then: () => void) => { remove: () => void }
+}
+
+// How the server closes the socket of who is not signed in.
+const SIGNED_OUT = 4401
+
+/** The contracts with a server this app speaks: `app_contract` of `/instance`. */
+export const CONTRACTS = { oldest: 1, newest: 1 }
+
+interface AppWindow {
+  /** Set by the native side before the page runs. */
+  synaApp?: { server: AppServer | null }
+  Capacitor?: { Plugins: { Servers: ServersPlugin } }
+}
+
+// The half beside has no bridge of its own: it uses the one of the page it is in.
+const host = (framed ? window.parent : window) as unknown as AppWindow
+
+/** Whether this is the native app. */
+export const inApp = Boolean(host.synaApp)
+/** The server in use: none on the web, and in the app until one is chosen. */
+export const appServer: AppServer | null = host.synaApp?.server ?? null
+/** The address people know the server by: of links to copy, and of links that lead here. */
+export const serverOrigin = appServer?.url ?? window.location.origin
+
+/** The address of the open page, as other people can open it. */
+export function pageAddress(): URL {
+  const { pathname, search, hash } = window.location
+  return new URL(`${pathname}${search}${hash}`, serverOrigin)
+}
+
+export const servers = (): ServersPlugin => host.Capacitor!.Plugins.Servers
+
+/** The code a call to the native side failed with, such as `unreachable`. */
+export function appErrorCode(error: unknown): string | null {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : null
+  return typeof code === 'string' ? code : null
+}
+
+/** Opens a page of the server in the browser of the system, for what the app cannot do. */
+export function openInBrowser(path: string): void {
+  window.open(`${serverOrigin}${path}`, '_blank', 'noopener')
+}
+
+/** The path on the server of an address of this page, or null when it is not of the API. */
+function apiPath(address: string | URL): string | null {
+  const url = new URL(address, window.location.href)
+  return url.host === window.location.host && url.pathname.startsWith('/api/')
+    ? `${url.pathname}${url.search}`
+    : null
+}
+
+/** The token of this device. None once it is signed out: the server then says so itself. */
+async function accessToken(refused?: string): Promise<string | null> {
+  try {
+    return (await servers().token(refused ? { refused } : {})).token
+  } catch (error) {
+    if (appErrorCode(error) === 'signed_out') return null
+    throw error
+  }
+}
+
+function install(server: AppServer | null) {
+  const { fetch: webFetch, WebSocket: WebSocketOfPage, XMLHttpRequest: Xhr } = window
+  const origin = server?.url ?? 'https://no-server.invalid'
+
+  async function send(
+    request: Request,
+    path: string,
+    body: ArrayBuffer | null,
+    token: string | null,
+  ) {
+    const headers = new Headers(request.headers)
+    if (token) headers.set('Authorization', `Bearer ${token}`)
+    return webFetch(`${origin}${path}`, {
+      method: request.method,
+      headers,
+      body,
+      signal: request.signal,
+      credentials: 'omit',
+      cache: request.cache,
+    })
+  }
+
+  window.fetch = async (input, init) => {
+    const path = apiPath(input instanceof Request ? input.url : input)
+    if (path === null) return webFetch(input, init)
+    const request = new Request(
+      input instanceof Request ? input : new URL(input, window.location.href),
+      init,
+    )
+    const reads = request.method === 'GET' || request.method === 'HEAD'
+    const body = reads ? null : await request.arrayBuffer()
+    if (!server || request.credentials === 'omit') return send(request, path, body, null)
+    try {
+      const token = await accessToken()
+      const response = await send(request, path, body, token)
+      if (response.status !== 401 || !token) return response
+      // Only when the token is what was refused: a wrong password is an answer, sent once.
+      const answer = (await response
+        .clone()
+        .json()
+        .catch(() => null)) as { code?: unknown } | null
+      if (answer?.code !== 'auth.invalid_token') return response
+      return await send(request, path, body, await accessToken(token))
+    } catch (error) {
+      const code = appErrorCode(error)
+      // An answer of the server to the app, such as `app.disabled`: whoever asked reads it.
+      if (code?.startsWith('app.')) return Response.json({ code }, { status: 403 })
+      throw code ? new TypeError('The server cannot be reached', { cause: error }) : error
+    }
+  }
+
+  // Uploads, which report how much has gone out.
+  window.XMLHttpRequest = class extends Xhr {
+    private toServer = false
+    private sent = false
+    private stopped = false
+    override open(method: string, url: string | URL, ...rest: []) {
+      const path = apiPath(url)
+      this.toServer = path !== null
+      super.open(method, path === null ? url : `${origin}${path}`, ...rest)
+    }
+    override send(body?: XMLHttpRequestBodyInit | null) {
+      if (!this.toServer) return super.send(body)
+      this.withCredentials = false
+      accessToken().then(
+        (token) => {
+          if (this.stopped) return
+          this.sent = true
+          if (token) this.setRequestHeader('Authorization', `Bearer ${token}`)
+          super.send(body)
+        },
+        () => this.dispatchEvent(new ProgressEvent('error')),
+      )
+    }
+    override abort() {
+      this.stopped = true
+      super.abort()
+      if (this.toServer && !this.sent) this.dispatchEvent(new ProgressEvent('abort'))
+    }
+  }
+
+  // A socket cannot carry the token: it opens with a ticket good for one time.
+  async function ticketFor(pathname: string): Promise<string[] | null> {
+    const response = await window.fetch('/api/v1/auth/app/socket-tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: pathname.replace('/api/v1', '') }),
+    })
+    if (response.status === 401) return null
+    if (!response.ok) throw new Error(`No ticket: ${response.status}`)
+    const { ticket } = (await response.json()) as { ticket: string }
+    return ['syna', `syna.ticket.${ticket}`]
+  }
+
+  class ServerSocket extends EventTarget {
+    static readonly CONNECTING = 0
+    static readonly OPEN = 1
+    static readonly CLOSING = 2
+    static readonly CLOSED = 3
+    readonly CONNECTING = 0
+    readonly OPEN = 1
+    readonly CLOSING = 2
+    readonly CLOSED = 3
+    binaryType: BinaryType = 'blob'
+    onopen: ((event: Event) => void) | null = null
+    onmessage: ((event: MessageEvent) => void) | null = null
+    onclose: ((event: CloseEvent) => void) | null = null
+    onerror: ((event: Event) => void) | null = null
+    readonly url: string
+    private socket: WebSocket | null = null
+    private ended = false
+
+    constructor(address: string | URL) {
+      super()
+      const url = new URL(address, window.location.href)
+      this.url = `${origin.replace(/^http/, 'ws')}${url.pathname}${url.search}`
+      // After whoever extends this class: what it stops does not reach these.
+      queueMicrotask(() => {
+        this.addEventListener('open', (event) => this.onopen?.(event))
+        this.addEventListener('message', (event) => this.onmessage?.(event as MessageEvent))
+        this.addEventListener('close', (event) => this.onclose?.(event as CloseEvent))
+        this.addEventListener('error', (event) => this.onerror?.(event))
+      })
+      ticketFor(url.pathname).then(
+        (protocols) =>
+          protocols
+            ? this.connect(protocols)
+            : this.end(new CloseEvent('close', { code: SIGNED_OUT })),
+        () => this.end(new CloseEvent('close', { code: 1006 })),
+      )
+    }
+
+    get readyState() {
+      if (this.ended) return ServerSocket.CLOSED
+      return this.socket?.readyState ?? ServerSocket.CONNECTING
+    }
+    get bufferedAmount() {
+      return this.socket?.bufferedAmount ?? 0
+    }
+    send(data: string | ArrayBufferLike | Blob | ArrayBufferView<ArrayBuffer>) {
+      if (!this.socket) throw new DOMException('Still connecting', 'InvalidStateError')
+      this.socket.send(data)
+    }
+    close(code?: number, reason?: string) {
+      if (this.socket) this.socket.close(code, reason)
+      else queueMicrotask(() => this.end(new CloseEvent('close', { code: code ?? 1005 })))
+    }
+
+    private connect(protocols: string[]) {
+      if (this.ended) return
+      const socket = new WebSocketOfPage(this.url, protocols)
+      this.socket = socket
+      socket.binaryType = this.binaryType
+      socket.onopen = () => this.dispatchEvent(new Event('open'))
+      socket.onerror = () => this.dispatchEvent(new Event('error'))
+      socket.onmessage = ({ data }: MessageEvent<unknown>) =>
+        this.dispatchEvent(new MessageEvent('message', { data }))
+      socket.onclose = ({ code, reason, wasClean }) =>
+        this.end(new CloseEvent('close', { code, reason, wasClean }))
+    }
+    private end(event: CloseEvent) {
+      if (this.ended) return
+      this.ended = true
+      this.dispatchEvent(event)
+    }
+  }
+
+  // The app opens no socket but those of its server.
+  window.WebSocket = ServerSocket as unknown as typeof WebSocket
+
+  // A file made on the page has no address the native side can open: it is handed over.
+  const click = HTMLAnchorElement.prototype.click
+  HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+    if (this.download && this.href.startsWith('blob:')) void openBlob(this.href, this.download)
+    else click.call(this)
+  }
+}
+
+async function openBlob(url: string, name: string) {
+  const blob = await (await fetch(url)).blob()
+  const reader = new FileReader()
+  reader.onload = () => {
+    const data = String(reader.result)
+    void servers().open({ name, data: data.slice(data.indexOf(',') + 1) })
+  }
+  reader.readAsDataURL(blob)
+}
+
+if (inApp) install(appServer)
