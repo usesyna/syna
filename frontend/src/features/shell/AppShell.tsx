@@ -10,6 +10,7 @@ import { cn } from '@/lib/cn'
 import { useKeyboardInset } from '@/lib/useKeyboardInset'
 import { framed } from '@/lib/frame'
 import { DOCKED, useLayout, useRoom } from '@/lib/layout'
+import { useKept } from '@/lib/useKept'
 import { CommandPalette } from './CommandPalette'
 import type { PaletteCommand, PaletteSearchProps } from './CommandPalette'
 import { overlaySheetClasses, phoneSheetClasses, veilClasses } from './DockedPanel'
@@ -102,6 +103,24 @@ export function AppShell({
     layout === 'full' && sidebarDocked && onSidebarCollapsedChange !== undefined
   const collapsed = canCollapseSidebar && sidebarCollapsed
   const { peeking, panelRef, reveal } = useSidebarPeek(collapsed)
+  // The same sidebar in the column and in the drawer. Put away by a change of layout it stays,
+  // with the dialogs it opened, until the person closes the drawer.
+  const [drawerSeen, setDrawerSeen] = useState(false)
+  if (drawerSeen !== (hasDrawer && (drawerSeen || drawerOpen))) setDrawerSeen(!drawerSeen)
+  const {
+    kept: keptSidebar,
+    place: placeSidebar,
+    holds: sidebarHolds,
+  } = useKept(<ModalLayer modal={hasDrawer}>{sidebar}</ModalLayer>, drawerOpen || !drawerSeen)
+  // A menu whose button went away with the sidebar would hang from nothing.
+  useEffect(() => {
+    const menu = document.querySelector('[role="menu"][data-state="open"]')
+    const button = menu?.getAttribute('aria-labelledby')
+    if (button && !document.getElementById(button))
+      menu!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      )
+  }, [layout])
   const toggleDrawer = useCallback(() => setDrawerOpen((open) => !open), [])
   useSidebarShortcut(railShown, toggleDrawer)
   const panelMode: PanelMode = panelDocked ? 'docked' : phone ? 'sheet' : 'overlay'
@@ -195,6 +214,7 @@ export function AppShell({
 
   return (
     <ShellContext.Provider value={context}>
+      {keptSidebar}
       <div
         data-shell
         style={
@@ -259,7 +279,7 @@ export function AppShell({
                   '-translate-x-[calc(100%+var(--sheet-left)+var(--shell-gap))]',
               )}
             >
-              {sidebar}
+              <div ref={placeSidebar} className="contents" />
             </aside>
             {collapsed && !peeking ? <SidebarEdge onReach={reveal} /> : null}
           </div>
@@ -275,11 +295,14 @@ export function AppShell({
                   'glass fixed top-(--sheet-top) bottom-(--sheet-bottom) left-(--sheet-left) z-(--z-modal) flex w-76 max-w-[calc(100vw-3.5rem)] flex-col rounded-xl outline-none',
                   'data-[state=open]:anim-sheet-left data-[state=closed]:anim-sheet-left-out',
                 )}
+                onInteractOutside={(event) => {
+                  if (sidebarHolds(event.detail.originalEvent.target)) event.preventDefault()
+                }}
               >
                 <DialogPrimitive.Title className="sr-only">
                   {t('shell.sidebar')}
                 </DialogPrimitive.Title>
-                <ModalLayer>{sidebar}</ModalLayer>
+                <div ref={placeSidebar} className="contents" />
               </DialogPrimitive.Content>
             </DialogPrimitive.Portal>
           </DialogPrimitive.Root>

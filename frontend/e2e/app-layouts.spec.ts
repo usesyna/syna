@@ -319,6 +319,47 @@ test('a wide window with little height opens a thread as a sheet, and the halves
   await page.evaluate(() => sessionStorage.clear())
 })
 
+test('what the sidebar opened stays while the sidebar changes place', async () => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto(places.page)
+  const tree = page.getByRole('complementary', { name: 'Workspace' })
+  const open = async (place = tree) => {
+    await place.getByRole('link', { name: 'Harbour guide' }).focus()
+    await place.getByRole('button', { name: 'Actions for Harbour guide' }).click()
+  }
+  await open()
+  await page.getByRole('menuitem', { name: 'Move to…' }).click()
+  const move = page.getByRole('dialog', { name: 'Move “Harbour guide”' })
+  const target = move.getByRole('radio', { name: 'Tide tables' })
+  await target.check()
+  for (const size of [OPEN_SIDE, CLOSED, DESKTOP]) {
+    await page.setViewportSize(size)
+    await expect(target).toBeChecked()
+  }
+  await page.keyboard.press('Escape')
+  await expect(move).toBeHidden()
+
+  // From the drawer too, where its menus do not close it.
+  await page.setViewportSize(OPEN)
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await open(page.getByRole('dialog', { name: 'Workspace' }))
+  await page.getByRole('menuitem', { name: 'Move to…' }).click()
+  await target.check()
+  await page.setViewportSize(DESKTOP)
+  await expect(target).toBeChecked()
+  await page.keyboard.press('Escape')
+  await expect(move).toBeHidden()
+
+  // A menu closes with the button it hangs from, and does not come back.
+  await open()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.setViewportSize(OPEN)
+  await expect(page.getByRole('menu')).toBeHidden()
+  await page.setViewportSize(DESKTOP)
+  await expect(tree.getByRole('link', { name: 'Harbour guide' })).toBeVisible()
+  await expect(page.getByRole('menu')).toBeHidden()
+})
+
 test('the frame keeps clear of the notch and of the home bar', async ({ browser }) => {
   const context = await browser.newContext({
     storageState: await page.context().storageState(),
