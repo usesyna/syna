@@ -167,7 +167,7 @@ describe('timeline', () => {
   it('replaces the stand-in of a sent message in place, once', () => {
     const stand: TimelineMessage = {
       ...message(999, { id: 'local-1', body: 'hi' }),
-      outgoing: { clientId: 'local-1', state: 'sending', attachmentIds: [], broadcast: false },
+      outgoing: { clientId: 'local-1', attemptId: 'a', state: 'sending', attachmentIds: [], broadcast: false },
     }
     let state = addOutgoing(timeline([message(1)]), stand)
     // The event arrives before the answer: the stand-in keeps the place.

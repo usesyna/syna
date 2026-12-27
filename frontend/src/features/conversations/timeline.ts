@@ -10,6 +10,8 @@ import type { Message, MessagePage, Thread } from './api'
 export interface Outgoing {
   /** The local id that stands in for the message until the server answers. */
   clientId: string
+  /** Sent with it every time, so that a retry never posts it twice. */
+  attemptId: string
   state: 'sending' | 'failed'
   error?: unknown
   /** Files of the message, sent again with it on a retry. */

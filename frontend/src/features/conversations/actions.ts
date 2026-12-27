@@ -4,6 +4,7 @@ import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
 import type { Schemas } from '@/api/client'
+import { newAttempt } from '@/lib/attempt'
 import { useToast } from '@/lib/toast'
 import {
   conversationKeys,
@@ -134,6 +135,7 @@ export function useMessageActions(
       const deliver = globalAnchor && !rootId ? postGlobalMessage : postMessage
       deliver(globalAnchor && !rootId ? globalAnchor : conversationId, {
         body: stand.body ?? '',
+        attempt_id: outgoing.attemptId,
         thread_root_id: rootId,
         broadcast: outgoing.broadcast,
         attachment_ids: outgoing.attachmentIds,
@@ -222,6 +224,7 @@ export function useMessageActions(
         withheld_reason: null,
         outgoing: {
           clientId,
+          attemptId: newAttempt(),
           state: 'sending',
           attachmentIds: attachments.map((item) => item.id),
           broadcast: Boolean(rootId) && broadcast,
