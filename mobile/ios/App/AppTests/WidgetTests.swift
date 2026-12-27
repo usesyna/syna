@@ -237,20 +237,50 @@ final class WidgetTests: XCTestCase {
             return state.value == 200 ? Self.feed() : .json([:], status: state.value)
         }
         let server = try await signIn(stub)
-        let good = await widgets.refresh(after: .zero, within: .seconds(5))
+        let good = await widgets.refresh(within: .seconds(5))
         XCTAssertEqual(good, .newData)
         state.value = 500
-        let bad = await widgets.refresh(after: .zero, within: .seconds(5))
+        let bad = await widgets.refresh(within: .seconds(5))
         XCTAssertEqual(bad, .failed)
         state.value = 0
         widgets.store.forget(server.id)
         let start = ContinuousClock.now
-        let late = await widgets.refresh(after: .zero, within: .milliseconds(300))
+        let late = await widgets.refresh(within: .milliseconds(300))
         XCTAssertEqual(late, .failed)
         XCTAssertLessThan(.now - start, .seconds(2))
         // What was under way is not thrown away.
         await widgets.refresh()
         XCTAssertNotNil(widgets.store.rows(of: server.id))
+    }
+
+    /// What changed while an answer was on its way, or just after it, is asked for once more.
+    func testANotificationIsNeverLeftOut() async throws {
+        let title = Box("Before"), asked = Box(0)
+        let stub = await Stub { request in
+            guard request.path.contains("/me/tasks/feed") else { return .json([:]) }
+            asked.value += 1
+            var answer = Self.feed(title.value)
+            answer.after = .milliseconds(400)
+            return answer
+        }
+        let server = try await signIn(stub)
+        let before = asked.value
+        let slow = Task { await widgets.refresh() }
+        try await Task.sleep(for: .milliseconds(200))
+        title.value = "During"
+        async let one = widgets.refresh(within: .seconds(5))
+        async let two = widgets.refresh(within: .seconds(5))
+        let both = await [one, two]
+        XCTAssertEqual(both, [.newData, .newData])
+        await slow.value
+        XCTAssertEqual(widgets.store.rows(of: server.id)?.rows.first?.title, "During")
+        XCTAssertEqual(asked.value, before + 2)
+
+        title.value = "After"
+        _ = await widgets.refresh(within: .seconds(5))
+        XCTAssertEqual(widgets.store.rows(of: server.id)?.rows.first?.title, "After")
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(asked.value, before + 3)
     }
 
     /// Only the camera of the capture, and only while it can take a photo: whatever has the focus.

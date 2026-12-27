@@ -32,7 +32,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void
     ) {
         // The system gives thirty seconds.
-        Task { done(await Widgets.shared.refresh(after: Widgets.pause, within: .seconds(20))) }
+        Task { done(await Widgets.shared.refresh(within: .seconds(20))) }
     }
 
     func application(

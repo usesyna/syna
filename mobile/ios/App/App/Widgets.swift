@@ -20,7 +20,7 @@ final class Widgets {
     /// Replaced in the tests.
     var store = Glance.shared
     var wanted: @MainActor () async -> Set<UUID> = Widgets.onScreen
-    /// The app opens, or notifications come, many times in a row: once in this long is enough.
+    /// The app opens many times in a row: once in this long is enough.
     static let pause: Duration = .seconds(30)
     private var asked: [UUID: ContinuousClock.Instant] = [:]
     /// How many times what a server left was cleared: an answer asked before that is not kept.
@@ -91,16 +91,17 @@ final class Widgets {
         return await task.value
     }
 
-    /// Answers in time, whatever the servers do. What is late goes on for as long as the system
+    /// For a notification, which says that something changed: always asked again, also after what
+    /// is under way. Answers in time, whatever the servers do. What is late goes on for as long as the system
     /// lets it: stopped halfway, a new token could be lost.
-    func refresh(after pause: Duration, within limit: Duration) async -> UIBackgroundFetchResult {
+    func refresh(within limit: Duration) async -> UIBackgroundFetchResult {
         await withCheckedContinuation { answer in
             var waiting: CheckedContinuation<UIBackgroundFetchResult, Never>? = answer
             let say = { (result: UIBackgroundFetchResult) in
                 waiting?.resume(returning: result)
                 waiting = nil
             }
-            Task { say(await refresh(after: pause)) }
+            Task { say(await refresh()) }
             Task {
                 try? await Task.sleep(for: limit)
                 say(.failed)
