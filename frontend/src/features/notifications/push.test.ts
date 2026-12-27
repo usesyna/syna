@@ -82,6 +82,27 @@ describe('a browser subscribed with the key the server had before', () => {
     expect(sent.endpoint).toBe('https://push.example.com/bmV3')
   })
 
+  it('takes the place of the device it was, while the server has it', async () => {
+    const source = { key: 'bmV3', relay: '' }
+    for (const [listed, replaces] of [
+      ['d0', 'd0'],
+      ['another', undefined],
+    ]) {
+      const fetched = browser(before)
+      fetched.mockImplementation((request) =>
+        Promise.resolve(
+          request.method === 'GET'
+            ? Response.json([{ id: listed }])
+            : Response.json({ id: 'd1' }, { status: 201 }),
+        ),
+      )
+      localStorage.setItem('syna.push.device', JSON.stringify({ u: 'd0' }))
+      await turnOnPush(source, 'u')
+      const sent = (await fetched.mock.calls.at(-1)![0].json()) as { replaces?: string }
+      expect(sent.replaces).toBe(replaces)
+    }
+  })
+
   it('stays as it is with the same key', async () => {
     const source = { key: 'bmV3', relay: '' }
     browser(after)

@@ -243,12 +243,16 @@ export async function turnOnPush(source: PushSource, userId: string): Promise<vo
   const registration = (await registerWorker()) && (await navigator.serviceWorker.ready)
   if (!registration) throw new PushError('failed')
   let subscription = await registration.pushManager.getSubscription()
+  let replaces: string | undefined
   if (subscription && !isFor(subscription, source)) {
     // A browser takes a new key only once it let go of the one before.
     await subscription.unsubscribe().catch(() => false)
     subscription = null
   }
   if (!subscription) {
+    // It will have a new address: the server is told which device it was, if it still has it.
+    const before = rememberedDevice(userId)
+    if (before && deviceKnown(await listDevices(), before)) replaces = before
     try {
       subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
@@ -264,6 +268,7 @@ export async function turnOnPush(source: PushSource, userId: string): Promise<vo
     endpoint: json.endpoint,
     keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
     label: deviceLabel(),
+    replaces,
   })
   remember(userId, device.id)
 }

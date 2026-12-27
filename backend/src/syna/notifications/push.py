@@ -104,8 +104,9 @@ class SubscriptionCreate(BaseModel):
     label: str = Field(default="", max_length=80, description="For example: Firefox on a laptop.")
     replaces: uuid.UUID | None = Field(
         default=None,
-        description="The Syna app, when it registers again: what this device was called. It "
-        "keeps that id. Not found when the person removed the device in the meantime.",
+        description="What this device was called, when it registers again with another "
+        "address: the Syna app, or a browser that took a new key. It keeps that id. Not found "
+        "when the person removed the device in the meantime.",
     )
 
 
@@ -212,6 +213,17 @@ async def subscribe(
     if app is not None:
         own = await session.scalar(
             select(PushSubscription).where(PushSubscription.session_id == app).limit(1)
+        )
+    elif payload.replaces is not None:
+        # A browser with a new key has a new address: the old one is no device any more.
+        own = await session.scalar(
+            select(PushSubscription)
+            .where(
+                PushSubscription.id == payload.replaces,
+                PushSubscription.user_id == user_id,
+                PushSubscription.session_id.not_in(select(AppDevice.session_id)),
+            )
+            .with_for_update()
         )
     if payload.replaces is not None and (own is None or own.id != payload.replaces):
         raise _error(status.HTTP_404_NOT_FOUND, "push.not_found", "Device not found")

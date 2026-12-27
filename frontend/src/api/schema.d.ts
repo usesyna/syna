@@ -36518,7 +36518,7 @@ export interface components {
       label?: string
       /**
        * Replaces
-       * @description The Syna app, when it registers again: what this device was called. It keeps that id. Not found when the person removed the device in the meantime.
+       * @description What this device was called, when it registers again with another address: the Syna app, or a browser that took a new key. It keeps that id. Not found when the person removed the device in the meantime.
        */
       replaces?: string | null
     }
