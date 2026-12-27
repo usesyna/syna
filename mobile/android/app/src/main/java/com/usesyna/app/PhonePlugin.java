@@ -137,21 +137,34 @@ public class PhonePlugin extends Plugin {
     }
 
     /**
-     * Presses the button that has the focus: a page opens the camera only for a finger, and here
-     * the finger was on the widget. Once for each time.
+     * Opens the camera of the capture on the page, whose input is {@code id}: a page may only for a
+     * finger, and here the finger was on the widget. Once for each time, and nothing else.
      */
     @PluginMethod
     public void press(PluginCall call) {
-        boolean may = mayPress;
+        String id = call.getString("id");
+        boolean may = mayPress && id != null;
         mayPress = false;
         getActivity().runOnUiThread(() -> {
-            if (may && !Lock.locked()) {
-                WebView page = getBridge().getWebView();
-                page.requestFocus();
-                page.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
-                page.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER));
-            }
+            if (may && !Lock.locked()) press(getBridge().getWebView(), id);
             call.resolve();
+        });
+    }
+
+    /** A key counts as a finger. The input takes it before whatever has the focus, or nobody does. */
+    static void press(WebView page, String id) {
+        String take =
+            "(() => { const input = document.getElementById(" + JSONObject.quote(id) + ");" +
+            "if (!input?.matches('input[type=file][capture]:enabled')) return false;" +
+            "const take = (event) => { stop(); event.preventDefault(); event.stopImmediatePropagation();" +
+            "if (input.isConnected && !input.disabled) input.click() };" +
+            "const stop = () => removeEventListener('keydown', take, true);" +
+            "addEventListener('keydown', take, true); setTimeout(stop, 1000); return true })()";
+        page.evaluateJavascript(take, (ready) -> {
+            if (!"true".equals(ready) || Lock.locked()) return;
+            page.requestFocus();
+            page.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
+            page.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER));
         });
     }
 

@@ -123,16 +123,22 @@ public final class PhonePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// Presses the button that has the focus: a page opens the camera only for a finger, and
-    /// here the finger was on the widget. Once for each time.
+    /// Opens the camera of the capture on the page, whose input is `id`: a page may only for a
+    /// finger, and here the finger was on the widget. Once for each time, and nothing else.
     @objc func press(_ call: CAPPluginCall) {
         answer(call) {
-            guard self.mayPress else { return [:] }
+            guard self.mayPress, !Lock.shared.locked, let id = call.getString("id") else { return [:] }
             self.mayPress = false
-            _ = try? await self.bridge?.webView?.evaluateJavaScript("document.activeElement?.click(); true")
+            _ = try? await self.bridge?.webView?.callAsyncJavaScript(
+                Self.camera, arguments: ["id": id], contentWorld: .page)
             return [:]
         }
     }
+
+    static let camera = """
+        const input = document.getElementById(id)
+        if (input?.matches('input[type=file][capture]:enabled')) input.click()
+        """
 
     private func answer(_ call: CAPPluginCall, _ work: @escaping @MainActor () async throws -> [String: Any]) {
         Task { @MainActor in

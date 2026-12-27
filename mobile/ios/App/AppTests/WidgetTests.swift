@@ -1,3 +1,4 @@
+import WebKit
 import XCTest
 
 @testable import App
@@ -178,6 +179,28 @@ final class WidgetTests: XCTestCase {
         links.receive(link)
         XCTAssertNil(links.waiting)
         XCTAssertEqual(links.take(for: second), .none)
+    }
+
+    /// Only the camera of the capture, and only while it can take a photo: whatever has the focus.
+    func testOnlyTheCameraOfTheCaptureIsPressed() async throws {
+        let page = WKWebView()
+        page.loadHTMLString(
+            """
+            <button id="other" onclick="window.pressed = 'other'">x</button>
+            <input id="camera" type="file" capture="environment" onclick="window.pressed = id; return false">
+            """, baseURL: nil)
+        while page.isLoading { try await Task.sleep(for: .milliseconds(50)) }
+        let press = { (id: String, before: String) in
+            _ = try await page.evaluateJavaScript("window.pressed = 'none'; other.focus(); \(before); true")
+            _ = try await page.callAsyncJavaScript(PhonePlugin.camera, arguments: ["id": id], contentWorld: .page)
+            return try await page.evaluateJavaScript("window.pressed") as? String
+        }
+        let good = try await press("camera", "")
+        XCTAssertEqual(good, "camera")
+        for (id, before) in [("other", ""), ("gone", ""), ("camera", "camera.disabled = true")] {
+            let pressed = try await press(id, before)
+            XCTAssertEqual(pressed, "none", id)
+        }
     }
 }
 

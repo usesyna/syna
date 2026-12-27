@@ -23,6 +23,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -308,5 +310,35 @@ public class WidgetTest {
             assertTrue((widget.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_NOT_KEYGUARD) != 0);
         }
         assertTrue(found);
+    }
+
+    /** Only the camera of the capture, and only while it can take a photo: whatever has the focus. */
+    @Test
+    public void onlyTheCameraOfTheCaptureIsPressed() throws Exception {
+        String page =
+            "document.body.innerHTML = '<button id=other>x</button><input id=camera type=file capture>';" +
+            "window.pressed = 'none'; const seen = (e) => { e.preventDefault(); window.pressed = e.target.id };" +
+            "document.getElementById('other').onclick = seen; document.getElementById('camera').onclick = seen;" +
+            "document.getElementById('other').focus();";
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            for (int i = 0; i < 100 && !"true".equals(run(app, "!!document.querySelector('button')")); i++) Thread.sleep(100);
+            assertEquals("\"camera\"", pressed(app, page, "camera"));
+            assertEquals("\"none\"", pressed(app, page, "other"));
+            assertEquals("\"none\"", pressed(app, page, "gone"));
+            assertEquals("\"none\"", pressed(app, page + "document.getElementById('camera').disabled = true;", "camera"));
+        }
+    }
+
+    private static String pressed(ActivityScenario<MainActivity> app, String page, String id) throws Exception {
+        run(app, "(() => {" + page + "})()");
+        app.onActivity((activity) -> PhonePlugin.press(activity.getBridge().getWebView(), id));
+        Thread.sleep(700);
+        return run(app, "window.pressed");
+    }
+
+    private static String run(ActivityScenario<MainActivity> app, String script) throws Exception {
+        CompletableFuture<String> answer = new CompletableFuture<>();
+        app.onActivity((activity) -> activity.getBridge().getWebView().evaluateJavascript(script, answer::complete));
+        return answer.get(20, TimeUnit.SECONDS);
     }
 }

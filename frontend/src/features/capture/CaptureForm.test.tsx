@@ -167,6 +167,10 @@ it('opens the camera or records for who came from a widget, without the keyboard
   const { rerender } = render(form('photo'))
   expect(screen.getByRole('button', { name: 'Photo' })).toHaveFocus()
   expect(press).toHaveBeenCalledOnce()
+  // The camera itself, not what has the focus by then.
+  const id = (press.mock.calls[0] as unknown as [{ id: string }])[0].id
+  expect(document.getElementById(id)).toHaveAttribute('capture')
+  expect(document.getElementById(id)).toBeEnabled()
   expect(record.begin).toBeNull()
   rerender(form('voice'))
   expect(press).toHaveBeenCalledOnce()

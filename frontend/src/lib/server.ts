@@ -66,10 +66,10 @@ interface PhonePlugin {
   link: () => Promise<{ path?: string; unknown?: string; start?: CaptureStart }>
   forgetLink: () => Promise<void>
   /**
-   * Presses the button that has the focus. Only once after a widget asked for the camera, which
-   * opens for a finger alone.
+   * Opens the camera of the capture, whose input is `id`. Only once after a widget asked for it: a
+   * page may open it for a finger alone.
    */
-  press: () => Promise<void>
+  press: (input: { id: string }) => Promise<void>
   addListener: (event: 'link', then: () => void) => { remove: () => void }
 }
 

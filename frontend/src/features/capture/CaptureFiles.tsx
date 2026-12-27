@@ -1,5 +1,5 @@
 import { Camera, Image, Link2, Mic, Paperclip, X } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
@@ -192,19 +192,22 @@ function Choose({
   begin?: Begin | null
   onFiles: (files: File[]) => void
 }) {
+  const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!begin) return
     button.current?.focus()
-    void phone().press()
-  }, [begin])
+    void phone().press({ id })
+  }, [begin, id])
   return (
     <>
       <input
         ref={input}
+        id={id}
         type="file"
         hidden
+        disabled={face.disabled}
         accept={accept}
         capture={camera ? 'environment' : undefined}
         multiple={!camera}
