@@ -1,0 +1,38 @@
+# The push service of the Syna app. What to create before the first deploy, and which secrets
+# it needs, is at the top of src/index.js.
+name = "syna-push"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+
+[[routes]]
+pattern = "push.usesyna.com"
+custom_domain = true
+
+# Cloudflare would write the address of every request, which is what reaches a device.
+[observability]
+enabled = false
+
+[vars]
+ORIGIN = "https://push.usesyna.com"
+APNS_TOPIC = "com.usesyna.app"
+
+# Counted in each location of Cloudflare, so these are close to the limits and not exact.
+# Notifications a server sends in a minute.
+[[ratelimits]]
+name = "SERVER_LIMIT"
+namespace_id = "7301"
+simple = { limit = 1000, period = 60 }
+
+# Notifications a device receives in a minute, from all its servers.
+[[ratelimits]]
+name = "DEVICE_LIMIT"
+namespace_id = "7302"
+simple = { limit = 60, period = 60 }
+
+# Addresses made in a minute for one network address.
+[[ratelimits]]
+name = "ADDRESS_LIMIT"
+namespace_id = "7303"
+simple = { limit = 20, period = 60 }
