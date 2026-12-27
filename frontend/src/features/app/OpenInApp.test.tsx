@@ -31,28 +31,48 @@ const target = () =>
 
 beforeEach(() => {
   localStorage.clear()
-  page.url = '/messages?in=one'
+  page.url = '/w/acme/tasks?in=one'
   page.phone = true
 })
 
 it('opens the place the page is at now', () => {
   render(<OpenInApp />)
-  expect(target()).toMatch(/\/messages\?in=one$/)
-  go('/messages?in=two#last')
-  expect(target()).toMatch(/\/messages\?in=two#last$/)
+  expect(target()).toMatch(/\/w\/acme\/tasks\?in=one$/)
+  go('/w/acme/tasks?in=two#last')
+  expect(target()).toMatch(/\/w\/acme\/tasks\?in=two#last$/)
 })
 
 it('opens the place the page moved to before the offer was shown', () => {
   page.phone = false
   const { rerender } = render(<OpenInApp />)
-  go('/messages?in=two')
+  go('/w/acme/tasks?in=two')
   page.phone = true
   rerender(<OpenInApp />)
-  expect(target()).toMatch(/\/messages\?in=two$/)
+  expect(target()).toMatch(/\/w\/acme\/tasks\?in=two$/)
 })
 
 it('goes away at the next page', () => {
   render(<OpenInApp />)
   go('/w/acme')
+  expect(screen.queryByRole('link')).toBeNull()
+})
+
+it.each([
+  '/messages',
+  '/messages/one?thread=two',
+  '/w/acme/c/one',
+  '/w/acme/c/threads',
+  '/w/acme/ask',
+])('does not cover what one writes in: %s', (url) => {
+  page.url = url
+  render(<OpenInApp />)
+  expect(screen.queryByRole('link')).toBeNull()
+})
+
+it('goes away when the sign-in leads to a conversation', () => {
+  page.url = '/login?next=%2Fmessages%2Fone'
+  render(<OpenInApp />)
+  expect(target()).toMatch(/\/messages\/one$/)
+  go('/messages/one')
   expect(screen.queryByRole('link')).toBeNull()
 })

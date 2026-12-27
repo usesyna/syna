@@ -12,10 +12,13 @@ import { appLink, pageToOpen } from './model'
 const DISMISSED = 'syna.open-in-app'
 // A phone, held either way.
 const PHONE = '(hover: none) and (max-width: 640px), (hover: none) and (max-height: 480px)'
+// Conversations and Ask, where one writes at the bottom of the page.
+const WRITING = /^\/(messages|w\/[^/]+\/(c|ask))(\/|$)/
 
 /**
  * On a phone, the page that is open can be opened in the app instead. Said once, small: it
  * goes away at the next page or as soon as the person writes, and for good when dismissed.
+ * Never over what one writes in.
  */
 export function OpenInApp() {
   const { t } = useTranslation('app')
@@ -24,7 +27,7 @@ export function OpenInApp() {
   // Where the page is now, also while nothing is shown yet.
   const path = useSyncExternalStore(
     (changed) => router.subscribe(changed),
-    () => pageToOpen(router.state.location),
+    () => (WRITING.test(router.state.location.pathname) ? null : pageToOpen(router.state.location)),
   )
   const [gone, setGone] = useState(
     () => framed || !path || localStorage.getItem(DISMISSED) !== null,
