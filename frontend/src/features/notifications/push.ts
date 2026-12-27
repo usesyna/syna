@@ -1,5 +1,5 @@
 import { appErrorCode, inApp, nativePush } from '@/lib/server'
-import { registerDevice } from './api'
+import { listDevices, registerDevice } from './api'
 import type { Device } from './api'
 
 /*
