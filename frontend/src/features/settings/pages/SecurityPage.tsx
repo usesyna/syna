@@ -1,8 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { safeNext } from '@/lib/paths'
+import { inApp } from '@/lib/server'
 import { Section } from '../lines/Line'
 import { SettingsPage } from '../lines/SettingsPage'
+import { LockLine } from './phone/LockLine'
+import { WaitingLine } from './phone/WaitingLine'
 import { PasskeysLine } from './security/PasskeysLine'
 import { PasswordLine } from './security/PasswordLine'
 import { Sessions } from './security/Sessions'
@@ -26,6 +29,12 @@ export default function SecurityPage() {
       <Section title={t('youSecurity.sections.where')}>
         <Sessions />
       </Section>
+      {inApp ? (
+        <Section title={t('youPhone.title')}>
+          <LockLine />
+          <WaitingLine />
+        </Section>
+      ) : null}
     </SettingsPage>
   )
 }

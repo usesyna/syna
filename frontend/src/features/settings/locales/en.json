@@ -522,6 +522,8 @@
       "twoStep": "Code from your phone",
       "passkeys": "Fingerprint or face",
       "sessions": "Where you are signed in",
+      "appLock": "App lock",
+      "waiting": "Waiting to be sent",
       "connect": "Connect an assistant",
       "apps": "Connected apps",
       "agentLog": "What they did",
@@ -2397,6 +2399,37 @@
       "endOthers": "Sign out of all the others",
       "ended": "Done, you are out of that browser.",
       "othersEnded": "Done, you are signed in only here."
+    }
+  },
+  "youPhone": {
+    "title": "This phone",
+    "lock": {
+      "off": "Never",
+      "now": "As soon as you leave",
+      "minutes_one": "After {{count}} minute",
+      "minutes_other": "After {{count}} minutes",
+      "hours_one": "After {{count}} hour",
+      "hours_other": "After {{count}} hours",
+      "help": {
+        "face": "Opening Syna again takes Face ID, or the passcode of the phone. While it is locked, what is inside is covered in the list of open apps too.",
+        "touch": "Opening Syna again takes Touch ID, or the passcode of the phone. While it is locked, what is inside is covered in the list of open apps too.",
+        "optic": "Opening Syna again takes Optic ID, or the passcode. While it is locked, what is inside is covered in the list of open apps too.",
+        "biometric": "Opening Syna again takes your fingerprint or face, or the code of the phone. While it is locked, what is inside is covered in the list of open apps too.",
+        "code": "Opening Syna again takes the code of the phone. While it is locked, what is inside is covered in the list of open apps too."
+      },
+      "noCode": "First set a screen lock in the settings of the phone.",
+      "failed": "The lock did not change. Try again."
+    },
+    "waiting": {
+      "none": "Nothing",
+      "count_one": "{{count}} thing",
+      "count_other": "{{count}} things",
+      "help": "You shared them from other apps. They are encrypted on this phone and are sent when Syna is open and connected.",
+      "next": "Sent as soon as there is a connection",
+      "delete": "Delete",
+      "send": "Send now",
+      "deleteTitle": "Delete this from the phone?",
+      "deleteBody": "It has not reached your captures yet: you will not be able to get it back."
     }
   },
   "youApps": {

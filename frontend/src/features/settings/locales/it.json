@@ -522,6 +522,8 @@
       "twoStep": "Codice dal telefono",
       "passkeys": "Impronta o volto",
       "sessions": "Dove hai fatto l'accesso",
+      "appLock": "Blocco dell'app",
+      "waiting": "In attesa di partire",
       "connect": "Collega un assistente",
       "apps": "App collegate",
       "agentLog": "Cosa hanno fatto",
@@ -2397,6 +2399,37 @@
       "endOthers": "Esci da tutti gli altri",
       "ended": "Fatto, da quel browser sei fuori.",
       "othersEnded": "Fatto, l'accesso resta solo qui."
+    }
+  },
+  "youPhone": {
+    "title": "Questo telefono",
+    "lock": {
+      "off": "Mai",
+      "now": "Appena esci",
+      "minutes_one": "Dopo {{count}} minuto",
+      "minutes_other": "Dopo {{count}} minuti",
+      "hours_one": "Dopo {{count}} ora",
+      "hours_other": "Dopo {{count}} ore",
+      "help": {
+        "face": "Per riaprire Syna serve Face ID, o il codice del telefono. Finché è bloccata, il contenuto è coperto anche nell'elenco delle app.",
+        "touch": "Per riaprire Syna serve Touch ID, o il codice del telefono. Finché è bloccata, il contenuto è coperto anche nell'elenco delle app.",
+        "optic": "Per riaprire Syna serve Optic ID, o il codice. Finché è bloccata, il contenuto è coperto anche nell'elenco delle app.",
+        "biometric": "Per riaprire Syna serve l'impronta o il volto, oppure il codice del telefono. Finché è bloccata, il contenuto è coperto anche nell'elenco delle app.",
+        "code": "Per riaprire Syna serve il codice del telefono. Finché è bloccata, il contenuto è coperto anche nell'elenco delle app."
+      },
+      "noCode": "Prima imposta un codice di sblocco nelle impostazioni del telefono.",
+      "failed": "Il blocco non è cambiato. Riprova."
+    },
+    "waiting": {
+      "none": "Niente",
+      "count_one": "{{count}} cosa",
+      "count_other": "{{count}} cose",
+      "help": "Le hai condivise da altre app. Sono cifrate su questo telefono e partono quando Syna è aperta e c'è connessione.",
+      "next": "Parte appena c'è connessione",
+      "delete": "Elimina",
+      "send": "Invia ora",
+      "deleteTitle": "Eliminare questa cosa dal telefono?",
+      "deleteBody": "Non è ancora arrivata nelle tue catture: non potrai recuperarla."
     }
   },
   "youApps": {

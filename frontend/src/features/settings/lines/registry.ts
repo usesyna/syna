@@ -1,5 +1,6 @@
 import type { Duty, Project, Workspace } from '@/api/hooks'
 import { isAdminRole } from '@/api/hooks'
+import { inApp } from '@/lib/server'
 import type { AdminSection, SettingsSection, YouSection } from '@/lib/paths'
 
 /*
@@ -33,6 +34,8 @@ interface LineShape {
   duty?: Duty
   /** Where there is nobody else: with other people, a page of its own says who may. */
   personal?: true
+  /** Of the phone in the hand: only inside the app. */
+  app?: true
   /** Words that find it, in Italian and English. Matched, never shown. */
   keywords: string
 }
@@ -147,6 +150,19 @@ export const LINES = [
     page: 'security',
     list: true,
     keywords: 'app telefono iphone android sessions devices phone sign out logout',
+  },
+  {
+    id: 'you.appLock',
+    page: 'security',
+    app: true,
+    keywords:
+      'blocco face id touch id impronta codice telefono app lock fingerprint passcode phone',
+  },
+  {
+    id: 'you.waiting',
+    page: 'security',
+    app: true,
+    keywords: 'condiviso condividi in attesa partire telefono shared share waiting phone',
   },
   {
     id: 'you.connect',
@@ -836,7 +852,7 @@ export interface Viewer {
 /** What this person may do with a line. */
 export function lineAccess(line: LineDef, viewer: Viewer): LineAccess {
   const [scope] = line.id.split('.')
-  if (scope === 'you') return 'edit'
+  if (scope === 'you') return line.app && !inApp ? 'hidden' : 'edit'
   if (scope === 'server') return viewer.instanceAdmin ? 'edit' : 'hidden'
   const { workspace } = viewer
   if (workspace.role === 'guest') return 'hidden'

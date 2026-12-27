@@ -1,0 +1,71 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/Button'
+import { forgetWaiting, retryWaiting, sendWaiting, useWaiting } from '@/features/app/waiting'
+import { refreshInboxes } from '@/features/capture/api'
+import { useUploadLimit } from '@/features/files/useUploadLimit'
+import type { WaitingItem } from '@/lib/server'
+import { Line } from '../../lines/Line'
+import { Help } from '../../lines/controls'
+import { Ask } from '../pieces'
+
+/** What was shared to Syna and is still on this phone. */
+export function WaitingLine() {
+  const { t } = useTranslation('settings')
+  const queryClient = useQueryClient()
+  const maxBytes = useUploadLimit()
+  const { items, refused } = useWaiting()
+  const [letting, setLetting] = useState<WaitingItem | null>(null)
+  const send = useMutation({
+    mutationFn: () => retryWaiting(maxBytes),
+    onSuccess: () => refreshInboxes(queryClient),
+  })
+  const drop = useMutation({ mutationFn: forgetWaiting, onSettled: () => setLetting(null) })
+  useEffect(() => void sendWaiting(maxBytes).catch(() => {}), [maxBytes])
+  const name = (item: WaitingItem) =>
+    item.title || item.url || item.text || item.files[0]?.name || item.note || ''
+  if (!items?.length) return <Line id="you.waiting" value={t('youPhone.waiting.none')} fixed />
+  return (
+    <>
+      <Line id="you.waiting" value={t('youPhone.waiting.count', { count: items.length })}>
+        <div className="grid gap-3">
+          <Help>{t('youPhone.waiting.help')}</Help>
+          <ul className="divide-y divide-border border-y border-border">
+            {items.map((item) => (
+              <li key={item.id} className="flex items-center gap-3 py-2">
+                <span className="min-w-0 flex-1 text-sm">
+                  <span className="block truncate font-medium">{name(item)}</span>
+                  <span className="block text-fg-muted">
+                    {refused[item.id] ?? t('youPhone.waiting.next')}
+                  </span>
+                </span>
+                <Button size="sm" onClick={() => setLetting(item)}>
+                  {t('youPhone.waiting.delete')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <Button
+            className="justify-self-start"
+            loading={send.isPending}
+            onClick={() => send.mutate()}
+          >
+            {t('youPhone.waiting.send')}
+          </Button>
+        </div>
+      </Line>
+      <Ask
+        open={letting !== null}
+        onOpenChange={(open) => !open && setLetting(null)}
+        title={t('youPhone.waiting.deleteTitle')}
+        confirmLabel={t('youPhone.waiting.delete')}
+        destructive
+        pending={drop.isPending}
+        onConfirm={() => letting && drop.mutate(letting.id)}
+      >
+        {t('youPhone.waiting.deleteBody')}
+      </Ask>
+    </>
+  )
+}
