@@ -185,6 +185,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'job.blocked': 'jobBlocked',
   'attachment.too_large': 'tooLarge',
   'request.too_large': 'tooLarge',
+  'capture.too_large': 'filesTooLarge',
+  'capture.attempt_reused': 'attemptReused',
+  'message.attempt_reused': 'attemptReused',
   'models.endpoint_blocked': 'endpointBlocked',
   'auth.cross_site_request': 'crossSite',
   'connection.action_target_not_found': 'actionTargetNotFound',
@@ -232,6 +235,8 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
 }
 
 type ErrorKey =
+  | 'filesTooLarge'
+  | 'attemptReused'
   | 'appSignInAgain'
   | 'appDisabled'
   | 'appBrowserRequired'
@@ -497,6 +502,8 @@ export function errorMessage(error: unknown, t: TFunction<'common'> = i18n.t): s
     const limit = Number(error.params.limit_mb)
     if (Number.isFinite(limit) && limit > 0) return t('errors.tooLargeLimit', { limit })
   }
+  if (key === 'filesTooLarge' && error instanceof ApiError)
+    return t('errors.filesTooLarge', { limit: Number(error.params.limit_mb) })
   if ((key === 'templateTooLarge' || key === 'moveTooLarge') && error instanceof ApiError) {
     const limit = Number(error.params.limit)
     if (Number.isFinite(limit) && limit > 0) return t(`errors.${key}`, { limit })

@@ -58,7 +58,8 @@ export async function createCapture(
   files: File[] = [],
 ): Promise<Capture | null> {
   try {
-    if (!files.length) return await unwrap(api.POST('/api/v1/capture', { body }))
+    // Whole, as for anybody signed in: only a capture token hears back just the id.
+    if (!files.length) return (await unwrap(api.POST('/api/v1/capture', { body }))) as Capture
     const form = new FormData()
     for (const [name, value] of Object.entries(body)) if (value) form.append(name, value)
     for (const file of files) form.append('files', file)
