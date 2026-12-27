@@ -24,7 +24,9 @@ interface ServersPlugin {
   activate: (options: { id?: string }) => Promise<void>
   remove: (options: { id: string }) => Promise<void>
   token: (options: { refused?: string }) => Promise<{ token: string }>
-  open: (options: { name: string; data: string }) => Promise<void>
+  /** Adds to a file the page is handing over, or starts one: `data` is in base64. */
+  write: (options: { file?: string; data: string }) => Promise<{ file: string }>
+  open: (options: { name: string; file: string }) => Promise<void>
   /** `fileFailed`: a file of the server the person tapped could not be opened. */
   addListener: (event: 'fileFailed', then: () => void) => { remove: () => void }
 }
@@ -332,14 +334,31 @@ function install(server: AppServer | null) {
   }
 }
 
+// How much of a file crosses to the native side at once, in bytes.
+const PIECE = 1 << 20
+
+function base64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const data = String(reader.result)
+      resolve(data.slice(data.indexOf(',') + 1))
+    }
+    reader.onerror = () => reject(reader.error ?? new Error('Not read'))
+    reader.readAsDataURL(blob)
+  })
+}
+
 async function openBlob(url: string, name: string) {
   const blob = await (await fetch(url)).blob()
-  const reader = new FileReader()
-  reader.onload = () => {
-    const data = String(reader.result)
-    void servers().open({ name, data: data.slice(data.indexOf(',') + 1) })
-  }
-  reader.readAsDataURL(blob)
+  let file: string | undefined
+  let start = 0
+  do {
+    const data = blob.size ? await base64(blob.slice(start, start + PIECE)) : ''
+    file = (await servers().write({ file, data })).file
+    start += PIECE
+  } while (start < blob.size)
+  await servers().open({ name, file })
 }
 
 if (inApp) install(appServer)

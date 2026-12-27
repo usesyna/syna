@@ -16,6 +16,7 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
         CAPPluginMethod(name: "activate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "token", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "write", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
     ]
     /// What a page asks while its view is going away, or of a server that is not its own.
@@ -102,15 +103,40 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
         }
     }
 
-    /// Shows a file the page made, from where the person can save it or send it on.
-    @objc func open(_ call: CAPPluginCall) {
+    /// A file the page made arrives in pieces: one large message could end its process.
+    @objc func write(_ call: CAPPluginCall) {
         answer(call) {
             guard let data = Data(base64Encoded: call.getString("data") ?? "") else { throw URLError(.badURL) }
-            let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-            try data.write(to: file)
+            let id = try call.getString("file").map(Self.uuid) ?? UUID()
+            let file = Self.written(id)
+            let first = call.getString("file") == nil
+            try await Task.detached {
+                if first { try Data().write(to: file) }
+                let handle = try FileHandle(forWritingTo: file)
+                defer { try? handle.close() }
+                try handle.seekToEnd()
+                try handle.write(contentsOf: data)
+            }.value
+            return ["file": id.uuidString]
+        }
+    }
+
+    /// Shows a file the page wrote, from where the person can save it or send it on.
+    @objc func open(_ call: CAPPluginCall) {
+        answer(call) {
+            let file = Self.written(try Self.uuid(call.getString("file") ?? ""))
             try self.present(file, name: call.getString("name") ?? "file")
             return [:]
         }
+    }
+
+    private static func uuid(_ text: String) throws -> UUID {
+        guard let id = UUID(uuidString: text) else { throw URLError(.badURL) }
+        return id
+    }
+
+    private static func written(_ id: UUID) -> URL {
+        FileManager.default.temporaryDirectory.appending(path: "written-\(id.uuidString)")
     }
 
     /// https only, but for a server on this very Mac while the app is being written.

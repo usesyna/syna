@@ -10,9 +10,10 @@ const web = {
 const token = vi.fn<(options: { refused?: string }) => Promise<{ token: string }>>()
 const network = vi.fn<typeof fetch>()
 
-async function load(server: typeof SERVER | null = SERVER) {
+async function load(server: typeof SERVER | null = SERVER, more: object = {}) {
   vi.resetModules()
-  Object.assign(window, { synaApp: { server }, Capacitor: { Plugins: { Servers: { token } } } })
+  const Servers = { token, ...more }
+  Object.assign(window, { synaApp: { server }, Capacitor: { Plugins: { Servers } } })
   window.fetch = network
   return import('./server')
 }
@@ -128,6 +129,35 @@ describe('in the app', () => {
     expect(received).toHaveBeenCalledWith(expect.objectContaining({ data: 'hello' }))
   })
 
+  it('remembers when the sign-in is only too old', async () => {
+    const { signInExpired } = await load()
+    token.mockRejectedValue(Object.assign(new Error(), { code: 'app.sign_in_expired' }))
+    network.mockResolvedValue(Response.json({}, { status: 401 }))
+    expect((await fetch('/api/v1/auth/me')).status).toBe(401)
+    expect(signInExpired()).toBe(true)
+    token.mockRejectedValue(Object.assign(new Error(), { code: 'signed_out' }))
+    await fetch('/api/v1/auth/me')
+    expect(signInExpired()).toBe(false)
+  })
+
+  it('hands a large file over in pieces and opens it once', async () => {
+    const write = vi.fn().mockResolvedValue({ file: 'f1' })
+    const open = vi.fn().mockResolvedValue(undefined)
+    await load(SERVER, { write, open })
+    const bytes = new Uint8Array((1 << 20) * 2 + 5).map((_, index) => index % 251)
+    network.mockResolvedValue({ blob: () => Promise.resolve(new Blob([bytes])) } as Response)
+    const link = document.createElement('a')
+    Object.assign(link, { href: 'blob:http://localhost/1', download: 'export.zip' })
+    link.click()
+    await vi.waitFor(() => expect(open).toHaveBeenCalledWith({ name: 'export.zip', file: 'f1' }))
+    const calls = write.mock.calls.map(([options]) => options as { file?: string; data: string })
+    expect(calls.map((call) => call.file)).toEqual([undefined, 'f1', 'f1'])
+    const back = calls.map((call) => atob(call.data)).join('')
+    expect(back).toHaveLength(bytes.length)
+    expect(back.charCodeAt(bytes.length - 1)).toBe(bytes[bytes.length - 1])
+    expect(back.charCodeAt(1 << 20)).toBe(bytes[1 << 20])
+  })
+
   it('closes a socket as signed out when the device is', async () => {
     await load()
     network.mockResolvedValue(Response.json({}, { status: 401 }))
@@ -135,5 +165,101 @@ describe('in the app', () => {
       new WebSocket('ws://localhost:3000/api/v1/realtime').onclose = (event) => resolve(event.code)
     })
     expect(code).toBe(4401)
+  })
+})
+
+describe('an upload in the app', () => {
+  /** A request that answers with what the test says, one answer for each time it is sent. */
+  const answers: { status: number; body: object }[] = []
+  const sent: { url: string; headers: Record<string, string>; body: unknown }[] = []
+  class Xhr extends EventTarget {
+    readyState = 0
+    status = 0
+    responseType = ''
+    responseText = ''
+    withCredentials = true
+    upload = new EventTarget()
+    private to = ''
+    private given: Record<string, string> = {}
+    // As in a browser, it takes its place among the listeners when it is set.
+    set onload(listener: () => void) {
+      this.addEventListener('load', listener)
+    }
+    open(_method: string, url: string) {
+      Object.assign(this, { to: url, given: {}, readyState: 1, status: 0, responseText: '' })
+    }
+    setRequestHeader(name: string, value: string) {
+      this.given[name] = value
+    }
+    send(body: unknown) {
+      sent.push({ url: this.to, headers: this.given, body })
+      const answer = answers.shift()
+      if (!answer) return
+      queueMicrotask(() => {
+        Object.assign(this, { readyState: 4, status: answer.status })
+        this.responseText = JSON.stringify(answer.body)
+        for (const type of ['readystatechange', 'load', 'loadend'])
+          this.dispatchEvent(new Event(type))
+      })
+    }
+    abort() {}
+  }
+
+  async function upload() {
+    const request = new XMLHttpRequest()
+    const heard: string[] = []
+    for (const type of ['load', 'error', 'abort', 'loadend'])
+      request.addEventListener(type, () => heard.push(`${type} ${request.status}`))
+    const onload = vi.fn()
+    request.onload = onload
+    request.open('POST', '/api/v1/files')
+    request.setRequestHeader('X-Name', 'plan.pdf')
+    request.send('body')
+    return { request, heard, onload }
+  }
+
+  beforeEach(async () => {
+    answers.length = sent.length = 0
+    window.XMLHttpRequest = Xhr as unknown as typeof XMLHttpRequest
+    await load()
+  })
+
+  it('goes out again with another token, and the page hears only of that answer', async () => {
+    token.mockResolvedValueOnce({ token: 'one' }).mockResolvedValueOnce({ token: 'two' })
+    answers.push(
+      { status: 401, body: { code: 'auth.invalid_token' } },
+      { status: 201, body: { id: 'f' } },
+    )
+    const { heard, onload } = await upload()
+    await vi.waitFor(() => expect(heard).toEqual(['load 201', 'loadend 201']))
+    expect(onload).toHaveBeenCalledTimes(1)
+    expect(token).toHaveBeenLastCalledWith({ refused: 'one' })
+    expect(sent.map((one) => one.headers)).toEqual([
+      { 'X-Name': 'plan.pdf', Authorization: 'Bearer one' },
+      { 'X-Name': 'plan.pdf', Authorization: 'Bearer two' },
+    ])
+    expect(sent[1]).toMatchObject({ url: 'https://syna.example.com/api/v1/files', body: 'body' })
+  })
+
+  it('stops at the second refusal', async () => {
+    const refused = { status: 401, body: { code: 'auth.invalid_token' } }
+    answers.push(refused, refused)
+    const { heard } = await upload()
+    await vi.waitFor(() => expect(heard).toEqual(['load 401', 'loadend 401']))
+    expect(sent).toHaveLength(2)
+  })
+
+  it('can be stopped while it waits for another token', async () => {
+    answers.push({ status: 401, body: { code: 'auth.invalid_token' } })
+    token.mockResolvedValueOnce({ token: 'one' })
+    let arrive: (value: { token: string }) => void = () => {}
+    token.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)))
+    const { request, heard } = await upload()
+    await vi.waitFor(() => expect(token).toHaveBeenCalledTimes(2))
+    request.abort()
+    arrive({ token: 'two' })
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(heard.map((one) => one.split(' ')[0])).toEqual(['abort', 'loadend'])
+    expect(sent).toHaveLength(1)
   })
 })

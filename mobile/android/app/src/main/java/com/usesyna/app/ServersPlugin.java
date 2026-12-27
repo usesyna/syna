@@ -10,6 +10,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Objects;
 import java.util.UUID;
@@ -165,17 +166,37 @@ public class ServersPlugin extends Plugin {
         });
     }
 
-    /** Shows a file the page made, from where the person can save it or send it on. */
+    /** A file the page made arrives in pieces: one large message could end its process. */
+    @PluginMethod
+    public void write(PluginCall call) {
+        answer(call, () -> {
+            String id = call.getString("file");
+            File file = id == null ? ServerFiles.place(getContext(), server, PART) : written(id);
+            try (OutputStream out = new FileOutputStream(file, true)) {
+                out.write(Base64.decode(call.getString("data", ""), Base64.DEFAULT));
+            }
+            return new JSObject().put("file", file.getParentFile().getName());
+        });
+    }
+
+    /** Shows a file the page wrote, from where the person can save it or send it on. */
     @PluginMethod
     public void open(PluginCall call) {
         answer(call, () -> {
-            File file = ServerFiles.place(getContext(), call.getString("name", "file"));
-            try (OutputStream out = new FileOutputStream(file)) {
-                out.write(Base64.decode(call.getString("data", ""), Base64.DEFAULT));
-            }
+            File part = written(call.getString("file", ""));
+            File file = new File(part.getParentFile(), call.getString("name", "file").replace('/', '-'));
+            if (!part.renameTo(file)) throw new IOException("Not renamed");
             ServerFiles.show(getContext(), file);
             return new JSObject();
         });
+    }
+
+    private File written(String id) throws IOException {
+        // Only the name of a folder made here, never a way out of it.
+        String folder = UUID.fromString(id).toString();
+        File file = new File(new File(ServerFiles.folder(getContext(), server), folder), PART);
+        if (!file.exists()) throw new IOException("No file");
+        return file;
     }
 
     void fileFailed() {
