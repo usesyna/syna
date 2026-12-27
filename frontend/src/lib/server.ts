@@ -140,7 +140,8 @@ function install(server: AppServer | null) {
         .json()
         .catch(() => null)) as { code?: unknown } | null
       if (answer?.code !== 'auth.invalid_token') return response
-      return await send(request, path, body, await accessToken(token))
+      const next = await accessToken(token)
+      return next ? await send(request, path, body, next) : response
     } catch (error) {
       const code = appErrorCode(error)
       // An answer of the server to the app, such as `app.disabled`: whoever asked reads it.
@@ -176,8 +177,6 @@ function install(server: AppServer | null) {
         hold(event)
         this.again = 'did'
         this.sent = false
-        super.open(...this.address)
-        for (const header of this.headers) super.setRequestHeader(...header)
         this.sendWith(this.token ?? undefined)
       })
     }
@@ -205,6 +204,16 @@ function install(server: AppServer | null) {
         (token) => {
           if (this.stopped) return
           this.sent = true
+          if (refused && !token) {
+            // Signed out: the answer there was is the last one.
+            for (const type of ['readystatechange', 'load', 'loadend'])
+              this.dispatchEvent(new ProgressEvent(type))
+            return
+          }
+          if (refused) {
+            super.open(...this.address)
+            for (const header of this.headers) super.setRequestHeader(...header)
+          }
           this.token = token
           if (token) super.setRequestHeader('Authorization', `Bearer ${token}`)
           super.send(this.body)

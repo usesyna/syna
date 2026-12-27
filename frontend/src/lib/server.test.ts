@@ -71,6 +71,16 @@ describe('in the app', () => {
     expect(authorization(1)).toBe('Bearer two')
   })
 
+  it('sends nothing again when there is no other token', async () => {
+    await load()
+    token
+      .mockResolvedValueOnce({ token: 'one' })
+      .mockRejectedValueOnce(Object.assign(new Error(), { code: 'signed_out' }))
+    network.mockResolvedValueOnce(Response.json({ code: 'auth.invalid_token' }, { status: 401 }))
+    expect((await fetch('/api/v1/files', { method: 'POST', body: 'x' })).status).toBe(401)
+    expect(network).toHaveBeenCalledTimes(1)
+  })
+
   it('sends a wrong password once', async () => {
     await load()
     network.mockResolvedValueOnce(Response.json({ code: 'auth.invalid_code' }, { status: 401 }))
@@ -240,6 +250,20 @@ describe('an upload in the app', () => {
     ])
     expect(sent[1]).toMatchObject({ url: 'https://syna.example.com/api/v1/files', body: 'body' })
   })
+
+  it.each(['signed_out', 'app.sign_in_expired'])(
+    'goes out once when there is no other token: %s',
+    async (code) => {
+      token
+        .mockResolvedValueOnce({ token: 'one' })
+        .mockRejectedValueOnce(Object.assign(new Error(), { code }))
+      answers.push({ status: 401, body: { code: 'auth.invalid_token' } })
+      const { heard, onload } = await upload()
+      await vi.waitFor(() => expect(heard).toEqual(['load 401', 'loadend 401']))
+      expect(onload).toHaveBeenCalledTimes(1)
+      expect(sent).toHaveLength(1)
+    },
+  )
 
   it('stops at the second refusal', async () => {
     const refused = { status: 401, body: { code: 'auth.invalid_token' } }
