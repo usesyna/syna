@@ -31773,10 +31773,18 @@ export interface components {
     ReviewStatus: 'approved' | 'pending' | 'rejected'
     /** ReviewSummary */
     ReviewSummary: {
-      /** Answered */
+      /**
+       * Answered
+       * @description Kept or removed by somebody.
+       */
       answered: number
       /** Finished At */
       finished_at: string | null
+      /**
+       * Gone
+       * @description Lost it in another way: nobody answered for them.
+       */
+      gone: number
       /**
        * Id
        * Format: uuid

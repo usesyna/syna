@@ -61,6 +61,8 @@
     "openNow": "Open: {{answered}} of {{people}} answered",
     "withOwners": "now up to the owners",
     "result": "{{people}} checked, {{removed}} removed",
+    "gone_one": "{{count}} no longer had access",
+    "gone_other": "{{count}} no longer had access",
     "silent": "{{count}} without an answer",
     "download": "Download",
     "downloadOf": "Download the review of {{date}}"

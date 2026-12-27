@@ -86,8 +86,9 @@ it('an owner turns it on, starts one and downloads the last', async () => {
     finished_at: '2026-06-20T10:00:00Z',
     with_owners: true,
     people: 9,
-    answered: 8,
+    answered: 7,
     removed: 2,
+    gone: 1,
   }
   const { sent } = showPage(
     () => (
@@ -101,7 +102,9 @@ it('an owner turns it on, starts one and downloads the last', async () => {
   expect(await screen.findByText('Never, unless you start one')).toBeInTheDocument()
   if (!screen.queryByRole('radio', { name: 'Every 6 months' }))
     await userEvent.click(screen.getByRole('button', { name: /Review of who has access/ }))
-  expect(screen.getByText('8 checked, 2 removed, 1 without an answer')).toBeInTheDocument()
+  expect(
+    screen.getByText('7 checked, 2 removed, 1 no longer had access, 1 without an answer'),
+  ).toBeInTheDocument()
   expect(screen.getByRole('link', { name: /Download the review/ })).toHaveAttribute(
     'href',
     '/api/v1/workspaces/w1/access-reviews/r1/file',

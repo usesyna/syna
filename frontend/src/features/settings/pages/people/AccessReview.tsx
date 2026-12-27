@@ -94,14 +94,16 @@ export function AccessReviewLine() {
 function Past({ review, date }: { review: Review; date: string }) {
   const { t } = useTranslation('accessReview')
   const workspace = useCurrentWorkspace()
-  const silent = review.people - review.answered
+  const silent = review.people - review.answered - review.gone
   const how = review.finished_at
     ? [
         t('line.result', { people: review.answered, removed: review.removed }),
+        ...(review.gone ? [t('line.gone', { count: review.gone })] : []),
         ...(silent ? [t('line.silent', { count: silent })] : []),
       ]
     : [
         t('line.openNow', { answered: review.answered, people: review.people }),
+        ...(review.gone ? [t('line.gone', { count: review.gone })] : []),
         ...(review.with_owners ? [t('line.withOwners')] : []),
       ]
   return (

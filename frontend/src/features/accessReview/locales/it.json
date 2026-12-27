@@ -61,6 +61,8 @@
     "openNow": "Aperta: {{answered}} risposte su {{people}}",
     "withOwners": "ora tocca ai proprietari",
     "result": "{{people}} controllate, {{removed}} tolte",
+    "gone_one": "{{count}} non aveva più l’accesso",
+    "gone_other": "{{count}} non avevano più l’accesso",
     "silent": "{{count}} senza risposta",
     "download": "Scarica",
     "downloadOf": "Scarica la revisione del {{date}}"

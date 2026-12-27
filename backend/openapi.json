@@ -42559,6 +42559,7 @@
       "ReviewSummary": {
         "properties": {
           "answered": {
+            "description": "Kept or removed by somebody.",
             "title": "Answered",
             "type": "integer"
           },
@@ -42573,6 +42574,11 @@
               }
             ],
             "title": "Finished At"
+          },
+          "gone": {
+            "description": "Lost it in another way: nobody answered for them.",
+            "title": "Gone",
+            "type": "integer"
           },
           "id": {
             "format": "uuid",
@@ -42605,7 +42611,8 @@
           "with_owners",
           "people",
           "answered",
-          "removed"
+          "removed",
+          "gone"
         ],
         "title": "ReviewSummary",
         "type": "object"

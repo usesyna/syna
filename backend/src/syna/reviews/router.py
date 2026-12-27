@@ -44,8 +44,9 @@ class ReviewSummary(BaseModel):
     finished_at: datetime | None
     with_owners: bool = Field(description="It passed to the owners after two reminders.")
     people: int
-    answered: int
+    answered: int = Field(description="Kept or removed by somebody.")
     removed: int
+    gone: int = Field(description="Lost it in another way: nobody answered for them.")
 
 
 class ReviewsOut(BaseModel):
@@ -72,8 +73,9 @@ async def _reviews(session: SessionDep, workspace_id: uuid.UUID) -> ReviewsOut:
         select(
             AccessReview,
             func.count(AccessReviewEntry.id),
-            func.count(answer),
+            func.count().filter(answer.in_((Answer.KEEP, Answer.REMOVE))),
             func.count().filter(answer == Answer.REMOVE),
+            func.count().filter(answer == Answer.GONE),
         )
         .outerjoin(AccessReviewList, AccessReviewList.review_id == AccessReview.id)
         .outerjoin(AccessReviewEntry, AccessReviewEntry.list_id == AccessReviewList.id)
@@ -94,8 +96,9 @@ async def _reviews(session: SessionDep, workspace_id: uuid.UUID) -> ReviewsOut:
                 people=people,
                 answered=answered,
                 removed=removed,
+                gone=gone,
             )
-            for review, people, answered, removed in rows
+            for review, people, answered, removed, gone in rows
         ],
     )
 
