@@ -539,3 +539,156 @@ async def test_a_device_of_an_expired_session_receives_nothing_and_goes(
     assert await run_push(db, world.admin) == 0
     assert service.requests == []
     assert await devices_of(db, world.admin) == set()
+
+
+# --- The Syna app ---------------------------------------------------------------------
+
+RELAY = "https://push.usesyna.com"
+
+
+def phone(address: str = f"{RELAY}/v1/sealed") -> tuple[dict, str]:
+    subscription, private = device()
+    return {**subscription, "endpoint": f"{address}{uuid.uuid4()}", "label": "iPhone"}, private
+
+
+async def turn_push(admin: Actor, on: bool) -> None:
+    changed = await admin.client.patch("/instance/settings", json={"push_enabled": on})
+    assert (changed.status_code, changed.json()["push_enabled"]) == (200, on)
+
+
+@pytest.fixture
+def without_keys(service: PushService, monkeypatch: pytest.MonkeyPatch) -> PushService:
+    monkeypatch.setattr(get_settings(), "vapid_public_key", None)
+    monkeypatch.setattr(get_settings(), "vapid_private_key", None)
+    return service
+
+
+async def test_turning_push_on_makes_the_keys_once_and_keeps_the_private_one_encrypted(
+    db: AsyncSession, world: World, without_keys: PushService
+) -> None:
+    from syna.instance.settings import get_value
+    from syna.notifications.channels import PUSH_KEYS, push_keys
+
+    async def public() -> str | None:
+        instance = (await world.editor.client.get("/instance")).json()
+        assert ("push_notifications" in instance["capabilities"]) is bool(
+            instance["push_public_key"]
+        )
+        return instance["push_public_key"]
+
+    refused = await world.editor.client.patch("/instance/settings", json={"push_enabled": True})
+    assert (refused.status_code, await public()) == (403, None)
+    await turn_push(world.owner, True)
+    made = await public()
+    keys = await push_keys(db)
+    assert keys is not None
+    assert keys.public == made
+    assert webpush.private_key(keys.private).public_key() == webpush.public_key(keys.public)
+    assert keys.private not in json.dumps(await get_value(db, PUSH_KEYS))
+    assert keys.private not in repr(keys)
+    settings = (await world.owner.client.get("/instance/settings")).json()
+    assert "push_keys" not in settings
+    # Off and on again, the devices that subscribed with them still work.
+    await turn_push(world.owner, False)
+    assert await public() is None
+    await turn_push(world.owner, True)
+    assert await public() == made
+
+
+async def test_an_admin_turns_off_push_that_the_configuration_has_keys_for(
+    db: AsyncSession, world: World, service: PushService
+) -> None:
+    from syna.instance.settings import get_value
+    from syna.notifications.channels import PUSH_KEYS
+
+    await subscribe(world.admin, device()[0])
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(world.admin, channel)
+    await post(world.editor, channel, f"{mention(world.admin)} hello")
+    await turn_push(world.owner, False)
+    assert await run_push(db, world.admin) == 0
+    await turn_push(world.owner, True)
+    assert await get_value(db, PUSH_KEYS) is None
+    assert await run_push(db, world.admin) == 1
+
+
+async def test_the_app_subscribes_with_its_own_session_and_loses_it_with_it(
+    api: Api, db: AsyncSession, world: World, without_keys: PushService
+) -> None:
+    await turn_push(world.owner, True)
+    app = Actor(await api.app(world.admin), world.admin.id, world.admin.email)
+    instance = (await app.client.get("/instance")).json()
+    assert instance["push_relay_url"] == RELAY
+    subscription, private = phone()
+    created = await subscribe(app, subscription)
+    assert created["service"] == "push.usesyna.com"
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(world.admin, channel)
+    await post(world.editor, channel, f"{mention(world.admin)} hello")
+    assert await run_push(db, world.admin) == 1
+    [request] = without_keys.requests
+    assert request.headers["authorization"].endswith(f"k={instance['push_public_key']}")
+    data = json.loads(decrypt(request.content, private, subscription["keys"]["auth"]))
+    assert data["unread"] == 1
+    assert data["path"].startswith("/")
+
+    # While the app is not allowed, the device is not reached; allowed again, it is.
+    allowed = {"app_enabled": False}
+    assert (await world.owner.client.patch("/instance/settings", json=allowed)).is_success
+    assert (await world.owner.client.get("/instance")).json()["push_relay_url"] is None
+    assert await run_push(db, world.admin) == 0
+    allowed = {"app_enabled": True}
+    assert (await world.owner.client.patch("/instance/settings", json=allowed)).is_success
+    assert await run_push(db, world.admin) == 1
+
+    # Signed out from the browser, as when the phone is lost.
+    sessions = (await world.admin.client.get("/auth/sessions")).json()
+    [own] = [row["id"] for row in sessions if row["app"]]
+    assert (await world.admin.client.delete(f"/auth/sessions/{own}")).status_code == 204
+    assert await devices_of(db, world.admin) == set()
+    assert await run_push(db, world.admin) == 0
+
+
+async def test_only_addresses_of_the_relay_in_use_are_accepted(
+    db: AsyncSession, world: World, service: PushService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def answer(endpoint: str) -> int:
+        response = await world.admin.client.post(
+            "/notifications/push/subscriptions", json={**phone()[0], "endpoint": endpoint}
+        )
+        return response.status_code
+
+    assert await answer(f"{RELAY}.evil.net/v1/x") == 422
+    assert await answer("http://push.usesyna.com/v1/x") == 422
+    assert await answer(f"{RELAY}/v1/x") == 201
+    # A relay on the private network only when the operator listed it.
+    monkeypatch.setattr(get_settings(), "push_relay_url", "http://localhost:8787/")
+    assert await answer("http://localhost:8787/v1/x") == 422
+    monkeypatch.setattr(get_settings(), "push_service_hosts", ["localhost"])
+    assert await answer("http://localhost:8787/v1/x") == 201
+    assert await answer("http://localhost:9999/v1/x") == 422
+    # Turned off: what was registered is not called any more, and goes.
+    monkeypatch.setattr(get_settings(), "push_relay_url", "")
+    assert (await world.admin.client.get("/instance")).json()["push_relay_url"] is None
+    assert await answer(f"{RELAY}/v1/y") == 422
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(world.admin, channel)
+    await post(world.editor, channel, f"{mention(world.admin)} hello")
+    assert await run_push(db, world.admin) == 0
+    assert service.requests == []
+    assert await devices_of(db, world.admin) == set()
+
+
+async def test_the_mark_of_a_place_differs_on_every_device(
+    db: AsyncSession, world: World, service: PushService
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    for person in (world.admin, world.owner):
+        await subscribe(person, phone()[0])
+        await join(person, channel)
+    for text in ("one", "two"):
+        await post(world.editor, channel, f"{mention(world.admin)} {mention(world.owner)} {text}")
+        for person in (world.admin, world.owner):
+            assert await run_push(db, person) == 1
+    marks = [request.headers["topic"] for request in service.requests]
+    assert marks[0] == marks[2] != marks[1] == marks[3]

@@ -26607,6 +26607,18 @@
             "description": "The application server key the browser subscribes to push notifications with; null while push is not set up.",
             "title": "Push Public Key"
           },
+          "push_relay_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the Syna app asks for the address its notifications are sent to; null while push, or push to the app, is off.",
+            "title": "Push Relay Url"
+          },
           "services": {
             "anyOf": [
               {
@@ -26660,6 +26672,7 @@
           "version",
           "services",
           "push_public_key",
+          "push_relay_url",
           "palette",
           "font_pair",
           "page_layout",
@@ -26752,6 +26765,17 @@
             "title": "Palette",
             "type": "string"
           },
+          "push_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Enabled"
+          },
           "workspace_creation": {
             "default": "everyone",
             "enum": [
@@ -26773,7 +26797,8 @@
           "linking",
           "linking_hosts",
           "accept_links",
-          "app_enabled"
+          "app_enabled",
+          "push_enabled"
         ],
         "title": "InstanceSettings",
         "type": "object"
@@ -26847,6 +26872,17 @@
             ],
             "title": "Palette",
             "type": "string"
+          },
+          "push_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Enabled"
           },
           "workspace_creation": {
             "enum": [

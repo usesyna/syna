@@ -2,12 +2,17 @@
 
 Push is optional: it is on when the operator set the application server keys
 (``SYNA_VAPID_PUBLIC_KEY``, ``SYNA_VAPID_PRIVATE_KEY``, ``SYNA_VAPID_SUBJECT``;
-``syna push keys`` makes a pair). The public key is in ``GET /api/v1/instance``
+``syna push keys`` makes a pair) or an instance admin turned it on
+(``syna.notifications.channels``). The public key is in ``GET /api/v1/instance``
 (``push_public_key``) for the browser to subscribe with.
+
+The Syna app on a phone is a device like the others. Its push service is the relay of
+``SYNA_PUSH_RELAY_URL`` (``relay/``), which hands the encrypted message to Apple or Google
+and cannot open it.
 
 * A subscription belongs to one person and one device. Its endpoint must be
   an https URL of a known push service: the services of the major browsers,
-  plus the hosts of ``SYNA_PUSH_SERVICE_HOSTS``. Another endpoint is refused
+  the relay of the app, plus the hosts of ``SYNA_PUSH_SERVICE_HOSTS``. Another endpoint is refused
   when it is registered, and requests go through ``syna.net`` anyway, so they
   never reach a private address. The keys of a subscription are stored
   encrypted (``syna.crypto``).
@@ -17,20 +22,22 @@ Push is optional: it is on when the operator set the application server keys
   and where, the text only when the workspace and the person allow it (as for
   e-mail), the path to open, and a ``tag`` per place so that the device shows
   one notification per conversation or page (the ``Topic`` header does the same
-  for messages still waiting at the push service).
+  for messages still waiting at the push service). That header is different on every device:
+  a push service cannot tell from it that two people are told of the same place.
 * A subscription the push service reports as gone (404, 410) is removed. A
   failure never reaches the person who caused the notification.
-* Only a person at a browser registers a device, never an access token, and the
+* A device of the app receives nothing while the instance does not accept the app.
+* Only a person at a browser or in the app registers a device, never an access token, and the
   device lives as long as that browser session: it is removed when the session
   ends (sign-out, password change, deactivation, ended by its person or an
   admin) and receives nothing once the session expired.
 """
 
+import hmac
 import json
 import logging
 import uuid
 from datetime import UTC, datetime
-from hashlib import sha256
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -41,11 +48,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto, jobs, mail, net, permissions, realtime
-from syna.auth.models import User, UserSession
+from syna.auth.models import AppDevice, User, UserSession
 from syna.auth.principal import Principal, principal_of_session
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
+from syna.instance.settings import get_settings as get_instance_settings
 from syna.notifications import channels, preferences, registry, service, webpush
 from syna.notifications.email import headline
 from syna.notifications.models import Notification, PushSubscription
@@ -108,6 +116,16 @@ def known_service(host: str) -> bool:
     return False
 
 
+def _known(endpoint: str) -> bool:
+    """An https address of a known service, or one of the relay of the app. The operator chose
+    the relay: as for any host, ``net`` lets it be without https only when they listed it."""
+    relay = channels.push_relay_url()
+    if relay is not None and endpoint.startswith(f"{relay}/"):
+        return True
+    parts = urlsplit(endpoint)
+    return parts.scheme == "https" and known_service(parts.hostname or "")
+
+
 def _allowlist() -> net.Allowlist:
     """Operator-listed hosts are also allowed on a private network, like the other settings."""
     return net.Allowlist.parse(
@@ -131,18 +149,18 @@ async def subscribe(
     """Register a device for the person at this browser session, for as long as it lasts."""
     permissions.ensure_browser_session(principal)
     user_id = principal.user_id
-    if not channels.push_available():
+    if await channels.push_keys(session) is None:
         raise _error(
             status.HTTP_409_CONFLICT,
             "push.not_configured",
             "Push notifications are not set up on this instance",
         )
-    parts = urlsplit(payload.endpoint)
     try:
-        host = net.check_url(payload.endpoint, allow=_allowlist())
+        net.check_url(payload.endpoint, allow=_allowlist())
+        known = _known(payload.endpoint)
     except net.BlockedDestination:
-        host = None
-    if parts.scheme != "https" or host is None or not known_service(host):
+        known = False
+    if not known:
         raise _error(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "push.unknown_service",
@@ -216,30 +234,38 @@ def _client() -> Any:
     return net.guarded_client(_allowlist(), timeout=10)
 
 
-async def deliver(subscription: PushSubscription, data: dict[str, Any], *, topic: str) -> int:
+def _topic(auth: str, topic: str) -> str:
+    """The mark of a place on one device, which only that device could work out as well."""
+    digest = hmac.digest(webpush.b64decode(auth), topic.encode(), "sha256")
+    # Up to 32 characters of the URL-safe alphabet.
+    return webpush.b64encode(digest)[:32]
+
+
+async def deliver(
+    subscription: PushSubscription, data: dict[str, Any], keys: channels.PushKeys, *, topic: str
+) -> int:
     """Send one message to one device; returns the status of the push service."""
-    settings = get_settings()
-    body = webpush.encrypt(
-        json.dumps(data, separators=(",", ":")).encode(),
-        crypto.decrypt(subscription.p256dh),
-        crypto.decrypt(subscription.auth),
-    )
-    host = urlsplit(subscription.endpoint).hostname or ""
-    if not known_service(host):
+    if not _known(subscription.endpoint):
         return status.HTTP_410_GONE
+    auth = crypto.decrypt(subscription.auth)
+    body = webpush.encrypt(
+        # Not escaped: a push service takes a few kilobytes, and an escaped emoji is 12 bytes.
+        json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode(),
+        crypto.decrypt(subscription.p256dh),
+        auth,
+    )
     headers = {
         "Authorization": webpush.vapid_authorization(
             subscription.endpoint,
-            settings.vapid_private_key.get_secret_value(),
-            settings.vapid_public_key,
+            keys.private,
+            keys.public,
             channels.vapid_subject(),
         ),
         "Content-Encoding": "aes128gcm",
         "Content-Type": "application/octet-stream",
         "TTL": str(TTL),
         "Urgency": "normal",
-        # Up to 32 characters of the URL-safe alphabet.
-        "Topic": webpush.b64encode(sha256(topic.encode()).digest())[:32],
+        "Topic": _topic(auth, topic),
     }
     async with _client() as client:
         response = await client.post(subscription.endpoint, content=body, headers=headers)
@@ -247,10 +273,14 @@ async def deliver(subscription: PushSubscription, data: dict[str, Any], *, topic
 
 
 async def _push(
-    session: AsyncSession, subscription: PushSubscription, data: dict, topic: str
+    session: AsyncSession,
+    subscription: PushSubscription,
+    data: dict,
+    keys: channels.PushKeys,
+    topic: str,
 ) -> bool:
     try:
-        code = await deliver(subscription, data, topic=topic)
+        code = await deliver(subscription, data, keys, topic=topic)
     except (OSError, net.BlockedDestination, ValueError) as exc:
         logger.warning("Push to %s failed: %s", urlsplit(subscription.endpoint).hostname, exc)
         return False
@@ -277,7 +307,7 @@ async def schedule(session: AsyncSession, created: list[Notification]) -> None:
     """The delivery of ``syna.notifications.registry``: a push job per person."""
     # Due-date reminders reach the bell and the notification e-mail digest.
     created = [row for row in created if row.kind != "assigned_row_due"]
-    if not created or not channels.push_available():
+    if not created or await channels.push_keys(session) is None:
         return
     users = {row.user_id for row in created}
     with_devices = set(
@@ -302,6 +332,7 @@ def _payload(
     actor: str | None,
     detail: str,
     language: str,
+    unread: int,
 ) -> dict[str, Any]:
     title = headline(language, actor, notification.kind, shown.place, shown.count, shown.mentions)
     body = (shown.excerpt or "")[:BODY_LENGTH] if detail == "full" else ""
@@ -313,6 +344,8 @@ def _payload(
         "kind": notification.kind,
         "notification_id": str(notification.id),
         "workspace_id": str(notification.workspace_id),
+        # For the number on the icon of the app.
+        "unread": unread,
     }
 
 
@@ -326,18 +359,20 @@ async def send_push(user_id: uuid.UUID, notification_ids: list[uuid.UUID]) -> No
 async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: list) -> int:
     user = await session.get(User, user_id)
     chosen = await preferences.get_preferences(session, user_id)
+    keys = await channels.push_keys(session)
     if (
         user is None
         or not user.is_active
         or not chosen.push_enabled
-        or not channels.push_available()
+        or keys is None
         or preferences.held_until(chosen) is not None
         or (await realtime.presence_of(session, [user_id], by_hand=False))[user_id] == "online"
     ):
         return 0
-    devices = list(
-        await session.scalars(select(PushSubscription).where(PushSubscription.user_id == user_id))
-    )
+    found = select(PushSubscription).where(PushSubscription.user_id == user_id)
+    if not (await get_instance_settings(session)).app_enabled:
+        found = found.where(PushSubscription.session_id.not_in(select(AppDevice.session_id)))
+    devices = list(await session.scalars(found))
     contexts: dict[bool, list[PushSubscription]] = {}
     for device in devices:
         principal = await principal_of_session(session, device.session_id)
@@ -385,21 +420,23 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
     for verified, devices in contexts.items():
         principal = Principal(user_id=user_id, two_step_verified=verified)
         shown = await service.render(session, principal, rows)
+        unread = (await service.counts(session, principal)).total
         # One message per place on each device, using the newest it is eligible to receive.
         latest = {(row.source_type, row.source_id): row for row in rows if row.id in shown}
         for row in latest.values():
             detail = await preferences.detail(session, chosen, row.workspace_id)
-            data = _payload(row, shown[row.id], names.get(row.actor_id), detail, language)
+            data = _payload(row, shown[row.id], names.get(row.actor_id), detail, language, unread)
             for device in devices:
                 current = await principal_of_session(session, device.session_id)
                 if current and current.user_id == user_id and current.two_step_verified == verified:
-                    sent += await _push(session, device, data, data["tag"])
+                    sent += await _push(session, device, data, keys, data["tag"])
     return sent
 
 
 async def send_test(session: AsyncSession, subscription: PushSubscription) -> PushTestResult:
     """Push a test notification to one device, now."""
-    if not channels.push_available():
+    keys = await channels.push_keys(session)
+    if keys is None:
         raise _error(
             status.HTTP_409_CONFLICT,
             "push.not_configured",
@@ -413,7 +450,7 @@ async def send_test(session: AsyncSession, subscription: PushSubscription) -> Pu
         "kind": "test",
         "sent_at": datetime.now(UTC).isoformat(),
     }
-    delivered = await _push(session, subscription, data, "test")
+    delivered = await _push(session, subscription, data, keys, "test")
     return PushTestResult(
         delivered=delivered,
         detail="Sent to the push service" if delivered else "The push service did not accept it",

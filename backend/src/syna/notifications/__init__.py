@@ -54,12 +54,11 @@ from syna.notifications import channels
 
 
 def capabilities() -> tuple[str, ...]:
-    """``email_notifications`` while e-mail is configured."""
+    """``email_notifications`` while e-mail is configured. ``GET /instance`` adds
+    ``push_notifications`` while push is on, which an instance admin decides."""
     found = ["notifications"]
     if channels.email_available():
         found.append("email_notifications")
-    if channels.push_available():
-        found.append("push_notifications")
     return tuple(found)
 
 

@@ -147,13 +147,17 @@ class Settings(BaseSettings):
     capture_mail_imap_password: SecretStr | None = None
     capture_mail_imap_folder: str = "INBOX"
     # Push notifications (Web Push): the application server key pair, from `syna push keys`,
-    # and a contact for the push services (mailto: or https:). Without the keys push is off.
+    # and a contact for the push services (mailto: or https:). Without the keys, Syna makes a
+    # pair when an instance admin turns push on.
     vapid_public_key: str | None = None
     vapid_private_key: SecretStr | None = None
     vapid_subject: str | None = None
     # Push services allowed besides those of the major browsers: host names, or suffixes
     # starting with a dot. Names listed here may also be on a private network.
     push_service_hosts: Annotated[list[str], NoDecode] = []
+    # The push service of the Syna app for phones (``relay/``), which hands encrypted
+    # notifications to Apple and Google. Empty: the app gets none from this server.
+    push_relay_url: str = "https://push.usesyna.com"
     # Google sign-in of people (``syna.google``): the OAuth client of the instance, from the
     # Google Cloud console, whose redirect URI is <public base URL>/api/v1/google/callback.
     # Without both values Google sign-in and Google Meet calls are off.

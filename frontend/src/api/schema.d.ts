@@ -25111,6 +25111,11 @@ export interface components {
        */
       push_public_key: string | null
       /**
+       * Push Relay Url
+       * @description Where the Syna app asks for the address its notifications are sent to; null while push, or push to the app, is off.
+       */
+      push_relay_url: string | null
+      /**
        * Services
        * @description Optional services and whether they are configured. Only when authenticated.
        */
@@ -25186,6 +25191,8 @@ export interface components {
        * @enum {string}
        */
       palette: 'pine' | 'indigo' | 'slate' | 'plum' | 'ochre' | 'brick'
+      /** Push Enabled */
+      push_enabled: boolean | null
       /**
        * Workspace Creation
        * @default everyone
@@ -25227,6 +25234,8 @@ export interface components {
        * @enum {string}
        */
       palette?: 'pine' | 'indigo' | 'slate' | 'plum' | 'ochre' | 'brick'
+      /** Push Enabled */
+      push_enabled?: boolean | null
       /**
        * Workspace Creation
        * @enum {string}

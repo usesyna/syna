@@ -106,7 +106,7 @@ async def get_notification_settings(
     `keywords`."""
     found = await preferences.get_preferences(session, principal.user_id)
     found = await preferences.shown_to(session, principal, found)
-    return NotificationSettingsOut(**found.model_dump(), **channels.available())
+    return NotificationSettingsOut(**found.model_dump(), **await channels.available(session))
 
 
 @router.patch("/settings", responses=responses(403, 422, 429))
@@ -136,7 +136,7 @@ async def update_notification_settings(
         await presence.announce(session, principal.user_id)
     await session.commit()
     updated = await preferences.shown_to(session, principal, updated)
-    return NotificationSettingsOut(**updated.model_dump(), **channels.available())
+    return NotificationSettingsOut(**updated.model_dump(), **await channels.available(session))
 
 
 # --- E-mail -------------------------------------------------------------------------------

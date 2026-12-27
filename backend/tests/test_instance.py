@@ -81,6 +81,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
         "upload_max_mb": None,
         "services": None,
         "push_public_key": None,
+        "push_relay_url": None,
         "palette": "pine",
         "font_pair": "syna",
         "page_layout": "stacked",
@@ -210,6 +211,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "accept_links": False,
         "agents_enabled": True,
         "app_enabled": True,
+        "push_enabled": None,
     }
     assert (await member.get("/instance")).json()["can_create_workspace"] is True
     assert (await member.post("/workspaces", json={"name": "Side project"})).status_code == 201
@@ -230,6 +232,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "accept_links": False,
         "agents_enabled": True,
         "app_enabled": True,
+        "push_enabled": None,
     }
 
     assert (await member.get("/instance")).json()["can_create_workspace"] is False
@@ -314,6 +317,7 @@ async def test_only_instance_admins_reach_the_operator_endpoints(
         "accept_links": False,
         "agents_enabled": True,
         "app_enabled": True,
+        "push_enabled": None,
     }
 
 

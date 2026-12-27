@@ -84,6 +84,11 @@ class InstanceInfo(BaseModel):
         description="The application server key the browser subscribes to push "
         "notifications with; null while push is not set up.",
     )
+    push_relay_url: str | None = Field(
+        default=None,
+        description="Where the Syna app asks for the address its notifications are sent to; "
+        "null while push, or push to the app, is off.",
+    )
     palette: Palette = Field(
         description="The colour palette of the interface, also shown before signing in."
     )
@@ -167,6 +172,9 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
         capabilities.discard("mcp")
     if settings.linking == "off":
         capabilities.discard("linked_servers")
+    push_keys = await channels.push_keys(session)
+    if push_keys:
+        capabilities.add("push_notifications")
     return InstanceInfo(
         edition="community",
         setup_required=await setup.setup_required(session),
@@ -179,7 +187,8 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
         version=version("syna") if authenticated else None,
         upload_max_mb=get_config().upload_max_mb if authenticated else None,
         services=services.configured() if authenticated else None,
-        push_public_key=channels.push_public_key(),
+        push_public_key=push_keys.public if push_keys else None,
+        push_relay_url=channels.push_relay_url() if push_keys and settings.app_enabled else None,
         palette=settings.palette,
         font_pair=settings.font_pair,
         page_layout=settings.page_layout,
@@ -203,6 +212,8 @@ async def update_instance_settings(
 ) -> InstanceSettings:
     """Change the settings present in the body; the others keep their value."""
     changes = payload.model_dump(exclude_unset=True)
+    if payload.push_enabled:
+        await channels.make_push_keys(session)
     updated = await instance_settings.update_settings(session, changes)
     if changes:
         await events.emit(session, "instance.change_settings", metadata={"changes": changes})

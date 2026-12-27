@@ -72,6 +72,9 @@ class InstanceSettings(BaseModel):
     # Whether people may use the Syna app with this server (``syna.auth.app_access``). While
     # off the devices already signed in are refused; they work again once it is back on.
     app_enabled: bool = True
+    # Whether people may receive push notifications (``syna.notifications.push``). Until an
+    # admin decides, they may when the configuration has the keys.
+    push_enabled: bool | None = None
 
 
 async def get_value(session: AsyncSession, key: str) -> Any | None:

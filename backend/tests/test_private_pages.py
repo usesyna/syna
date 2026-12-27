@@ -1248,7 +1248,10 @@ async def test_revoking_private_page_access_after_notification_render_blocks_del
     else:
         from .test_push import device, subscribe
 
-        monkeypatch.setattr(push.channels, "push_available", lambda: True)
+        async def keys(_):
+            return push.channels.PushKeys(*push.webpush.generate_keys())
+
+        monkeypatch.setattr(push.channels, "push_keys", keys)
         monkeypatch.setattr(push, "_push", send)
         subscription, _ = device()
         await subscribe(reader, subscription)
