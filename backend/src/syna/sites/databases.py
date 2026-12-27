@@ -479,6 +479,10 @@ def _named(prop: Property, scope: Scope) -> bool:
     return node is not None and node.kind == "database"
 
 
+def _narrows(config: dict[str, Any]) -> bool:
+    return bool(config.get("filter") or config.get("hidden_groups"))
+
+
 async def _definitions(
     session: AsyncSession,
     scope: Scope,
@@ -500,6 +504,8 @@ async def _definitions(
         )
     schemas = {key: Schema(database.properties) for key, database in databases.items()}
     saved: dict[uuid.UUID, list[DatabaseView]] = defaultdict(list)
+    # Its own views of a layout shown as the default table, as far as they narrow it.
+    replaced: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
     found = (
         await session.scalars(
             select(DatabaseView)
@@ -540,6 +546,11 @@ async def _definitions(
             continue
         if view.layout in LAYOUTS:
             saved[view.database_id].append(view)
+        elif view.page_id is None:
+            narrowing = ("filter", "group_by", "hidden_groups")
+            replaced[view.database_id].append(
+                {name: view.active_config[name] for name in narrowing if name in view.active_config}
+            )
     confirmed = scope.confirmed_views
     views: dict[uuid.UUID, list[View]] = {}
     for key, schema in schemas.items():
@@ -553,7 +564,14 @@ async def _definitions(
             view_key = str(view.id) if view else "default"
             if allowed is not None and view_key not in allowed:
                 continue
-            config = view.active_config if view else {"visible_properties": ["title"]}
+            if view:
+                config = view.active_config
+            else:
+                # The rows of the widest of the views it stands for, never those they leave out.
+                config = {"visible_properties": ["title"]} | next(
+                    (own for own in replaced[key] if not _narrows(own)),
+                    replaced[key][0] if replaced[key] else {},
+                )
             layout = view.layout if view else "table"
             props = _columns(schema, config)
             row_open = config.get("row_open")
@@ -689,10 +707,7 @@ async def unseen(session: AsyncSession, scope: Scope) -> set[uuid.UUID]:
     renderer = Cells(session, scope)
     hidden: set[uuid.UUID] = set()
     for key, left in rows.items():
-        if any(
-            view.columns and not view.config.get("filter") and not view.config.get("hidden_groups")
-            for view in views[key]
-        ):
+        if any(view.columns and not _narrows(view.config) for view in views[key]):
             continue
         for view in views[key]:
             if not left:

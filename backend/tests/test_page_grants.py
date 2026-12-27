@@ -1032,3 +1032,60 @@ async def test_the_editing_server_refuses_who_a_page_was_only_shared_with(
     for actor in scene.readers.values():
         for page_id in scene.ids["page_id"][:2]:
             assert await (await Collaborator.join(server, actor, page_id)).closed() == 4403
+
+
+async def _keep(actor: Actor, database: dict, filter_: dict | None, view_id: str) -> None:
+    current = (await actor.client.get(f"/databases/{database['id']}")).json()
+    view = next(view for view in current["views"] if view["id"] == view_id)
+    shown = [prop["id"] for prop in current["properties"]]
+    changed = await actor.client.patch(
+        f"/database-views/{view_id}",
+        json={
+            "filter_revision": view["filter_revision"],
+            "schema_version": current["schema_version"],
+            "config": {"visible_properties": shown, "filter": filter_},
+        },
+    )
+    assert changed.status_code == 200, changed.text
+
+
+async def test_a_guest_reads_only_the_rows_a_view_shows(world: World, guest: Actor) -> None:
+    owner = world.owner
+    cases = await create_database(owner, world.general, "Cases", level_rank=0)
+    row = await create_row(owner, cases, "Shown")
+    left = await create_row(owner, cases, "zqleftzq")
+    inner = await page(owner, world.general, "zqinnerzq", parent_id=left["id"], level_rank=0)
+    [table] = (await owner.client.get(f"/databases/{cases['id']}")).json()["views"]
+    only = {"property": "title", "operator": "equals", "value": "Shown"}
+    await _keep(owner, cases, only, table["id"])
+    await give(owner, cases["id"], guest, include_inside=True)
+    grant = await grant_of(guest, cases["id"])
+
+    async def served() -> set[str]:
+        read = await opens(guest, grant)
+        assert "zq" not in json.dumps(read)
+        assert await opens(guest, grant, left["id"]) is None
+        assert await opens(guest, grant, inner["id"]) is None
+        assert await opens(guest, grant, row["id"]) is not None
+        return rows_of(read)
+
+    assert await served() == {"Shown"}
+
+    # A calendar alone is served as a table of titles: of the rows it shows, no others.
+    dates = await add_property(owner, cases, "When", "date")
+    calendar = await owner.client.post(
+        f"/databases/{cases['id']}/views",
+        json={
+            "name": "Calendar",
+            "layout": "calendar",
+            "config": {"date_property": dates["id"], "filter": only},
+        },
+    )
+    assert calendar.status_code == 201, calendar.text
+    removed = await owner.client.delete(f"/database-views/{table['id']}")
+    assert removed.is_success, removed.text
+    assert await served() == {"Shown"}
+
+    await _keep(owner, cases, None, calendar.json()["id"])
+    assert rows_of(await opens(guest, grant)) == {"Shown", "zqleftzq"}
+    assert await opens(guest, grant, inner["id"]) is not None
