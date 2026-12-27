@@ -47,6 +47,8 @@
   "blocked": {
     "signedOutTitle": "Sign in again",
     "signedOutBody": "The access of this device to {{server}} has ended.",
+    "expiredTitle": "Sign in again",
+    "expiredBody": "It has been 90 days since you signed in to {{server}} on this device. To keep it safe, you sign in again after 90 days.",
     "signIn": "Sign in",
     "oldTitle": "This Syna must be updated",
     "oldBody": "{{server}} runs a version older than the app. Ask whoever runs it to update it. In the browser it works as before.",

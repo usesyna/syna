@@ -50,6 +50,9 @@ actor DeviceSession {
     /// The device is signed out there: the person must let the app in again.
     struct SignedOut: Error {}
 
+    /// The person signed in too long ago. Kept to be said again, until they do.
+    private static let expired = "app.sign_in_expired"
+
     private let server: URL
     private let account: String
     private var access: (token: String, until: Date)?
@@ -98,7 +101,7 @@ actor DeviceSession {
             let tokens = try JSONDecoder().decode(Tokens.self, from: data)
             try replace(with: tokens)
             return tokens.access_token
-        } catch let refused as Refused where refused.status == 401 {
+        } catch let refused as Refused where refused.status == 401 && refused.code != Self.expired {
             Keychain.delete(account)
             access = nil
             throw SignedOut()

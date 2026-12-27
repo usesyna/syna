@@ -7,7 +7,7 @@ import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
 import { AuthLayout } from '@/features/auth/AuthLayout'
 import { framed } from '@/lib/frame'
-import { appServer, openInBrowser, servers } from '@/lib/server'
+import { appServer, openInBrowser, servers, signInExpired } from '@/lib/server'
 import type { AppServer } from '@/lib/server'
 import { useToast } from '@/lib/toast'
 import { refusalOf, serverName } from './model'
@@ -36,7 +36,7 @@ function useFailedFiles() {
   }, [t, toast])
 }
 
-type Reason = Refusal | 'signedOut' | 'unreachable'
+type Reason = Refusal | 'signedOut' | 'expired' | 'unreachable'
 
 function Admit({ server, children }: { server: AppServer; children: ReactNode }) {
   const instance = useInstance()
@@ -48,7 +48,7 @@ function Admit({ server, children }: { server: AppServer; children: ReactNode })
       if (refusal) return refusal
     }
     if (isApiError(me.error, 403) && me.error.code === 'app.disabled') return 'off'
-    if (me.data === null) return 'signedOut'
+    if (me.data === null) return signInExpired() ? 'expired' : 'signedOut'
     if (me.data === undefined && isApiError(me.error, 0)) return 'unreachable'
     return null
   })()
@@ -86,7 +86,7 @@ function Stopped({
     >
       <div className="grid gap-2">
         {signIn.failure ? <FormAlert className="mb-2">{signIn.failure}</FormAlert> : null}
-        {reason === 'signedOut' ? (
+        {reason === 'signedOut' || reason === 'expired' ? (
           <Button
             variant="primary"
             size="lg"

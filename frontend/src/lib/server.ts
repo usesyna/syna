@@ -78,12 +78,20 @@ function apiPath(address: string | URL): string | null {
     : null
 }
 
+let expired = false
+/** Whether the device is signed out only because it was signed in for as long as it may be. */
+export const signInExpired = () => expired
+
 /** The token of this device. None once it is signed out: the server then says so itself. */
 async function accessToken(refused?: string): Promise<string | null> {
   try {
-    return (await servers().token(refused ? { refused } : {})).token
+    const { token } = await servers().token(refused ? { refused } : {})
+    expired = false
+    return token
   } catch (error) {
-    if (appErrorCode(error) === 'signed_out') return null
+    const code = appErrorCode(error)
+    expired = code === 'app.sign_in_expired'
+    if (expired || code === 'signed_out') return null
     throw error
   }
 }
