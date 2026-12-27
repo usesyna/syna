@@ -14,6 +14,7 @@ From anywhere:
 - **In Syna**: **New capture** in the inbox, or **Capture a link or a note** in the palette (⌘K). One thing is enough: a **Link**, a **Title**, a **Text**, a **Note**, or up to 10 files, 100 MB together. Choose them with **File**, paste them or drop them on the form; **Voice** records a note, and on a phone **Photo** opens the camera. Then **Save to inbox** (⌘Enter).
 - **From any web page**: the bookmarklet. Open **Settings, Agents and apps**, **From the browser**, and drag **Save to Syna** to your browser's bookmarks bar. On any page, click it: a small window sends the page, or the text you selected, to your captures with your session.
 - **From the Syna app**: in any other app choose **Share**, then **Syna**. You see which server it goes to, and can choose another one if you use several. What you share is kept encrypted on the phone and leaves the next time you open Syna, which tells you when it has arrived; until then it is listed in **Settings, Security**, **Waiting to be sent**. After 30 days it is no longer sent, and says so there: share it again. Removing the server from the app removes what was waiting for it.
+- **From the home screen**: the **Capture** widget of the Syna app starts a note, a photo or a voice note with one tap. See [Widgets](#widgets).
 - **From your phone without the app**: install Syna from the browser (add it to the Home Screen) and use the system's **Share** menu to send a page to it.
 - **By e-mail**: forward or send mail to your capture address (below).
 - **From a shortcut or a script**: a key for saving on the fly (below).
@@ -21,6 +22,12 @@ From anywhere:
 When a capture has a link and no text, Syna reads the page in the background and keeps its title and readable text. The capture says "Reading the page…" meanwhile. A page that cannot be read keeps only its link, with the reason; **Try again** reads it again.
 
 You can add up to 200 captures an hour, with up to 20 pages being read at a time.
+
+## Widgets
+
+The Syna app has two widgets for the home screen of iPhone, iPad and Android. **Capture** opens a note, the camera or a recording; on iPhone it also goes on the lock screen. **My things today** shows the rows assigned to you that are due today or late, and a tap opens the row. If you use several servers, choose which one in the settings of the widget: until you do, it is the one in use.
+
+What **My things today** shows is updated when you open or leave Syna and when a notification arrives, and is kept encrypted on the device. When it is more than three hours old, it says when it was updated. With the app lock on, it shows only how many there are, never a name. Signing out or removing a server clears it.
 
 ## File a capture
 
