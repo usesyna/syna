@@ -245,10 +245,18 @@ async def refresh(session: AsyncSession, refresh_token: str) -> Tokens | None:
 
 
 async def sign_out(session: AsyncSession, refresh_token: str) -> None:
-    """End the device of this token: its own way out, also once its access token expired."""
-    found = await _locked_device(session, refresh_token)
-    if found is not None:
-        await _end(session, found[0], "auth.sign_out", {})
+    """End the device of this token: its own way out, also once its access token expired or
+    while the instance does not accept the app."""
+    row = (
+        await session.execute(
+            select(UserSession.id, UserSession.user_id)
+            .join(AppDevice, AppDevice.session_id == UserSession.id)
+            .where(AppDevice.family_hash == hash_token(_halves(refresh_token)[0]))
+            .with_for_update(of=UserSession)
+        )
+    ).one_or_none()
+    if row is not None:
+        await _end(session, row.user_id, row.id, "auth.sign_out", {})
 
 
 async def _end(
