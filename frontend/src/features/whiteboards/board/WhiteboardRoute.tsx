@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useAway } from '@/lib/offline'
 import { LazyLoadError, lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useLocation, useParams } from 'react-router'
@@ -195,10 +196,12 @@ function BoardView({
 
   const isPersonal = workspace.kind === 'personal'
   const trashed = board.trashed_at !== null
+  const away = useAway() !== null
   const mayEdit = roleCanEdit(board.role)
   const canEdit = mayEdit && !trashed
   const stopped = isStopped(status)
-  const editable = canEdit && !stopped
+  // Without the server nothing more is drawn; what was on its way stays, and leaves later.
+  const editable = canEdit && !stopped && !away
   const created = (location.state as { created?: boolean } | null)?.created === true
   const title = board.title || t('untitled')
   const iconLabel = tPages(board.icon ? 'icon.change' : 'icon.add')
@@ -351,12 +354,7 @@ function BoardView({
             />
           </IconPicker>
         ) : null}
-        <BoardTitle
-          board={board}
-          editable={canEdit && !stopped}
-          autoFocus={created}
-          onDone={focusCanvas}
-        />
+        <BoardTitle board={board} editable={editable} autoFocus={created} onDone={focusCanvas} />
         {isPersonal ? null : (
           <WhiteboardLevelControl workspace={workspace} board={board} canChange={canEdit} />
         )}

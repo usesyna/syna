@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, PanelRight, Plus, Table2, X } from 'lucide-r
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
+import { useReadOnly } from '@/lib/offline'
 import { useMe } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -272,6 +273,7 @@ export function RowPageProperties({
   ownLayout?: Database['page_layout'] | null
 }) {
   const row = useRow(rowId)
+  const away = useReadOnly()
   const database = useDatabase(row.data?.database_id)
   if (row.isError || database.isError) return null
   if (row.isPending || database.isPending) {
@@ -306,7 +308,7 @@ export function RowPageProperties({
         ) : null}
         <RowProperties
           row={row.data}
-          editable={editable && roleCanEdit(database.data.role)}
+          editable={editable && roleCanEdit(database.data.role) && !away}
           showAddProperty={!showDatabaseLink}
           onBodyHidden={onBodyHidden}
           ownLayout={ownLayout}
@@ -329,6 +331,7 @@ function RowDatabaseProvider({
 }) {
   const { i18n } = useTranslation()
   const navigate = useNavigate()
+  const away = useReadOnly()
   const me = useMe().data!.user
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const actions = useDatabaseActions(database)
@@ -364,7 +367,7 @@ function RowDatabaseProvider({
       workspace,
       project,
       database,
-      canEdit: roleCanEdit(database.role),
+      canEdit: roleCanEdit(database.role) && !away,
       actions,
       me: { id: me.id, name: me.name },
       members: memberList,
@@ -378,6 +381,7 @@ function RowDatabaseProvider({
       workspace,
       project,
       database,
+      away,
       actions,
       me.id,
       me.name,

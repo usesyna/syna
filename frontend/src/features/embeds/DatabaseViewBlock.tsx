@@ -11,6 +11,7 @@ import { ArrowUpRight, FileText, Layers, Lock, LockOpen, Plus, X } from 'lucide-
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
+import { useReadOnly } from '@/lib/offline'
 import { clickedBeside, useOpenBeside } from '@/features/beside/open'
 import { useHalf } from '@/features/beside/store'
 import { api, unwrap } from '@/api/client'
@@ -329,7 +330,8 @@ export function EmbeddedView({
   const [chartSettingsView, setChartSettingsView] = useState<string | null>(null)
   const [ui, setUi] = useBlockUi(blockId)
   const phone = useHeldPhone(Boolean(ui.rowId))
-  const canEdit = roleCanEdit(database.role) && database.trashed_at === null
+  const away = useReadOnly()
+  const canEdit = roleCanEdit(database.role) && database.trashed_at === null && !away
   useHistoryShortcut(databaseUndoScope(database.id), baseActions.historyAction, {
     enabled: canEdit,
   })

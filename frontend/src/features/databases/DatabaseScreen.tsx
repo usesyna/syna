@@ -13,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useReadOnly } from '@/lib/offline'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
@@ -163,7 +164,8 @@ function DatabaseView({
   const [askingRedo, setAskingRedo] = useState(false)
   const { t: tMemories } = useTranslation('memories')
   const trashed = database.trashed_at !== null
-  const canEdit = roleCanEdit(database.role) && !trashed
+  const away = useReadOnly()
+  const canEdit = roleCanEdit(database.role) && !trashed && !away
   useHistoryShortcut(databaseUndoScope(database.id), actions.historyAction, {
     enabled: canEdit,
     fallback: true,
