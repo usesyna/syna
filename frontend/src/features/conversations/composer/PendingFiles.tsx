@@ -40,7 +40,7 @@ export function PendingFiles({
           )}
           <span className="min-w-0 text-xs leading-snug">
             <span className="block truncate font-medium text-fg">
-              {voiceName(file.name) ?? file.name}
+              {voiceName(file.name, file.type) ?? file.name}
             </span>
             <span
               className={cn(

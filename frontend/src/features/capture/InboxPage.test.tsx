@@ -30,6 +30,7 @@ it('plays a recording without repeating the name of its file', async () => {
     files: [
       file('f1', 'voice-09-05-12.webm', 'audio/webm'),
       file('f2', 'interview.mp3', 'audio/mpeg'),
+      file('f3', 'voice-09-05-12.pdf', 'application/pdf'),
     ],
     created_at: '2026-12-27T08:05:12Z',
     updated_at: '2026-12-27T08:05:12Z',
@@ -52,4 +53,5 @@ it('plays a recording without repeating the name of its file', async () => {
   expect(screen.getAllByRole('button', { name: 'Listen' })).toHaveLength(2)
   expect(screen.queryByText('voice-09-05-12.webm')).toBeNull()
   expect(screen.getByText('interview.mp3')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'voice-09-05-12.pdf' })).toBeVisible()
 })

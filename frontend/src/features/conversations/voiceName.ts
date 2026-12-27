@@ -1,7 +1,8 @@
 import i18n from '@/i18n'
 
-/** What a recording made here is called, from the name of its file; null for any other file. */
-export function voiceName(file: string): string | null {
+/** What a recording made here is called, from its file; null for any other file. */
+export function voiceName(file: string, type: string): string | null {
+  if (!type.startsWith('audio/')) return null
   const [, hours, minutes] = /^voice-(\d\d)-(\d\d)-\d\d\.\w+$/.exec(file) ?? []
   if (!hours) return null
   const time = new Intl.DateTimeFormat(i18n.language, {

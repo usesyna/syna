@@ -230,7 +230,7 @@ function CaptureRow({
                 )}
               >
                 <FilePreview address={captureFileUrl(capture.id, file.id)} file={file} />
-                {voiceName(file.name) ? null : (
+                {voiceName(file.name, file.content_type) ? null : (
                   <>
                     <Paperclip aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
                     <a

@@ -79,7 +79,7 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client }: Captur
     if (!ready || create.isPending) return
     const body = toBody(fields)
     // A recording alone is called by its time, wherever it is filed.
-    const name = files[0] && !hasContent(fields) ? voiceName(files[0].name) : null
+    const name = files[0] && !hasContent(fields) ? voiceName(files[0].name, files[0].type) : null
     if (name) body.title = name
     create.mutate(
       { ...body, files, attempt_id: attempt, client: client ?? 'web' },

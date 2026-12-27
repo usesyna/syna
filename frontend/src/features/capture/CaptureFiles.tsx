@@ -32,7 +32,7 @@ export function CaptureFiles({
 
 function CaptureFile({ file, onRemove }: { file: File; onRemove: () => void }) {
   const { t, i18n } = useTranslation('capture')
-  const recorded = voiceName(file.name)
+  const recorded = voiceName(file.name, file.type)
   return (
     <li
       className={cn(
