@@ -188,7 +188,7 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
         upload_max_mb=get_config().upload_max_mb if authenticated else None,
         services=services.configured() if authenticated else None,
         push_public_key=push_keys.public if push_keys else None,
-        push_relay_url=channels.push_relay_url() if push_keys and settings.app_enabled else None,
+        push_relay_url=await channels.app_relay(session),
         palette=settings.palette,
         font_pair=settings.font_pair,
         page_layout=settings.page_layout,

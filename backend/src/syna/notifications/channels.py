@@ -68,6 +68,14 @@ def push_relay_url() -> str | None:
     return get_settings().push_relay_url.strip().rstrip("/") or None
 
 
+async def app_relay(session: AsyncSession) -> str | None:
+    """The relay while the devices of the app may be reached through it; else None."""
+    settings = await instance_settings.get_settings(session)
+    if not (settings.app_enabled and settings.app_push_enabled):
+        return None
+    return push_relay_url() if await push_keys(session) is not None else None
+
+
 def vapid_subject() -> str:
     return get_settings().vapid_subject or get_settings().public_base_url
 

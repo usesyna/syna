@@ -552,7 +552,8 @@ def phone(address: str = f"{RELAY}/v1/sealed") -> tuple[dict, str]:
 
 
 async def turn_push(admin: Actor, on: bool) -> None:
-    changed = await admin.client.patch("/instance/settings", json={"push_enabled": on})
+    changes = {"push_enabled": on, "app_push_enabled": on}
+    changed = await admin.client.patch("/instance/settings", json=changes)
     assert (changed.status_code, changed.json()["push_enabled"]) == (200, on)
 
 
@@ -637,6 +638,10 @@ async def test_the_app_subscribes_with_its_own_session_and_loses_it_with_it(
     assert (await world.owner.client.patch("/instance/settings", json=allowed)).is_success
     assert (await world.owner.client.get("/instance")).json()["push_relay_url"] is None
     assert await run_push(db, world.admin) == 0
+    # Nor by a test, from here or from another device.
+    test = f"/notifications/push/subscriptions/{created['id']}/test"
+    assert (await world.admin.client.post(test)).json()["code"] == "push.not_configured"
+    assert len(without_keys.requests) == 1
     allowed = {"app_enabled": True}
     assert (await world.owner.client.patch("/instance/settings", json=allowed)).is_success
     assert await run_push(db, world.admin) == 1
@@ -649,9 +654,25 @@ async def test_the_app_subscribes_with_its_own_session_and_loses_it_with_it(
     assert await run_push(db, world.admin) == 0
 
 
+async def test_the_app_is_off_until_turned_on_also_where_browsers_have_the_keys(
+    world: World, service: PushService
+) -> None:
+    instance = (await world.admin.client.get("/instance")).json()
+    assert instance["push_public_key"]
+    assert instance["push_relay_url"] is None
+    await subscribe(world.admin, device()[0])
+    refused = await world.admin.client.post("/notifications/push/subscriptions", json=phone()[0])
+    assert refused.json()["code"] == "push.unknown_service"
+    on = {"app_push_enabled": True}
+    assert (await world.owner.client.patch("/instance/settings", json=on)).is_success
+    assert (await world.admin.client.get("/instance")).json()["push_relay_url"] == RELAY
+
+
 async def test_only_addresses_of_the_relay_in_use_are_accepted(
     db: AsyncSession, world: World, service: PushService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    await turn_push(world.owner, True)
+
     async def answer(endpoint: str) -> int:
         response = await world.admin.client.post(
             "/notifications/push/subscriptions", json={**phone()[0], "endpoint": endpoint}
@@ -682,6 +703,7 @@ async def test_only_addresses_of_the_relay_in_use_are_accepted(
 async def test_the_mark_of_a_place_differs_on_every_device(
     db: AsyncSession, world: World, service: PushService
 ) -> None:
+    await turn_push(world.owner, True)
     channel = await create_channel(world.editor, world.general, "launch")
     for person in (world.admin, world.owner):
         await subscribe(person, phone()[0])

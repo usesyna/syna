@@ -75,6 +75,9 @@ class InstanceSettings(BaseModel):
     # Whether people may receive push notifications (``syna.notifications.push``). Until an
     # admin decides, they may when the configuration has the keys.
     push_enabled: bool | None = None
+    # Whether that includes the Syna app, through the relay of ``SYNA_PUSH_RELAY_URL``. Off
+    # until an instance admin turns it on, also where browsers have it already.
+    app_push_enabled: bool = False
 
 
 async def get_value(session: AsyncSession, key: str) -> Any | None:

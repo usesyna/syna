@@ -211,13 +211,7 @@ export function PushLine({ settings }: { settings: Settings }) {
       <Line
         id="you.push"
         name={name}
-        value={
-          home
-            ? t('youNotifications.push.homeScreen')
-            : state === 'unavailable'
-              ? t('youNotifications.push.unavailable')
-              : t(`${words}.${state}`)
-        }
+        value={home ? t('youNotifications.push.homeScreen') : t(`${words}.${state}`)}
         why={
           state === 'blocked' ? (
             <span role={failure ? 'alert' : undefined}>

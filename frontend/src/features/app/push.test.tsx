@@ -145,3 +145,14 @@ it('registers again a device that changed, and forgets one taken off the list', 
   expect(sent).toHaveLength(1)
   expect(native.turnOff).toHaveBeenCalledOnce()
 })
+
+it('says that they are not available yet, and asks nothing of the phone', async () => {
+  showPage(NotificationSettingsPage, {
+    ...answers,
+    'GET instance': { ...instance, push_relay_url: null },
+    [LIST]: [],
+  })
+  expect(await screen.findByText('Not available yet')).toBeInTheDocument()
+  expect(screen.queryByRole('switch', { name: 'On this device' })).toBeNull()
+  expect(native.turnOn).not.toHaveBeenCalled()
+})

@@ -26702,6 +26702,11 @@
             "title": "App Enabled",
             "type": "boolean"
           },
+          "app_push_enabled": {
+            "default": false,
+            "title": "App Push Enabled",
+            "type": "boolean"
+          },
           "ask_agent_mode": {
             "default": true,
             "title": "Ask Agent Mode",
@@ -26798,7 +26803,8 @@
           "linking_hosts",
           "accept_links",
           "app_enabled",
-          "push_enabled"
+          "push_enabled",
+          "app_push_enabled"
         ],
         "title": "InstanceSettings",
         "type": "object"
@@ -26815,6 +26821,10 @@
           },
           "app_enabled": {
             "title": "App Enabled",
+            "type": "boolean"
+          },
+          "app_push_enabled": {
+            "title": "App Push Enabled",
             "type": "boolean"
           },
           "ask_agent_mode": {

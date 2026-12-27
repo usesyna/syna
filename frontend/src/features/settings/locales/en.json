@@ -1941,12 +1941,13 @@
       "removed": "Nothing reaches {{device}} any more. To get them back, turn them on from there.",
       "app": {
         "blocked": "No, the phone blocks them",
-        "unsupported": "This version of the app can't receive them",
+        "unsupported": "Not supported here",
         "onHelp": "It arrives even when Syna is closed. It travels encrypted and only this device can read it.",
         "offHelp": "The first time, the phone asks for permission.",
         "blockedHelp": "Notifications of Syna are off in the settings of the phone. Allow them there, then come back.",
         "openSettings": "Open settings",
-        "failed": "This device couldn't be subscribed. Check your connection and try again."
+        "failed": "This device couldn't be subscribed. Check your connection and try again.",
+        "unavailable": "Not available yet"
       }
     },
     "email": {
@@ -2246,9 +2247,9 @@
       "on": "On",
       "off": "Off",
       "title": "Turn off notifications on devices?",
-      "body": "Nobody gets them any more in the browser or in the app. The bell and email stay. Turned on again, the devices of before start receiving them again.",
+      "body": "Nobody gets them any more in the browser. The bell and email stay. Turned on again, the devices of before start receiving them again.",
       "confirm": "Turn off",
-      "help": "Each person then chooses on their own devices. Notifications go out encrypted through the services of browsers and, for the app, through the relay of Syna: none of them can read the text."
+      "help": "Each person then chooses in their own browser. Notifications go out encrypted through the services of browsers, which cannot read the text. Those of the app are not available yet."
     },
     "accounts": {
       "value_one": "{{total}}, {{count}} blocked",

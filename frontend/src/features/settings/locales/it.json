@@ -1941,12 +1941,13 @@
       "removed": "Su {{device}} non arriva più niente. Per riaverli, riaccendili da lì.",
       "app": {
         "blocked": "No, il telefono li blocca",
-        "unsupported": "Questa versione dell'app non può riceverli",
+        "unsupported": "Qui non sono supportati",
         "onHelp": "Ti arriva anche con Syna chiusa. Viaggia cifrato e lo legge solo questo dispositivo.",
         "offHelp": "La prima volta il telefono chiede il permesso.",
         "blockedHelp": "Le notifiche di Syna sono spente nelle impostazioni del telefono. Consentile lì, poi torna qui.",
         "openSettings": "Apri impostazioni",
-        "failed": "Non è stato possibile iscrivere questo dispositivo. Controlla la connessione e riprova."
+        "failed": "Non è stato possibile iscrivere questo dispositivo. Controlla la connessione e riprova.",
+        "unavailable": "Non ancora disponibili"
       }
     },
     "email": {
@@ -2246,9 +2247,9 @@
       "on": "Attive",
       "off": "Spente",
       "title": "Spegnere le notifiche sui dispositivi?",
-      "body": "Nessuno le riceve più nel browser o nell'app. Restano la campanella e le email. Se le riaccendi, i dispositivi di prima tornano a riceverle.",
+      "body": "Nessuno le riceve più nel browser. Restano la campanella e le email. Se le riaccendi, i dispositivi di prima tornano a riceverle.",
       "confirm": "Spegni",
-      "help": "Poi ognuno sceglie sui propri dispositivi. Le notifiche partono cifrate attraverso i servizi dei browser e, per l'app, attraverso il ponte di Syna: nessuno di loro può leggere il testo."
+      "help": "Poi ognuno sceglie nel proprio browser. Le notifiche partono cifrate attraverso i servizi dei browser, che non possono leggere il testo. Quelle dell'app non sono ancora disponibili."
     },
     "accounts": {
       "value_one": "{{total}}, {{count}} bloccato",

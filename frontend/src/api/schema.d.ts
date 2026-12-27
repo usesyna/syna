@@ -25153,6 +25153,11 @@ export interface components {
        */
       app_enabled: boolean
       /**
+       * App Push Enabled
+       * @default false
+       */
+      app_push_enabled: boolean
+      /**
        * Ask Agent Mode
        * @default true
        */
@@ -25208,6 +25213,8 @@ export interface components {
       agents_enabled?: boolean
       /** App Enabled */
       app_enabled?: boolean
+      /** App Push Enabled */
+      app_push_enabled?: boolean
       /** Ask Agent Mode */
       ask_agent_mode?: boolean
       /**

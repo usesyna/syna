@@ -53,7 +53,6 @@ from syna.auth.principal import Principal, principal_of_session
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
-from syna.instance.settings import get_settings as get_instance_settings
 from syna.notifications import channels, preferences, registry, service, webpush
 from syna.notifications.email import headline
 from syna.notifications.models import Notification, PushSubscription
@@ -119,11 +118,15 @@ def known_service(host: str) -> bool:
 def _known(endpoint: str) -> bool:
     """An https address of a known service, or one of the relay of the app. The operator chose
     the relay: as for any host, ``net`` lets it be without https only when they listed it."""
-    relay = channels.push_relay_url()
-    if relay is not None and endpoint.startswith(f"{relay}/"):
+    if _to_app(endpoint):
         return True
     parts = urlsplit(endpoint)
     return parts.scheme == "https" and known_service(parts.hostname or "")
+
+
+def _to_app(endpoint: str) -> bool:
+    relay = channels.push_relay_url()
+    return relay is not None and endpoint.startswith(f"{relay}/")
 
 
 def _allowlist() -> net.Allowlist:
@@ -158,6 +161,8 @@ async def subscribe(
     try:
         net.check_url(payload.endpoint, allow=_allowlist())
         known = _known(payload.endpoint)
+        if _to_app(payload.endpoint):
+            known = await channels.app_relay(session) is not None
     except net.BlockedDestination:
         known = False
     if not known:
@@ -370,7 +375,7 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
     ):
         return 0
     found = select(PushSubscription).where(PushSubscription.user_id == user_id)
-    if not (await get_instance_settings(session)).app_enabled:
+    if await channels.app_relay(session) is None:
         found = found.where(PushSubscription.session_id.not_in(select(AppDevice.session_id)))
     devices = list(await session.scalars(found))
     contexts: dict[bool, list[PushSubscription]] = {}
@@ -436,7 +441,8 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
 async def send_test(session: AsyncSession, subscription: PushSubscription) -> PushTestResult:
     """Push a test notification to one device, now."""
     keys = await channels.push_keys(session)
-    if keys is None:
+    off = _to_app(subscription.endpoint) and await channels.app_relay(session) is None
+    if keys is None or off:
         raise _error(
             status.HTTP_409_CONFLICT,
             "push.not_configured",
