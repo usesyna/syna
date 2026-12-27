@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { inApp } from '@/lib/server'
 
 /** A recording stops by itself here: a voice message, not a meeting. */
 export const MAX_SECONDS = 10 * 60
@@ -19,17 +20,22 @@ export function canRecord(): boolean {
 
 type State = 'idle' | 'asking' | 'recording'
 
-/** Records the microphone. `finish` gives the recording to `onDone`; `cancel` drops it. */
+/**
+ * Records the microphone. `finish` gives the recording to `onDone`; `cancel` drops it. When a
+ * call or the lock of the screen takes the microphone, what was said until then is finished
+ * and kept: `onDone` hears that it was `interrupted`.
+ */
 export function useRecorder({
   onDone,
   onError,
 }: {
-  onDone: (file: File) => void
+  onDone: (file: File, interrupted: boolean) => void
   onError: (error: unknown) => void
 }) {
   const [state, setState] = useState<State>('idle')
   const [seconds, setSeconds] = useState(0)
   const recorder = useRef<MediaRecorder | null>(null)
+  const interrupted = useRef(false)
   // Raised by every start and cancel: an answer to an earlier request is ignored.
   const attempt = useRef(0)
   const handlers = useRef({ onDone, onError })
@@ -61,7 +67,15 @@ export function useRecorder({
           .join('-')
         handlers.current.onDone(
           new File(parts, `voice-${clock}.${type?.extension ?? 'webm'}`, { type: mime }),
+          interrupted.current,
         )
+      }
+      interrupted.current = false
+      for (const track of stream.getTracks()) {
+        track.onmute = track.onended = () => {
+          interrupted.current = true
+          if (next.state !== 'inactive') next.stop()
+        }
       }
       next.start(1000)
       recorder.current = next
@@ -94,6 +108,19 @@ export function useRecorder({
       if (passed >= MAX_SECONDS) finish()
     }, 250)
     return () => clearInterval(timer)
+  }, [state, finish])
+
+  // The system stops the app in the background: a phone locked, a call answered. A tab of a
+  // browser goes on recording while somebody reads another one.
+  useEffect(() => {
+    if (state !== 'recording' || !inApp) return
+    const onHide = () => {
+      if (document.visibilityState !== 'hidden') return
+      interrupted.current = true
+      finish()
+    }
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
   }, [state, finish])
 
   // Leaving the conversation lets go of the microphone.

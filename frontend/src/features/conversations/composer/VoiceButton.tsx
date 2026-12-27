@@ -1,20 +1,45 @@
 import { Check, Mic, X } from 'lucide-react'
+import { useEffect } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { IconButton } from '@/components/ui/Button'
+import { inApp } from '@/lib/server'
 import { useToast } from '@/lib/toast'
 import { canRecord, clock, useRecorder } from './useRecorder'
 
-/** Records a voice message, which joins the files of the message being written. */
-export function VoiceButton({ onRecorded }: { onRecorded: (file: File) => void }) {
+/**
+ * Records a voice message, which joins the files of the message being written. `start` draws
+ * the button in place of the usual one.
+ */
+export function VoiceButton({
+  onRecorded,
+  onRecording,
+  start,
+}: {
+  onRecorded: (file: File) => void
+  /** Told when a recording begins and ends. */
+  onRecording?: (recording: boolean) => void
+  start?: (record: () => void, disabled: boolean) => ReactNode
+}) {
   const { t } = useTranslation('conversations')
   const notify = useToast()
   const recorder = useRecorder({
-    onDone: onRecorded,
+    onDone: (file, interrupted) => {
+      onRecorded(file)
+      if (interrupted) notify({ title: t('voice.stopped'), description: t('voice.stoppedHelp') })
+    },
     onError: () =>
-      notify({ tone: 'error', title: t('voice.refused'), description: t('voice.refusedHelp') }),
+      notify({
+        tone: 'error',
+        title: t('voice.refused'),
+        description: t(inApp ? 'voice.refusedApp' : 'voice.refusedHelp'),
+      }),
   })
+  const recording = recorder.state === 'recording'
+  useEffect(() => onRecording?.(recording), [recording, onRecording])
   if (!canRecord()) return null
-  if (recorder.state !== 'recording') {
+  if (!recording) {
+    if (start) return start(() => void recorder.start(), recorder.state === 'asking')
     return (
       <IconButton
         label={t('voice.record')}
