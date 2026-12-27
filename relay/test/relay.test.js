@@ -68,6 +68,7 @@ test('a packet reaches Apple as it came, with words for a phone that cannot open
     alert: { 'loc-key': 'PUSH_UNREADABLE' },
     sound: 'default',
     'mutable-content': 1,
+    'content-available': 1,
   })
   const [head, claims, signature] = asked.headers.authorization.replace('bearer ', '').split('.')
   assert.equal(parse(head).kid, 'KEY')

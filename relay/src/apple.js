@@ -30,6 +30,8 @@ const UNREADABLE = {
   alert: { 'loc-key': 'PUSH_UNREADABLE' },
   sound: 'default',
   'mutable-content': 1,
+  // Wakes the app too, for a moment: what its widgets show is updated.
+  'content-available': 1,
 }
 
 /** Hands a packet to Apple. Answers with a status for the server and, for the log, a reason. */
