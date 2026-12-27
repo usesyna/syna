@@ -344,6 +344,119 @@
         "title": "AccessProject",
         "type": "object"
       },
+      "AccessRequestOut": {
+        "properties": {
+          "blocked": {
+            "anyOf": [
+              {
+                "enum": [
+                  "guest",
+                  "row",
+                  "project",
+                  "limit",
+                  "page"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the caller cannot let them read it: a guest opens only pages and channels; a row is shown to who is named in it; who keeps a page or a channel for some people does not run its project; its level is above their clearance and the caller cannot raise it; the page cannot be shared as it is, or not by the caller.",
+            "title": "Blocked"
+          },
+          "can_end": {
+            "description": "Whether it can be for a time.",
+            "title": "Can End",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "groups": {
+            "description": "Where the caller may add them, and which opens it.",
+            "items": {
+              "$ref": "#/components/schemas/RequestGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ThingKind"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/RequestPerson"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "raises_clearance": {
+            "description": "Letting them read it raises their clearance, in every project.",
+            "title": "Raises Clearance",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "whole_project": {
+            "description": "Letting them read it opens all of its project to them, for reading.",
+            "title": "Whole Project",
+            "type": "boolean"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "kind",
+          "title",
+          "path",
+          "project_name",
+          "level_rank",
+          "person",
+          "note",
+          "created_at",
+          "blocked",
+          "whole_project",
+          "raises_clearance",
+          "can_end",
+          "groups"
+        ],
+        "title": "AccessRequestOut",
+        "type": "object"
+      },
       "Action": {
         "description": "What a workspace decides who may do. Each is a field of its settings\n(``syna.workspaces.settings``), checked by ``syna.permissions``.",
         "enum": [
@@ -808,6 +921,51 @@
           "user_id"
         ],
         "title": "ActivityWriter",
+        "type": "object"
+      },
+      "AddToGroup": {
+        "properties": {
+          "answer": {
+            "const": "group",
+            "title": "Answer",
+            "type": "string"
+          },
+          "confirm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `confirm` of the change of the group that was shown, from the 409 `group.confirmation_required` given without it.",
+            "title": "Confirm"
+          },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their last day in it.",
+            "title": "Ends On"
+          },
+          "group_id": {
+            "format": "uuid",
+            "title": "Group Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer",
+          "group_id"
+        ],
+        "title": "AddToGroup",
         "type": "object"
       },
       "AdminConfirmation": {
@@ -3530,6 +3688,34 @@
           }
         },
         "title": "AskFilters",
+        "type": "object"
+      },
+      "AskForAccess": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "path": {
+            "description": "Of the page nobody opened, from the root.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "AskForAccess",
         "type": "object"
       },
       "AskIntro": {
@@ -18399,6 +18585,20 @@
         "title": "DayUsage",
         "type": "object"
       },
+      "Decline": {
+        "properties": {
+          "answer": {
+            "const": "no",
+            "title": "Answer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "Decline",
+        "type": "object"
+      },
       "DefaultProjectOption": {
         "properties": {
           "id": {
@@ -27801,6 +28001,33 @@
           "available"
         ],
         "title": "LanguageAvailability",
+        "type": "object"
+      },
+      "LetRead": {
+        "properties": {
+          "answer": {
+            "const": "read",
+            "title": "Answer",
+            "type": "string"
+          },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their last day.",
+            "title": "Ends On"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "LetRead",
         "type": "object"
       },
       "LevelChangeOut": {
@@ -41410,6 +41637,59 @@
         "title": "ReportStatus",
         "type": "string"
       },
+      "RequestGroup": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "RequestGroup",
+        "type": "object"
+      },
+      "RequestPerson": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "is_external": {
+            "title": "Is External",
+            "type": "boolean"
+          },
+          "is_guest": {
+            "title": "Is Guest",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "email",
+          "is_external",
+          "is_guest"
+        ],
+        "title": "RequestPerson",
+        "type": "object"
+      },
       "RerouteGroupOut": {
         "description": "Imported items the rules now file in another project of the same workspace. Move\nthem with the move of imported items of their project, giving ``item_ids``,\n``target_project_id`` and ``level_rank``.",
         "properties": {
@@ -53803,6 +54083,17 @@
         "title": "TerminalExchange",
         "type": "object"
       },
+      "ThingKind": {
+        "enum": [
+          "project",
+          "page",
+          "whiteboard",
+          "memory_item",
+          "conversation"
+        ],
+        "title": "ThingKind",
+        "type": "string"
+      },
       "ThreadOut": {
         "properties": {
           "following": {
@@ -58370,6 +58661,275 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/access-requests": {
+      "post": {
+        "description": "Ask who looks after something to open it. The answer is the same whether it exists or\nnot, and whether anyone was told.",
+        "operationId": "ask_for_access",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskForAccess"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Ask For Access",
+        "tags": [
+          "access requests"
+        ]
+      }
+    },
+    "/api/v1/access-requests/{request_id}": {
+      "get": {
+        "description": "An open request, for who may answer it, with what they can answer.",
+        "operationId": "get_access_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Access Request",
+        "tags": [
+          "access requests"
+        ]
+      }
+    },
+    "/api/v1/access-requests/{request_id}/answer": {
+      "post": {
+        "description": "Let them read it, add them to a group that opens it, or say no. The person is told\nonly when they can open it.",
+        "operationId": "answer_access_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "group": "#/components/schemas/AddToGroup",
+                    "no": "#/components/schemas/Decline",
+                    "read": "#/components/schemas/LetRead"
+                  },
+                  "propertyName": "answer"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LetRead"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AddToGroup"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Decline"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Answer Access Request",
+        "tags": [
+          "access requests"
+        ]
+      }
+    },
     "/api/v1/agent-runs/{run_id}": {
       "get": {
         "description": "A run: why it started, what it read and changed, its answer and what could not be\nverified, for who may read all of it.",

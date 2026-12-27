@@ -94,6 +94,7 @@ IDS = {
     "gif_id": "gif",
     "token": "share",
     "grant_id": "grant_given grant_tasks",
+    "request_id": "secret_request private_request",
     "slug": "site",
 }
 PATHS: dict[str, dict[str, str]] = {
@@ -494,6 +495,8 @@ COUNTED = (
 
 # The POST routes that write: they answer with what the caller made or changed.
 WRITES = """
+/access-requests
+/access-requests/{request_id}/answer
 /agent-runs/{run_id}/changes/{index}/undo
 /agent-runs/{run_id}/stop
 /agents/{agent_id}/runs

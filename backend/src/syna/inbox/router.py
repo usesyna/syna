@@ -155,7 +155,14 @@ def _entries(principal: Principal, workspace_id: uuid.UUID | None, zone: ZoneInf
         Notification.read_at.is_(None),
         or_(
             Notification.kind.in_(
-                ("mention", "comment_mention", "thread_reply", "comment_reply", "message_reminder")
+                (
+                    "mention",
+                    "comment_mention",
+                    "thread_reply",
+                    "comment_reply",
+                    "message_reminder",
+                    "access_requested",
+                )
             ),
             and_(Notification.kind == "comment_thread_opened", Notification.source_type == "page"),
         ),

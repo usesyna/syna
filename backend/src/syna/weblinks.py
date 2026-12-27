@@ -16,6 +16,7 @@ comes from here, and :func:`reference` reads such a link back.
   ``?thread=<comment thread id>`` to open a comment thread;
 * a memory item: ``/w/<workspace slug>/memories/<item id>``, with
   ``?thread=<comment thread id>`` to open a comment thread;
+* a request for access: ``/w/<workspace slug>/requests/<request id>``;
 * a whiteboard: ``/w/<workspace slug>/p/<project slug>/whiteboards/<whiteboard id>``
   (a database is a page and has the address of one).
 """
@@ -28,6 +29,8 @@ from syna.config import get_settings
 
 __all__ = [
     "absolute",
+    "access_request",
+    "any_page",
     "automation",
     "conversation",
     "email_unsubscribe",
@@ -36,9 +39,11 @@ __all__ = [
     "notification_settings",
     "notifications",
     "page",
+    "project",
     "reference",
     "scheduled_messages",
     "thread",
+    "whiteboard",
 ]
 
 
@@ -114,6 +119,23 @@ def people(workspace_slug: str) -> str:
     return f"/settings/w/{workspace_slug}/people"
 
 
+def project(workspace_slug: str, project_slug: str) -> str:
+    return f"/w/{workspace_slug}/p/{project_slug}"
+
+
+def whiteboard(workspace_slug: str, project_slug: str, whiteboard_id: uuid.UUID) -> str:
+    return f"/w/{workspace_slug}/p/{project_slug}/whiteboards/{whiteboard_id}"
+
+
+def any_page(page_id: uuid.UUID) -> str:
+    """A page wherever the reader has it: in a project, or shared with them alone."""
+    return f"/pages/{page_id}"
+
+
+def access_request(workspace_slug: str, request_id: uuid.UUID) -> str:
+    return f"/w/{workspace_slug}/requests/{request_id}"
+
+
 def notifications(workspace_slug: str) -> str:
     return f"/w/{workspace_slug}/notifications"
 
@@ -154,4 +176,21 @@ def reference(path: str) -> tuple[str, uuid.UUID] | None:
     for kind in ("conversation", "page", "memory", "whiteboard"):
         if match.group(kind):
             return kind, uuid.UUID(match.group(kind))
+    return None
+
+
+_SHORT = re.compile(rf"^/(?P<kind>pages|whiteboards|memory)/(?P<id>{_UUID})/?$", re.IGNORECASE)
+_PROJECT = re.compile(r"^(?:/settings)?/w/(?P<workspace>[^/]+)/p/(?P<project>[^/]+)(?:/.*)?$")
+_SHORT_KINDS = {"pages": "page", "whiteboards": "whiteboard", "memory": "memory"}
+
+
+def asked_for(path: str) -> tuple[str, uuid.UUID] | tuple[str, str, str] | None:
+    """What an address nobody opened is about: as :func:`reference`, also from the short
+    addresses, or ``("project", workspace slug, project slug)`` for what is in a project."""
+    if found := reference(path):
+        return found
+    if short := _SHORT.fullmatch(path):
+        return _SHORT_KINDS[short["kind"].lower()], uuid.UUID(short["id"])
+    if place := _PROJECT.fullmatch(path):
+        return "project", place["workspace"], place["project"]
     return None

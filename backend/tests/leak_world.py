@@ -23,6 +23,8 @@ from syna.db import SessionLocal
 from syna.memory.content import Author, SourceItem
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.memory.service import upsert_source_item
+from syna.requests import asking
+from syna.requests.models import AccessRequest
 from syna.workspaces.models import GroupMember, ProjectMember
 
 from . import slack_support as slack
@@ -294,6 +296,22 @@ async def lose_a_group(world: LeakWorld) -> None:
             .values(valid_until=past)
         )
         await session.commit()
+
+
+async def ask_for_access(world: LeakWorld) -> None:
+    """Two people ask for what they cannot open: only who answers reads what they wrote."""
+    asking.hourly.clear()
+    for name, asker, path, told in (
+        ("secret_request", "limited", f"/pages/{world.at['secret_page']}", {"owner", "admin"}),
+        ("private_request", "editor", f"/pages/{world.at['private']}", {"author"}),
+    ):
+        note = world.hidden.word(name.replace("_", ""), {asker, *told})
+        body = {"path": path, "note": f"For the {note}"}
+        await send(world.people[asker], "POST", "/access-requests", body)
+        await run_jobs()
+        async with SessionLocal() as session:
+            made = select(AccessRequest.id).order_by(AccessRequest.created_at.desc()).limit(1)
+            world.at[name] = world.hidden.id(name, str(await session.scalar(made)), told)
 
 
 async def upload(actor: Actor, project_id: str, name: str, content: bytes, **data) -> dict:
@@ -1343,6 +1361,7 @@ async def build(
     await run_jobs()
     await lose_a_group(world)
     await run_jobs()
+    await ask_for_access(world)
     await set_member(base, world.people["leaver"], status="suspended")
     bot = await install_bot(base.admin, base.acme)
     world.at["bot"] = bot["id"]

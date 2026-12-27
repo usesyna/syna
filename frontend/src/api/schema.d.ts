@@ -4,6 +4,68 @@
  */
 
 export interface paths {
+  '/api/v1/access-requests': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask For Access
+     * @description Ask who looks after something to open it. The answer is the same whether it exists or
+     *     not, and whether anyone was told.
+     */
+    post: operations['ask_for_access']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/access-requests/{request_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Access Request
+     * @description An open request, for who may answer it, with what they can answer.
+     */
+    get: operations['get_access_request']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/access-requests/{request_id}/answer': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Answer Access Request
+     * @description Let them read it, add them to a group that opens it, or say no. The person is told
+     *     only when they can open it.
+     */
+    post: operations['answer_access_request']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/agent-runs/{run_id}': {
     parameters: {
       query?: never
@@ -14007,6 +14069,61 @@ export interface components {
       slug: string
       visibility: components['schemas']['ProjectVisibility']
     }
+    /** AccessRequestOut */
+    AccessRequestOut: {
+      /**
+       * Blocked
+       * @description Why the caller cannot let them read it: a guest opens only pages and channels; a row is shown to who is named in it; who keeps a page or a channel for some people does not run its project; its level is above their clearance and the caller cannot raise it; the page cannot be shared as it is, or not by the caller.
+       */
+      blocked: ('guest' | 'row' | 'project' | 'limit' | 'page') | null
+      /**
+       * Can End
+       * @description Whether it can be for a time.
+       */
+      can_end: boolean
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Groups
+       * @description Where the caller may add them, and which opens it.
+       */
+      groups: components['schemas']['RequestGroup'][]
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      kind: components['schemas']['ThingKind']
+      /** Level Rank */
+      level_rank: number
+      /** Note */
+      note: string | null
+      /** Path */
+      path: string
+      person: components['schemas']['RequestPerson']
+      /** Project Name */
+      project_name: string
+      /**
+       * Raises Clearance
+       * @description Letting them read it raises their clearance, in every project.
+       */
+      raises_clearance: boolean
+      /** Title */
+      title: string
+      /**
+       * Whole Project
+       * @description Letting them read it opens all of its project to them, for reading.
+       */
+      whole_project: boolean
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
     /**
      * Action
      * @description What a workspace decides who may do. Each is a field of its settings
@@ -14197,6 +14314,29 @@ export interface components {
       token_id: string | null
       /** User Id */
       user_id: string | null
+    }
+    /** AddToGroup */
+    AddToGroup: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      answer: 'group'
+      /**
+       * Confirm
+       * @description The `confirm` of the change of the group that was shown, from the 409 `group.confirmation_required` given without it.
+       */
+      confirm?: string | null
+      /**
+       * Ends On
+       * @description Their last day in it.
+       */
+      ends_on?: string | null
+      /**
+       * Group Id
+       * Format: uuid
+       */
+      group_id: string
     }
     /**
      * AdminConfirmation
@@ -15300,6 +15440,16 @@ export interface components {
        * @description Only facts confirmed by a person.
        */
       verified?: boolean
+    }
+    /** AskForAccess */
+    AskForAccess: {
+      /** Note */
+      note?: string | null
+      /**
+       * Path
+       * @description Of the page nobody opened, from the root.
+       */
+      path: string
     }
     /** AskIntro */
     AskIntro: {
@@ -21326,6 +21476,14 @@ export interface components {
       /** Unpriced Calls */
       unpriced_calls: number
     }
+    /** Decline */
+    Decline: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      answer: 'no'
+    }
     /** DefaultProjectOption */
     DefaultProjectOption: {
       /**
@@ -25363,6 +25521,19 @@ export interface components {
        * @description The workspace has a model and the conversation is within its external processing ceiling.
        */
       available: boolean
+    }
+    /** LetRead */
+    LetRead: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      answer: 'read'
+      /**
+       * Ends On
+       * @description Their last day.
+       */
+      ends_on?: string | null
     }
     /** LevelChangeOut */
     LevelChangeOut: {
@@ -31070,6 +31241,32 @@ export interface components {
      * @enum {string}
      */
     ReportStatus: 'open' | 'resolved' | 'dismissed'
+    /** RequestGroup */
+    RequestGroup: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+    }
+    /** RequestPerson */
+    RequestPerson: {
+      /** Email */
+      email: string
+      /** Is External */
+      is_external: boolean
+      /** Is Guest */
+      is_guest: boolean
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
     /**
      * RerouteGroupOut
      * @description Imported items the rules now file in another project of the same workspace. Move
@@ -36361,6 +36558,11 @@ export interface components {
       /** Verifier */
       verifier: string
     }
+    /**
+     * ThingKind
+     * @enum {string}
+     */
+    ThingKind: 'project' | 'page' | 'whiteboard' | 'memory_item' | 'conversation'
     /** ThreadOut */
     ThreadOut: {
       /**
@@ -38532,6 +38734,194 @@ export interface components {
 }
 export type $defs = Record<string, never>
 export interface operations {
+  ask_for_access: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AskForAccess']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_access_request: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        request_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AccessRequestOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  answer_access_request: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        request_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json':
+          | components['schemas']['LetRead']
+          | components['schemas']['AddToGroup']
+          | components['schemas']['Decline']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_workspace_agent_run: {
     parameters: {
       query?: never

@@ -71,6 +71,8 @@ PHRASES = {
         "invited_mentions": "where you were mentioned before you joined",
         "access_end": "ends in a few days",
         "group_full": "joined, but there was no place left",
+        "access_requested": "asks to open something you look after",
+        "access_given": "is open to you now",
     },
     "it": {
         "mention": "ti ha menzionato",
@@ -95,6 +97,8 @@ PHRASES = {
         "invited_mentions": "in cui ti hanno menzionato prima del tuo ingresso",
         "access_end": "finisce tra pochi giorni",
         "group_full": "ha accettato l'invito, ma non c'era più posto",
+        "access_requested": "chiede di aprire una cosa di cui ti occupi",
+        "access_given": "ora si apre anche a te",
     },
 }
 
@@ -111,6 +115,10 @@ _TEXT = {
         "your_access": "Your access",
         "access_of": "The access of {person}",
         "access_end": "An access is about to end",
+        "access_given": "You can now open what you asked for",
+        "access_given_named": "You can now open “{place}”",
+        "asked_for": "What you asked for",
+        "access_requested_named": "{who} asks to open “{place}”",
         "the_meeting": "Your meeting",
         "assigned_row_due": "Task due",
         "assigned_one": "You have 1 thing assigned",
@@ -159,6 +167,10 @@ _TEXT = {
         "your_access": "Il tuo accesso",
         "access_of": "L'accesso di {person}",
         "access_end": "Un accesso sta per finire",
+        "access_given": "Ora puoi aprire quello che hai chiesto",
+        "access_given_named": "Ora puoi aprire “{place}”",
+        "asked_for": "Quello che hai chiesto",
+        "access_requested_named": "{who} chiede di aprire “{place}”",
         "the_meeting": "La tua riunione",
         "assigned_row_due": "Attività in scadenza",
         "assigned_one": "Hai 1 cosa assegnata",
@@ -204,6 +216,7 @@ _THINGS = {
     "page_date": ("the_page", "¶"),
     "automation_paused": ("the_automation", "!"),
     "meeting_prep": ("the_meeting", "◷"),
+    "access_given": ("asked_for", "✓"),
 }
 
 # The link of an item: to reply where it was said, or to open the thread. Other kinds have none.
@@ -447,10 +460,12 @@ def headline(
         return text["task_due_named"].format(place=place) if place else text[kind]
     if kind == "automation_paused":
         return text["automation_paused"] + where
-    if kind == "meeting_prep":
-        return text["meeting_prep_named"].format(place=place) if place else text[kind]
+    if kind in ("meeting_prep", "access_given"):
+        return text[f"{kind}_named"].format(place=place) if place else text[kind]
     if kind in ("database_form_submission", "page_date", "access_end"):
         return text[kind] + where
+    if kind == "access_requested" and place:
+        return text["access_requested_named"].format(who=who or text["someone"], place=place)
     return f"{who or text['someone']} {_phrase(language, kind)}{where}"
 
 
