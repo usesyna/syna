@@ -1,4 +1,4 @@
-import { ArrowLeft, Hash, Lock, PenSquare, Users } from 'lucide-react'
+import { ChevronLeft, Hash, Lock, PenSquare, Users } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
@@ -16,11 +16,13 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { useDebouncedValue } from '@/features/search/api'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
-import { usePageTitle } from '@/features/shell/WorkspaceContext'
+import { TopBarSlot, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { framed } from '@/lib/frame'
+import { LIST_AND_CHAT, useLayout } from '@/lib/layout'
+import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useToast } from '@/lib/toast'
 import { useConversationDialogs } from '../manage/dialogs'
 import { conversationTitle, peerOf } from '../names'
@@ -36,8 +38,12 @@ export function MessagesPage() {
   const { t } = useTranslation('conversations')
   const { conversationId } = useParams()
   const [search] = useSearchParams()
-  const split = !conversationId || search.get('list') === '1'
-  const phone = useMediaQuery(PHONE)
+  const layout = useLayout()
+  const room = useMediaQuery(LIST_AND_CHAT)
+  // The list or the conversation, one at a time.
+  const alone = layout === 'phone' || (!room && !framed)
+  // Where the sidebar is a strip of icons, the list is always beside the conversation.
+  const split = !conversationId || search.get('list') === '1' || (layout === 'narrow' && !alone)
   const thread = useGlobalThread(conversationId)
   const workspaces = useWorkspaces()
   const home = workspaces.find((workspace) => workspace.id === thread.data?.target.workspace_id)
@@ -72,19 +78,21 @@ export function MessagesPage() {
         <MessagesList
           conversationId={conversationId}
           selectedSources={thread.data?.sources.map((source) => source.conversation_id)}
-          phone={phone}
-          hidden={phone && Boolean(conversationId)}
+          alone={alone}
+          hidden={alone && Boolean(conversationId)}
         />
       )}
       <div
-        className={cn('flex min-h-0 min-w-0 flex-1 flex-col', phone && !conversationId && 'hidden')}
+        className={cn('flex min-h-0 min-w-0 flex-1 flex-col', alone && !conversationId && 'hidden')}
       >
-        {conversationId && split && phone && (
-          <Button asChild size="sm" variant="ghost" className="self-start">
-            <Link to={paths.allMessages()}>
-              <ArrowLeft /> {t('global.allMessages')}
-            </Link>
-          </Button>
+        {conversationId && alone && (
+          <TopBarSlot slot="back">
+            <Button asChild variant="ghost" className="-ml-1 w-9 px-0 pointer-coarse:w-11">
+              <Link to={paths.allMessages()} aria-label={t('global.allMessages')} data-back>
+                <ChevronLeft aria-hidden className="size-5" />
+              </Link>
+            </Button>
+          </TopBarSlot>
         )}
         {!conversationId ? (
           <div className="grid flex-1 place-items-center p-6">
@@ -141,12 +149,12 @@ function MessagesList({
   conversationId,
   selectedSources,
   hidden,
-  phone,
+  alone,
 }: {
   conversationId?: string
   selectedSources?: string[]
   hidden: boolean
-  phone: boolean
+  alone: boolean
 }) {
   const { t, i18n } = useTranslation('conversations')
   const toast = useToast()
@@ -337,7 +345,7 @@ function MessagesList({
       aria-label={t('global.allMessages')}
       className={cn(
         'min-h-0 shrink-0 flex-col border-glass-divider bg-surface',
-        phone ? 'w-full' : 'w-72 border-r lg:w-80',
+        alone ? 'w-full' : 'w-72 border-r lg:w-80 narrow:w-80',
         hidden ? 'hidden' : 'flex',
       )}
     >
@@ -386,7 +394,7 @@ function MessagesList({
           />
         </div>
         <div className="flex items-center justify-between gap-1">
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-muted">
+          <label className="flex pointer-coarse:min-h-11 cursor-pointer items-center gap-2 text-xs text-fg-muted">
             <input
               type="checkbox"
               checked={unread}

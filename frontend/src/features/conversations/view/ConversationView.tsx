@@ -19,7 +19,7 @@ import { ToolPage } from '@/features/shell/ToolPage'
 import { onScreen } from '@/lib/frame'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { useHeldPhone } from '@/lib/layout'
 import { useToast } from '@/lib/toast'
 import { localPreviews, useMessageActions } from '../actions'
 import { expectAnswer, useOpenAnswerThread } from '../assistant/answering'
@@ -113,7 +113,8 @@ export function ConversationView({
     }),
     [directory, thread.participants],
   )
-  const phone = useMediaQuery(PHONE)
+  // As it opened: a screen that unfolds does not move the caret or bring up the keyboard.
+  const phone = useHeldPhone(true)
   const timeline = useTimeline(anchor, sourceKey)
   const members = useMembers(conversation.id)
   const saved = useSavedMessages(workspace.id)
