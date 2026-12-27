@@ -33,7 +33,7 @@ Only the `web` service publishes ports; the database and the API are reachable o
 
 - set `SYNA_PUBLIC_BASE_URL` to the address people open;
 - forward WebSockets for `/api/v1/realtime/`, which collaborative pages and whiteboards use;
-- enforce the same request body ceilings as the API: `SYNA_REQUEST_MAX_MB` for most requests, `SYNA_UPLOAD_MAX_MB` for uploads and `SYNA_IMPORT_MAX_MB` for imports. The API refuses larger bodies as they arrive; the proxy should too;
+- enforce the same request body ceilings as the API: `SYNA_REQUEST_MAX_MB` for most requests, `SYNA_UPLOAD_MAX_MB` for uploads, 100 MB for the files of one capture (`/api/v1/capture/files`) and `SYNA_IMPORT_MAX_MB` for imports. The API refuses larger bodies as they arrive; the proxy should too;
 - send every request to the one `api` process. It must not be scaled.
 
 ## Outgoing requests

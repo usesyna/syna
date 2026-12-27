@@ -11,9 +11,9 @@ Captures are your inbox for things worth keeping: a web page, a passage you sele
 
 From anywhere:
 
-- **In Syna**: **New capture** in the inbox, or **Capture a link or a note** in the palette (⌘K). One thing is enough: a **Link**, a **Title**, a **Text**, a **Note**, or up to 10 files. Choose them with **File**, paste them or drop them on the form; **Voice** records a note, and on a phone **Photo** opens the camera. Then **Save to inbox** (⌘Enter).
+- **In Syna**: **New capture** in the inbox, or **Capture a link or a note** in the palette (⌘K). One thing is enough: a **Link**, a **Title**, a **Text**, a **Note**, or up to 10 files, 100 MB together. Choose them with **File**, paste them or drop them on the form; **Voice** records a note, and on a phone **Photo** opens the camera. Then **Save to inbox** (⌘Enter).
 - **From any web page**: the bookmarklet. Open **Settings, Agents and apps**, **From the browser**, and drag **Save to Syna** to your browser's bookmarks bar. On any page, click it: a small window sends the page, or the text you selected, to your captures with your session.
-- **From the Syna app**: in any other app choose **Share**, then **Syna**. You see which server it goes to, and can choose another one if you use several. What you share is kept encrypted on the phone and leaves the next time you open Syna, which tells you when it has arrived; until then it is listed in **Settings, Security**, **Waiting to be sent**. Removing the server from the app removes what was waiting for it.
+- **From the Syna app**: in any other app choose **Share**, then **Syna**. You see which server it goes to, and can choose another one if you use several. What you share is kept encrypted on the phone and leaves the next time you open Syna, which tells you when it has arrived; until then it is listed in **Settings, Security**, **Waiting to be sent**. After 30 days it is no longer sent, and says so there: share it again. Removing the server from the app removes what was waiting for it.
 - **From your phone without the app**: install Syna from the browser (add it to the Home Screen) and use the system's **Share** menu to send a page to it.
 - **By e-mail**: forward or send mail to your capture address (below).
 - **From a shortcut or a script**: a key for saving on the fly (below).
@@ -51,7 +51,7 @@ curl -X POST https://syna.example.com/api/v1/capture \
   -d '{"url": "https://example.com/article", "note": "For the pricing page"}'
 ```
 
-Files go to `/api/v1/capture/files` as a form, with the same fields and up to 10 `files`:
+Files go to `/api/v1/capture/files` as a form, with the same fields and up to 10 `files`, each within the upload limit of the server and 100 MB together:
 
 ```bash
 curl -X POST https://syna.example.com/api/v1/capture/files \
@@ -60,7 +60,7 @@ curl -X POST https://syna.example.com/api/v1/capture/files \
   -F "files=@receipt.jpg"
 ```
 
-A script that tries again after a lost connection can send an `attempt_id`, a UUID of its own choice, the same each time: the capture is kept once.
+A script that tries again after a lost connection can send an `attempt_id`, a UUID of its own choice, the same each time: the capture is kept once, for 60 days. The same identifier with something else is refused (409 `capture.attempt_reused`). A capture token hears back only the `id` of what it added.
 
 The list shows when each token was last used; **Turn off** stops it at once. A read-write personal access token can also add captures.
 
