@@ -1108,7 +1108,8 @@ async def test_relations_and_rollups_stay_within_confirmed_rows_and_visible_colu
         },
     )
     assert narrowed.status_code == 200, narrowed.text
-    assert await row_detail() is None
+    # A row no view shows any more is not a page of the site either.
+    assert (await anon.get(row_path)).status_code == 404
 
 
 async def test_published_row_remains_readable_after_a_filter_option_is_removed(

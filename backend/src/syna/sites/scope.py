@@ -221,4 +221,11 @@ async def open_site(session: AsyncSession, slug: str) -> OpenSite:
     )
     if site.root_id is not None and site.root_id not in shown.included:
         raise not_found()
-    return OpenSite(site, workspace_id, shown.included)
+    opened = OpenSite(site, workspace_id, shown.included)
+    from syna.sites import databases  # It reads an open site: it imports this module.
+
+    hidden = await databases.unseen(session, databases.site_scope(opened))
+    if not hidden:
+        return opened
+    entries = {key: entry for key, entry in opened.entries.items() if key not in hidden}
+    return OpenSite(site, workspace_id, entries)

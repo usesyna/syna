@@ -335,7 +335,7 @@ def _database_scope(reading: Reading):
                 icon=None,
                 kind=shared.kind.value,
             )
-            for shared in publication.pages
+            for shared in publication.shown
         },
         slug=None,
         confirmed_views=None,
@@ -374,10 +374,21 @@ async def _database_parts(
     return _DatabaseParts(row=await databases.row_detail(session, scope, page.id, parent))
 
 
+async def _open(session: AsyncSession, token: str) -> service.Opened | None:
+    """The link of a token, without the rows no view of it shows."""
+    opened = await service.open_link(session, token)
+    if opened is not None:
+        from syna.sites import databases
+
+        scope = _database_scope(_reading(opened, token))
+        opened.publication.unseen = await databases.unseen(session, scope)
+    return opened
+
+
 async def _read_snapshot(
     session: AsyncSession, token: str, page_id: str | None
 ) -> tuple[PublicPage, uuid.UUID] | None:
-    opened = await service.open_link(session, token)
+    opened = await _open(session, token)
     if opened is None:
         return None
     wanted = opened.publication.root.id if page_id is None else _uuid(page_id)
@@ -404,7 +415,7 @@ async def read_page(
 ) -> PublicPage | None:
     """A page of the publication, made safe for its reader; None when it is not in it."""
     publication = reading.publication
-    page = next((page for page in publication.pages if page.id == page_id), None)
+    page = next((page for page in publication.shown if page.id == page_id), None)
     if page is None:
         return None
     rendered = await content.render(
@@ -443,7 +454,7 @@ async def read_page(
                 title=shared.title,
                 kind=shared.kind,
             )
-            for shared in publication.pages
+            for shared in publication.shown
         ],
         truncated=publication.truncated,
     )
@@ -487,7 +498,7 @@ async def read_public_database_view(
     """Another view of a database of the link (its `views`), with the rows the link serves."""
 
     async def read() -> SiteView | None:
-        opened = await service.open_link(session, token)
+        opened = await _open(session, token)
         if opened is None:
             return None
         return await read_view(session, _reading(opened, token), _uuid(page_id), _uuid(view_id))
@@ -516,7 +527,7 @@ async def download_public_attachment(
     """A file shown in a page of the link; no other file is reachable this way."""
 
     async def read() -> Attachment | None:
-        opened = await service.open_link(session, token)
+        opened = await _open(session, token)
         if opened is None:
             return None
         wanted = _uuid(attachment_id)

@@ -488,12 +488,15 @@ async def served_attachment(
     session: AsyncSession, opened: Opened, attachment_id: uuid.UUID
 ) -> bool:
     """Whether a page of the link shows this attachment and it may be downloaded."""
-    await render(session, opened, opened.publication.page_ids, "")
-    link = opened.link
-    await _settle(
-        session, link, files=set(link.confirmed_attachment_ids) - opened.publication.attachments
-    )
-    return attachment_id in opened.publication.attachments
+    publication, link = opened.publication, opened.link
+    unseen = set(publication.unseen)
+    await render(session, opened, publication.page_ids - unseen, "")
+    shown = attachment_id in publication.attachments
+    if unseen:
+        # Confirmed, and served again once a view shows its row.
+        await render(session, opened, unseen, "")
+    await _settle(session, link, files=set(link.confirmed_attachment_ids) - publication.attachments)
+    return shown
 
 
 async def _settle(

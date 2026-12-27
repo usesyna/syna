@@ -673,6 +673,50 @@ async def row_detail(
     return detail if detail.columns else None
 
 
+async def unseen(session: AsyncSession, scope: Scope) -> set[uuid.UUID]:
+    """The rows no view of their database shows, and the pages inside them.
+
+    A row is a page like the others, but who publishes a database is shown its views: what
+    all of them filter out, or keep in a hidden group, is not named, listed or opened."""
+    rows: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    for node in scope.nodes.values():
+        parent = scope.nodes.get(node.parent_id) if node.kind == "row" else None
+        if parent is not None and parent.kind == "database":
+            rows[parent.id].add(node.id)
+    if not rows:
+        return set()
+    databases, schemas, views = await _definitions(session, scope, set(rows))
+    renderer = Cells(session, scope)
+    hidden: set[uuid.UUID] = set()
+    for key, left in rows.items():
+        if any(
+            view.columns and not view.config.get("filter") and not view.config.get("hidden_groups")
+            for view in views[key]
+        ):
+            continue
+        for view in views[key]:
+            if not left:
+                break
+            grouping = _grouping(schemas[key], view)
+            async with aclosing(
+                _view_rows(renderer, databases[key], view, *grouping, frozenset(left))
+            ) as shown:
+                async for row, _ in shown:
+                    left.discard(row.id)
+        hidden |= left
+    if hidden:
+        inside: dict[uuid.UUID | None, list[uuid.UUID]] = defaultdict(list)
+        for node in scope.nodes.values():
+            inside[node.parent_id].append(node.id)
+        pending = list(hidden)
+        while pending:
+            for child in inside[pending.pop()]:
+                if child not in hidden:
+                    hidden.add(child)
+                    pending.append(child)
+    return hidden
+
+
 async def search_text(renderer: Cells, database_id: uuid.UUID) -> AsyncIterator[str]:
     databases, schemas, views = await _definitions(renderer.session, renderer.scope, {database_id})
     if database_id not in databases:

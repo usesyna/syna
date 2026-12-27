@@ -183,10 +183,17 @@ class Publication:
     rows_of: uuid.UUID | None = None
     # Whether pages were left out because there are more than a reader is served.
     truncated: bool = False
+    # The rows of a public link that no view shows, with what is inside them
+    # (``syna.sites.databases.unseen``): counted in charts, never named or opened.
+    unseen: Collection[uuid.UUID] = frozenset()
 
     @property
     def page_ids(self) -> set[uuid.UUID]:
         return {page.id for page in self.pages}
+
+    @property
+    def shown(self) -> list[SharedPage]:
+        return [page for page in self.pages if page.id not in self.unseen]
 
 
 def _uuid(value: Any) -> uuid.UUID | None:
@@ -1046,7 +1053,6 @@ async def render(
     names = await user_names(
         session, {i for snapshot in stored.values() for i in mentioned_users(snapshot)}
     )
-    shared = publication.page_ids
     published_charts = (
         await _public_charts(
             session,
@@ -1059,11 +1065,12 @@ async def render(
         if include_charts
         else {}
     )
+    shown = {page.id for page in publication.shown}
     return {
         page_id: sanitize(
             snapshot,
             attachment_path=attachment_path,
-            pages=shared,
+            pages=shown,
             attachments=allowed,
             names=names,
             charts=published_charts,
