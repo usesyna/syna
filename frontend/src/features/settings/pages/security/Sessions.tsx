@@ -128,7 +128,14 @@ function SessionThing({
     <Thing
       id={`session:${session.id}`}
       icon={<Icon aria-hidden className="size-4 text-fg-subtle" />}
-      name={device?.name ?? t(`youSecurity.sessions.${session.current ? 'this' : 'other'}`)}
+      name={
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-0 wrap-anywhere">
+            {device?.name ?? t(`youSecurity.sessions.${session.current ? 'this' : 'other'}`)}
+          </span>
+          {session.current ? <Badge tone="success">{t('youSecurity.sessions.here')}</Badge> : null}
+        </span>
+      }
       value={
         <span className="font-normal text-fg-muted">
           {device
@@ -143,26 +150,23 @@ function SessionThing({
         </span>
       }
       end={
-        <span className="flex shrink-0 items-center gap-2 max-[760px]:flex-col max-[760px]:items-end">
-          {session.current ? <Badge tone="success">{t('youSecurity.sessions.here')}</Badge> : null}
-          <Button
-            size="sm"
-            className={touch}
-            loading={pending}
-            aria-label={
-              device
-                ? t('youSecurity.sessions.endDevice', { name: device.name })
-                : session.current
-                  ? t('youSecurity.sessions.endThis')
-                  : t('youSecurity.sessions.endOther', {
-                      when: formatDateTime(session.created_at, i18n.language),
-                    })
-            }
-            onClick={onEnd}
-          >
-            {t('youSecurity.sessions.end')}
-          </Button>
-        </span>
+        <Button
+          size="sm"
+          className={touch}
+          loading={pending}
+          aria-label={
+            device
+              ? t('youSecurity.sessions.endDevice', { name: device.name })
+              : session.current
+                ? t('youSecurity.sessions.endThis')
+                : t('youSecurity.sessions.endOther', {
+                    when: formatDateTime(session.created_at, i18n.language),
+                  })
+          }
+          onClick={onEnd}
+        >
+          {t('youSecurity.sessions.end')}
+        </Button>
       }
     />
   )

@@ -35,3 +35,12 @@ it('names a device with the app and signs it out', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Sign Anna phone out' }))
   await waitFor(() => expect(sent[0]).toMatchObject({ method: 'DELETE', path: 'auth/sessions/s2' }))
 })
+
+it('says which one is this next to its name, not above the button', async () => {
+  showPage(Page, { 'GET auth/sessions': [session('s1', { current: true })] })
+  const here = await screen.findByText(i18n.t('settings:youSecurity.sessions.here'))
+  expect(here.parentElement).toHaveTextContent(
+    i18n.t('settings:youSecurity.sessions.this') as string,
+  )
+  expect(here.parentElement?.querySelector('button')).toBeNull()
+})
