@@ -27,10 +27,10 @@ from syna.db import Base, UpdatedAtMixin
 
 
 class Agent(UpdatedAtMixin, Base):
-    """An agent of a workspace, set up by one of its admins.
+    """An agent of a workspace, set up by who may (``Action.CREATE_AGENTS``).
 
     Its name, picture and description are those of its bot (``bots``), whose account
-    (``user_id``) signs what it posts. What it reaches is what ``sponsor_id``, the admin who
+    (``user_id``) signs what it posts. What it reaches is what ``sponsor_id``, who
     last changed it, reaches at each run, within the limits below.
     """
 
@@ -67,7 +67,7 @@ class Agent(UpdatedAtMixin, Base):
     max_level_rank: Mapped[int] = mapped_column(Integer)
     # Names of ``syna.agents.schemas.Ability``.
     abilities: Mapped[list[str]] = mapped_column(ARRAY(String(32)))
-    # What starts it, on top of an admin by hand (``syna.agents.schemas``).
+    # What starts it, on top of who manages it by hand (``syna.agents.schemas``).
     schedule: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     event: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     on_mention: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
@@ -126,7 +126,7 @@ class AgentRun(Base):
     token_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("personal_access_tokens.id", ondelete="SET NULL")
     )
-    # The conversation of Ask of the admin where what it proposed waits.
+    # The conversation of Ask of the person behind it where what it proposed waits.
     conversation_id: Mapped[uuid.UUID | None] = mapped_column()
     # The projects it worked in, resolved when it started.
     project_ids: Mapped[list[uuid.UUID]] = mapped_column(
@@ -161,6 +161,21 @@ class AgentSpending(Base):
 
     agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"))
     # The first day of the month.
+    month: Mapped[date] = mapped_column(Date)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 8), server_default="0")
+
+
+class AgentPersonSpending(Base):
+    """What the agents of one person cost together in a month, counted as ``AgentSpending``. It
+    outlives the agents: removing one does not give its money back."""
+
+    __tablename__ = "agent_person_spending"
+    __table_args__ = (UniqueConstraint("workspace_id", "user_id", "month"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     month: Mapped[date] = mapped_column(Date)
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 8), server_default="0")
 
