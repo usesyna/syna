@@ -215,10 +215,74 @@ final class AppTests: XCTestCase {
         let piece = { (text: String) in Data(text.utf8).base64EncodedString() }
         let file = try await ask(plugin.write, ["data": piece("one ")])["file"] as! String
         try await ask(plugin.write, ["file": file, "data": piece("two")])
-        let written = FileManager.default.temporaryDirectory.appending(path: "written-\(file)")
+        let written = Servers.files(of: nil).appending(path: file)
         XCTAssertEqual(try String(contentsOf: written, encoding: .utf8), "one two")
         await refused("not_syna") { try await ask(plugin.write, ["file": "../x", "data": piece("x")]) }
         await refused("not_syna") { try await ask(plugin.open, ["file": "../x", "name": "x"]) }
+    }
+
+    func testAFileLeftHalfwayGoes() async throws {
+        let stub = await Stub { _ in .json([:]) }
+        let write = { (server: Server) in
+            let plugin = ServersPlugin(server: server)
+            let file = try await self.ask(plugin.write, ["data": "YQ=="])["file"] as! String
+            return Servers.files(of: server.id).appending(path: file).path
+        }
+        let kept = try await signIn(stub, person: "bruno"), gone = try await signIn(stub)
+        let first = try await write(kept), second = try await write(gone)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: second))
+        await servers.remove(gone.id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: second))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first))
+        // The next view, also of the next launch.
+        await servers.removeOldStorage()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first))
+    }
+
+    func testADownloadStoppedBeforeItStartsEnds() async throws {
+        let stub = await Stub { _ in .json([:]) }
+        let download = Download(URLRequest(url: stub.url))
+        download.cancel()
+        try await Task.sleep(for: .milliseconds(300))
+        let ended = expectation(description: "It says it was stopped")
+        Task {
+            do { _ = try await download.start() } catch { ended.fulfill() }
+        }
+        await fulfillment(of: [ended], timeout: 5)
+    }
+
+    /// A page somebody wrote, sent as the server sends it, in the frame the app opens it in.
+    func testAPageSomebodyWroteReachesNothing() async throws {
+        let api = "capacitor://localhost/api/v1/files"
+        let html = """
+            <script>fetch('\(api)/fetch').catch(() => {}); fetch('http://HERE/ran', { mode: 'no-cors' })</script>
+            <img src='\(api)/img'><img referrerpolicy='unsafe-url' src='\(api)/img-unsafe'>
+            <script src='\(api)/script'></script><video autoplay muted src='\(api)/video'></video>
+            <link rel='stylesheet' href='\(api)/style'><iframe src='\(api)/frame'></iframe>
+            """
+        // The policy of the server, and none, as if the page depended on this side alone.
+        for policy in [
+            "sandbox allow-scripts; frame-src 'none'; default-src http: https: data: blob:; "
+                + "script-src 'unsafe-inline' 'unsafe-eval' http: https: blob:; connect-src http: https: ws: wss:",
+            "sandbox allow-scripts",
+        ] {
+            let stub = await Stub {
+                $0.path.hasSuffix("/document")
+                    ? .init(headers: ["Content-Type": "text/html", "Content-Security-Policy": policy,
+                        "Referrer-Policy": "no-referrer"], body: Data(html.replacing("HERE", with: $0.headers["host"] ?? "").utf8))
+                    : .json([:])
+            }
+            let configuration = WKWebViewConfiguration()
+            configuration.websiteDataStore = .nonPersistent()
+            configuration.setURLSchemeHandler(
+                ServerFiles(app: Host(), server: try await signIn(stub)), forURLScheme: "capacitor")
+            let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: configuration)
+            view.load(URLRequest(url: URL(string: "capacitor://localhost/w/acme")!))
+            try await Task.sleep(for: .seconds(4))
+            let asked = Set(stub.requests.map(\.path).filter { $0.hasPrefix("/api/v1/files") || $0.hasSuffix("/document") || $0 == "/ran" })
+            // It runs and reaches the rest of the web, as in a browser.
+            XCTAssertEqual(asked, ["/api/v1/html-pages/1/document", "/api/v1/files/own", "/ran"], policy)
+        }
     }
 
     /// Answers a request of the page of a server, as its view would.
@@ -229,6 +293,22 @@ final class AppTests: XCTestCase {
         for _ in 0..<100 where !task.done { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertTrue(task.done)
     }
+}
+
+/// The page of the app, with an image of its own and the frame of somebody's page.
+private final class Host: NSObject, WKURLSchemeHandler {
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        let html = """
+            <img src='/api/v1/files/own'>
+            <iframe sandbox='allow-scripts' referrerpolicy='no-referrer' src='/api/v1/html-pages/1/document'></iframe>
+            """
+        task.didReceive(HTTPURLResponse(
+            url: task.request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/html"])!)
+        task.didReceive(Data(html.utf8))
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }
 
 private final class Nothing: NSObject, WKURLSchemeHandler {
