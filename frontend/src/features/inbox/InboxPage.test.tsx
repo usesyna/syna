@@ -610,7 +610,6 @@ it('drops a cached older excerpt when the first page reports a new revision', as
 
 it('shows the server tab total when only one review is loaded', async () => {
   await show(items.filter((i) => i.kind === 'review'))
-  // Once the contradictions, none here, are counted too.
   await waitFor(() =>
     expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent('2'),
   )
@@ -651,18 +650,18 @@ const pair = (id: string, first: string) => ({
   can_resolve: true,
 })
 
-it('counts the contradictions to review on every tab, from the server', async () => {
+it('keeps the contradictions on one line of their own, out of every total', async () => {
   await show([], undefined, {
-    tab: 'people',
     pairs: (url) =>
       url.pathname.endsWith('/count')
         ? Response.json({ count: 7 })
         : Response.json({ items: [], next_cursor: null }),
   })
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent('9'),
-  )
-  expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('59')
+  const line = await screen.findByRole('button', { name: /^Contradictions to review/ })
+  expect(line).toHaveTextContent('7')
+  expect(line).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByRole('button', { name: /^To review/ })).toHaveTextContent('2')
+  expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('52')
 })
 
 it('loads more contradictions than the first page', async () => {
@@ -680,6 +679,7 @@ it('loads more contradictions than the first page', async () => {
               next_cursor: 'next',
             }),
   })
+  fireEvent.click(await screen.findByRole('button', { name: /^Contradictions to review/ }))
   expect(await screen.findByRole('button', { name: /The launch is on 14 January/ })).toBeVisible()
   expect(screen.queryByText(/The launch is on 28 January/)).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
@@ -699,6 +699,7 @@ it('says when the contradictions could not load instead of showing a caught-up I
               next_cursor: null,
             }),
   })
+  fireEvent.click(await screen.findByRole('button', { name: /^Contradictions to review/ }))
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Contradictions to review couldn’t load.',
   )
@@ -854,10 +855,9 @@ it('does not commit the shell when a refresh changes only the Inbox feed', async
   }
 })
 
-it('shows no total short of the contradictions it could not count, and counts them again', async () => {
+it('says when the contradictions could not be counted, and counts them again', async () => {
   let failed = true
   await show([], undefined, {
-    tab: 'people',
     pairs: (url) =>
       url.pathname.endsWith('/count')
         ? failed
@@ -868,15 +868,13 @@ it('shows no total short of the contradictions it could not count, and counts th
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Contradictions to review couldn’t be counted.',
   )
-  // The review and all tabs would be short of the contradictions: no number.
-  expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent(/^To review\s*$/)
-  expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent(/^All\s*$/)
+  expect(screen.getByRole('button', { name: /^To review/ })).toHaveTextContent('2')
   expect(screen.getByRole('button', { name: /Mentions and replies/ })).toHaveTextContent('50')
   failed = false
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent('9'),
-  )
+  expect(
+    await screen.findByRole('button', { name: /^Contradictions to review/ }),
+  ).toHaveTextContent('7')
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 

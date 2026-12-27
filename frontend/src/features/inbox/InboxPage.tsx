@@ -1,5 +1,6 @@
 import {
   AtSign,
+  ChevronRight,
   FileCheck,
   FolderInput,
   GitCompareArrows,
@@ -156,11 +157,13 @@ function Queue({
   const routingLoading = showsRouting && routing.isPending
   totals.sort = routeTotals.items + routeTotals.rules
   totals.all += totals.sort
-  const showsPairs = tab === 'all' || tab === 'review'
+  // Facts that disagree: one line with their number, below what waits for the person, and
+  // out of every total. The list is read once it is opened.
+  const [pairsOpen, setPairsOpen] = useState(false)
+  const listsPairs = tab === 'all' || tab === 'review'
+  const showsPairs = listsPairs && pairsOpen
   const pairScope = shell.allWorkspaces ? undefined : workspace.id
-  // The count of every tab, whichever is shown; the list only where pairs belong. Until
-  // it is read, the totals it is part of are not shown rather than shown short.
-  const pairCountQuery = useContradictionCount(pairScope)
+  const pairCountQuery = useContradictionCount(pairScope, undefined, listsPairs)
   const pairCount = pairCountQuery.data
   const pairQuery = useContradictions(pairScope, undefined, 'open', showsPairs)
   const pairs = useMemo(
@@ -172,19 +175,11 @@ function Queue({
   // "Caught up" only once everything listed here has been read: a list that failed says so
   // instead, with a retry.
   const settled = !loading && !pairsLoading && !pairsError && (!showsRouting || routing.isSuccess)
-  // The facts alone head their own group: the pairs head theirs.
-  const facts = totals.review
-  if (pairCount !== undefined) {
-    totals.all += pairCount
-    totals.review += pairCount
-  }
   // Totals only once every count they add up is in: a count that failed is not zero.
   const counted = (kind: keyof typeof totals) =>
     kind === 'sort'
       ? routingCounts.isSuccess
-      : Boolean(counts) &&
-        ((kind !== 'all' && kind !== 'review') || pairCount !== undefined) &&
-        (kind !== 'all' || routingCounts.isSuccess)
+      : Boolean(counts) && (kind !== 'all' || routingCounts.isSuccess)
   const list = useRef<HTMLDivElement>(null)
   const actions = useInboxActions(hide)
   const { grouped, ordered } = useMemo(() => {
@@ -400,7 +395,7 @@ function Queue({
               </Button>
             </div>
           )}
-          {pairCountQuery.isError && (
+          {listsPairs && pairCountQuery.isError && (
             <div role="alert" className="flex flex-wrap items-center gap-2 px-1 pt-3 text-sm">
               <span>{t('review:contradictions.inbox.countError')}</span>
               <Button size="xs" onClick={() => void pairCountQuery.refetch()}>
@@ -424,39 +419,7 @@ function Queue({
               </Button>
             </div>
           )}
-          {(loading || pairsLoading || routingLoading) && <ListLoading className="px-6" />}
-          {pairsError && (
-            <div role="alert" className="flex flex-wrap items-center gap-2 px-1 pt-3 text-sm">
-              <span>{t('review:contradictions.inbox.error')}</span>
-              <Button size="xs" onClick={() => void pairQuery.refetch()}>
-                {common('load.retry')}
-              </Button>
-            </div>
-          )}
-          {pairs.length > 0 && (
-            <PairSection
-              pairs={pairs}
-              total={pairCount}
-              selected={pair?.id}
-              onSelect={(id) => {
-                setRouteId(null)
-                setPairId(id)
-              }}
-              detail={phone ? pairDetail : undefined}
-              more={
-                pairQuery.hasNextPage ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    loading={pairQuery.isFetchingNextPage}
-                    onClick={() => void pairQuery.fetchNextPage()}
-                  >
-                    {t('memories:list.loadMore')}
-                  </Button>
-                ) : undefined
-              }
-            />
-          )}
+          {(loading || routingLoading) && <ListLoading className="px-6" />}
           {routes.length > 0 && (
             <div className="px-1 pt-3">
               <SortNotice workspaceId={routeScope} />
@@ -498,17 +461,11 @@ function Queue({
                     <WorkspaceMark workspace={first.workspace} />
                   )}
                   {groupBy === 'type' ? t(`groups.${first.kind}`) : label(first.workspace)}{' '}
-                  {(groupBy === 'type'
-                    ? first.kind === 'review'
-                      ? counts
-                      : counted(first.kind)
-                    : counts) && (
+                  {(groupBy === 'type' ? counted(first.kind) : counts) && (
                     <Count
                       value={
                         groupBy === 'type'
-                          ? first.kind === 'review'
-                            ? facts
-                            : totals[first.kind]
+                          ? totals[first.kind]
                           : (workspaceCounts.get(first.workspace.id) ?? 0)
                       }
                     />
@@ -534,6 +491,44 @@ function Queue({
               </section>
             )
           })}
+          {listsPairs && Boolean(pairCount) && (
+            <PairSection
+              pairs={pairs}
+              total={pairCount}
+              open={pairsOpen}
+              onToggle={() => {
+                setPairsOpen(!pairsOpen)
+                setPairId(null)
+              }}
+              selected={pair?.id}
+              onSelect={(id) => {
+                setRouteId(null)
+                setPairId(id)
+              }}
+              detail={phone ? pairDetail : undefined}
+              more={
+                pairsError ? (
+                  <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+                    <span>{t('review:contradictions.inbox.error')}</span>
+                    <Button size="xs" onClick={() => void pairQuery.refetch()}>
+                      {common('load.retry')}
+                    </Button>
+                  </div>
+                ) : pairsLoading ? (
+                  <ListLoading />
+                ) : pairQuery.hasNextPage ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    loading={pairQuery.isFetchingNextPage}
+                    onClick={() => void pairQuery.fetchNextPage()}
+                  >
+                    {t('memories:list.loadMore')}
+                  </Button>
+                ) : undefined
+              }
+            />
+          )}
           {phone && settled && !current && !pair && !route && (
             <EmptyState title={t('caughtUp')} description={t('empty')} className="p-6" />
           )}
@@ -552,16 +547,20 @@ function Queue({
   )
 }
 
-/** Facts that disagree, above the rest of the review queue: each opens a preview. */
+/** Facts that disagree: a line that opens to the list, where each opens a preview. */
 function PairSection({
   pairs,
   total,
+  open,
+  onToggle,
   selected,
   onSelect,
   detail,
   more,
 }: {
   pairs: Contradiction[]
+  open: boolean
+  onToggle: () => void
   /** Every open pair, when counted. */
   total: number | undefined
   selected: string | undefined
@@ -572,9 +571,20 @@ function PairSection({
   const { t, i18n } = useTranslation('review')
   return (
     <section className="mt-4">
-      <h2 className="mb-1 flex items-center gap-2 px-2 text-xs font-semibold text-fg-muted">
-        <GitCompareArrows aria-hidden className="size-4" />
-        {t('contradictions.inbox.title')} {total !== undefined && <Count value={total} />}
+      <h2 className="mb-1">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onToggle}
+          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-xs font-semibold text-fg-muted hover:bg-subtle hover:text-fg focus-visible:shadow-focus"
+        >
+          <GitCompareArrows aria-hidden className="size-4" />
+          {t('contradictions.inbox.title')} {total !== undefined && <Count value={total} />}
+          <ChevronRight
+            aria-hidden
+            className={cn('ml-auto size-4 transition-transform', open && 'rotate-90')}
+          />
+        </button>
       </h2>
       <ul>
         {pairs.map((pair) => (
@@ -606,7 +616,7 @@ function PairSection({
           </li>
         ))}
       </ul>
-      {more ? <div className="px-2 pt-1">{more}</div> : null}
+      {open && more ? <div className="px-2 pt-1">{more}</div> : null}
     </section>
   )
 }

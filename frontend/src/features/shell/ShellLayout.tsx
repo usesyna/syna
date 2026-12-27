@@ -33,7 +33,6 @@ import { Avatar } from '@/components/ui/Avatar'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { useAskShortcut } from '@/features/ask/shortcut'
 import { useInboxCounts } from '@/features/inbox/api'
-import { useContradictionCount } from '@/features/review/contradictions'
 import { InboxProvider } from '@/features/inbox/InboxProvider'
 import { useRoutingCount } from '@/features/inbox/Routing'
 import { openQuickCapture } from '@/features/capture/events'
@@ -352,18 +351,13 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
   const captureShell = useCaptureShell()
   const inboxCounts = useInboxCounts()
   const scopedCounts = inboxCounts.filter((row) => !solo || row.workspace_id === workspace?.id)
-  // Open contradictions are in the inbox too, counted apart from its entries: for members,
-  // a guest does not review facts.
-  const guestHere = solo && workspace?.role === 'guest'
-  const pairs = useContradictionCount(solo ? workspace?.id : undefined, undefined, !guestHere)
-  const pairCount = guestHere ? 0 : (pairs.data ?? 0)
   // Items to sort and rules to accept, for those who administer a workspace.
   const routingCount = useRoutingCount(
     me.workspaces.some((item) => isAdminRole(item.role)),
     solo ? workspace?.id : undefined,
   )
-  const inboxCount =
-    scopedCounts.reduce((sum, row) => sum + row.count, 0) + pairCount + routingCount
+  // Not the contradictions the inbox also lists: they wait for nobody in particular.
+  const inboxCount = scopedCounts.reduce((sum, row) => sum + row.count, 0) + routingCount
   const notifications = useNotificationCounts()
   const serversWaiting = useServersWaiting()
   // A personal preference: the column the sidebar takes can be given back to the page.
