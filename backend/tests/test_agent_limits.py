@@ -12,8 +12,8 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm
-from syna.agents import credential, runner, triggers, words, writing
-from syna.agents.models import Agent, AgentRun, AgentSpending
+from syna.agents import credential, runner, service, triggers, words, writing
+from syna.agents.models import Agent, AgentPersonSpending, AgentRun, AgentSpending
 from syna.agents.schemas import RunReason
 from syna.agents.service import spent_this_month
 from syna.auth.models import PersonalAccessToken, User
@@ -21,8 +21,17 @@ from syna.db import SessionLocal
 from syna.mcp import invoke
 from syna.pages.models import Page, PageKind
 
-from .agents_support import after, call, create_agent, queue_run, run_detail, run_jobs, run_now
-from .conftest import World
+from .agents_support import (
+    after,
+    call,
+    create_agent,
+    queue_run,
+    run_detail,
+    run_jobs,
+    run_now,
+    setup,
+)
+from .conftest import Actor, World
 from .database_support import create_database, get_row
 from .messaging import create_channel, post
 from .test_agent_writes import text_now
@@ -462,3 +471,130 @@ def test_every_reason_to_stop_has_its_words() -> None:
     for reason in get_args(RunReason):
         if reason != "nothing_to_do":
             assert words.said("en", reason) != words.said("it", reason)
+
+
+# --- The agents of who does not administer the workspace -----------------------------------------
+
+
+@pytest.fixture
+async def members(world: World) -> World:
+    """A workspace where who writes may have agents."""
+    changed = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"create_agents": "editors"}
+    )
+    assert changed.status_code == 200, changed.text
+    return world
+
+
+async def limit(world: World, dollars: int, actor: Actor | None = None) -> int:
+    response = await (actor or world.owner).client.patch(
+        f"/workspaces/{world.acme}/settings", json={"agents_monthly_usd": dollars}
+    )
+    return response.status_code
+
+
+async def test_the_agent_of_a_member_works_only_where_they_write(
+    db: AsyncSession,
+    members: World,
+    model: ScriptedAgent,  # noqa: F811
+) -> None:
+    world = members
+    mine = await create_agent(world.editor, world)
+    assert mine["setup"]["sponsor"]["id"] == str(world.editor.id)
+    model.script = ["Nothing to do [note]"]
+    assert (await run_now(world.editor, mine))["status"] == "succeeded"
+    # They still read the project, and no longer write in it.
+    lowered = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"role": "viewer"}
+    )
+    assert lowered.status_code == 200, lowered.text
+    asked = len(model.requests)
+    assert (await world.editor.client.post(f"/agents/{mine['id']}/runs")).status_code == 403
+    run = await queue_run(world.owner, mine)
+    await run_jobs()
+    assert len(model.requests) == asked
+    assert (await run_detail(world.owner, run))["status"] == "stopped"
+
+
+async def test_a_member_gives_an_agent_no_project_they_only_read(members: World) -> None:
+    world = members
+    added = await world.owner.client.post(
+        f"/projects/{world.secret}/members",
+        json={"user_id": str(world.editor.id), "role": "viewer"},
+    )
+    assert added.status_code in (200, 201, 204), added.text
+    fields = {"read_project_ids": [world.general, world.secret]}
+    refused = await world.editor.client.post(
+        f"/workspaces/{world.acme}/agents", json=setup(world, **fields)
+    )
+    assert refused.status_code == 422
+    assert refused.json()["code"] == "agent.project_not_reached"
+
+
+async def test_the_agents_of_a_member_share_one_limit_that_removing_them_does_not_reset(
+    db: AsyncSession,
+    members: World,
+    model: ScriptedAgent,  # noqa: F811
+) -> None:
+    world = members
+    first = await create_agent(world.editor, world, monthly_budget_usd=50)
+    model.script = ["Nothing to do [note]"]
+    done = await run_now(world.editor, first)
+    listed = (await world.editor.client.get(f"/workspaces/{world.acme}/agents")).json()
+    assert Decimal(listed["yours"]["spent_this_month_usd"]) == Decimal(done["cost_usd"]) > 0
+    assert Decimal(listed["yours"]["monthly_budget_usd"]) == 5
+    of_admin = (await world.owner.client.get(f"/workspaces/{world.acme}/agents")).json()
+    assert of_admin["yours"] is None
+
+    await db.execute(update(AgentPersonSpending).values(cost_usd="4.9999"))
+    await db.commit()
+    assert (await world.editor.client.delete(f"/agents/{first['id']}")).status_code == 204
+    second = await create_agent(world.editor, world, name="Second", monthly_budget_usd=50)
+    asked = len(model.requests)
+    ended = await run_now(world.editor, second)
+    assert (ended["status"], ended["reason"]) == ("limited", "person_budget")
+    assert len(model.requests) == asked
+    # Nothing of an attempt that was refused is counted.
+    assert await db.scalar(select(AgentPersonSpending.cost_usd)) == Decimal("4.9999")
+    assert await spent_this_month(db, uuid.UUID(second["id"])) == 0
+
+    assert await limit(world, 20, world.editor) == 403
+    assert await limit(world, 20) == 200
+    model.script = ["Nothing to do [note]"]
+    assert (await run_now(world.editor, second))["status"] == "succeeded"
+    # The agents of who administers are not limited together.
+    assert await limit(world, 0) == 200
+    of_owner = await create_agent(world.owner, world, name="Of the owner")
+    model.script = ["Nothing to do [note]"]
+    assert (await run_now(world.owner, of_owner))["status"] == "succeeded"
+
+
+async def test_an_agent_an_admin_stopped_is_not_started_again_by_who_made_it(
+    members: World,
+    model: ScriptedAgent,  # noqa: F811
+) -> None:
+    world = members
+    mine = await create_agent(world.editor, world)
+    url = f"/agents/{mine['id']}/enabled"
+    # Their own pause is theirs to end.
+    for on in (False, True):
+        assert (await world.editor.client.put(url, json={"enabled": on})).status_code == 200
+    stopped = await world.admin.client.put(url, json={"enabled": False})
+    assert (stopped.json()["enabled"], stopped.json()["pause_reason"]) == (False, "stopped")
+    refused = await world.editor.client.put(url, json={"enabled": True})
+    assert (refused.status_code, refused.json()["code"]) == (403, "agent.stopped_by_admin")
+    # Turned on by an admin, it keeps the access of who made it.
+    started = await world.admin.client.put(url, json={"enabled": True})
+    assert started.json()["setup"]["sponsor"]["id"] == str(world.editor.id)
+
+
+async def test_one_member_has_so_many_agents(
+    members: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service, "MAX_OF_ONE", 1)
+    await create_agent(members.editor, members, on=False)
+    refused = await members.editor.client.post(
+        f"/workspaces/{members.acme}/agents", json=setup(members, name="Second")
+    )
+    assert (refused.status_code, refused.json()["params"]) == (409, {"max": 1})
+    await create_agent(members.owner, members, name="Of the owner", on=False)

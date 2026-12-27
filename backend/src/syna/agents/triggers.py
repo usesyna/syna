@@ -1,4 +1,4 @@
-"""What starts an agent: the schedule, an event, a mention, or an admin by hand.
+"""What starts an agent: the schedule, an event, a mention, or a person by hand.
 
 The subscribers run inside the transaction of the change (``syna.events``) and only queue a
 run. One run of an agent goes on at a time (``uq_agent_runs_running``); the others wait. The

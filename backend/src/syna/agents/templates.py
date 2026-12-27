@@ -1,4 +1,4 @@
-"""The ready examples: agents an admin starts from. Created off, like any other."""
+"""The ready examples: agents a person starts from. Created off, like any other."""
 
 from decimal import Decimal
 

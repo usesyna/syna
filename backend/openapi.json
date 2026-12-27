@@ -1085,7 +1085,7 @@
             "type": "integer"
           },
           "proposed": {
-            "description": "Only proposed: it waits for the admin in Ask.",
+            "description": "Only proposed: it waits for the person behind the agent in Ask.",
             "title": "Proposed",
             "type": "boolean"
           },
@@ -1318,7 +1318,7 @@
             "title": "Template"
           },
           "write_project_ids": {
-            "description": "Where it writes by itself, among the projects it reads. Elsewhere its changes are proposed to the admin behind it.",
+            "description": "Where it writes by itself, among the projects it reads. Elsewhere its changes are proposed to the person behind it.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -1403,7 +1403,8 @@
                 "enum": [
                   "admin_lost",
                   "access_lost",
-                  "failures"
+                  "failures",
+                  "stopped"
                 ],
                 "type": "string"
               },
@@ -1708,11 +1709,23 @@
             ],
             "description": "Why no agent can run here: switched off on this server, no language model, or none that takes tools.",
             "title": "Unavailable"
+          },
+          "yours": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentCosts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the caller's agents may spend together this month and have spent: null for who may have none and for admins, whom nothing limits together."
           }
         },
         "required": [
           "agents",
           "can_manage",
+          "yours",
           "unavailable"
         ],
         "title": "AgentList",
@@ -1863,7 +1876,8 @@
                 "enum": [
                   "admin_lost",
                   "access_lost",
-                  "failures"
+                  "failures",
+                  "stopped"
                 ],
                 "type": "string"
               },
@@ -1961,7 +1975,7 @@
                 "type": "null"
               }
             ],
-            "description": "The conversation of Ask with its proposals, for its admin.",
+            "description": "The conversation of Ask with its proposals, for the person behind the agent.",
             "title": "Conversation Id"
           },
           "cost_usd": {
@@ -2027,6 +2041,7 @@
               {
                 "enum": [
                   "budget",
+                  "person_budget",
                   "actions",
                   "time",
                   "rounds",
@@ -2235,6 +2250,7 @@
               {
                 "enum": [
                   "budget",
+                  "person_budget",
                   "actions",
                   "time",
                   "rounds",
@@ -2359,7 +2375,7 @@
       },
       "AgentSave": {
         "additionalProperties": false,
-        "description": "The whole of an agent: the admin who saves it becomes the one behind it.",
+        "description": "The whole of an agent: who saves it becomes the person behind it.",
         "properties": {
           "abilities": {
             "items": {
@@ -2502,7 +2518,7 @@
             ]
           },
           "write_project_ids": {
-            "description": "Where it writes by itself, among the projects it reads. Elsewhere its changes are proposed to the admin behind it.",
+            "description": "Where it writes by itself, among the projects it reads. Elsewhere its changes are proposed to the person behind it.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -57724,6 +57740,14 @@
       },
       "WorkspaceSettings": {
         "properties": {
+          "agents_monthly_usd": {
+            "default": 5,
+            "description": "What all the agents of one person who does not administer the workspace may spend together in a month, in US dollars. 0: they do not work.",
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Agents Monthly Usd",
+            "type": "integer"
+          },
           "allowed_groups": {
             "additionalProperties": {
               "items": {
@@ -58018,6 +58042,7 @@
           "personal_sources",
           "connect_apps",
           "create_agents",
+          "agents_monthly_usd",
           "allowed_groups",
           "kept",
           "notification_text",
@@ -58038,6 +58063,13 @@
       },
       "WorkspaceSettingsInput": {
         "properties": {
+          "agents_monthly_usd": {
+            "description": "What all the agents of one person who does not administer the workspace may spend together in a month, in US dollars. 0: they do not work.",
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Agents Monthly Usd",
+            "type": "integer"
+          },
           "allowed_groups": {
             "additionalProperties": {
               "items": {
@@ -59517,7 +59549,7 @@
     },
     "/api/v1/agents/{agent_id}/enabled": {
       "put": {
-        "description": "Turn an agent on, with the access of who does it, or off: a run going on stops at\nonce. Off also for who looks after AI and costs.",
+        "description": "Turn an agent on, or off: a run going on stops at once. It works with the access of who\nturns it on, unless that is an admin and the person behind it may still have agents. Off\nalso for who looks after AI and costs. One an admin stopped is turned on by an admin.",
         "operationId": "turn_workspace_agent",
         "parameters": [
           {
@@ -59718,7 +59750,7 @@
         ]
       },
       "post": {
-        "description": "Start an agent by hand (admins); it waits for the run going on, if any.",
+        "description": "Start an agent by hand (who may change it); it waits for the run going on, if any.",
         "operationId": "start_workspace_agent",
         "parameters": [
           {

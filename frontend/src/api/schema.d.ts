@@ -189,8 +189,9 @@ export interface paths {
     get?: never
     /**
      * Turn Workspace Agent
-     * @description Turn an agent on, with the access of who does it, or off: a run going on stops at
-     *     once. Off also for who looks after AI and costs.
+     * @description Turn an agent on, or off: a run going on stops at once. It works with the access of who
+     *     turns it on, unless that is an admin and the person behind it may still have agents. Off
+     *     also for who looks after AI and costs. One an admin stopped is turned on by an admin.
      */
     put: operations['turn_workspace_agent']
     post?: never
@@ -216,7 +217,7 @@ export interface paths {
     put?: never
     /**
      * Start Workspace Agent
-     * @description Start an agent by hand (admins); it waits for the run going on, if any.
+     * @description Start an agent by hand (who may change it); it waits for the run going on, if any.
      */
     post: operations['start_workspace_agent']
     delete?: never
@@ -14388,7 +14389,7 @@ export interface components {
       index: number
       /**
        * Proposed
-       * @description Only proposed: it waits for the admin in Ask.
+       * @description Only proposed: it waits for the person behind the agent in Ask.
        */
       proposed: boolean
       target: components['schemas']['AgentTarget'] | null
@@ -14470,7 +14471,7 @@ export interface components {
       template?: string | null
       /**
        * Write Project Ids
-       * @description Where it writes by itself, among the projects it reads. Elsewhere its changes are proposed to the admin behind it.
+       * @description Where it writes by itself, among the projects it reads. Elsewhere its changes are proposed to the person behind it.
        */
       write_project_ids?: string[]
     }
@@ -14506,7 +14507,7 @@ export interface components {
       /** On Mention */
       on_mention: boolean
       /** Pause Reason */
-      pause_reason: ('admin_lost' | 'access_lost' | 'failures') | null
+      pause_reason: ('admin_lost' | 'access_lost' | 'failures' | 'stopped') | null
       setup: components['schemas']['AgentSetup'] | null
       /**
        * Unavailable
@@ -14648,6 +14649,8 @@ export interface components {
        * @description Why no agent can run here: switched off on this server, no language model, or none that takes tools.
        */
       unavailable: ('switched_off' | 'no_model' | 'no_tools') | null
+      /** @description What the caller's agents may spend together this month and have spent: null for who may have none and for admins, whom nothing limits together. */
+      yours: components['schemas']['AgentCosts'] | null
     }
     /**
      * AgentModelOut
@@ -14718,7 +14721,7 @@ export interface components {
       /** On Mention */
       on_mention: boolean
       /** Pause Reason */
-      pause_reason: ('admin_lost' | 'access_lost' | 'failures') | null
+      pause_reason: ('admin_lost' | 'access_lost' | 'failures' | 'stopped') | null
       /**
        * Unavailable
        * @description Why it cannot run now: agents are switched off, or the model it works with is not configured or takes no tools. For admins; the others do not see such an agent in the list.
@@ -14746,7 +14749,7 @@ export interface components {
       changes: components['schemas']['AgentChangeOut'][]
       /**
        * Conversation Id
-       * @description The conversation of Ask with its proposals, for its admin.
+       * @description The conversation of Ask with its proposals, for the person behind the agent.
        */
       conversation_id: string | null
       /**
@@ -14782,6 +14785,7 @@ export interface components {
       reason:
         | (
             | 'budget'
+            | 'person_budget'
             | 'actions'
             | 'time'
             | 'rounds'
@@ -14867,6 +14871,7 @@ export interface components {
       reason:
         | (
             | 'budget'
+            | 'person_budget'
             | 'actions'
             | 'time'
             | 'rounds'
@@ -14916,7 +14921,7 @@ export interface components {
     }
     /**
      * AgentSave
-     * @description The whole of an agent: the admin who saves it becomes the one behind it.
+     * @description The whole of an agent: who saves it becomes the person behind it.
      */
     AgentSave: {
       /** Abilities */
@@ -14976,7 +14981,7 @@ export interface components {
       schedule?: components['schemas']['AgentScheduleInput'] | null
       /**
        * Write Project Ids
-       * @description Where it writes by itself, among the projects it reads. Elsewhere its changes are proposed to the admin behind it.
+       * @description Where it writes by itself, among the projects it reads. Elsewhere its changes are proposed to the person behind it.
        */
       write_project_ids?: string[]
     }
@@ -38268,6 +38273,12 @@ export interface components {
     /** WorkspaceSettings */
     WorkspaceSettings: {
       /**
+       * Agents Monthly Usd
+       * @description What all the agents of one person who does not administer the workspace may spend together in a month, in US dollars. 0: they do not work.
+       * @default 5
+       */
+      agents_monthly_usd: number
+      /**
        * Allowed Groups
        * @description For each choice that is `groups`, the groups whose people may. Keys: the names of those settings. Replaced as a whole for each key given.
        */
@@ -38442,6 +38453,11 @@ export interface components {
     }
     /** WorkspaceSettings */
     WorkspaceSettingsInput: {
+      /**
+       * Agents Monthly Usd
+       * @description What all the agents of one person who does not administer the workspace may spend together in a month, in US dollars. 0: they do not work.
+       */
+      agents_monthly_usd?: number
       /**
        * Allowed Groups
        * @description For each choice that is `groups`, the groups whose people may. Keys: the names of those settings. Replaced as a whole for each key given.

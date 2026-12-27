@@ -10,10 +10,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.agents import triggers
+from syna.agents import credential, triggers
 from syna.agents.credential import may_run
-from syna.agents.models import Agent, AgentRun
-from syna.agents.runner import models_of, spent_this_month, unavailable
+from syna.agents.models import Agent, AgentPersonSpending, AgentRun
+from syna.agents.runner import models_of, spent_this_month, this_month, unavailable
 from syna.agents.schemas import (
     AgentCosts,
     AgentCreate,
@@ -40,8 +40,9 @@ from syna.workspaces import hold
 from syna.workspaces.models import ConfidentialityLevel, Project
 from syna.workspaces.switches import changed_actions
 
-# Agents one workspace may have.
+# Agents one workspace may have, and one person who does not administer it.
 MAX_AGENTS = 50
+MAX_OF_ONE = 10
 
 
 def _not_found() -> ApiError:
@@ -148,6 +149,7 @@ async def shown_agents(session: AsyncSession, access: WorkspaceAccess) -> AgentL
             if admin or why[agent.model] is None
         ],
         can_manage=may_create,
+        yours=await _of_person(session, access) if may_create else None,
         unavailable=why["chat"] if admin and all(why.values()) else None,
     )
 
@@ -214,6 +216,21 @@ async def _costs(session: AsyncSession, agent: Agent) -> AgentCosts:
     )
 
 
+async def _of_person(session: AsyncSession, access: WorkspaceAccess) -> AgentCosts | None:
+    """What the agents of the caller may spend together and have spent, where it is limited."""
+    limit = await credential.person_limit(session, access.user_id, access.workspace_id)
+    if limit is None:
+        return None
+    spent = await session.scalar(
+        select(AgentPersonSpending.cost_usd).where(
+            AgentPersonSpending.workspace_id == access.workspace_id,
+            AgentPersonSpending.user_id == access.user_id,
+            AgentPersonSpending.month == this_month(),
+        )
+    )
+    return AgentCosts(monthly_budget_usd=Decimal(limit), spent_this_month_usd=spent or Decimal(0))
+
+
 async def _event_reached(
     session: AsyncSession,
     principal: Principal,
@@ -236,12 +253,13 @@ async def _event_reached(
 async def _validated(
     session: AsyncSession,
     principal: Principal,
-    workspace_id: uuid.UUID,
+    access: WorkspaceAccess,
     payload: AgentSave,
     model: str,
 ) -> None:
     """Refuse what the caller does not reach themselves: an agent never has more; and a change
     from ``model`` to one it could not work with."""
+    workspace_id = access.workspace_id
     if payload.model not in (None, model):
         models = await models_of(session, workspace_id)
         reason = next(entry.unavailable for entry in models if entry.model == payload.model)
@@ -249,12 +267,7 @@ async def _validated(
             raise _refused(
                 "agent.model_unavailable", "The model is not configured, or takes no tools"
             )
-    accesses = {
-        found.project_id: found
-        for found in await permissions.list_project_access(
-            session, principal, workspace_id=workspace_id
-        )
-    }
+    accesses = await credential.open_to_agents(session, principal, access)
     if not set(payload.read_project_ids) <= accesses.keys():
         raise _refused("agent.project_not_reached", "You do not have access to every project")
     if not all(
@@ -331,16 +344,21 @@ async def create(
     await permissions.ensure_may(session, access, Action.CREATE_AGENTS)
     if payload.template is not None and payload.template not in KEYS:
         raise _refused("agent.unknown_template", "There is no such example")
-    await _validated(session, principal, access.workspace_id, payload, "chat")
-    count = await session.scalar(
-        select(func.count()).select_from(Agent).where(Agent.workspace_id == access.workspace_id)
-    )
-    if (count or 0) >= MAX_AGENTS:
+    await _validated(session, principal, access, payload, "chat")
+    count, mine = (
+        await session.execute(
+            select(func.count(), func.count().filter(Agent.sponsor_id == principal.user_id)).where(
+                Agent.workspace_id == access.workspace_id
+            )
+        )
+    ).one()
+    admin = access.role.at_least(Role.ADMIN)
+    if count >= MAX_AGENTS or (not admin and mine >= MAX_OF_ONE):
         raise ApiError(
             status.HTTP_409_CONFLICT,
             "agent.too_many",
-            "This workspace has too many agents",
-            params={"max": MAX_AGENTS},
+            "There are too many agents",
+            params={"max": MAX_AGENTS if count >= MAX_AGENTS else MAX_OF_ONE},
         )
     bot = await bots.create_bot(
         session,
@@ -373,11 +391,16 @@ async def create(
 
 
 async def save(
-    session: AsyncSession, principal: Principal, agent: Agent, bot: Bot, payload: AgentSave
+    session: AsyncSession,
+    principal: Principal,
+    access: WorkspaceAccess,
+    agent: Agent,
+    bot: Bot,
+    payload: AgentSave,
 ) -> None:
     """Change an agent. A run going on with what it was before is stopped."""
     permissions.ensure_browser_session(principal)
-    await _validated(session, principal, agent.workspace_id, payload, agent.model)
+    await _validated(session, principal, access, payload, agent.model)
     await bots.update_bot(
         session,
         bot,
@@ -395,13 +418,29 @@ async def save(
 
 
 async def set_enabled(
-    session: AsyncSession, principal: Principal, agent: Agent, enabled: bool
+    session: AsyncSession,
+    principal: Principal,
+    access: WorkspaceAccess,
+    agent: Agent,
+    enabled: bool,
 ) -> None:
-    """Turn an agent on, with the access of who does it, or off, stopping it at once."""
+    """Turn an agent on or off, stopping it at once. An admin who turns on the agent of
+    somebody else leaves it theirs, while they may have agents: it never gains the access of
+    the admin in passing."""
     permissions.ensure_browser_session(principal)
-    if enabled == agent.enabled:
+    others = agent.sponsor_id is not None and agent.sponsor_id != principal.user_id
+    if not enabled and others and agent.pause_reason != "stopped":
+        # Also one that is off already: who made it cannot turn it on again.
+        agent.pause_reason = "stopped"
+    elif enabled == agent.enabled:
         return
     if enabled:
+        if agent.pause_reason == "stopped" and not access.role.at_least(Role.ADMIN):
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN,
+                "agent.stopped_by_admin",
+                "Somebody who looks after agents stopped this one: ask an admin",
+            )
         if (reason := await unavailable(session, agent)) is not None:
             raise ApiError(
                 status.HTTP_409_CONFLICT,
@@ -409,7 +448,8 @@ async def set_enabled(
                 "Agents cannot run here now",
                 params={"reason": reason},
             )
-        agent.sponsor_id = principal.user_id
+        if not others or not await _keeps_its_person(session, agent):
+            agent.sponsor_id = principal.user_id
         agent.pause_reason = None
     agent.enabled = enabled
     _schedule(agent)
@@ -417,6 +457,16 @@ async def set_enabled(
     if not enabled:
         await triggers.stop_agent(session, agent.id)
     await _emit(session, "agent.enable" if enabled else "agent.disable", agent)
+
+
+async def _keeps_its_person(session: AsyncSession, agent: Agent) -> bool:
+    assert agent.sponsor_id is not None
+    sponsor = await session.get(User, agent.sponsor_id)
+    return (
+        sponsor is not None
+        and sponsor.is_active
+        and await may_run(session, sponsor.id, agent.workspace_id)
+    )
 
 
 async def set_budget(

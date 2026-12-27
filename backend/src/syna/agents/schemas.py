@@ -36,10 +36,13 @@ Unavailable = Literal["switched_off", "no_model", "no_tools"]
 Trigger = Literal["manual", "schedule", "event", "mention"]
 RunStatus = Literal["queued", "running", "succeeded", "limited", "stopped", "failed"]
 # Why an agent no longer starts by itself.
-PauseReason = Literal["admin_lost", "access_lost", "failures"]
+# ``stopped``: by who oversees it, who alone turns it on again when they are not the person
+# behind it.
+PauseReason = Literal["admin_lost", "access_lost", "failures", "stopped"]
 # Why a run did not finish.
 RunReason = Literal[
     "budget",
+    "person_budget",
     "actions",
     "time",
     "rounds",
@@ -185,7 +188,7 @@ class _Limits(_Shape):
         default_factory=list,
         max_length=200,
         description="Where it writes by itself, among the projects it reads. Elsewhere its "
-        "changes are proposed to the admin behind it.",
+        "changes are proposed to the person behind it.",
     )
     max_level_rank: int = Field(ge=0, description="It reads and writes nothing above this level.")
     abilities: list[Ability] = Field(default_factory=lambda: ["pages", "databases"])
@@ -224,7 +227,7 @@ class _Limits(_Shape):
 
 
 class AgentSave(_Limits):
-    """The whole of an agent: the admin who saves it becomes the one behind it."""
+    """The whole of an agent: who saves it becomes the person behind it."""
 
     name: Name
     description: str = Field(default="", max_length=500)
@@ -343,6 +346,10 @@ class AgentTemplateOut(BaseModel):
 class AgentList(BaseModel):
     agents: list[AgentOut]
     can_manage: bool
+    yours: AgentCosts | None = Field(
+        description="What the caller's agents may spend together this month and have spent: null "
+        "for who may have none and for admins, whom nothing limits together."
+    )
     unavailable: Unavailable | None = Field(
         description="Why no agent can run here: switched off on this server, no language "
         "model, or none that takes tools."
@@ -363,7 +370,9 @@ class AgentTarget(BaseModel):
 class AgentChangeOut(BaseModel):
     index: int
     tool: str
-    proposed: bool = Field(description="Only proposed: it waits for the admin in Ask.")
+    proposed: bool = Field(
+        description="Only proposed: it waits for the person behind the agent in Ask."
+    )
     target: AgentTarget | None
     count: int = 1
     can_undo: bool
@@ -420,7 +429,8 @@ class AgentRunDetail(AgentRunOut):
     changes: list[AgentChangeOut] = Field(default_factory=list)
     verification: AgentVerification | None = None
     conversation_id: uuid.UUID | None = Field(
-        default=None, description="The conversation of Ask with its proposals, for its admin."
+        default=None,
+        description="The conversation of Ask with its proposals, for the person behind the agent.",
     )
 
 

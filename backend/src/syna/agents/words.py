@@ -5,6 +5,11 @@ _SAID: dict[str, tuple[str, str]] = {
         "I stopped: my budget for this month is used up.",
         "Mi sono fermato: il mio budget di questo mese è finito.",
     ),
+    "person_budget": (
+        "I stopped: the agents of the person behind me have spent what they may this month.",
+        "Mi sono fermato: gli agenti della persona per cui lavoro hanno speso quanto possono "
+        "per questo mese.",
+    ),
     "actions": (
         "I stopped: I reached the number of changes I may make in one run.",
         "Mi sono fermato: ho raggiunto il numero di modifiche che posso fare ogni volta.",

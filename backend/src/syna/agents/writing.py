@@ -16,7 +16,7 @@ Where
 * In a project where the agent writes by itself the change is made, through the same tool,
   the same checks and the same locks as a change a person confirms in Ask
   (``proposals._hold``): nobody reads it who does not read what it was written from.
-* In any other project it reads, the change is proposed to the admin behind the agent.
+* In any other project it reads, the change is proposed to the person behind the agent.
 
 Undo
 ----
@@ -670,7 +670,7 @@ async def _propose(
     except tools.ToolError as over:
         raise Rejected(over.code, over.message) from None
     await session.commit()
-    told = "Proposed, NOT done: you may not write there by yourself. The admin behind you decides."
+    told = "Proposed, NOT done: you may not write there by yourself. The person behind you decides."
     return Written(change, told, counted=counted)
 
 

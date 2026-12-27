@@ -95,21 +95,22 @@ async def save_workspace_agent(
     agent, bot, access = await service.get_agent(
         session, principal, agent_id, manage=True, lock=True
     )
-    await service.save(session, principal, agent, bot, payload)
+    await service.save(session, principal, access, agent, bot, payload)
     await session.commit()
     return await service.detail(session, principal, agent, bot, access)
 
 
-@router.put("/agents/{agent_id}/enabled", responses=responses(404, 409))
+@router.put("/agents/{agent_id}/enabled", responses=responses(403, 404, 409))
 async def turn_workspace_agent(
     agent_id: uuid.UUID, payload: AgentEnabled, principal: SessionPrincipalDep, session: SessionDep
 ) -> AgentDetail:
-    """Turn an agent on, with the access of who does it, or off: a run going on stops at
-    once. Off also for who looks after AI and costs."""
+    """Turn an agent on, or off: a run going on stops at once. It works with the access of who
+    turns it on, unless that is an admin and the person behind it may still have agents. Off
+    also for who looks after AI and costs. One an admin stopped is turned on by an admin."""
     agent, bot, access = await service.get_agent(session, principal, agent_id, lock=True)
     if payload.enabled or not await service.may_oversee(session, access, agent):
         await service.ensure_may_manage(session, access, agent)
-    await service.set_enabled(session, principal, agent, payload.enabled)
+    await service.set_enabled(session, principal, access, agent, payload.enabled)
     await session.commit()
     return await service.detail(session, principal, agent, bot, access)
 
@@ -165,7 +166,7 @@ async def list_workspace_agent_runs(
 async def start_workspace_agent(
     agent_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
 ) -> AgentRunOut:
-    """Start an agent by hand (admins); it waits for the run going on, if any."""
+    """Start an agent by hand (who may change it); it waits for the run going on, if any."""
     agent, _, _ = await service.get_agent(session, principal, agent_id, manage=True, lock=True)
     if not agent.enabled:
         raise ApiError(status.HTTP_409_CONFLICT, "agent.off", "Turn the agent on first")

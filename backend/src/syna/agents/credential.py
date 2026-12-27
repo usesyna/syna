@@ -1,11 +1,15 @@
 """The access one run of an agent has, and how it ends.
 
 A run works with a token of the person behind the agent, made for that run alone: nobody ever
-sees its value, it is left out of the admin's tokens and it expires with the run. It is
+sees its value, it is left out of their tokens and it expires with the run. It is
 narrowed to the projects and level of the agent and, when a person asked for the run, to
 what that person reaches too. Everything that checks a token therefore checks the run: the
-admin removed or suspended, their role or clearance lowered, a project closed to them. What
-it reaches beyond projects is narrower than the admin's (``permissions.audiences_reached``).
+person removed or suspended, their role or clearance lowered, a project closed to them. What
+it reaches beyond projects is narrower than theirs (``permissions.audiences_reached``).
+
+The agents of who does not administer the workspace read only the projects where that person
+writes, and together spend at most what the workspace gives each of them
+(:func:`person_limit`).
 
 Deleting the token ends the run at once: a write already waiting for its last check is
 refused with it, and one that passed it is finished first. It happens in the change that takes
@@ -25,9 +29,10 @@ from syna.agents.schemas import RunReason
 from syna.auth.models import PersonalAccessToken, User
 from syna.auth.principal import Principal, principal_of_token, principal_of_user
 from syna.auth.token_locks import lock_tokens_for_change
-from syna.permissions import Action, ProjectAccess, Role
+from syna.permissions import Action, ProjectAccess, Role, WorkspaceAccess
 from syna.security import PAT_PREFIX, hash_token, new_token
-from syna.workspaces.models import ProjectMember, WorkspaceMember
+from syna.workspaces.models import ProjectMember, Workspace, WorkspaceMember
+from syna.workspaces.settings import get_settings
 
 
 class Refused(Exception):
@@ -63,11 +68,39 @@ def _editors(accesses: dict[uuid.UUID, ProjectAccess]) -> set[uuid.UUID]:
 async def may_run(session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID) -> bool:
     """Whether agents may work here with the access of this person: they may have agents
     (``Action.CREATE_AGENTS``), or could when these were left going."""
-    principal = await principal_of_user(session, user_id)
-    access = await permissions.get_workspace_access(session, principal, workspace_id)
+    access = await _access(session, user_id, workspace_id)
     return access is not None and await permissions.is_allowed(
         session, access, Action.CREATE_AGENTS, kept=True
     )
+
+
+async def _access(
+    session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID
+) -> WorkspaceAccess | None:
+    principal = await principal_of_user(session, user_id)
+    return await permissions.get_workspace_access(session, principal, workspace_id)
+
+
+async def person_limit(
+    session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID
+) -> int | None:
+    """The dollars all the agents of a person may spend here in a month; None for who
+    administers the workspace."""
+    access = await _access(session, user_id, workspace_id)
+    if access is not None and access.role.at_least(Role.ADMIN):
+        return None
+    workspace = await session.get_one(Workspace, workspace_id, populate_existing=True)
+    return get_settings(workspace).agents_monthly_usd
+
+
+async def open_to_agents(
+    session: AsyncSession, principal: Principal, access: WorkspaceAccess
+) -> dict[uuid.UUID, ProjectAccess]:
+    """The projects the agents of a person may work in."""
+    found = await _projects(session, principal, access.workspace_id)
+    if access.role.at_least(Role.ADMIN):
+        return found
+    return {key: found[key] for key in _editors(found)}
 
 
 async def reach_of(session: AsyncSession, agent: Agent, asked_by_id: uuid.UUID | None) -> Reach:
@@ -78,7 +111,8 @@ async def reach_of(session: AsyncSession, agent: Agent, asked_by_id: uuid.UUID |
     principal = await principal_of_user(session, sponsor.id)
     if not await may_run(session, sponsor.id, agent.workspace_id):
         raise Refused("access_changed", pauses="admin_lost")
-    accesses = await _projects(session, principal, agent.workspace_id)
+    access = await permissions.require_workspace_access(session, principal, agent.workspace_id)
+    accesses = await open_to_agents(session, principal, access)
     read = [project_id for project_id in agent.read_project_ids if project_id in accesses]
     if not read:
         raise Refused("access_changed", pauses="access_lost")

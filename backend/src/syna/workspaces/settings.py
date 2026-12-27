@@ -129,6 +129,13 @@ class WorkspaceSettings(BaseModel):
     create_agents: EditorsAtMost = Field(
         default="admins", description="Who may create agents, that work with their own access."
     )
+    agents_monthly_usd: int = Field(
+        default=5,
+        ge=0,
+        le=1000,
+        description="What all the agents of one person who does not administer the workspace "
+        "may spend together in a month, in US dollars. 0: they do not work.",
+    )
     allowed_groups: dict[Action, list[uuid.UUID]] = Field(
         default_factory=dict,
         description="For each choice that is `groups`, the groups whose people may. Keys: "
@@ -310,6 +317,7 @@ DUTY_OF = {"require_two_step": Duty.SECURITY, "external_processing_max_rank": Du
 # The others are the owners' and admins'. A field that is in neither list cannot be changed.
 OF_ADMINS = _SWITCHES | {
     "who_knows",
+    "agents_monthly_usd",
     "allowed_groups",
     "stale_page_days",
     "time_zone",
@@ -352,9 +360,11 @@ def ensure_may_change(
 
 def widens(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
     """Whether ``patch`` lets more people publish, shows more on public pages, sends more
-    content to model providers, suggests people to each other or ends a legal hold."""
+    content or money to model providers, suggests people to each other or ends a legal hold."""
     fields = patch.model_fields_set
     if "who_knows" in fields and patch.who_knows and not current.who_knows:
+        return True
+    if "agents_monthly_usd" in fields and patch.agents_monthly_usd > current.agents_monthly_usd:
         return True
     if "legal_hold" in fields and current.legal_hold and not patch.legal_hold:
         return True
