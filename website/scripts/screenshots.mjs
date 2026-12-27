@@ -74,6 +74,9 @@ async function signIn(persona, viewport) {
   const workspace = (await api('/workspaces')).find((w) => w.is_sample && w.kind === 'company');
   if (!workspace) throw new Error(`${persona}@demo.example sees no sample workspace: run syna demo seed.`);
   if (workspace.name !== 'Larchwood') throw new Error(`The sample is "${workspace.name}": the slots need the English one (Larchwood).`);
+  // Some of them have a personal workspace too: the sidebar and the lists show the sample only.
+  const { user } = await api('/auth/me');
+  await context.addInitScript((id) => localStorage.setItem(`syna.sidebar.mode.${id}`, 'solo'), user.id);
   const projects = await api(`/workspaces/${workspace.id}/projects`);
   const project = (name) => {
     const found = projects.find((p) => p.name === name);
@@ -137,13 +140,13 @@ async function shootAround(page, target, slot, margin = 32) {
 const slots = {
   // The hero: a page as a reader with Internal clearance sees it, a citation's preview open.
   async 'page-citation'() {
-    const s = await signIn(PRIYA, { width: 1440, height: 590 });
+    const s = await signIn(PRIYA, { width: 1440, height: 500 });
     await open(s.page, await s.pageUrl('Dispatch 3.0 launch plan'));
     const citation = s.page.getByText('Call with Harbourline ops: rollout order').first();
     await citation.scrollIntoViewIfNeeded();
-    // The citation low in the window, so that its preview opens above it and the restricted
-    // link on the next line stays in view; the window is short enough that the wide dates
-    // table above is scrolled away.
+    // The citation low in the window, so that its preview opens above it; the window is short
+    // enough that the wide dates table above is scrolled away. The link to a page this reader
+    // cannot open, on the next line, is left out by the server.
     const top = await citation.evaluate((node) => node.getBoundingClientRect().top);
     await s.page.locator('main').evaluate((main, by) => main.scrollBy(0, by), top - 400);
     await settle(s.page);
@@ -177,7 +180,7 @@ const slots = {
   async 'search-access'() {
     const halves = [];
     for (const persona of [DANIEL, PRIYA]) {
-      const s = await signIn(persona, { width: 1020, height: 520 });
+      const s = await signIn(persona, { width: 1020, height: 548 });
       await open(s.page, `${s.ws}/search?q=${encodeURIComponent('harbourline renewal')}`);
       await quiet(s.page);
       halves.push(await sheet(s.page).screenshot({ animations: 'disabled' }));
