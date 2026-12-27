@@ -216,6 +216,11 @@ async def create_capture(
     key = f"attempt:{attempt_id}" if attempt_id is not None else None
     if key is not None:
         earlier = await _earlier_attempt(session, owner_id, key)
+def total_limit_mb() -> int:
+    """How much the files of one capture may weigh together."""
+    return max(limits.CAPTURE_TOTAL_MB, get_settings().upload_max_mb)
+
+
         if earlier is not None:
             return earlier
     if len(uploads) > limits.CAPTURE_FILES:
@@ -242,6 +247,13 @@ async def create_capture(
         title=title,
         selection=selection,
         note=note,
+    if sum(upload.size or 0 for upload in uploads) > total_limit_mb() * limits.MB:
+        raise ApiError(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            "capture.too_large",
+            f"The files are larger than {total_limit_mb()} MB together",
+            params={"limit_mb": total_limit_mb()},
+        )
         client_name=client_name,
     )
     session.add(capture)

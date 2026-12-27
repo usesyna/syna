@@ -63,6 +63,9 @@ CAPTURES_PER_HOUR_PER_PERSON = 200
 CAPTURE_PENDING_FETCHES_PER_PERSON = 20
 # The files of one capture, as those of a message.
 CAPTURE_FILES = 10
+# Together, in megabytes; one file within the upload limit always passes. The proxy
+# (``docker/Caddyfile``) and the app say the same.
+CAPTURE_TOTAL_MB = 100
 # Times one person has the text of files read again in an hour, and that of one file: reading a
 # scan can take minutes, and the server reads one at a time (``syna.files.service``).
 FILE_RETRIES_PER_HOUR_PER_PERSON = 60

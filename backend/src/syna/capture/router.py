@@ -261,7 +261,8 @@ async def create_capture_with_files(
 ) -> CaptureOut:
     """Drop files into your inbox, with or without the rest of a capture.
 
-    At most ten, each within the upload limit of the server. As `POST /capture` otherwise.
+    At most ten, each within the upload limit of the server and 100 MB together (or the
+    upload limit, when it is higher). As `POST /capture` otherwise.
     """
     return await _create(session, owner_id, payload, payload.files)
 

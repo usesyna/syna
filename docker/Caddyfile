@@ -3,14 +3,21 @@
 	# API, including the realtime WebSockets, and the MCP server.
 	handle /api/* {
 		# The same ceilings as the API (SYNA_REQUEST_MAX_MB, SYNA_UPLOAD_MAX_MB and
-		# SYNA_IMPORT_MAX_MB at their defaults): imports and multi-file uploads are larger.
+		# SYNA_IMPORT_MAX_MB at their defaults): imports and uploads of many files are larger.
 		@bulk path_regexp ^/api/v1/(projects/[^/]+/(imports|files)|workspaces/[^/]+/slack-imports)$
 		request_body @bulk {
-			max_size 520MB
+			max_size 520MiB
 		}
-		@other not path_regexp ^/api/v1/(projects/[^/]+/(imports|files)|workspaces/[^/]+/slack-imports)$
+		@capture path /api/v1/capture/files
+		request_body @capture {
+			max_size 101MiB
+		}
+		@other {
+			not path_regexp ^/api/v1/(projects/[^/]+/(imports|files)|workspaces/[^/]+/slack-imports)$
+			not path /api/v1/capture/files
+		}
 		request_body @other {
-			max_size 26MB
+			max_size 26MiB
 		}
 		reverse_proxy api:8000
 	}
