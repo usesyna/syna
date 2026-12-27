@@ -1,5 +1,5 @@
 import { Camera, Image, Link2, Mic, Paperclip, X } from 'lucide-react'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
@@ -31,12 +31,11 @@ export function CaptureFiles({
 
 function CaptureFile({ file, onRemove }: { file: File; onRemove: () => void }) {
   const { t, i18n } = useTranslation('capture')
-  const picture = usePicture(file)
   const voice = file.type.startsWith('audio/')
   return (
     <li className="relative flex h-16 min-w-0 items-center gap-2.5 overflow-hidden rounded-md border border-border bg-subtle pr-10">
-      {picture ? (
-        <img src={picture} alt="" className="h-full w-16 shrink-0 object-cover" />
+      {file.type.startsWith('image/') ? (
+        <Picture file={file} />
       ) : voice ? (
         <Mic aria-hidden className="ml-3 size-4 shrink-0 text-secondary-text" />
       ) : (
@@ -60,14 +59,15 @@ function CaptureFile({ file, onRemove }: { file: File; onRemove: () => void }) {
   )
 }
 
-/** The address of a picture just chosen, given back once it is no longer shown. */
-function usePicture(file: File): string | null {
-  const address = useMemo(
-    () => (file.type.startsWith('image/') ? URL.createObjectURL(file) : null),
-    [file],
-  )
-  useEffect(() => () => void (address && URL.revokeObjectURL(address)), [address])
-  return address
+/** A picture just chosen. Its address is given back once it is no longer shown. */
+function Picture({ file }: { file: File }) {
+  const image = useRef<HTMLImageElement>(null)
+  useEffect(() => {
+    const address = URL.createObjectURL(file)
+    if (image.current) image.current.src = address
+    return () => URL.revokeObjectURL(address)
+  }, [file])
+  return <img ref={image} alt="" className="h-full w-16 shrink-0 object-cover" />
 }
 
 interface FaceProps {
@@ -100,11 +100,14 @@ function Face({ icon, label, touch, disabled, onClick }: FaceProps) {
 export function AddToCapture({
   touch,
   onFiles,
+  recording,
   onRecording,
   onLink,
 }: {
   touch: boolean
   onFiles: (files: File[]) => void
+  /** Nothing else is added meanwhile. */
+  recording: boolean
   onRecording: (recording: boolean) => void
   /** Shows the field of the link, where it is not there already. */
   onLink?: () => void
@@ -112,8 +115,12 @@ export function AddToCapture({
   const { t } = useTranslation('capture')
   const choice = { touch, onFiles }
   return (
-    <div role="group" aria-label={t('add.label')} className="flex flex-wrap items-center gap-2">
-      {touch ? (
+    <div
+      role="group"
+      aria-label={t('add.label')}
+      className={cn('flex flex-wrap items-center gap-2', touch && 'min-h-13 justify-center')}
+    >
+      {touch && !recording ? (
         <>
           <Choose
             {...choice}
@@ -143,8 +150,10 @@ export function AddToCapture({
           />
         )}
       />
-      <Choose {...choice} icon={<Paperclip aria-hidden />} label={t('add.file')} />
-      {onLink ? (
+      {recording ? null : (
+        <Choose {...choice} icon={<Paperclip aria-hidden />} label={t('add.file')} />
+      )}
+      {onLink && !recording ? (
         <Face touch={touch} icon={<Link2 aria-hidden />} label={t('form.url')} onClick={onLink} />
       ) : null}
     </div>

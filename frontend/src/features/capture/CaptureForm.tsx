@@ -174,6 +174,7 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client }: Captur
         <AddToCapture
           touch={touch}
           onFiles={add}
+          recording={recording}
           onRecording={setRecording}
           onLink={touch && !withLink ? () => setWithLink(true) : undefined}
         />
