@@ -119,6 +119,7 @@ class AskTurn(Base):
     # private audience it was restricted to and whether its project was private
     # (``syna.ask.provenance.Provenance.dump``). What is made of the answer later goes
     # nowhere more people read than could then. Null for a turn saved before it was kept.
+    # For an external person, also the people a row named (``databases.rows.with_people``).
     provenance: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
 
 

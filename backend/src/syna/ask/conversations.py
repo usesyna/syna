@@ -86,6 +86,7 @@ from syna.ask.service import (
 from syna.ask.versions import Version, revisions
 from syna.ask.versions import read as read_versions
 from syna.contradictions import service as contradictions
+from syna.databases import rows as rows_of_databases
 from syna.errors import ApiError
 from syna.memory import access, dating, derivations
 from syna.memory.access import ReferenceState
@@ -320,7 +321,7 @@ async def record(
         model=result.model,
         query=result.query,
         stopped=result.stopped,
-        provenance=None if result.provenance is None else list(result.provenance),
+        provenance=await _provenance(session, principal, conversation, result),
     )
     session.add(turn)
     await session.flush()
@@ -353,6 +354,27 @@ async def _found_to_disagree(
         {item_id: read.revision for item_id, read in result.versions.items() if read.revision},
     )
     return pairs
+
+
+async def _provenance(
+    session: AsyncSession, principal: Principal, conversation: AskConversation, result: AskResult
+) -> list[dict[str, Any]] | None:
+    """Where the answer was read. For an external person also whom each row named to them,
+    here and in the turns before, which this one may repeat (:func:`_references`)."""
+    if result.provenance is None:
+        return None
+    if not await people.outside(session, [principal]):
+        return list(result.provenance)
+    before: dict[str, set[str]] = defaultdict(set)
+    for turn in await turns_of(session, conversation):
+        for entry in turn.provenance or ():
+            before[entry["id"]].update(entry.get("people", ()))
+    return [
+        entry | {"people": sorted({*entry["people"], *before[entry["id"]]})}
+        if "people" in entry
+        else entry
+        for entry in await rows_of_databases.with_people(session, [principal], result.provenance)
+    ]
 
 
 async def _items_of(session: AsyncSession, result: AskResult) -> dict[int, uuid.UUID]:
@@ -633,6 +655,11 @@ async def _references(
             .where(AskTurn.id.in_(recorded))
         ):
             restricted[turn_id].add(item_id)
+    if any(ref.item and ref.item.kind is MemoryKind.PAGE for ref in items.values()) or rows:
+        # What an answer says of a row names people: who no longer knows one reads it no more.
+        for turn in turns if await people.outside(session, [principal]) else ():
+            read = turn.provenance or [{"id": str(item_id)} for item_id in _item_ids(turn)]
+            restricted[turn.id] |= await rows_of_databases.people_lost(session, [principal], read)
     return _References(items, {row.id: row for row in rows}, verification, restricted)
 
 
