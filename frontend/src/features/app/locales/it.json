@@ -100,8 +100,8 @@
   },
   "away": {
     "server": "Il server non risponde.",
-    "recent": "Quello che vedi è stato salvato poco fa.",
-    "saved": "Quello che vedi è stato salvato {{when}}.",
+    "recent": "Quello che vedi è di poco fa.",
+    "saved": "Quello che vedi è di {{when}}.",
     "readOnly": "Per ora pagine, database e lavagne si possono solo leggere.",
     "notSaved": "Questa pagina non è salvata su questo dispositivo",
     "offline": "Sei offline."

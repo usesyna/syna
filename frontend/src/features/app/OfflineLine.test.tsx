@@ -36,7 +36,7 @@ it('says why the server is away and how old the page on screen is', async () => 
   expect(screen.queryByRole('status')).toBeNull()
   act(() => away('server'))
   expect(screen.getByRole('status')).toHaveTextContent(
-    'The server does not answer. What you see was saved moments ago.',
+    'The server does not answer. What you see is from moments ago.',
   )
   read.mockResolvedValueOnce({ body: '{}', at: hours(3) })
   read.mockResolvedValueOnce({ body: '{}', at: hours(9) })
@@ -46,7 +46,7 @@ it('says why the server is away and how old the page on screen is', async () => 
   })
   act(() => away('offline'))
   expect(screen.getByRole('status')).toHaveTextContent('You are offline.')
-  expect(screen.getByRole('status')).toHaveTextContent('saved 3 hours ago')
+  expect(screen.getByRole('status')).toHaveTextContent('is from 3 hours ago')
   act(answered)
   expect(screen.queryByRole('status')).toBeNull()
 })
