@@ -500,6 +500,14 @@ async def test_a_no_given_while_another_lets_them_in_gives_nothing(world: World)
     assert world.secret not in await reach(world, world.viewer)
 
 
+async def test_a_new_note_does_not_put_off_the_look_at_a_request(world: World) -> None:
+    await ask(world.viewer, "/w/acme/p/secret", "First")
+    [before] = await rows()
+    await ask(world.viewer, "/w/acme/p/secret", "Second")
+    [after] = await rows()
+    assert (after.note, after.updated_at) == ("Second", before.updated_at)
+
+
 async def test_a_request_nobody_answers_ends_after_sixty_days(world: World) -> None:
     await ask(world.viewer, "/w/acme/p/secret")
 

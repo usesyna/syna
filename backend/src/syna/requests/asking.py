@@ -102,7 +102,8 @@ async def ask(session: AsyncSession, user_id: uuid.UUID, path: str, note: str | 
             await session.execute(
                 update(AccessRequest)
                 .where(AccessRequest.id == joined, is_open)
-                .values(note=note)
+                # When it was looked at last does not change: it keeps its turn.
+                .values(note=note, updated_at=AccessRequest.updated_at)
             )
         return
     waiting = await session.scalar(
