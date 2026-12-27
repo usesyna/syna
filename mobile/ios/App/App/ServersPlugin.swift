@@ -1,0 +1,196 @@
+import Capacitor
+import QuickLook
+import UIKit
+import WebKit
+
+/// What the web side may ask of the native one. The refresh token is not among it.
+@objc(ServersPlugin)
+public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
+    public let identifier = "ServersPlugin"
+    public let jsName = "Servers"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "list", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "look", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "activate", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "token", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
+    ]
+    private var signingIn: SignIn?
+    private var shown: URL?
+
+    @objc func list(_ call: CAPPluginCall) {
+        answer(call) {
+            [
+                "servers": Servers.shared.all.map {
+                    ["id": $0.id.uuidString, "url": $0.url.absoluteString, "person": $0.person]
+                },
+                "active": Servers.shared.active?.id.uuidString as Any? ?? NSNull(),
+            ]
+        }
+    }
+
+    /// What `/instance` of an address says. Asked from here: a server older than the app does
+    /// not answer its pages, which could not tell it from one that is not there.
+    @objc func look(_ call: CAPPluginCall) {
+        answer(call) {
+            let server = try Self.server(call)
+            let data = try await Http.call(server.appending(path: "api/v1/instance"))
+            guard let instance = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                instance["edition"] != nil
+            else { throw URLError(.cannotParseResponse) }
+            return ["url": server.absoluteString, "contract": instance["app_contract"] ?? "missing"]
+        }
+    }
+
+    @objc func signIn(_ call: CAPPluginCall) {
+        answer(call) {
+            guard let window = self.bridge?.viewController?.view.window else { throw SignIn.Cancelled() }
+            let signIn = SignIn(window: window)
+            self.signingIn = signIn
+            defer { self.signingIn = nil }
+            try await signIn.run(server: try Self.server(call))
+            return [:]
+        }
+    }
+
+    /// Without an id, back to the list of servers.
+    @objc func activate(_ call: CAPPluginCall) {
+        answer(call) {
+            Servers.shared.activate(call.getString("id").flatMap(UUID.init))
+            return [:]
+        }
+    }
+
+    @objc func remove(_ call: CAPPluginCall) {
+        answer(call) {
+            if let id = call.getString("id").flatMap(UUID.init) { await Servers.shared.remove(id) }
+            return [:]
+        }
+    }
+
+    /// The short token of the server in use, for the requests of the web side.
+    @objc func token(_ call: CAPPluginCall) {
+        answer(call) {
+            guard let session = Servers.shared.activeSession else { throw DeviceSession.SignedOut() }
+            return ["token": try await session.token(refused: call.getString("refused"))]
+        }
+    }
+
+    /// Shows a file the page made, from where the person can save it or send it on.
+    @objc func open(_ call: CAPPluginCall) {
+        answer(call) {
+            guard let data = Data(base64Encoded: call.getString("data") ?? "") else { throw URLError(.badURL) }
+            let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            try data.write(to: file)
+            try self.present(file, name: call.getString("name") ?? "file")
+            return [:]
+        }
+    }
+
+    /// https only, but for a server on this very Mac while the app is being written.
+    private static func server(_ call: CAPPluginCall) throws -> URL {
+        guard var parts = URLComponents(string: call.getString("url") ?? ""), let host = parts.host,
+            !host.isEmpty, parts.user == nil, parts.password == nil
+        else { throw URLError(.badURL) }
+        parts.path = ""
+        parts.query = nil
+        parts.fragment = nil
+        var allowed = parts.scheme == "https"
+        #if DEBUG
+        allowed = allowed || (parts.scheme == "http" && host == "localhost")
+        #endif
+        guard allowed, let url = parts.url else { throw URLError(.badURL) }
+        return url
+    }
+
+    private func answer(_ call: CAPPluginCall, _ work: @escaping @MainActor () async throws -> [String: Any]) {
+        Task { @MainActor in
+            do {
+                call.resolve(try await work())
+            } catch is DeviceSession.SignedOut {
+                call.reject("Signed out", "signed_out")
+            } catch is SignIn.Cancelled {
+                call.reject("Cancelled", "cancelled")
+            } catch let refused as Refused {
+                call.reject("Refused with \(refused.status)", refused.code ?? "refused")
+            } catch let error as URLError where [.badURL, .cannotParseResponse].contains(error.code) {
+                call.reject("Not a Syna server", "not_syna")
+            } catch {
+                call.reject(error.localizedDescription, "unreachable")
+            }
+        }
+    }
+
+    // MARK: - Files
+
+    /// A link to a file of the server opens here: going there would leave the app, and show
+    /// what somebody uploaded in its place.
+    override public func shouldOverrideLoad(_ action: WKNavigationAction) -> NSNumber? {
+        guard action.targetFrame?.isMainFrame != false, let url = action.request.url,
+            let local = bridge?.config.localURL
+        else { return nil }
+        let ofApp = url.scheme == local.scheme && url.host() == local.host()
+        guard ofApp || Self.origin(url) == Servers.shared.active.map({ Self.origin($0.url) }) else { return nil }
+        if ServerFiles.isOfServer(url) {
+            Task { @MainActor in await self.show(url) }
+            return true
+        }
+        // A link with the whole address of the server in use stays in the app.
+        if !ofApp, let page = try? ServerFiles.address(url, on: local) {
+            action.sourceFrame.webView?.load(URLRequest(url: page))
+            return true
+        }
+        return nil
+    }
+
+    private static func origin(_ url: URL) -> String {
+        "\(url.scheme ?? "")://\(url.host() ?? ""):\(url.port ?? 0)"
+    }
+
+    @MainActor
+    private func show(_ url: URL) async {
+        guard let server = Servers.shared.active, let session = Servers.shared.activeSession,
+            let address = try? ServerFiles.address(url, on: server.url), let token = try? await session.token()
+        else {
+            notifyListeners("fileFailed", data: [:])
+            return
+        }
+        var request = URLRequest(url: address)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let (file, response) = try? await Http.session.download(for: request),
+            (response as? HTTPURLResponse)?.statusCode == 200
+        else {
+            notifyListeners("fileFailed", data: [:])
+            return
+        }
+        try? present(file, name: response.suggestedFilename ?? "file")
+    }
+
+    @MainActor
+    private func present(_ file: URL, name: String) throws {
+        // In a folder of its own, so that it keeps its name.
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let place = folder.appending(path: name.replacingOccurrences(of: "/", with: "-"))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: file, to: place)
+        shown = place
+        let preview = QLPreviewController()
+        preview.dataSource = self
+        preview.delegate = self
+        bridge?.viewController?.present(preview, animated: true)
+    }
+
+    /// Nothing of the server stays on the device once it is closed.
+    public func previewControllerDidDismiss(_ controller: QLPreviewController) {
+        if let shown { try? FileManager.default.removeItem(at: shown.deletingLastPathComponent()) }
+        shown = nil
+    }
+
+    public func numberOfPreviewItems(in controller: QLPreviewController) -> Int { shown == nil ? 0 : 1 }
+
+    public func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+        shown! as NSURL
+    }
+}

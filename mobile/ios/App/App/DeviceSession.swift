@@ -1,0 +1,107 @@
+import Foundation
+import UIKit
+
+struct Tokens: Decodable {
+    let access_token: String
+    let refresh_token: String
+    let expires_in: Double
+}
+
+/// An answer of the server that is not the one asked for, with the code of the API.
+struct Refused: Error {
+    let status: Int
+    let code: String?
+}
+
+/// Calls to the API made by the native side. No cookies and nothing kept on disk.
+enum Http {
+    static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 30
+        return URLSession(configuration: configuration)
+    }()
+
+    private struct Failure: Decodable { let code: String? }
+
+    static func call(_ url: URL, body: [String: String]? = nil, token: String? = nil) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(body)
+        }
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw Refused(status: status, code: (try? JSONDecoder().decode(Failure.self, from: data))?.code)
+        }
+        return data
+    }
+}
+
+/// The tokens of this device on one server: the short one in memory, the long one in the
+/// keychain. Only one refresh runs at a time: a token used twice would sign the device out.
+actor DeviceSession {
+    /// The device is signed out there: the person must let the app in again.
+    struct SignedOut: Error {}
+
+    private let server: URL
+    private let account: String
+    private var access: (token: String, until: Date)?
+    private var refreshing: Task<String, Error>?
+
+    init(server: URL, account: String) {
+        self.server = server
+        self.account = account
+    }
+
+    /// A token that is good for a while. `refused`: one the server did not accept any more.
+    func token(refused: String? = nil) async throws -> String {
+        if let access, access.token != refused, access.until > Date() { return access.token }
+        if let refreshing { return try await refreshing.value }
+        let task = Task { try await refresh() }
+        refreshing = task
+        defer { refreshing = nil }
+        return try await task.value
+    }
+
+    func replace(with tokens: Tokens) throws {
+        // Saved first: once used, the one before is no longer good.
+        try Keychain.write(tokens.refresh_token, account)
+        access = (tokens.access_token, Date().addingTimeInterval(tokens.expires_in - 30))
+    }
+
+    func signOut() async {
+        // A refresh under way would save a new token after this.
+        _ = try? await refreshing?.value
+        let refresh = Keychain.read(account)
+        Keychain.delete(account)
+        access = nil
+        guard let refresh else { return }
+        _ = try? await Http.call(
+            server.appending(path: "api/v1/auth/app/sign-out"), body: ["refresh_token": refresh])
+    }
+
+    private func refresh() async throws -> String {
+        guard let old = Keychain.read(account) else { throw SignedOut() }
+        // The answer must not be lost because the person left the app in the meantime.
+        let background = await UIApplication.shared.beginBackgroundTask()
+        defer { Task { await UIApplication.shared.endBackgroundTask(background) } }
+        do {
+            let data = try await Http.call(
+                server.appending(path: "api/v1/auth/app/refresh"), body: ["refresh_token": old])
+            let tokens = try JSONDecoder().decode(Tokens.self, from: data)
+            try replace(with: tokens)
+            return tokens.access_token
+        } catch let refused as Refused where refused.status == 401 {
+            Keychain.delete(account)
+            access = nil
+            throw SignedOut()
+        }
+    }
+}

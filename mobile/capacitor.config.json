@@ -1,0 +1,5 @@
+{
+  "appId": "com.usesyna.app",
+  "appName": "Syna",
+  "webDir": "../frontend/dist-app"
+}
