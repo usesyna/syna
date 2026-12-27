@@ -699,6 +699,9 @@ async def update_member(
             actor, member, role=role, clearance_rank=clearance_rank, status=status
         )
         reached = await people_duty.reach(session, actor.workspace_id, user_id)
+        await people_duty.ensure_lasting_within(
+            session, actor, [user_id], role=role, clearance_rank=clearance_rank
+        )
     permissions.ensure_can_modify_member(actor, member.role)
     permissions.ensure_can_grant(
         actor, role=None if role is member.given_role else role, clearance_rank=clearance_rank

@@ -19,7 +19,7 @@ import re
 import uuid
 from collections import defaultdict
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
@@ -589,7 +589,19 @@ async def update(
     await _ensure_members(session, caller.workspace_id, added)
     await _ensure_can_be_responsible(session, group, people)
 
-    gained = await _gained_before(session, seen, was, people)
+    if seen.by_duty and not group.people_duty_adds:
+        # A role raised in the workspace counts also in private projects they are in.
+        await duties.ensure_lasting_within(
+            session,
+            caller,
+            [
+                place.user_id
+                for place in people
+                if place.user_id not in was or _is_later(was[place.user_id].ends_at, place.ends_at)
+            ],
+            role=group.role,
+            by=group.id,
+        )
     before = await _reach(session, caller.workspace_id, affected, allows)
     _name(group, payload.name)
     group.role, group.clearance_rank = payload.role, payload.clearance_rank
@@ -599,7 +611,6 @@ async def update(
     changed = await access.set_group(session, group, people=people, opens=opens)
     after = await _reach(session, caller.workspace_id, affected, allows)
     changed |= {user for user in affected if before.allowed[user] != after.allowed[user]}
-    await duties.ensure_gained_within(session, caller, gained)
     change = await _change(session, seen, before, after)
     if dry_run:
         return None, change
@@ -662,33 +673,6 @@ async def _ensure_by_duty(
         .execution_options(populate_existing=True)
     ):
         duties.ensure_not_protected(caller, member)
-
-
-async def _gained_before(
-    session: AsyncSession, seen: _Seen, was: dict[uuid.UUID, Place], people: list[Place]
-) -> dict[uuid.UUID, duties.Reached]:
-    """What those who come in, or stay for longer, reach before a change by who looks after the
-    people: a role raised in the workspace counts also in private projects they are in. Empty
-    when an owner lets them add anybody."""
-    group = seen.group
-    if not seen.by_duty or group.people_duty_adds:
-        return {}
-    found = {}
-    for place in people:
-        old = was.get(place.user_id)
-        if old and not _is_later(old.ends_at, place.ends_at):
-            continue
-        reached = await duties.reach(session, group.workspace_id, place.user_id)
-        if old:
-            # What the group may be giving them is given again.
-            projects = {
-                project_id: role
-                for project_id, role in reached.projects.items()
-                if role is Role.VIEWER or role is not group.role
-            }
-            reached = replace(reached, projects=projects)
-        found[place.user_id] = reached
-    return found
 
 
 def _is_later(before: datetime | None, after: datetime | None) -> bool:

@@ -2,7 +2,7 @@
 is never more than what they have themselves, and that it ends when it is taken away."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import Response
@@ -275,6 +275,49 @@ async def test_the_role_of_a_group_counts_in_the_private_projects_of_a_person(
     # Unless an owner lets them add anybody.
     [whole] = await groups_of(world, world.owner)
     await change(world, whole, people_duty_adds=True)
+    [seen] = await groups_of(world, keeper)
+    await change(world, seen, keeper, people=[person(world.viewer)])
+
+
+async def test_a_role_that_ends_is_not_had_for_good(world: World, keeper: Actor) -> None:
+    """A second group, or the hand, would make it last in a project the caller does not open."""
+    more = (403, "duty.more_than_own")
+    added = await world.owner.client.post(
+        f"/projects/{world.secret}/members", json={"user_id": str(world.viewer.id), "role": None}
+    )
+    assert added.status_code == 201, added.text
+    until = (datetime.now(UTC) + timedelta(days=5)).date().isoformat()
+    first = await new_group(world, "Writers")
+    await change(world, first, role="editor", people=[person(world.viewer, ends_on=until)])
+    second = await new_group(world, "Authors")
+    await change(world, second, role="editor")
+    seen = {group["name"]: group for group in await groups_of(world, keeper)}
+    assert (await reach(world, world.viewer))[world.secret][0] == "editor"
+    for name in ("Writers", "Authors"):
+        body = state(seen[name], people=[person(world.viewer)])
+        for path, method in (("preview", "POST"), (None, "PUT")):
+            where = url(world, seen[name], *([path] if path else []))
+            assert refusal(await keeper.client.request(method, where, json=body)) == more, name
+    refused = await put(world, keeper, world.viewer, 403, role="editor")
+    assert refused["code"] == more[1]
+    # What they have for good from another group is given by nobody again.
+    await change(
+        world, await new_group(world, "Staff"), role="editor", people=[person(world.viewer)]
+    )
+    await change(world, seen["Authors"], keeper, people=[person(world.viewer)])
+
+
+async def test_a_role_of_their_own_in_a_private_project_stops_no_longer_stay(
+    world: World, keeper: Actor
+) -> None:
+    added = await world.owner.client.post(
+        f"/projects/{world.secret}/members",
+        json={"user_id": str(world.viewer.id), "role": "editor"},
+    )
+    assert added.status_code == 201, added.text
+    until = (datetime.now(UTC) + timedelta(days=5)).date().isoformat()
+    group = await new_group(world, "Writers")
+    await change(world, group, role="editor", people=[person(world.viewer, ends_on=until)])
     [seen] = await groups_of(world, keeper)
     await change(world, seen, keeper, people=[person(world.viewer)])
 

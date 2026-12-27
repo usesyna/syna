@@ -8,11 +8,12 @@ themselves take an owner's word (``Group.people_duty_adds``).
 """
 
 import uuid
+from collections import defaultdict
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 from fastapi import status
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
@@ -22,9 +23,11 @@ from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
 from syna.workspaces import access
 from syna.workspaces.models import (
     Group,
+    GroupMember,
     GroupProject,
     MembershipStatus,
     Project,
+    ProjectMember,
     ProjectVisibility,
     Role,
     WorkspaceMember,
@@ -159,6 +162,87 @@ async def ensure_gained_within(
             or not before.projects[project_id].at_least(role)
         }
         if (higher and after.clearance_rank > actor.clearance_rank) or _exceeds(own, roles):
+            raise _more_than_own()
+
+
+async def ensure_lasting_within(
+    session: AsyncSession,
+    actor: WorkspaceAccess,
+    user_ids: Collection[uuid.UUID],
+    *,
+    role: Role | None,
+    clearance_rank: int | None = None,
+    by: uuid.UUID | None = None,
+) -> None:
+    """The role and the clearance these people are about to be given in the workspace, by hand
+    or ``by`` a group, are no more than what the caller has in the projects they are in. Counted
+    from what they have without an end: who has it until tomorrow would have it for longer."""
+    lasting = and_(
+        GroupMember.workspace_id == actor.workspace_id,
+        matches_ids(GroupMember.user_id, user_ids),
+        GroupMember.ends_at.is_(None),
+        GroupMember.group_id.is_distinct_from(by),
+    )
+    roles: dict[uuid.UUID, list[Role]] = defaultdict(list)
+    ranks: dict[uuid.UUID, list[int]] = defaultdict(list)
+    for user_id, given, rank in await session.execute(
+        select(GroupMember.user_id, Group.role, Group.clearance_rank)
+        .join(Group, Group.id == GroupMember.group_id)
+        .where(lasting)
+    ):
+        roles[user_id] += [given] if given else []
+        ranks[user_id] += [] if rank is None else [rank]
+    opened: dict[tuple[uuid.UUID, uuid.UUID], list[Role]] = defaultdict(list)
+    for user_id, project_id, given in await session.execute(
+        select(GroupMember.user_id, GroupProject.project_id, GroupProject.role)
+        .join(GroupProject, GroupProject.group_id == GroupMember.group_id)
+        .where(lasting)
+    ):
+        opened[user_id, project_id].append(given)
+    by_hand: dict[uuid.UUID, dict[uuid.UUID, Role | None]] = defaultdict(dict)
+    for user_id, project_id, given in await session.execute(
+        select(ProjectMember.user_id, ProjectMember.project_id, ProjectMember.given_role)
+        .join(Project, Project.id == ProjectMember.project_id)
+        .where(
+            ProjectMember.workspace_id == actor.workspace_id,
+            matches_ids(ProjectMember.user_id, user_ids),
+            ProjectMember.by_hand,
+            access.not_ended(ProjectMember.ends_at),
+            Project.trashed_at.is_(None),
+        )
+    ):
+        by_hand[user_id][project_id] = given
+    own = await _own(session, actor)
+    everywhere = await _open_projects(session, actor.workspace_id)
+    for member in await session.execute(
+        select(
+            WorkspaceMember.user_id,
+            WorkspaceMember.given_role,
+            WorkspaceMember.given_clearance_rank,
+            WorkspaceMember.all_projects,
+        ).where(
+            WorkspaceMember.workspace_id == actor.workspace_id,
+            matches_ids(WorkspaceMember.user_id, user_ids),
+        )
+    ):
+        user_id, given = member.user_id, {}
+        if clearance_rank is not None and clearance_rank > max(
+            [member.given_clearance_rank, *ranks[user_id]]
+        ):
+            given = (await reach(session, actor.workspace_id, user_id)).projects
+        if role and not any(one.at_least(role) for one in [member.given_role, *roles[user_id]]):
+            # Where they have no role of their own the one in the workspace counts.
+            places = {
+                project_id for project_id, own_role in by_hand[user_id].items() if not own_role
+            }
+            if member.all_projects:
+                places |= everywhere - by_hand[user_id].keys()
+            given |= {
+                project_id: role
+                for project_id in places
+                if not any(one.at_least(role) for one in opened[user_id, project_id])
+            }
+        if _exceeds(own, given):
             raise _more_than_own()
 
 
