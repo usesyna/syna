@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useShell } from '@/features/shell/ShellContext'
+import { cn } from '@/lib/cn'
+import { useLayout } from '@/lib/layout'
 import { databaseUndoScope, useDatabaseContext } from '../context'
 
 const MIN_WIDTH = 380
@@ -18,6 +20,7 @@ export function RowDock({ userId, children }: { userId: string; children: ReactN
   const { rowDockTarget, claimRowDock } = useShell()
   const { database } = useDatabaseContext()
   const storageKey = `syna:row-panel-width:${userId}`
+  const layout = useLayout()
   const [width, setWidth] = useState(() => {
     try {
       const stored = Number(localStorage.getItem(storageKey))
@@ -38,7 +41,7 @@ export function RowDock({ userId, children }: { userId: string; children: ReactN
     }
   }
 
-  useLayoutEffect(() => claimRowDock(), [claimRowDock])
+  useLayoutEffect(() => (layout === 'full' ? claimRowDock() : undefined), [claimRowDock, layout])
   useLayoutEffect(() => {
     panel.current?.focus({ preventScroll: true })
   }, [rowDockTarget])
@@ -48,12 +51,26 @@ export function RowDock({ userId, children }: { userId: string; children: ReactN
       aria-label={t('row.open')}
       data-undo-scope={databaseUndoScope(database.id)}
       tabIndex={-1}
-      className="paper relative flex min-h-0 min-w-0 flex-col rounded-lg outline-none anim-fade"
-      style={{
-        width,
-        maxWidth:
-          'max(380px, calc(100vw - var(--app-sidebar, 0px) - var(--app-other-panel, 0px) - var(--shell-gap) * 4 - 15rem))',
-      }}
+      className={cn(
+        'paper flex min-h-0 min-w-0 flex-col outline-none anim-fade',
+        // Without the room for both it lies over the table, and on a phone over everything.
+        layout === 'full' && 'relative rounded-lg',
+        layout === 'narrow' &&
+          'fixed top-(--sheet-top) right-(--sheet-right) bottom-(--sheet-bottom) z-(--z-float) rounded-lg shadow-dialog',
+        layout === 'phone' &&
+          'fixed inset-0 z-(--z-float) pt-(--safe-top) pr-(--safe-right) pb-[max(var(--safe-bottom),var(--keyboard))] pl-(--safe-left)',
+      )}
+      style={
+        layout === 'phone'
+          ? undefined
+          : {
+              width,
+              maxWidth:
+                layout === 'narrow'
+                  ? 'calc(100vw - var(--rail-width) - var(--shell-gap) * 3 - var(--safe-left) - var(--safe-right))'
+                  : 'max(380px, calc(100vw - var(--app-sidebar, 0px) - var(--app-other-panel, 0px) - var(--shell-gap) * 4 - 15rem))',
+            }
+      }
     >
       <div
         role="separator"
@@ -64,7 +81,7 @@ export function RowDock({ userId, children }: { userId: string; children: ReactN
         aria-valuenow={width}
         tabIndex={0}
         data-dragging={dragging || undefined}
-        className="absolute inset-y-0 -left-(--shell-gap) z-10 w-[calc(var(--shell-gap)+var(--space-1))] touch-none cursor-col-resize after:absolute after:inset-y-3 after:left-1/2 after:w-0.5 after:rounded-full after:bg-secondary after:opacity-0 hover:after:opacity-100 focus-visible:after:opacity-100 data-[dragging]:after:opacity-100"
+        className="absolute inset-y-0 -left-(--shell-gap) z-10 w-[calc(var(--shell-gap)+var(--space-1))] touch-none cursor-col-resize phone:hidden after:absolute after:inset-y-3 after:left-1/2 after:w-0.5 after:rounded-full after:bg-secondary after:opacity-0 hover:after:opacity-100 focus-visible:after:opacity-100 data-[dragging]:after:opacity-100"
         onPointerDown={(event) => {
           if (event.button !== 0 || !panel.current) return
           event.preventDefault()

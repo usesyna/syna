@@ -54,7 +54,7 @@ import { cn } from '@/lib/cn'
 import { useToastHandle } from '@/lib/toast'
 import { historyDirection, historyOrder } from '@/lib/historyShortcut'
 import type { HistoryDirection } from '@/lib/historyShortcut'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { useHeldPhone } from '@/lib/layout'
 import { flattenRows, invalidateRows, useCalculations, useRows, useSubItems } from '../api'
 import { RowButton } from '../automation/RowButton'
 import { AutomationPreviewContext } from '../automation/preview'
@@ -256,7 +256,6 @@ export function TableView({
   const { config, visible, spec, saved } = controls
   const announce = useAnnounce()
   const { show } = useToastHandle()
-  const phone = useMediaQuery(PHONE)
   const grouped = Boolean(spec.group_by)
   const groupProp = grouped
     ? database.properties.find((prop) => prop.id === spec.group_by)
@@ -465,6 +464,7 @@ export function TableView({
   // --- Grid state ------------------------------------------------------------
 
   const store = useMemo(() => new GridStore(), [])
+  const phone = useHeldPhone(useGridState(store, ({ editing }) => editing !== null))
   const drag = useCellDrag(store)
   const gridRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)

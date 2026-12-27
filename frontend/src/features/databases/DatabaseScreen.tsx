@@ -53,7 +53,7 @@ import { WhoMay } from '@/features/settings/WhoMay'
 import { TopBarSlot } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { useHeldPhone } from '@/lib/layout'
 import { useAskAvailability } from '@/features/ask/api'
 import type { ShownRows } from '@/features/ask/api'
 import { useDatabase } from './api'
@@ -155,7 +155,6 @@ function DatabaseView({
   useLiveRows(database.id)
   const pageActions = usePageActions(workspace, project)
   // The width of the page is the editors' choice, as for any page; a phone has nothing to choose.
-  const phoneScreen = useMediaQuery(PHONE)
   const column = (page.full_width ?? true) ? 'max-w-full' : 'max-w-6xl'
   const [params, setParams] = useSearchParams()
   const [chartSettingsView, setChartSettingsView] = useState<string | null>(null)
@@ -371,6 +370,7 @@ function DatabaseView({
   ])
 
   const openRowId = params.get('row')
+  const phoneScreen = useHeldPhone(openRowId !== null)
   const half = useHalf()
   const openBeside = useOpenBeside()
   const rowMode = phoneScreen

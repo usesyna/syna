@@ -80,7 +80,7 @@ import { usePage, useRestorePage } from '@/features/pages/api'
 import { cn } from '@/lib/cn'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
 import { useToast } from '@/lib/toast'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { useHeldPhone } from '@/lib/layout'
 import { embedState, ownViewState } from './embedState'
 import { EmbeddedRowSurface } from './EmbeddedRowSurface'
 import { failureOf, LoadFailed, Removed, Restricted, useHost, useNear, useTarget } from './parts'
@@ -326,9 +326,9 @@ export function EmbeddedView({
   )
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const baseActions = useDatabaseActions(database)
-  const phone = useMediaQuery(PHONE)
   const [chartSettingsView, setChartSettingsView] = useState<string | null>(null)
   const [ui, setUi] = useBlockUi(blockId)
+  const phone = useHeldPhone(Boolean(ui.rowId))
   const canEdit = roleCanEdit(database.role) && database.trashed_at === null
   useHistoryShortcut(databaseUndoScope(database.id), baseActions.historyAction, {
     enabled: canEdit,
