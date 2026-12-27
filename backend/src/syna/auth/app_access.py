@@ -51,6 +51,8 @@ CODE_LIFETIME = timedelta(seconds=60)
 ACCESS_LIFETIME = timedelta(minutes=15)
 REUSE_TOLERANCE = timedelta(seconds=60)
 TICKET_LIFETIME = timedelta(seconds=30)
+# From the sign-in in the browser, however much the app is used.
+DEVICE_LIFETIME = timedelta(days=90)
 
 
 @dataclass(frozen=True)
@@ -138,7 +140,7 @@ async def exchange_code(session: AsyncSession, code: str, verifier: str) -> Toke
         user_id=user_id,
         # Nobody holds this token: the session answers only to those of the device.
         token_hash=hash_token(new_token()),
-        expires_at=_session_end(),
+        expires_at=_session_end(browser.created_at),
         # Letting the app in is not signing in again: what asks for a recent sign-in or a
         # recent second step counts from those of the browser.
         method=browser.method,
@@ -163,9 +165,14 @@ async def exchange_code(session: AsyncSession, code: str, verifier: str) -> Toke
     return tokens
 
 
-def _session_end() -> datetime:
-    return datetime.now(UTC) + timedelta(days=get_settings().session_lifetime_days)
+def _life_end(signed_in_at: datetime) -> datetime:
+    return signed_in_at + DEVICE_LIFETIME
 
+
+def _session_end(signed_in_at: datetime) -> datetime:
+    """So many days without contact, within the life of the device."""
+    idle = datetime.now(UTC) + timedelta(days=get_settings().session_lifetime_days)
+    return min(idle, _life_end(signed_in_at))
 
 
 def _refresh_token(family: str, secret: str) -> str:
@@ -220,6 +227,7 @@ async def refresh(session: AsyncSession, refresh_token: str) -> Tokens | None:
     await ensure_enabled(session)
     found = await _locked_device(session, refresh_token)
     if found is None:
+        await _tell_lived_out(session, refresh_token)
         return None
     principal, device = found
     given, now = hash_token(_halves(refresh_token)[1]), datetime.now(UTC)
@@ -239,9 +247,24 @@ async def refresh(session: AsyncSession, refresh_token: str) -> Tokens | None:
     device.used_hash, device.used_at = given, now
     tokens = _renew(device, tokens)
     opened = await session.get_one(UserSession, device.session_id)
-    opened.expires_at = _session_end()
+    opened.expires_at = _session_end(opened.created_at)
     await session.flush()
     return tokens
+
+
+async def _tell_lived_out(session: AsyncSession, refresh_token: str) -> None:
+    """Say so when the device ended only because its :data:`DEVICE_LIFETIME` is over."""
+    signed_in_at = await session.scalar(
+        select(UserSession.created_at)
+        .join(AppDevice, AppDevice.session_id == UserSession.id)
+        .where(AppDevice.family_hash == hash_token(_halves(refresh_token)[0]))
+    )
+    if signed_in_at is not None and _life_end(signed_in_at) <= datetime.now(UTC):
+        raise ApiError(
+            status.HTTP_401_UNAUTHORIZED,
+            "app.sign_in_expired",
+            f"A device stays signed in for {DEVICE_LIFETIME.days} days: sign in again",
+        )
 
 
 async def sign_out(session: AsyncSession, refresh_token: str) -> None:

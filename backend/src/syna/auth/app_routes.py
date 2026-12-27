@@ -101,7 +101,8 @@ async def exchange_app_code(payload: AppCodeExchange, session: SessionDep) -> Ap
 @router.post("/refresh", responses=responses(401, 403))
 async def refresh_app_tokens(payload: AppRefresh, session: SessionDep) -> AppTokens:
     """Public: new tokens for a device. 401 ``app.sign_in_again`` when it was signed out, or
-    when the token was used before, which signs the device out."""
+    when the token was used before, which signs the device out; ``app.sign_in_expired`` ninety
+    days after the person signed in."""
     tokens = await app_access.refresh(session, payload.refresh_token)
     await session.commit()
     return _refused(tokens)
