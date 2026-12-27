@@ -537,7 +537,9 @@
       "pushPhone": "Su questo telefono",
       "addServer": "Aggiungi un server",
       "servers": "I tuoi altri server",
-      "pushDevice": "Su questo dispositivo"
+      "pushDevice": "Su questo dispositivo",
+      "blocked": "Persone bloccate",
+      "deleteAccount": "Elimina il mio account"
     },
     "ws": {
       "name": "Nome",
@@ -2359,7 +2361,8 @@
   "youSecurity": {
     "sections": {
       "signIn": "Come entri",
-      "where": "Dove hai fatto l'accesso"
+      "where": "Dove hai fatto l'accesso",
+      "account": "Il tuo account"
     },
     "password": {
       "set": "Impostata",
@@ -2428,6 +2431,37 @@
       "endOthers": "Esci da tutti gli altri",
       "ended": "Fatto, da quel browser sei fuori.",
       "othersEnded": "Fatto, l'accesso resta solo qui."
+    },
+    "blocked": {
+      "none": "Nessuna",
+      "help": "Blocchi una persona dal suo profilo, in una conversazione. Non viene avvisata."
+    },
+    "delete": {
+      "value": "Esci da ogni spazio, e quello personale viene eliminato",
+      "open": "Elimina",
+      "title": "Elimina il tuo account",
+      "notYet": "Non puoi ancora eliminarlo:",
+      "blockers": {
+        "last_owner": "Sei l'unico proprietario di “{{workspace}}”, e ci sono altre persone. Rendi proprietario qualcun altro nelle sue impostazioni, in Persone, oppure elimina lo spazio.",
+        "held": "Per ora in “{{workspace}}” niente può essere eliminato per sempre: c'è un blocco legale. Chiedi ai suoi proprietari.",
+        "last_instance_admin": "Sei l'unico amministratore di questo server, e altre persone lo usano. Rendi amministratore qualcun altro nelle Impostazioni, in Questo server, Account."
+      },
+      "close": "Chiudi",
+      "goes": "Cosa sparisce.",
+      "goesBody": "Il tuo nome, l'email, la foto e la password, il tuo accesso a ogni spazio, i dispositivi, i token, le bozze e i messaggi programmati.",
+      "workspaces_one": "Lo spazio “{{names}}” sparisce con tutto quello che contiene.",
+      "workspaces_other": "Questi spazi spariscono con tutto quello che contengono: {{names}}.",
+      "stays": "Cosa resta.",
+      "staysBody": "Quello che hai scritto negli spazi condivisi, firmato “Account eliminato”.",
+      "forGood": "Succede subito e non si può annullare. In futuro puoi essere invitato di nuovo con la stessa email, come una persona nuova.",
+      "submit": "Elimina il mio account",
+      "cancel": "Annulla",
+      "password": "La tua password",
+      "passwordMissing": "Scrivi la tua password.",
+      "again": "Per essere sicuri che sia tu, accedi di nuovo con l'account della tua azienda. Torni qui, e poi elimini l'account.",
+      "againApp": "Per essere sicuri che sia tu, accedi di nuovo con l'account della tua azienda. Esci dagli altri dispositivi, torni qui, e poi elimini l'account.",
+      "signIn": "Accedi di nuovo",
+      "signInWith": "Accedi con {{name}}"
     }
   },
   "youPhone": {

@@ -537,7 +537,9 @@
       "pushPhone": "On this phone",
       "addServer": "Add a server",
       "servers": "Your other servers",
-      "pushDevice": "On this device"
+      "pushDevice": "On this device",
+      "blocked": "Blocked people",
+      "deleteAccount": "Delete my account"
     },
     "ws": {
       "name": "Name",
@@ -2359,7 +2361,8 @@
   "youSecurity": {
     "sections": {
       "signIn": "How you sign in",
-      "where": "Where you are signed in"
+      "where": "Where you are signed in",
+      "account": "Your account"
     },
     "password": {
       "set": "Set",
@@ -2428,6 +2431,37 @@
       "endOthers": "Sign out of all the others",
       "ended": "Done, you are out of that browser.",
       "othersEnded": "Done, you are signed in only here."
+    },
+    "blocked": {
+      "none": "None",
+      "help": "You block a person from their profile, in a conversation. They are not told."
+    },
+    "delete": {
+      "value": "You leave every workspace, and your personal one goes",
+      "open": "Delete",
+      "title": "Delete your account",
+      "notYet": "You cannot delete it yet:",
+      "blockers": {
+        "last_owner": "You are the only owner of “{{workspace}}”, and other people are in it. Make someone else an owner in its settings, under People, or delete the workspace.",
+        "held": "Nothing in “{{workspace}}” can be deleted for good for now: it is under a legal hold. Ask its owners.",
+        "last_instance_admin": "You are the only administrator of this server, and other people use it. Make someone else an administrator in Settings, under This server, Accounts."
+      },
+      "close": "Close",
+      "goes": "What goes.",
+      "goesBody": "Your name, email, photo and password, your access to every workspace, your devices, tokens, drafts and scheduled messages.",
+      "workspaces_one": "The workspace “{{names}}” goes with everything in it.",
+      "workspaces_other": "These workspaces go with everything in them: {{names}}.",
+      "stays": "What stays.",
+      "staysBody": "What you wrote in shared workspaces, signed “Deleted account”.",
+      "forGood": "It happens at once and cannot be undone. You can be invited again later with the same email, as a new person.",
+      "submit": "Delete my account",
+      "cancel": "Cancel",
+      "password": "Your password",
+      "passwordMissing": "Write your password.",
+      "again": "To be sure it is you, sign in again with your company account. You come back here, and then you delete the account.",
+      "againApp": "To be sure it is you, sign in again with your company account. You are signed out of your other devices, you come back here, and then you delete the account.",
+      "signIn": "Sign in again",
+      "signInWith": "Sign in with {{name}}"
     }
   },
   "youPhone": {

@@ -165,6 +165,17 @@ export const LINES = [
     keywords: 'condiviso condividi in attesa partire telefono shared share waiting phone',
   },
   {
+    id: 'you.blocked',
+    page: 'security',
+    keywords: 'bloccate bloccare bloccati persone molestie sbloccare block unblock people',
+  },
+  {
+    id: 'you.deleteAccount',
+    page: 'security',
+    keywords:
+      'eliminare cancellare chiudere rimuovere account profilo dati delete remove close account erase data',
+  },
+  {
     id: 'you.connect',
     page: 'tokens',
     keywords:

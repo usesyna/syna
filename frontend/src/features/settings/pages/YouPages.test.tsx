@@ -270,3 +270,49 @@ it('says in one sentence that the server for assistants is off', async () => {
   // Only who runs the server gets the way there.
   expect(screen.queryByRole('link', { name: 'Go to AI and agents' })).toBeNull()
 })
+
+const plan = { blockers: [], deleted_workspaces: ['Ada'], left_workspaces: ['Acme'] }
+
+it('deletes the account after the password, saying what goes and what stays', async () => {
+  const user = userEvent.setup()
+  const { sent } = show(SecurityPage, '/settings/you/security?delete=1', {
+    '/api/v1/auth/me/deletion': plan,
+  })
+  const dialog = await screen.findByRole('dialog')
+  expect(await within(dialog).findByText(/The workspace “Ada” goes/)).toBeVisible()
+  expect(within(dialog).getByText(/signed “Deleted account”/)).toBeVisible()
+  await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }))
+  expect(sent).toEqual([])
+  await user.type(within(dialog).getByLabelText(/Your password/), 'secret')
+  await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }))
+  await waitFor(() =>
+    expect(sent).toEqual([
+      { method: 'POST', path: '/api/v1/auth/me/deletion', body: { password: 'secret' } },
+    ]),
+  )
+})
+
+it('says why an account cannot be deleted yet', async () => {
+  show(SecurityPage, '/settings/you/security?delete=1', {
+    '/api/v1/auth/me/deletion': {
+      ...plan,
+      blockers: [{ reason: 'last_owner', workspace: 'Acme' }],
+    },
+  })
+  expect(await screen.findByText(/You are the only owner of “Acme”/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull()
+})
+
+it('lists the blocked people and takes a block away', async () => {
+  const user = userEvent.setup()
+  const { sent } = show(SecurityPage, '/settings/you/security', {
+    '/api/v1/me/blocks': [
+      { user_id: 'ugo', name: 'Ugo', avatar_url: null, blocked_at: '2026-12-01T10:00:00Z' },
+    ],
+  })
+  await user.click(await screen.findByRole('button', { name: /Blocked people.*Ugo/ }))
+  await user.click(screen.getByRole('button', { name: 'Unblock Ugo' }))
+  await waitFor(() =>
+    expect(sent).toEqual([{ method: 'DELETE', path: '/api/v1/me/blocks/ugo', body: null }]),
+  )
+})

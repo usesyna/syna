@@ -212,7 +212,7 @@ export function LoginPage() {
     <AuthLayout
       title={t('title')}
       documentTitle={t('submit')}
-      lead={t('lead')}
+      lead={t(params.has('deleted') ? 'deletedLead' : 'lead')}
       footer={
         <div className="grid gap-2">
           <p>{t('noAccount')}</p>

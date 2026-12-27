@@ -4,6 +4,8 @@ import { safeNext } from '@/lib/paths'
 import { inApp } from '@/lib/server'
 import { Section } from '../lines/Line'
 import { SettingsPage } from '../lines/SettingsPage'
+import { BlockedLine } from './account/BlockedLine'
+import { DeleteAccountLine } from './account/DeleteAccountLine'
 import { LockLine } from './phone/LockLine'
 import { WaitingLine } from './phone/WaitingLine'
 import { PasskeysLine } from './security/PasskeysLine'
@@ -35,6 +37,10 @@ export default function SecurityPage() {
           <WaitingLine />
         </Section>
       ) : null}
+      <Section title={t('youSecurity.sections.account')}>
+        <BlockedLine />
+        <DeleteAccountLine start={params.get('delete') === '1'} />
+      </Section>
     </SettingsPage>
   )
 }

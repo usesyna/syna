@@ -1,5 +1,6 @@
 {
   "title": "Sign in to Syna",
+  "deletedLead": "Your account was deleted.",
   "lead": "Welcome back. Use the email and password of your account.",
   "email": "Email",
   "password": "Password",
