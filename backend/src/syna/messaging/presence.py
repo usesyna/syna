@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions, realtime
 from syna.auth.models import User
+from syna.blocks import service as blocks
 from syna.errors import ApiError
 from syna.messaging import conversations, throttle
 from syna.messaging.access import ConversationAccess, recipients, require_access
@@ -203,6 +204,11 @@ async def typing(
     """
     throttle.admit(throttle.typing, access.user_id)
     conversation = access.conversation
+    try:
+        await blocks.ensure_delivered(session, conversation, access.user_id)
+    except ApiError:
+        # Nothing is coming.
+        return
     await realtime.publish_ephemeral(
         session,
         "typing",

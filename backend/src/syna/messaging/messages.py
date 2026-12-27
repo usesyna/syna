@@ -58,6 +58,7 @@ from sqlalchemy.orm import aliased
 from syna import events, permissions, realtime
 from syna.agents.models import Agent
 from syna.auth.models import shown_name
+from syna.blocks import service as blocks
 from syna.databases.access import Reader as ContentReader
 from syna.errors import ApiError
 from syna.messaging import conversations, groups, notifications, throttle, unread
@@ -1347,6 +1348,7 @@ async def create_message(
     await session.refresh(conversation, with_for_update=ROW_LOCK)
     if author_kind is AuthorKind.PERSON:
         await require_live_direct_participants(session, conversation)
+        await blocks.ensure_delivered(session, conversation, author_id)
     root = None
     if thread_root_id is not None:
         root = await _thread_root(session, conversation, thread_root_id)
@@ -1446,6 +1448,7 @@ async def admit_post(
     throttle.admit(throttle.posts, access.user_id)
     if not access.is_bot:
         await require_live_direct_participants(session, access.conversation)
+        await blocks.ensure_delivered(session, access.conversation, access.user_id)
     if thread_root_id is not None:
         await _thread_root(session, access.conversation, thread_root_id)
 
@@ -1525,6 +1528,7 @@ async def edit_message(
     """Replace the text of the caller's own message, keeping the previous one as history."""
     conversation = access.conversation
     await require_live_direct_participants(session, conversation)
+    await blocks.ensure_delivered(session, conversation, access.user_id)
     await _lock(session, message)
     _require_live(message)
     _require_writable(conversation)
@@ -1740,6 +1744,7 @@ async def set_reaction(
     mine = (MessageReaction.message_id == message.id, MessageReaction.user_id == access.user_id)
     custom_emoji_id = None
     if present:
+        await blocks.ensure_delivered(session, conversation, access.user_id)
         from syna.messaging import emoji as custom_emoji
 
         # A ``:name:`` must be a custom emoji of the workspace.

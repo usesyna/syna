@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, permissions, realtime
 from syna.audiences import service as audiences
 from syna.auth.models import User, avatar_url
+from syna.blocks import service as blocks
 from syna.errors import ApiError, raise_on_unique
 from syna.messaging.access import (
     ConversationAccess,
@@ -738,6 +739,7 @@ async def open_direct(
     )
     created = conversation is None
     if conversation is None:
+        await blocks.ensure_reaches(session, principal.user_id, participants)
         conversation = Conversation(
             workspace_id=workspace.workspace_id,
             kind=ConversationKind.GROUP if len(participants) > 2 else ConversationKind.DIRECT,

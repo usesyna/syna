@@ -14,7 +14,8 @@ A domain that notifies people registers two things:
 :func:`create` is the one path to the store, used by producers and by domains
 that compute their recipients themselves (messaging). It never notifies the
 actor, a deactivated account, someone who cannot read the source at that
-moment or someone who silenced it, and creates each notification once. It does
+moment, someone who silenced it or, for what a person does to reach them, who
+blocked that person, and creates each notification once. It does
 not publish: :func:`publish` sends ``notification.created`` to the people
 notified, once the change has written everything else. Deliveries outside the
 app (e-mail, push) plug in with :func:`add_delivery`.
@@ -32,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, realtime
 from syna.auth.models import User
+from syna.blocks import service as blocks
 from syna.notifications.models import Notification
 from syna.permissions import Principal
 
@@ -231,6 +233,8 @@ async def create(session: AsyncSession, notice: Notice) -> list[Notification]:
         wanted = await source.readers(session, notice.workspace_id, notice.source.id, wanted)
     if wanted:
         wanted -= await source.silenced(session, notice.source.id, wanted)
+    if wanted and notice.actor_id is not None and notice.kind in blocks.SOCIAL:
+        wanted -= await blocks.who_blocked(session, notice.actor_id, wanted)
     if not wanted:
         return []
     created = list(
