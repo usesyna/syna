@@ -34,6 +34,7 @@ There is no self sign-up: people join by invitation from a workspace admin or th
 | `workspace_creation` | `everyone` (default), `instance_admins` | Who may create company workspaces. |
 | `mcp_enabled` | `true` (default), `false` | Turns the [agent server](../develop/agent-server.md) on or off for the whole instance. In the app: **AI and agents**, **Connection for assistants** under **Advanced**. |
 | `page_layout` | `stacked` (default), `panel`, `tabs` | Where the page of a database row shows its properties: **Above the text**, **In a side panel** or **In a separate tab**. In the app: **Appearance**, **Where the fields of a row go** under **Advanced**. Workspaces, projects, databases and single pages can choose otherwise. |
+| `app_enabled` | `true` (default), `false` | Whether people can use the Syna app for phones, tablets and Mac with this server, in **Accounts and access**. Off, no device can sign in and those already signed in stop at once; turned on again, they go on without signing in. The website does not change. |
 
 Everything else is configured in the environment; see the [configuration reference](../reference/configuration.md). The instance admin can test the instance's default model of each slot with `POST /api/v1/instance/models/{slot}/test`.
 
