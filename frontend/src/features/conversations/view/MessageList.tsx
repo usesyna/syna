@@ -319,13 +319,14 @@ export function MessageList({
     restoreAnchor(saved)
   }, [firstKey, timeline.hasOlder, restoreAnchor])
 
-  // Newer messages at the end: follow them while at the end.
+  // Newer messages at the end, or a composer that grows over it: follow them while at the end.
   const lastKey = rows.at(-1)?.key
   useLayoutEffect(() => {
     if (ready.current && atBottom.current) scrollToBottom()
-  }, [lastKey, scrollToBottom])
+  }, [lastKey, bottomInset, scrollToBottom])
 
-  // Heights settle as rows are measured and pictures load: stay at the end if there.
+  // Heights settle as rows are measured and pictures load, and a keyboard takes part of the
+  // list: stay at the end if there.
   useEffect(() => {
     const content = contentRef.current
     if (!content) return
@@ -339,6 +340,7 @@ export function MessageList({
       })
     })
     observer.observe(content)
+    if (scrollRef.current) observer.observe(scrollRef.current)
     return () => {
       observer.disconnect()
       cancelAnimationFrame(frame)
