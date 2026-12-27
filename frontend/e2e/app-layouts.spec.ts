@@ -360,6 +360,17 @@ test('what the sidebar opened stays while the sidebar changes place', async () =
   await expect(page.getByRole('menu')).toBeHidden()
 })
 
+test('the menus of the history of Ask open over it on a phone', async () => {
+  await page.setViewportSize(CLOSED)
+  await page.goto(places.ask)
+  await page.getByRole('button', { name: 'History' }).click()
+  const history = page.getByRole('dialog', { name: 'History' })
+  await history.getByRole('button', { name: /^Workspace filter/ }).click()
+  await page.getByRole('menuitemradio', { name: 'Harbour' }).click()
+  await expect(history.getByRole('button', { name: /^Workspace filter: Harbour/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+})
+
 test('the account sheet stays open while the phone unfolds, and once closed is gone', async () => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(places.home)

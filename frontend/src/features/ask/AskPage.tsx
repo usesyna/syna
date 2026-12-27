@@ -38,6 +38,7 @@ import {
 } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { usePhone } from '@/lib/layout'
+import { ModalLayer } from '@/components/ui/layer'
 import { useKept } from '@/lib/useKept'
 import {
   askKeys,
@@ -549,20 +550,22 @@ export function AskPage() {
     place: placeList,
     holds: listHolds,
   } = useKept(
-    <Conversations
-      currentId={conversationId}
-      onDeletedCurrent={() => startNew(true)}
-      onNavigate={phone ? () => setHistoryOpen(false) : undefined}
-      onPrivacy={() => {
-        if (phone) setHistoryOpen(false)
-        setPrivacyOpen(true)
-      }}
-      seesHealth={seesHealth}
-      onClose={() => {
-        setHistoryOpen(false)
-        if (!phone) historyButton.current?.focus()
-      }}
-    />,
+    <ModalLayer modal={phone}>
+      <Conversations
+        currentId={conversationId}
+        onDeletedCurrent={() => startNew(true)}
+        onNavigate={phone ? () => setHistoryOpen(false) : undefined}
+        onPrivacy={() => {
+          if (phone) setHistoryOpen(false)
+          setPrivacyOpen(true)
+        }}
+        seesHealth={seesHealth}
+        onClose={() => {
+          setHistoryOpen(false)
+          if (!phone) historyButton.current?.focus()
+        }}
+      />
+    </ModalLayer>,
     listOpen,
   )
   // Folding, the list would cover what the person is writing: it stays only if they are in it.
