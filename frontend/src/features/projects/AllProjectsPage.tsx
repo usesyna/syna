@@ -107,7 +107,7 @@ function ProjectDirectory({ all }: { all: boolean }) {
         onValueChange={setSearch}
         label={t('directory.search')}
         placeholder={t('directory.search')}
-        className="w-full sm:w-70"
+        className="w-full sm:w-70 narrow:min-w-0 narrow:flex-1 narrow:basis-60"
       />
       <SegmentedControl
         label={t('directory.group')}

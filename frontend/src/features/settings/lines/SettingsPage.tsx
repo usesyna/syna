@@ -104,7 +104,7 @@ function PageTitle({ page }: { page: PageId }) {
 /** The surface of every page of Settings; the column of names follows its width. */
 export function SettingsSheet({ children }: { children: ReactNode }) {
   return (
-    <div className="@container/settings mx-auto w-full max-w-225 px-5 pt-6 pb-20 sm:px-10 sm:pt-8">
+    <div className="@container/settings mx-auto w-full max-w-225 px-5 pt-6 pb-20 sm:px-10 sm:pt-8 narrow:max-md:px-6">
       <div className="[--line-name:10.5rem] @min-[701px]/settings:[--line-name:15.375rem]">
         {children}
       </div>

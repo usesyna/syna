@@ -95,7 +95,7 @@ function Row({ item, today, actions }: { item: HomeItem; today: string; actions:
       <Link
         data-navigation-intent
         to={item.href}
-        className="grid min-h-11 min-w-0 flex-1 basis-64 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-xs py-1.5 hover:bg-subtle focus-visible:bg-subtle focus-visible:shadow-focus sm:px-2"
+        className="grid min-h-11 min-w-0 flex-1 basis-64 max-md:basis-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-xs py-1.5 hover:bg-subtle focus-visible:bg-subtle focus-visible:shadow-focus sm:px-2"
       >
         <span className="min-w-0">
           <span className="block text-sm font-semibold wrap-anywhere">
@@ -127,7 +127,7 @@ function Row({ item, today, actions }: { item: HomeItem; today: string; actions:
         // its end on hover or focus; on touch they stay in view.
         <span
           className={cn(
-            'flex gap-1 pb-1.5 sm:pb-0',
+            'flex gap-1 pb-1.5 md:pb-0',
             'pointer-fine:absolute pointer-fine:inset-y-0 pointer-fine:right-0 pointer-fine:items-center pointer-fine:bg-subtle pointer-fine:pr-1 pointer-fine:pl-2 pointer-fine:opacity-0',
             'pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100',
           )}

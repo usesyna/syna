@@ -177,3 +177,15 @@ header:has([data-board-title]) nav a {
     animation-duration: 0ms !important;
   }
 }
+
+/* On a phone the tools are wider than the screen: they scroll in one line, none is cut off. */
+:root[data-layout='phone'] .syna-board .excalidraw .App-top-bar > div {
+  width: 100%;
+}
+:root[data-layout='phone'] .syna-board .excalidraw .App-toolbar-container {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+:root[data-layout='phone'] .syna-board .excalidraw .App-toolbar {
+  overflow-x: auto;
+  scrollbar-width: none;
+}

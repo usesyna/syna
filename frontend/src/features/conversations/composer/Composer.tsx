@@ -44,7 +44,7 @@ import { editorTheme } from '@/features/pages/editor/theme'
 import { EditorColorScheme } from '@/features/pages/editor/EditorColorScheme'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/cn'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import type { Attachment, Conversation } from '../api'
 import type { Readable } from '../audience'
 import { EmojiPicker } from '../emoji/EmojiPicker'
@@ -219,7 +219,7 @@ function ComposerEditor({
   const [mentioned, setMentioned] = useState(() => mentionedUsers(startBlocks(editing, saved)))
   const [broadcast, setBroadcast] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const [formatting, toggleFormatting] = useFormatBar(!phone)
   const [asking, setAsking] = useState(false)
   const [clipping, setClipping] = useState(false)
@@ -810,7 +810,7 @@ function ComposerEditor({
             onClose={() => setAsking(false)}
           />
         ) : null}
-        <span className="ml-auto hidden items-center gap-1 pr-2 text-xs whitespace-nowrap text-fg-subtle @xl:inline-flex">
+        <span className="ml-auto hidden items-center gap-1 pr-2 text-xs whitespace-nowrap text-fg-subtle @xl:inline-flex [@media(hover:none)]:invisible">
           {editing ? (
             <>
               <Kbd>esc</Kbd> {t('composer.cancelHint')} <Kbd>↵</Kbd> {t('composer.saveHint')}

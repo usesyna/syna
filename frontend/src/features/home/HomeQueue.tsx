@@ -289,7 +289,7 @@ export function HomeQueue({
         )}
         <div className="mt-2 flex items-center gap-2 text-xs text-fg-subtle">
           {groups.queue.length > 1 && (
-            <span>
+            <span className="[@media(hover:none)]:hidden">
               <Kbd>J</Kbd> <Kbd>K</Kbd> {t('feed.move')}
             </span>
           )}

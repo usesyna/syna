@@ -15,7 +15,7 @@ import {
 } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { useLayout } from '@/lib/layout'
 import { useConnections } from '@/features/sources/api'
 import { SortNotice } from '@/features/sources/SortNotice'
 import { audienceOf } from './checklist'
@@ -82,7 +82,7 @@ function Home() {
   const selected = all ? spaces.find((w) => w.id === filter) : workspace
   const setup = selected ?? workspace
   const [more, setMore] = useState(false)
-  const phone = useMediaQuery(PHONE)
+  const layout = useLayout()
   const [wide, setWide] = useHomeWide(
     me?.user.id ?? '',
     all ? 'all' : workspace.id,
@@ -156,7 +156,7 @@ function Home() {
         </div>
       }
     >
-      {phone ? null : (
+      {layout !== 'full' ? null : (
         <TopBarSlot slot="actions">
           <SegmentedControl
             label={tPages('display.full_width.label')}

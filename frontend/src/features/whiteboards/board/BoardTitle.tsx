@@ -68,7 +68,7 @@ export function BoardTitle({
       {/* The field is as wide as its text, so the level follows the title. */}
       <span
         data-board-title
-        className="inline-grid max-w-[min(40ch,45vw)] min-w-0 shrink-0 [&>*]:col-start-1 [&>*]:row-start-1"
+        className="inline-grid max-w-[min(40ch,45vw)] phone:max-w-[30vw] min-w-0 shrink-0 [&>*]:col-start-1 [&>*]:row-start-1"
       >
         <span aria-hidden className={`${titleClasses} invisible truncate px-1.5 whitespace-pre`}>
           {draft || t('untitled')}
@@ -102,7 +102,7 @@ export function BoardTitle({
               onDone()
             }
           }}
-          className={`${titleClasses} h-6.5 w-full min-w-24 rounded-sm bg-transparent px-1.5 text-fg transition-colors duration-(--duration-fast) ease-out outline-none placeholder:font-medium placeholder:text-fg-subtle hover:bg-glass-hover focus-visible:bg-glass-control focus-visible:shadow-focus`}
+          className={`${titleClasses} h-6.5 w-full min-w-24 text-ellipsis rounded-sm bg-transparent px-1.5 text-fg transition-colors duration-(--duration-fast) ease-out outline-none placeholder:font-medium placeholder:text-fg-subtle hover:bg-glass-hover focus-visible:bg-glass-control focus-visible:shadow-focus`}
         />
       </span>
     </>
