@@ -151,6 +151,7 @@ export function ThreadView({ thread, variant, active }: ThreadViewProps) {
             placeholder={resolved ? t('reply.reopen') : t('reply.placeholder')}
             submitLabel={t('reply.send')}
             focusRequest={focusReply}
+            draftKey={`reply:${thread.id}`}
             onSubmit={(body) => comments.reply(thread.id, body)}
             onCancel={
               thread.anchored && !orphaned && comments.editor
@@ -182,7 +183,8 @@ function CommentItem({
 }) {
   const { t, i18n } = useTranslation('comments')
   const comments = useComments()!
-  const [editing, setEditing] = useState(false)
+  const editKey = `edit:${comment.id}`
+  const [editing, setEditing] = useState(() => comments.drafts.has(editKey))
   const name = comment.author?.name ?? t('body.formerMember')
   const bots = useBots(comments.workspace.id).data
   // An agent of the workspace signs what it writes.
@@ -262,11 +264,15 @@ function CommentItem({
             placeholder={t('reply.placeholder')}
             submitLabel={t('comment.save')}
             initial={comment.body ?? []}
+            draftKey={editKey}
             onSubmit={async (body) => {
               await comments.edit(comment.id, body)
               setEditing(false)
             }}
-            onCancel={() => setEditing(false)}
+            onCancel={() => {
+              comments.drafts.delete(editKey)
+              setEditing(false)
+            }}
           />
         ) : !comment.body?.length ? null : (
           <CommentBody

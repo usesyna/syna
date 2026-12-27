@@ -416,6 +416,11 @@ test('a comment half written stays when the margin has no more room for it', asy
   await page.keyboard.type('Only in winter')
   await page.setViewportSize(OPEN_SIDE)
   await expect(reply).toBeHidden()
+  // The same thread in the panel goes on with it, and so does the margin after.
+  await editor.locator('[data-comment-thread]').last().click()
+  const panel = page.getByRole('dialog', { name: 'Comments' })
+  await expect(panel.getByRole('textbox', { name: 'Reply' })).toHaveText('Only in winter')
+  await panel.getByRole('button', { name: 'Close comments' }).click()
   await page.setViewportSize(DESKTOP)
   await expect(reply).toHaveText('Only in winter')
 })

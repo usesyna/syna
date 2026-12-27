@@ -48,6 +48,8 @@ interface ComposerProps {
   placeholder: string
   submitLabel: string
   initial?: CommentNode[]
+  /** Keeps what is written under this name until it is sent, also while the box is not shown. */
+  draftKey?: string
   autoFocus?: boolean
   /** Changes whenever the box should take the focus again. */
   focusRequest?: number
@@ -69,6 +71,7 @@ export function Composer({
   placeholder,
   submitLabel,
   initial,
+  draftKey,
   autoFocus = false,
   focusRequest,
   onSubmit,
@@ -80,7 +83,9 @@ export function Composer({
   const comments = useComments()
   const inputRef = useRef<HTMLDivElement>(null)
   const listId = useId()
-  const [empty, setEmpty] = useState(!initial?.length)
+  const drafts = comments?.drafts
+  const [waiting] = useState(() => (draftKey ? drafts?.get(draftKey) : undefined))
+  const [empty, setEmpty] = useState(!waiting && !initial?.length)
   const [focused, setFocused] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -95,13 +100,17 @@ export function Composer({
   // The body to edit, written once into the box.
   useEffect(() => {
     const root = inputRef.current
-    if (!root || !initial?.length) return
+    if (!root || waiting || !initial?.length) return
     writeComposer(root, initial, (kind, id) =>
       references ? referenceLabel(references, kind, id, t) : id,
     )
     setEmpty(!hasContent(initial))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useLayoutEffect(() => {
+    if (waiting) inputRef.current?.replaceChildren(...waiting.cloneNode(true).childNodes)
+  }, [waiting])
 
   useLayoutEffect(() => {
     if (!autoFocus && focusRequest === undefined) return
@@ -121,6 +130,10 @@ export function Composer({
     const root = inputRef.current
     if (!root) return
     const body = readComposer(root)
+    if (draftKey) {
+      if (hasContent(body)) drafts?.set(draftKey, root.cloneNode(true) as HTMLElement)
+      else drafts?.delete(draftKey)
+    }
     setEmpty(!hasContent(body))
     const ids = new Set(mentionedUsers(body))
     setFlagged(
@@ -128,7 +141,7 @@ export function Composer({
         .filter((person) => ids.has(person.id) && !person.canRead)
         .map((person) => person.name),
     )
-  }, [mentionable])
+  }, [mentionable, drafts, draftKey])
 
   // What follows an "@" right before the caret, if anything.
   const findTrigger = useCallback(() => {
@@ -257,6 +270,7 @@ export function Composer({
     setError(null)
     try {
       await onSubmit(body)
+      if (draftKey) drafts?.delete(draftKey)
       if (inputRef.current) inputRef.current.replaceChildren()
       setEmpty(true)
       setFlagged([])

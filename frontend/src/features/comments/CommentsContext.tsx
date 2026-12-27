@@ -103,6 +103,8 @@ interface CommentsValue {
   startDraft: () => boolean
   cancelDraft: () => void
   submitDraft: (body: CommentNode[]) => Promise<void>
+  /** What is half written in the reply and edit boxes: a thread moves between margin and panel. */
+  drafts: Map<string, HTMLElement>
   createPageThread: (body: CommentNode[]) => Promise<void>
   reply: (threadId: string, body: CommentNode[]) => Promise<void>
   edit: (commentId: string, body: CommentNode[]) => Promise<void>
@@ -175,6 +177,7 @@ export function CommentsProvider({
   const [replyRequest, setReplyRequest] = useState<CommentsValue['replyRequest']>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
+  const [drafts] = useState(() => new Map<string, HTMLElement>())
   const [suggesting, setSuggesting] = useState<string | null>(null)
   // With the panel open the threads are in it: the text takes its usual measure again.
   const railMode = wideScreen && !panelOpen
@@ -552,6 +555,7 @@ export function CommentsProvider({
       startDraft,
       cancelDraft,
       submitDraft,
+      drafts,
       createPageThread,
       reply,
       edit,
@@ -591,6 +595,7 @@ export function CommentsProvider({
       startDraft,
       cancelDraft,
       submitDraft,
+      drafts,
       createPageThread,
       reply,
       edit,

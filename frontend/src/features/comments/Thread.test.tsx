@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
@@ -7,8 +8,10 @@ import { Toaster } from '@/lib/toast'
 import type { Comment, CommentThread } from './api'
 import { ThreadView } from './Thread'
 
+const drafts = vi.hoisted(() => new Map<string, HTMLElement>())
 vi.mock('./CommentsContext', () => ({
   useComments: () => ({
+    drafts,
     workspace: { id: 'workspace' },
     page: { id: 'page' },
     startWriting: () => {},
@@ -95,4 +98,39 @@ it('marks what an agent wrote for its author, and only that', () => {
     'title',
     'Written by an agent through the API, with the access token “Nightly sync”',
   )
+})
+
+it.each([
+  ['a reply', 'Reply', {}],
+  ['a correction', 'Edit comment', { can_edit: true }],
+])('keeps %s half written from the margin to the panel', async (_, label, fields) => {
+  drafts.clear()
+  const queries = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false, enabled: false } },
+  })
+  const view = (variant: 'rail' | 'panel') => (
+    <QueryClientProvider client={queries}>
+      <TooltipProvider>
+        <Toaster>
+          <ThreadView
+            key={variant}
+            variant={variant}
+            active
+            thread={thread([comment('c1', fields)])}
+          />
+        </Toaster>
+      </TooltipProvider>
+    </QueryClientProvider>
+  )
+  const { rerender } = render(view('rail'))
+  if (label !== 'Reply') {
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+  }
+  const box = await screen.findByRole('textbox', { name: label })
+  box.textContent = 'Only in winter'
+  fireEvent.input(box)
+  rerender(view('panel'))
+  expect(screen.getByRole('textbox', { name: label })).not.toBe(box)
+  expect(screen.getByRole('textbox', { name: label })).toHaveTextContent('Only in winter')
 })

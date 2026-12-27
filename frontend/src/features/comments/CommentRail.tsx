@@ -130,11 +130,6 @@ export function CommentRail() {
     )
   }, [])
 
-  // A reply half written beside the text waits there while a narrower screen hides it.
-  const [railed, setRailed] = useState(railMode)
-  const waiting = railed && !railMode && !comments?.panelOpen
-  if (railed !== (railMode || waiting)) setRailed(!railed)
-
   const draftCard =
     comments && draft ? (
       <div className="grid gap-2">
@@ -178,12 +173,11 @@ export function CommentRail() {
       )}
     >
       {kept}
-      {railMode || waiting
+      {railMode
         ? threads.map((thread) => (
             <RailCard
               key={thread.id}
               id={thread.id}
-              hidden={waiting}
               y={placed.get(thread.id)}
               active={comments.activeId === thread.id}
               onHeight={setHeight}
@@ -223,7 +217,6 @@ function RailCard({
   id,
   y,
   active,
-  hidden,
   onHeight,
   onActivate,
   label,
@@ -232,7 +225,6 @@ function RailCard({
   id: string
   y: number | undefined
   active: boolean
-  hidden?: boolean
   onHeight: (id: string, height: number) => void
   onActivate?: () => void
   label: string
@@ -242,19 +234,15 @@ function RailCard({
   useLayoutEffect(() => {
     const element = ref.current
     if (!element) return
-    const measure = () => {
-      if (element.offsetHeight) onHeight(id, element.offsetHeight)
-    }
-    const observer = new ResizeObserver(measure)
+    const observer = new ResizeObserver(() => onHeight(id, element.offsetHeight))
     observer.observe(element)
-    measure()
+    onHeight(id, element.offsetHeight)
     return () => observer.disconnect()
   }, [id, onHeight])
 
   return (
     <section
       ref={ref}
-      hidden={hidden}
       aria-label={label}
       data-thread-card={id}
       tabIndex={active ? -1 : 0}
