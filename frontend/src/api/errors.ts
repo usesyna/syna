@@ -130,6 +130,21 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'access_request.changed': 'accessRequestChanged',
   'access_request.group_changed': 'accessRequestGroup',
   'access_request.too_many': 'accessRequestTooMany',
+  'report.not_found': 'reportGone',
+  'report.message_not_found': 'reportMissing',
+  'report.comment_not_found': 'reportMissing',
+  'report.page_not_found': 'reportMissing',
+  'report.person_not_found': 'reportMissing',
+  'report.nobody': 'reportNobody',
+  'report.your_own': 'reportOwn',
+  'report.copy_needed': 'reportCopy',
+  'report.too_many': 'reportTooMany',
+  'block.yourself': 'blockYourself',
+  'block.unblock_first': 'blockUnblockFirst',
+  'message.not_delivered': 'notDelivered',
+  'deletion.last_owner': 'deletionLastOwner',
+  'deletion.held': 'deletionHeld',
+  'deletion.last_instance_admin': 'deletionLastAdmin',
   'access_review.open': 'accessReviewOpen',
   'access_review.gone': 'accessReviewGone',
   'access_review.not_found': 'accessReviewGone',
@@ -247,6 +262,18 @@ type ErrorKey =
   | 'accessRequestChanged'
   | 'accessRequestGroup'
   | 'accessRequestTooMany'
+  | 'reportGone'
+  | 'reportMissing'
+  | 'reportNobody'
+  | 'reportOwn'
+  | 'reportCopy'
+  | 'reportTooMany'
+  | 'blockYourself'
+  | 'blockUnblockFirst'
+  | 'notDelivered'
+  | 'deletionLastOwner'
+  | 'deletionHeld'
+  | 'deletionLastAdmin'
   | 'accessReviewOpen'
   | 'accessReviewGone'
   | 'botNameTaken'

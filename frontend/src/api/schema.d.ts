@@ -927,6 +927,30 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/auth/me/deletion': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Account Deletion
+     * @description What deleting one's own account takes away, and what stands in the way.
+     */
+    get: operations['get_account_deletion']
+    put?: never
+    /**
+     * Delete Own Account
+     * @description Delete one's own account, at once and for good, after confirming who one is.
+     */
+    post: operations['delete_own_account']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/auth/me/meeting-link': {
     parameters: {
       query?: never
@@ -6730,6 +6754,47 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/blocks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Blocked People */
+    get: operations['list_blocked_people']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/blocks/{user_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Block Person
+     * @description Block a person the caller sees. They are not told.
+     */
+    put: operations['block_person']
+    post?: never
+    /**
+     * Unblock Person
+     * @description Unblock a person. The answer is the same when they were not blocked.
+     */
+    delete: operations['unblock_person']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/calendar': {
     parameters: {
       query?: never
@@ -10643,6 +10708,87 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/reports': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Report Something
+     * @description Report a message, a comment, a page or a person to who manages the workspace. The person
+     *     who is reported is never told.
+     */
+    post: operations['report_something']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/reports/options': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Report Options
+     * @description What happens if the caller reports this: whether it reaches anyone, and with a copy.
+     */
+    get: operations['get_report_options']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/reports/{report_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Report
+     * @description An open report, for who received it.
+     */
+    get: operations['get_report']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/reports/{report_id}/close': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Close Report
+     * @description Say it is dealt with, for everyone who received it.
+     */
+    post: operations['close_report']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/rows/{row_id}/conversation': {
     parameters: {
       query?: never
@@ -12680,6 +12826,28 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/deleted-people': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Deleted People
+     * @description The ids of the deleted accounts that sign something in the workspace: who left it is a
+     *     former member, who is among these has no account any more. Guests and external people are
+     *     told only of those who wrote in a conversation they read.
+     */
+    get: operations['list_deleted_people']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/direct-conversations': {
     parameters: {
       query?: never
@@ -14392,6 +14560,27 @@ export interface components {
        * Format: uuid
        */
       workspace_id: string
+    }
+    /**
+     * AccountDeletion
+     * @description What deleting the account would do now.
+     */
+    AccountDeletion: {
+      /**
+       * Blockers
+       * @description What to settle first. While there is one, the account cannot be deleted.
+       */
+      blockers: components['schemas']['DeletionBlocker'][]
+      /**
+       * Deleted Workspaces
+       * @description Nobody else is in them: they are deleted with everything in them.
+       */
+      deleted_workspaces: string[]
+      /**
+       * Left Workspaces
+       * @description What the person wrote there stays.
+       */
+      left_workspaces: string[]
     }
     /**
      * Action
@@ -17606,6 +17795,23 @@ export interface components {
        */
       workspace_id: string
     }
+    /** BlockedPerson */
+    BlockedPerson: {
+      /** Avatar Url */
+      avatar_url: string | null
+      /**
+       * Blocked At
+       * Format: date-time
+       */
+      blocked_at: string
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
     /** Blocker */
     Blocker: {
       /** Code */
@@ -19220,6 +19426,19 @@ export interface components {
       /** Slug */
       slug: string
     }
+    /** ConfirmDeletion */
+    ConfirmDeletion: {
+      /**
+       * Code
+       * @description With two-step verification on, a code of the app.
+       */
+      code?: string | null
+      /**
+       * Password
+       * @description Of an account that has one; else a sign-in just now.
+       */
+      password?: string | null
+    }
     /** ConfirmInstallation */
     ConfirmInstallation: {
       /**
@@ -19760,6 +19979,85 @@ export interface components {
        */
       widening: boolean
     }
+    /** ContentReportIn */
+    ContentReportIn: {
+      kind: components['schemas']['ReportedKind']
+      /** Note */
+      note?: string | null
+      reason: components['schemas']['ContentReportReason']
+      /**
+       * Send Copy
+       * @description The caller knows that a copy of the message is sent.
+       */
+      send_copy?: boolean
+      /**
+       * Target Id
+       * Format: uuid
+       */
+      target_id: string
+      /**
+       * Workspace Id
+       * @description Of a person: where the caller meets them.
+       */
+      workspace_id?: string | null
+    }
+    /** ContentReportOut */
+    ContentReportOut: {
+      /**
+       * Can Remove
+       * @description Whether the caller may delete it.
+       */
+      can_remove: boolean
+      /** @description Of a direct or group conversation: the message, sent by who reports it. */
+      copied: components['schemas']['ReportCopy'] | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Is Gone
+       * @description It was deleted, or moved to the trash.
+       */
+      is_gone: boolean
+      kind: components['schemas']['ReportedKind']
+      /** Note */
+      note: string | null
+      /**
+       * Path
+       * @description Where it opens. Null for a conversation the caller does not read.
+       */
+      path: string | null
+      /**
+       * Place
+       * @description The channel, or the page.
+       */
+      place: string | null
+      reason: components['schemas']['ContentReportReason']
+      /** @description Who wrote it. Null for an answer of the assistant or an integration. */
+      reported: components['schemas']['ReportPerson'] | null
+      reporter: components['schemas']['ReportPerson'] | null
+      /**
+       * Target Id
+       * Format: uuid
+       */
+      target_id: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * ContentReportReason
+     * @enum {string}
+     */
+    ContentReportReason: 'spam' | 'harassment' | 'dangerous' | 'other'
     /** ContradictionCount */
     ContradictionCount: {
       /**
@@ -21879,6 +22177,15 @@ export interface components {
       id: string
       /** Name */
       name: string
+    }
+    /** DeletionBlocker */
+    DeletionBlocker: {
+      reason: components['schemas']['Reason']
+      /**
+       * Workspace
+       * @description The name of the workspace it is about.
+       */
+      workspace: string | null
     }
     /**
      * DeliveryStatus
@@ -31425,6 +31732,11 @@ export interface components {
        */
       people: components['schemas']['ReaderOut'][]
     }
+    /**
+     * Reason
+     * @enum {string}
+     */
+    Reason: 'last_owner' | 'held' | 'last_instance_admin'
     /** RecentFiles */
     RecentFiles: {
       /** By Agents */
@@ -31636,11 +31948,47 @@ export interface components {
        */
       due_at: string
     }
+    /** ReportCopy */
+    ReportCopy: {
+      /**
+       * Files
+       * @description How many files stayed with the message.
+       */
+      files: number
+      /** Text */
+      text: string
+      /**
+       * Written At
+       * Format: date-time
+       */
+      written_at: string
+    }
     /** ReportCreate */
     ReportCreate: {
       /** Note */
       note?: string | null
       reason: components['schemas']['ReportReason']
+    }
+    /**
+     * ReportOptions
+     * @description What the caller is told before they report something.
+     */
+    ReportOptions: {
+      /**
+       * Already Reported
+       * @description The caller has a report of it still open.
+       */
+      already_reported: boolean
+      /**
+       * Needs Copy
+       * @description Who receives it does not read that conversation: a copy of the message is sent with it.
+       */
+      needs_copy: boolean
+      /**
+       * Reaches Someone
+       * @description Whether anyone else who manages the workspace can receive it.
+       */
+      reaches_someone: boolean
     }
     /** ReportOut */
     ReportOut: {
@@ -31670,6 +32018,16 @@ export interface components {
       resolved_by_id: string | null
       status: components['schemas']['ReportStatus']
     }
+    /** ReportPerson */
+    ReportPerson: {
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
     /**
      * ReportReason
      * @enum {string}
@@ -31688,6 +32046,11 @@ export interface components {
      * @enum {string}
      */
     ReportStatus: 'open' | 'resolved' | 'dismissed'
+    /**
+     * ReportedKind
+     * @enum {string}
+     */
+    ReportedKind: 'message' | 'comment' | 'page' | 'person'
     /** RequestGroup */
     RequestGroup: {
       /**
@@ -42132,6 +42495,111 @@ export interface operations {
       }
       /** @description A concurrent change is in progress. Retry after the `Retry-After` delay. */
       503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_account_deletion: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AccountDeletion']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  delete_own_account: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ConfirmDeletion']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }
@@ -61494,6 +61962,156 @@ export interface operations {
       }
     }
   }
+  list_blocked_people: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BlockedPerson'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  block_person: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        user_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  unblock_person: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        user_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   my_calendar_feed: {
     parameters: {
       query?: never
@@ -74652,6 +75270,257 @@ export interface operations {
       }
     }
   }
+  report_something: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ContentReportIn']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_report_options: {
+    parameters: {
+      query: {
+        kind: components['schemas']['ReportedKind']
+        target_id: string
+        /** @description Of a person. */
+        workspace_id?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReportOptions']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_report: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        report_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ContentReportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  close_report: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        report_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_row_conversation: {
     parameters: {
       query?: never
@@ -81606,6 +82475,64 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['DatabaseSummary'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_deleted_people: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': string[]
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

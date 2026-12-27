@@ -463,6 +463,42 @@
         "title": "AccessRequestOut",
         "type": "object"
       },
+      "AccountDeletion": {
+        "description": "What deleting the account would do now.",
+        "properties": {
+          "blockers": {
+            "description": "What to settle first. While there is one, the account cannot be deleted.",
+            "items": {
+              "$ref": "#/components/schemas/DeletionBlocker"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "deleted_workspaces": {
+            "description": "Nobody else is in them: they are deleted with everything in them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Deleted Workspaces",
+            "type": "array"
+          },
+          "left_workspaces": {
+            "description": "What the person wrote there stays.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Workspaces",
+            "type": "array"
+          }
+        },
+        "required": [
+          "blockers",
+          "deleted_workspaces",
+          "left_workspaces"
+        ],
+        "title": "AccountDeletion",
+        "type": "object"
+      },
       "Action": {
         "description": "What a workspace decides who may do. Each is a field of its settings\n(``syna.workspaces.settings``), checked by ``syna.permissions``.",
         "enum": [
@@ -8548,6 +8584,43 @@
         "title": "BindingOut",
         "type": "object"
       },
+      "BlockedPerson": {
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "blocked_at": {
+            "format": "date-time",
+            "title": "Blocked At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "avatar_url",
+          "blocked_at"
+        ],
+        "title": "BlockedPerson",
+        "type": "object"
+      },
       "Blocker": {
         "properties": {
           "code": {
@@ -12364,6 +12437,38 @@
         "title": "CommonWorkspace",
         "type": "object"
       },
+      "ConfirmDeletion": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With two-step verification on, a code of the app.",
+            "title": "Code"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of an account that has one; else a sign-in just now.",
+            "title": "Password"
+          }
+        },
+        "title": "ConfirmDeletion",
+        "type": "object"
+      },
       "ConfirmInstallation": {
         "properties": {
           "installation_id": {
@@ -13575,6 +13680,193 @@
         ],
         "title": "ContentMoveChange",
         "type": "object"
+      },
+      "ContentReportIn": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ReportedKind"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ContentReportReason"
+          },
+          "send_copy": {
+            "description": "The caller knows that a copy of the message is sent.",
+            "title": "Send Copy",
+            "type": "boolean"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a person: where the caller meets them.",
+            "title": "Workspace Id"
+          }
+        },
+        "required": [
+          "kind",
+          "target_id",
+          "reason"
+        ],
+        "title": "ContentReportIn",
+        "type": "object"
+      },
+      "ContentReportOut": {
+        "properties": {
+          "can_remove": {
+            "description": "Whether the caller may delete it.",
+            "title": "Can Remove",
+            "type": "boolean"
+          },
+          "copied": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportCopy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a direct or group conversation: the message, sent by who reports it."
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_gone": {
+            "description": "It was deleted, or moved to the trash.",
+            "title": "Is Gone",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReportedKind"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it opens. Null for a conversation the caller does not read.",
+            "title": "Path"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The channel, or the page.",
+            "title": "Place"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ContentReportReason"
+          },
+          "reported": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportPerson"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who wrote it. Null for an answer of the assistant or an integration."
+          },
+          "reporter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportPerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "kind",
+          "target_id",
+          "reason",
+          "note",
+          "created_at",
+          "reporter",
+          "reported",
+          "place",
+          "path",
+          "copied",
+          "is_gone",
+          "can_remove"
+        ],
+        "title": "ContentReportOut",
+        "type": "object"
+      },
+      "ContentReportReason": {
+        "enum": [
+          "spam",
+          "harassment",
+          "dangerous",
+          "other"
+        ],
+        "title": "ContentReportReason",
+        "type": "string"
       },
       "ContradictionCount": {
         "properties": {
@@ -18898,6 +19190,31 @@
           "name"
         ],
         "title": "DefaultProjectOption",
+        "type": "object"
+      },
+      "DeletionBlocker": {
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of the workspace it is about.",
+            "title": "Workspace"
+          }
+        },
+        "required": [
+          "reason",
+          "workspace"
+        ],
+        "title": "DeletionBlocker",
         "type": "object"
       },
       "DeliveryStatus": {
@@ -41342,6 +41659,15 @@
         "title": "ReadersOut",
         "type": "object"
       },
+      "Reason": {
+        "enum": [
+          "last_owner",
+          "held",
+          "last_instance_admin"
+        ],
+        "title": "Reason",
+        "type": "string"
+      },
       "RecentFiles": {
         "properties": {
           "by_agents": {
@@ -41903,6 +42229,31 @@
         "title": "ReminderTime",
         "type": "object"
       },
+      "ReportCopy": {
+        "properties": {
+          "files": {
+            "description": "How many files stayed with the message.",
+            "title": "Files",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "written_at": {
+            "format": "date-time",
+            "title": "Written At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "written_at",
+          "files"
+        ],
+        "title": "ReportCopy",
+        "type": "object"
+      },
       "ReportCreate": {
         "properties": {
           "note": {
@@ -41925,6 +42276,33 @@
           "reason"
         ],
         "title": "ReportCreate",
+        "type": "object"
+      },
+      "ReportOptions": {
+        "description": "What the caller is told before they report something.",
+        "properties": {
+          "already_reported": {
+            "description": "The caller has a report of it still open.",
+            "title": "Already Reported",
+            "type": "boolean"
+          },
+          "needs_copy": {
+            "description": "Who receives it does not read that conversation: a copy of the message is sent with it.",
+            "title": "Needs Copy",
+            "type": "boolean"
+          },
+          "reaches_someone": {
+            "description": "Whether anyone else who manages the workspace can receive it.",
+            "title": "Reaches Someone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reaches_someone",
+          "needs_copy",
+          "already_reported"
+        ],
+        "title": "ReportOptions",
         "type": "object"
       },
       "ReportOut": {
@@ -42012,6 +42390,25 @@
         "title": "ReportOut",
         "type": "object"
       },
+      "ReportPerson": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name"
+        ],
+        "title": "ReportPerson",
+        "type": "object"
+      },
       "ReportReason": {
         "enum": [
           "wrong",
@@ -42044,6 +42441,16 @@
           "dismissed"
         ],
         "title": "ReportStatus",
+        "type": "string"
+      },
+      "ReportedKind": {
+        "enum": [
+          "message",
+          "comment",
+          "page",
+          "person"
+        ],
+        "title": "ReportedKind",
         "type": "string"
       },
       "RequestGroup": {
@@ -63453,6 +63860,137 @@
         "tags": [
           "messaging",
           "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me/deletion": {
+      "get": {
+        "description": "What deleting one's own account takes away, and what stands in the way.",
+        "operationId": "get_account_deletion",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeletion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Account Deletion",
+        "tags": [
+          "account deletion"
+        ]
+      },
+      "post": {
+        "description": "Delete one's own account, at once and for good, after confirming who one is.",
+        "operationId": "delete_own_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmDeletion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Delete Own Account",
+        "tags": [
+          "account deletion"
         ]
       }
     },
@@ -92571,6 +93109,207 @@
         ]
       }
     },
+    "/api/v1/me/blocks": {
+      "get": {
+        "operationId": "list_blocked_people",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BlockedPerson"
+                  },
+                  "title": "Response List Blocked People",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Blocked People",
+        "tags": [
+          "blocks"
+        ]
+      }
+    },
+    "/api/v1/me/blocks/{user_id}": {
+      "delete": {
+        "description": "Unblock a person. The answer is the same when they were not blocked.",
+        "operationId": "unblock_person",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Unblock Person",
+        "tags": [
+          "blocks"
+        ]
+      },
+      "put": {
+        "description": "Block a person the caller sees. They are not told.",
+        "operationId": "block_person",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Block Person",
+        "tags": [
+          "blocks"
+        ]
+      }
+    },
     "/api/v1/me/calendar": {
       "delete": {
         "operationId": "revoke_calendar_feed",
@@ -113248,6 +113987,365 @@
         ]
       }
     },
+    "/api/v1/reports": {
+      "post": {
+        "description": "Report a message, a comment, a page or a person to who manages the workspace. The person\nwho is reported is never told.",
+        "operationId": "report_something",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContentReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Report Something",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/api/v1/reports/options": {
+      "get": {
+        "description": "What happens if the caller reports this: whether it reaches anyone, and with a copy.",
+        "operationId": "get_report_options",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReportedKind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Target Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Of a person.",
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Of a person.",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Report Options",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/api/v1/reports/{report_id}": {
+      "get": {
+        "description": "An open report, for who received it.",
+        "operationId": "get_report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Report",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/api/v1/reports/{report_id}/close": {
+      "post": {
+        "description": "Say it is dealt with, for everyone who received it.",
+        "operationId": "close_report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Close Report",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
     "/api/v1/rows/{row_id}/conversation": {
       "get": {
         "description": "The conversation of a database row, or null when nobody has started it.",
@@ -123997,6 +125095,93 @@
         "summary": "List Workspace Databases",
         "tags": [
           "databases"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/deleted-people": {
+      "get": {
+        "description": "The ids of the deleted accounts that sign something in the workspace: who left it is a\nformer member, who is among these has no account any more. Guests and external people are\ntold only of those who wrote in a conversation they read.",
+        "operationId": "list_deleted_people",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "title": "Response List Deleted People",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Deleted People",
+        "tags": [
+          "account deletion"
         ]
       }
     },
