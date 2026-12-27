@@ -124,6 +124,7 @@ function show({
   refuse,
   assigned,
   duties = [],
+  charged = [],
 }: {
   role?: Workspace['role']
   path?: string
@@ -140,13 +141,15 @@ function show({
   /** Someone invited, with this many rows assigned. */
   assigned?: number
   duties?: Workspace['duties']
+  /** The duties Bob has. */
+  charged?: string[]
 } = {}) {
   const sent: Sent[] = []
   const asked: string[] = []
   let late = false
   const members = [
     person('ada', 'Ada Neri', 'owner'),
-    { ...person('bob', 'Bob Rossi', 'editor'), all_projects: !limited },
+    { ...person('bob', 'Bob Rossi', 'editor'), all_projects: !limited, duties: charged },
     person('cy', 'Cy Verdi', 'viewer'),
     ...(guest ? [person('gina', 'Gina Blu', 'guest')] : []),
   ]
@@ -628,4 +631,13 @@ it('gives a duty only as an owner, in the line of who runs nothing', async () =>
   const { sent } = show({ path: '/people?open=person:bob' })
   await user.click(await screen.findByRole('checkbox', { name: 'AI e costi' }))
   await waitFor(() => expect(sent[0]?.body).toEqual({ duties: ['ai'] }))
+})
+
+it('gives back the duties with the role they were lost with', async () => {
+  const user = userEvent.setup()
+  const { sent } = show({ path: '/people?open=person:bob', charged: ['ai'] })
+  await user.click(await screen.findByRole('radio', { name: 'Amministra' }))
+  await user.click(await screen.findByRole('button', { name: 'Sì, amministra' }))
+  await user.click((await screen.findAllByRole('button', { name: 'Annulla' })).at(-1)!)
+  await waitFor(() => expect(sent[1]?.body).toEqual({ role: 'editor', duties: ['ai'] }))
 })

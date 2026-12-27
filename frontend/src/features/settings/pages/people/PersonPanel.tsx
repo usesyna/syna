@@ -124,7 +124,9 @@ export function PersonPanel({
     const body: Schemas['MemberUpdate'] = { role }
     // An owner reads everything: who stops being one starts from the highest level there is.
     if (member.role === 'owner') body.clearance_rank = topRank(levels)
-    const back = self ? undefined : () => update({ role: given })
+    // Who manages the workspace has every duty: becoming one takes away those that were given.
+    const lost = duties.length && (role === 'owner' || role === 'admin') ? { duties } : {}
+    const back = self ? undefined : () => update({ role: given, ...lost })
     const ask = roleQuestion(role)
     if (!ask) return void save(() => update(body), { undo: back, keepOpen: true })
     setQuestion({
