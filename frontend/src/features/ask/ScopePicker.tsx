@@ -21,7 +21,7 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { scopeKey } from './scope'
 import type { Scope, ScopePlaces } from './scope'
 
@@ -110,7 +110,7 @@ export function ScopePicker({
   afterChoose,
 }: ScopePickerProps) {
   const { t } = useTranslation('ask')
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const chose = useRef(false)
   const choose = (scope: Scope) => {
     chose.current = true

@@ -24,7 +24,7 @@ import { applyTextSize, TEXT_SIZES } from '@/lib/textSize'
 import type { TextSize } from '@/lib/textSize'
 import { useTheme } from '@/lib/theme'
 import type { ThemePreference, TransparencyPreference } from '@/lib/theme'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { useSaveLine } from '../lines/context'
 import { Choices, Help, SaveField } from '../lines/controls'
 import { Advanced, Line, Section } from '../lines/Line'
@@ -131,7 +131,7 @@ function MeetingLinkLine() {
 
 function useThemeName() {
   const { t } = useTranslation('settings')
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   return (theme: ThemePreference) =>
     t(`youProfile.theme.${theme === 'system' && phone ? 'phone' : theme}`)
 }

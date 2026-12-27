@@ -208,7 +208,7 @@ function QuietHours({
           <Input
             type="time"
             value={from}
-            className="w-32 max-[760px]:h-11"
+            className="w-32 phone:h-11"
             onChange={(event) => setFrom(event.target.value)}
           />
         </FormField>
@@ -218,12 +218,12 @@ function QuietHours({
           <Input
             type="time"
             value={to}
-            className="w-32 max-[760px]:h-11"
+            className="w-32 phone:h-11"
             onChange={(event) => setTo(event.target.value)}
           />
         </FormField>
         {overnight(from, to) ? (
-          <span className="flex h-(--control-md) items-center text-sm text-fg-muted max-[760px]:h-11">
+          <span className="flex h-(--control-md) items-center text-sm text-fg-muted phone:h-11">
             {t('youNotifications.quiet.nextDay')}
           </span>
         ) : null}
@@ -351,7 +351,7 @@ function TimeZoneLine({ settings }: { settings: Settings }) {
       <div className="grid justify-items-start gap-3">
         <Select
           aria-label={label}
-          className="w-80 max-w-full max-[760px]:[&_select]:h-11"
+          className="w-80 max-w-full phone:[&_select]:h-11"
           value={current}
           disabled={saving}
           onChange={(event) => choose(event.target.value)}

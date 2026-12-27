@@ -20,7 +20,7 @@ export function Fold({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex min-h-8 cursor-pointer flex-wrap items-center gap-x-2 justify-self-start rounded-sm text-left outline-none focus-visible:shadow-focus max-[760px]:min-h-11"
+        className="flex min-h-8 cursor-pointer flex-wrap items-center gap-x-2 justify-self-start rounded-sm text-left outline-none focus-visible:shadow-focus phone:min-h-11"
       >
         <ChevronRight
           aria-hidden

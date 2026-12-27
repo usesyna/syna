@@ -170,7 +170,7 @@ function PublicPageBody({ link, onRemove }: { link: WorkspacePublicLink; onRemov
             </Link>
           </Button>
         ) : null}
-        <Button variant="ghost" className="text-danger-text max-[760px]:h-11" onClick={onRemove}>
+        <Button variant="ghost" className="text-danger-text phone:h-11" onClick={onRemove}>
           {t('wsSharing.pages.remove')}
         </Button>
       </div>

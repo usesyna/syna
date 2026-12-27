@@ -16,7 +16,7 @@ import { formatList } from '@/lib/format'
 import { useAnswerFor, useReviewToAnswer } from './api'
 import type { ReviewList, ReviewPerson } from './api'
 
-const touch = 'max-[760px]:h-11'
+const touch = 'phone:h-11'
 const HOLDS = [
   'responsible',
   'owner',

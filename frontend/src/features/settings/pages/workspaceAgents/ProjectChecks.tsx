@@ -21,7 +21,7 @@ export function ProjectChecks({
       {projects.map((project) => (
         <Checkbox
           key={project.id}
-          className="min-h-8 max-[760px]:min-h-11"
+          className="min-h-8 phone:min-h-11"
           label={<span className="min-w-0 wrap-anywhere">{project.name}</span>}
           checked={chosen.includes(project.id)}
           onCheckedChange={(on) =>

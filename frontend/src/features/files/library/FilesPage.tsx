@@ -23,6 +23,7 @@ import { useDebouncedValue } from '@/features/search/api'
 import { useShell } from '@/features/shell/ShellContext'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
+import { FILES_ALONE } from '@/lib/layout'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { formatNumber } from '@/lib/format'
 import { historyOrder, useHistoryShortcut } from '@/lib/historyShortcut'
@@ -84,7 +85,6 @@ interface Trashed {
 }
 
 /** Where the Files tab takes its phone layout: no side panel, no peek, rows as two lines. */
-const PHONE_FILES = '(max-width: 820px)'
 
 /** `p/:project/files`: every file of the project the reader can open. */
 export function FilesPage() {
@@ -246,7 +246,7 @@ function ProjectFiles({ project }: { project: Project }) {
     ) : null
 
   // On a phone there is no room beside or under a row: a tapped file opens full screen.
-  const phone = useMediaQuery(PHONE_FILES)
+  const phone = useMediaQuery(FILES_ALONE)
   const focusRow = (nav: string) => {
     setFocus(nav)
     const file = phone ? rows.find((item) => fileNav(item.id) === nav) : undefined

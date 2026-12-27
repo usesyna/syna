@@ -80,7 +80,7 @@ function ReportList() {
       <div className="flex flex-wrap gap-2">
         <Select
           aria-label={t('serverAgents.reports.which')}
-          className="w-auto max-[760px]:[&_select]:h-11"
+          className="w-auto phone:[&_select]:h-11"
           value={state}
           onChange={(event) => setState(event.target.value as State)}
         >
@@ -92,7 +92,7 @@ function ReportList() {
         </Select>
         <Select
           aria-label={t('serverAgents.reports.kind')}
-          className="w-auto max-[760px]:[&_select]:h-11"
+          className="w-auto phone:[&_select]:h-11"
           value={kind}
           onChange={(event) => setKind(event.target.value as FeedbackKind | '')}
         >

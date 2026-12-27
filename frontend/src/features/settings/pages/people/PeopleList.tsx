@@ -191,7 +191,7 @@ export function PeopleList({
         <button
           type="button"
           onClick={() => setAll(true)}
-          className="mt-2 min-h-9 cursor-pointer rounded-xs text-sm font-semibold text-fg-muted outline-none hover:text-fg focus-visible:shadow-focus max-[760px]:min-h-11"
+          className="mt-2 min-h-9 cursor-pointer rounded-xs text-sm font-semibold text-fg-muted outline-none hover:text-fg focus-visible:shadow-focus phone:min-h-11"
         >
           {t('wsPeople.people.more', { count: hits.length - shown.length })}
         </button>

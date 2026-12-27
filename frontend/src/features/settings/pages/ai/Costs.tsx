@@ -91,7 +91,7 @@ export function Costs({
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <SegmentedControl<Period>
-        className="w-fit max-[760px]:[&>button]:h-11 max-[760px]:[&>button]:px-3"
+        className="w-fit phone:[&>button]:h-11 phone:[&>button]:px-3"
         label={t('wsAi.cost.period')}
         value={period}
         onValueChange={onPeriod}
@@ -136,7 +136,7 @@ function Report({ report }: { report: CostReport }) {
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
         {views.length > 1 ? (
           <SegmentedControl
-            className="w-fit max-[760px]:[&>button]:h-11 max-[760px]:[&>button]:px-3"
+            className="w-fit phone:[&>button]:h-11 phone:[&>button]:px-3"
             label={t('wsAi.cost.view')}
             value={view}
             onValueChange={setView}

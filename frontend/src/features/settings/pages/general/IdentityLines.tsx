@@ -73,7 +73,7 @@ export function IconLine() {
               disabled={saving}
               onClick={() => choose(emoji)}
               className={cn(
-                'grid size-10 cursor-pointer place-items-center rounded-md text-xl leading-none outline-none hover:bg-subtle focus-visible:shadow-focus max-[760px]:size-11',
+                'grid size-10 cursor-pointer place-items-center rounded-md text-xl leading-none outline-none hover:bg-subtle focus-visible:shadow-focus phone:size-11',
                 emoji === icon &&
                   'bg-secondary-soft shadow-[inset_0_0_0_1px_var(--color-secondary)]',
               )}
@@ -120,7 +120,7 @@ export function TimeZoneLine() {
       <div className="grid max-w-110 justify-items-start gap-3">
         <Select
           aria-label={label}
-          className="w-full max-[760px]:[&>select]:h-11"
+          className="w-full phone:[&>select]:h-11"
           value={zone}
           disabled={saving}
           onChange={(event) => choose(event.target.value)}

@@ -99,7 +99,7 @@ export function ConvertDialog({
 
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-120 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-120 flex-col">
         <DialogHeader title={t('convert.title', { name: prop.name })} />
         <DialogBody className="min-h-0 overflow-y-auto">
           <p className="flex items-center gap-2 font-medium text-fg">

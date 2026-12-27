@@ -21,7 +21,7 @@ type Hook = ClaudeOptions['hooks'][number]
 const HOOKS: Hook[] = ['context', 'skills', 'save', 'diary', 'tasks']
 const writesToProject = (hook: Hook) => hook !== 'context' && hook !== 'skills'
 const canWrite = (role: string) => ['editor', 'admin', 'owner'].includes(role)
-const tall = 'max-[760px]:[&_select]:h-11'
+const tall = 'phone:[&_select]:h-11'
 
 /** Claude Code: where it works and what it does by itself, then one command for the terminal. */
 export function ClaudeCodeSteps({
@@ -172,7 +172,7 @@ export function ClaudeCodeSteps({
               {HOOKS.map((hook) => (
                 <div key={hook}>
                   <Checkbox
-                    className="max-[760px]:min-h-11"
+                    className="phone:min-h-11"
                     aria-describedby={`claude-hook-${hook}`}
                     label={t(`youApps.code.hooks.${hook}`)}
                     checked={hooks.includes(hook)}

@@ -84,7 +84,7 @@ export function ClaudeInstall({
         {mode === 'command' ? settings('youApps.code.noCommand') : null}
         <button
           type="button"
-          className="cursor-pointer rounded-xs font-semibold text-secondary-text underline underline-offset-2 outline-none focus-visible:shadow-focus max-[760px]:min-h-11"
+          className="cursor-pointer rounded-xs font-semibold text-secondary-text underline underline-offset-2 outline-none focus-visible:shadow-focus phone:min-h-11"
           onClick={() => setMode(mode === 'command' ? 'files' : 'command')}
         >
           {settings(mode === 'command' ? 'youApps.code.sameFiles' : 'youApps.code.backToCommand')}
@@ -180,7 +180,7 @@ function InstallContents({
                   </div>
                   <Button
                     size="sm"
-                    className="max-[760px]:h-11"
+                    className="phone:h-11"
                     disabled={
                       !url || Boolean(downloading) || done || (file.kind === 'token' && gotToken)
                     }
@@ -196,7 +196,7 @@ function InstallContents({
           </ul>
           <Button
             size="sm"
-            className="justify-self-start max-[760px]:h-11"
+            className="justify-self-start phone:h-11"
             loading={downloading === 'zip'}
             disabled={!url || gotToken || Boolean(downloading)}
             onClick={() => void download('zip')}
@@ -219,7 +219,7 @@ function InstallContents({
       <Button
         size="sm"
         variant="ghost"
-        className="-ms-3 justify-self-start max-[760px]:h-11"
+        className="-ms-3 justify-self-start phone:h-11"
         onClick={generate}
         disabled={!generate || pending || Boolean(downloading)}
       >
@@ -227,7 +227,7 @@ function InstallContents({
       </Button>
       {mode === 'command' && files.length ? (
         <details>
-          <summary className="cursor-pointer text-sm font-semibold text-fg max-[760px]:py-3">
+          <summary className="cursor-pointer text-sm font-semibold text-fg phone:py-3">
             {t('claude.writes')}
           </summary>
           <ul className="mt-2 grid gap-2 text-sm">
@@ -246,7 +246,7 @@ function InstallContents({
         .filter((file) => file.preview)
         .map((file) => (
           <details key={file.name} className="min-w-0">
-            <summary className="cursor-pointer text-sm font-semibold text-fg wrap-anywhere max-[760px]:py-3">
+            <summary className="cursor-pointer text-sm font-semibold text-fg wrap-anywhere phone:py-3">
               {t('claude.preview', { destination: file.destination })}
             </summary>
             <pre className="mt-2 overflow-auto rounded-sm bg-subtle p-3 text-xs" tabIndex={0}>

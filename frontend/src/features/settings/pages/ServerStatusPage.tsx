@@ -120,7 +120,7 @@ function Checked({
           type="button"
           disabled={query.isFetching}
           onClick={() => void query.refetch()}
-          className="min-h-7 cursor-pointer rounded-xs font-semibold text-secondary-text underline-offset-3 hover:underline disabled:cursor-default disabled:opacity-60 max-[760px]:min-h-11"
+          className="min-h-7 cursor-pointer rounded-xs font-semibold text-secondary-text underline-offset-3 hover:underline disabled:cursor-default disabled:opacity-60 phone:min-h-11"
         >
           {t('serverStatus.check.again')}
         </button>

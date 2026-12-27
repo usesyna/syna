@@ -207,7 +207,7 @@ export function PickerDialog({
   const { t } = useTranslation('embeds')
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="flex max-h-[min(36rem,calc(100dvh-2rem))] w-120 flex-col">
+      <DialogContent className="flex max-h-[min(36rem,calc(var(--screen)-2rem))] w-120 flex-col">
         <DialogHeader title={title} />
         <DialogBody className="flex min-h-0 flex-col gap-3">
           <DialogDescription>{lead}</DialogDescription>

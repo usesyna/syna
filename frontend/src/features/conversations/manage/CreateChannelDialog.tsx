@@ -93,7 +93,7 @@ export function CreateChannelDialog({
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
       <DialogContent className="w-130">
-        <form onSubmit={submit} className="flex max-h-[calc(100dvh-2rem)] flex-col">
+        <form onSubmit={submit} className="flex max-h-[calc(var(--screen)-2rem)] flex-col">
           <DialogHeader title={t('create.title')} />
           <DialogBody className="grid min-h-0 gap-4 overflow-y-auto">
             {create.isError ? <FormAlert>{errorMessage(create.error)}</FormAlert> : null}

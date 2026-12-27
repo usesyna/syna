@@ -26,7 +26,7 @@ export function RowHost({
         <DialogPrimitive.Content
           data-row-dialog=""
           aria-describedby={undefined}
-          className="paper fixed inset-x-4 inset-y-12 z-(--z-modal) mx-auto flex max-w-[900px] min-w-0 flex-col overflow-hidden rounded-xl outline-none data-[state=open]:anim-fade"
+          className="paper fixed inset-x-4 top-[calc(--spacing(12)+var(--safe-top))] bottom-[calc(--spacing(12)+max(var(--safe-bottom),var(--keyboard)))] z-(--z-modal) mx-auto flex max-w-[900px] min-w-0 flex-col overflow-hidden rounded-xl outline-none data-[state=open]:anim-fade"
           onOpenAutoFocus={(event) => {
             event.preventDefault()
             if (event.currentTarget instanceof HTMLElement) {

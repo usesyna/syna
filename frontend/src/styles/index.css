@@ -4,6 +4,10 @@
 @import './fonts.css';
 @import './print.css';
 
+/* The layout in force: see lib/layout.ts. */
+@custom-variant phone (&:where([data-layout='phone'] *));
+@custom-variant narrow (&:where([data-layout='narrow'] *));
+
 /*
  * Maps every role token from tokens.css into the Tailwind theme, so utilities
  * such as bg-canvas, text-fg-muted, rounded-sm, shadow-pop or font-display read
@@ -218,7 +222,7 @@
   }
 
   /* Under 16px, Safari on a phone zooms the page into a field as it takes the focus. */
-  @media (max-width: 760px) and (pointer: coarse) {
+  @media (pointer: coarse) {
     :is(input, textarea, select):not(
       [class*='text-lg'],
       [class*='text-xl'],
@@ -490,7 +494,7 @@
 
 /* On a smaller screen what floats stays inside it; a component that sets its own height keeps it. */
 @layer components {
-  @media (max-width: 760px) {
+  :root:not([data-layout='full']) {
     .fit-dialog {
       max-height: calc(var(--screen) - 2rem);
     }

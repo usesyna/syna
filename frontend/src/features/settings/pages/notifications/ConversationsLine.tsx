@@ -151,7 +151,7 @@ function Level({
       end={
         <Select
           aria-label={t('youNotifications.conversations.for', { conversation: title })}
-          className="w-52 max-[760px]:[&_select]:h-11"
+          className="w-52 phone:[&_select]:h-11"
           value={level}
           disabled={set.isPending}
           aria-busy={set.isPending}

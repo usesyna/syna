@@ -46,7 +46,7 @@ import {
 } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { useSearch } from './api'
 import type { SearchHit, SearchResults } from './api'
 import { useTargetLinks } from './links'
@@ -85,7 +85,7 @@ export function SearchPage() {
   const [params, setParams] = useSearchParams()
   const state = readSearch(params)
   const selectedId = params.get('item')
-  const narrow = useMediaQuery(NARROW_SCREEN)
+  const narrow = usePhone()
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
   const [recent, setRecent] = useState(() => recentSearches(workspace.id))

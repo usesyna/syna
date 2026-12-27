@@ -19,7 +19,7 @@ export function WhichWorkspace({
   return (
     <Select
       aria-label={t('youNotifications.which')}
-      className="w-56 max-w-full max-[760px]:[&_select]:h-11"
+      className="w-56 max-w-full phone:[&_select]:h-11"
       value={value}
       onChange={(event) => onChange(event.target.value)}
     >

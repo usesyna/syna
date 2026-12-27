@@ -124,7 +124,7 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-160 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-160 flex-col">
         <DialogHeader title={t('csv.title')} />
         <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
           <p>{t('csv.lead')}</p>

@@ -85,7 +85,7 @@ export function ConversationDetails({
   const manage = Boolean(conversation.can_manage)
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
-      <DialogContent className="flex max-h-[min(44rem,calc(100dvh-2rem))] w-140 flex-col">
+      <DialogContent className="flex max-h-[min(44rem,calc(var(--screen)-2rem))] w-140 flex-col">
         <DialogHeader title={channel ? `#${title}` : title} />
         <Tabs
           value={tab}

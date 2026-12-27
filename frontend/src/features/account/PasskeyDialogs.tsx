@@ -18,7 +18,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { Spinner } from '@/components/ui/Spinner'
 import { useToast } from '@/lib/toast'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { createPasskey, passkeyFailure } from '@/lib/webauthn'
 import { defaultPasskeyName, passkeyErrorMessage, passkeyKeys } from './passkeys'
 import type { Passkey } from './passkeys'
@@ -125,7 +125,7 @@ export function AddPasskeyDialog({ withCode, onClose }: AddPasskeyDialogProps) {
   const { t } = useTranslation('account')
   const queryClient = useQueryClient()
   const notify = useToast()
-  const device = useMediaQuery(PHONE) ? 'phone' : 'computer'
+  const device = usePhone() ? 'phone' : 'computer'
   const [step, setStep] = useState<AddStep>('confirm')
   const [options, setOptions] = useState<Record<string, unknown> | null>(null)
   const [added, setAdded] = useState<Passkey | null>(null)

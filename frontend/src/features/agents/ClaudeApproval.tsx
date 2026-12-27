@@ -41,7 +41,7 @@ export function ClaudeApproval({ request, onClose }: { request: string; onClose:
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-140 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-140 flex-col">
         <DialogHeader title={t('claude.approval.title')} />
         <DialogBody className="grid min-h-0 gap-4 space-y-0 overflow-y-auto">
           {approval.isSuccess ? (
@@ -71,14 +71,14 @@ export function ClaudeApproval({ request, onClose }: { request: string; onClose:
         </DialogBody>
         <DialogFooter>
           <DialogClose asChild>
-            <Button className="max-[760px]:h-11" variant={asking ? 'secondary' : 'primary'}>
+            <Button className="phone:h-11" variant={asking ? 'secondary' : 'primary'}>
               {settings(asking ? 'page.cancel' : 'page.close')}
             </Button>
           </DialogClose>
           {asking ? (
             <Button
               variant="primary"
-              className="max-[760px]:h-11"
+              className="phone:h-11"
               loading={approval.isPending}
               onClick={() => approval.mutate()}
             >

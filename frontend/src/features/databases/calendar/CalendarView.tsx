@@ -7,7 +7,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
-import { useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { useAnnounce } from '../components/Announcer'
 import { useCanAddRows, useCanEditView, useDatabaseContext } from '../context'
 import {
@@ -46,7 +46,7 @@ export function CalendarView() {
   const { prop, movable } = useDateProperty()
   const weekStart = weekStartFor(locale)
   // On a phone a month of seven columns is unreadable: start with the week, as a list of days.
-  const phone = !useMediaQuery('(min-width: 40rem)')
+  const phone = usePhone()
   const [mode, setMode] = useState<Mode>(() => (phone ? 'week' : 'month'))
   const [anchor, setAnchor] = useState(() => new Date())
   const today = new Date()

@@ -52,8 +52,8 @@ interface Filters {
 }
 
 /** On a phone a control is as tall as a finger needs. */
-const TOUCH = 'max-[760px]:h-11'
-const TOUCH_SELECT = 'max-[760px]:[&>select]:h-11'
+const TOUCH = 'phone:h-11'
+const TOUCH_SELECT = 'phone:[&>select]:h-11'
 
 const NO_FILTERS: Filters = { what: '', actor: '', when: 'month', from: '', to: '' }
 
@@ -248,7 +248,7 @@ export function AuditLog({ scope, actions, people, context }: AuditLogProps) {
         <Button
           size="sm"
           variant="ghost"
-          className="mt-2 -ml-2.5 max-[760px]:h-11"
+          className="mt-2 -ml-2.5 phone:h-11"
           onClick={() => setFilters(NO_FILTERS)}
         >
           {t('log.clear')}
@@ -279,7 +279,7 @@ export function AuditLog({ scope, actions, people, context }: AuditLogProps) {
           />
         ) : events.hasNextPage && !events.isPlaceholderData && !rangeInvalid ? (
           <Button
-            className="mt-4 max-[760px]:h-11"
+            className="mt-4 phone:h-11"
             loading={events.isFetchingNextPage}
             onClick={() => void events.fetchNextPage()}
           >

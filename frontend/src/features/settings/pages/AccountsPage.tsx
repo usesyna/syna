@@ -78,7 +78,7 @@ function Accounts() {
           onValueChange={setQuery}
           label={t('serverAccounts.accounts.search')}
           placeholder={t('serverAccounts.accounts.search')}
-          className="mt-1.5 mb-2.5 max-[760px]:[&_input]:h-11"
+          className="mt-1.5 mb-2.5 phone:[&_input]:h-11"
         />
         {!list ? (
           <Skeleton className="h-40" />
@@ -100,7 +100,7 @@ function Accounts() {
           <button
             type="button"
             onClick={() => setAll(true)}
-            className="mt-2 min-h-9 cursor-pointer rounded-xs text-sm font-semibold text-fg-muted hover:text-fg max-[760px]:min-h-11"
+            className="mt-2 min-h-9 cursor-pointer rounded-xs text-sm font-semibold text-fg-muted hover:text-fg phone:min-h-11"
           >
             {t('serverAccounts.accounts.more', { count: matching.length - shown.length })}
           </button>

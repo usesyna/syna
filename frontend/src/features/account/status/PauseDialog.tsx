@@ -15,7 +15,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { usePauseNotifications } from './api'
 import { untilText } from './PersonStatus'
 import { phoneDialogClasses } from './StatusDialog'
@@ -26,7 +26,7 @@ export function PauseDialog({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation('account')
   const { t: tCommon } = useTranslation()
   const notify = useToast()
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const pause = usePauseNotifications()
   const [value, setValue] = useState(() =>
     toLocalInput(pauseUntil('tomorrow', new Date(), browserTimeZone())),

@@ -48,7 +48,7 @@ interface ProviderDialogProps {
 export function ProviderDialog({ provider, open, onOpenChange }: ProviderDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-130 flex-col">
         {open ? <ProviderForm provider={provider} onDone={() => onOpenChange(false)} /> : null}
       </DialogContent>
     </Dialog>
@@ -246,23 +246,18 @@ function ProviderForm({
         {provider ? (
           <Button
             variant="ghost"
-            className="mr-auto text-danger-text max-[760px]:h-11"
+            className="mr-auto text-danger-text phone:h-11"
             onClick={() => setRemoving(true)}
           >
             {tSettings('serverAccounts.provider.remove')}
           </Button>
         ) : null}
         <DialogClose asChild>
-          <Button variant="ghost" className="max-[760px]:h-11">
+          <Button variant="ghost" className="phone:h-11">
             {tSettings('page.cancel')}
           </Button>
         </DialogClose>
-        <Button
-          type="submit"
-          variant="primary"
-          className="max-[760px]:h-11"
-          loading={save.isPending}
-        >
+        <Button type="submit" variant="primary" className="phone:h-11" loading={save.isPending}>
           {tSettings('page.save')}
         </Button>
       </DialogFooter>

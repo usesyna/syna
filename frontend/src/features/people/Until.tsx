@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/Input'
 import { cn } from '@/lib/cn'
 import { isLastDay, isNear, today, useUntilWords } from './ends'
 
-const touch = 'max-[760px]:h-11'
+const touch = 'phone:h-11'
 
 /** The last day of an access, beside what it gives: chosen on the spot, gone with one press. */
 export function Until({
@@ -75,7 +75,7 @@ export function Until({
             if (event.key === 'Enter') done()
             else setText(null)
           }}
-          className="w-auto max-[760px]:h-11"
+          className="w-auto phone:h-11"
         />
         {value ? (
           <Button

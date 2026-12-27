@@ -241,7 +241,7 @@ function NewCaptureKey() {
           autoFocus
           autoComplete="off"
           maxLength={120}
-          className="max-[760px]:h-11"
+          className="phone:h-11"
           placeholder={t('youApps.captureKeys.example')}
           value={name}
           onChange={(event) => setName(event.target.value)}

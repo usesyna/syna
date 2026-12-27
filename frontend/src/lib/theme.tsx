@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+// Every page carries its layout from the start.
+import './layout'
 
 export type ThemePreference = 'light' | 'dark' | 'system'
 /** Glass follows the system setting for reduced transparency, or is always solid. */

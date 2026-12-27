@@ -410,7 +410,7 @@ function DeliveryLog({ webhook, onClose }: { webhook: Webhook; onClose: () => vo
   const deliveries = useWebhookDeliveries(webhook.id)
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
-      <DialogContent className="flex max-h-[min(40rem,calc(100dvh-2rem))] w-150 flex-col">
+      <DialogContent className="flex max-h-[min(40rem,calc(var(--screen)-2rem))] w-150 flex-col">
         <DialogHeader title={t('webhooks.logTitle', { name: webhook.name })} />
         <DialogBody className="grid gap-3 overflow-y-auto">
           <p className="text-sm text-fg-muted">{t('webhooks.logHelp')}</p>

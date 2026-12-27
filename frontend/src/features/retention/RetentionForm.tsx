@@ -93,7 +93,7 @@ export function RetentionForm({
             {(['pinned', 'saved', 'used'] as const).map((what) => (
               <Checkbox
                 key={what}
-                className="max-[760px]:min-h-9"
+                className="phone:min-h-9"
                 label={t(`form.${what}`)}
                 checked={kept[`keep_${what}`]}
                 disabled={saving}

@@ -26,7 +26,7 @@ export function KeyDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] w-140 flex-col"
+        className="flex max-h-[calc(var(--screen)-2rem)] w-140 flex-col"
         // The key is shown only now: a click beside the dialog must not lose it.
         onInteractOutside={(event) => {
           if (made) event.preventDefault()

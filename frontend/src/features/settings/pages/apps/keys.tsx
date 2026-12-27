@@ -22,8 +22,8 @@ export type CreatedKey = Schemas['TokenCreated']
 const ALL = 'all'
 
 /** On a phone the text fields and the checks are as tall as a finger needs. */
-const tall = 'max-[760px]:h-11'
-const tallCheck = 'max-[760px]:min-h-11'
+const tall = 'phone:h-11'
+const tallCheck = 'phone:min-h-11'
 
 /** A key being decided: what it may do, where, how far and until when. */
 export function useKeyDraft(start: { name?: string; workspaceId?: string } = {}) {
@@ -176,7 +176,7 @@ export function KeyFields({ draft }: { draft: KeyDraft }) {
       </Group>
       <FormField label={t('youApps.key.workspace')}>
         <Select
-          className="max-[760px]:[&_select]:h-11"
+          className="phone:[&_select]:h-11"
           value={draft.workspaceId}
           onChange={(event) => draft.chooseWorkspace(event.target.value)}
         >

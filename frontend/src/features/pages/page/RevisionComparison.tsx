@@ -15,6 +15,7 @@ import { iconSm } from '@/components/ui/icon'
 import { InlineChange } from '@/features/comments/InlineChange'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
+import { TWO_VERSIONS } from '@/lib/layout'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useRestoreRevisionBlock, useRevisionComparison } from '../api'
 import type { RevisionBlockChange, RevisionBlockPreview, useRevisions } from '../api'
@@ -26,7 +27,6 @@ export interface ComparisonSelection {
   to: string | null
 }
 
-const WIDE_COMPARISON = '(min-width: 1180px)'
 const tones = { added: 'success', removed: 'danger', changed: 'warning' } as const
 const changes = ['added', 'removed', 'changed'] as const
 
@@ -45,7 +45,7 @@ export function RevisionComparison({
 }) {
   const { t, i18n } = useTranslation('pages')
   const [mode, setMode] = useState<'inline' | 'split'>('inline')
-  const wide = useMediaQuery(WIDE_COMPARISON)
+  const wide = useMediaQuery(TWO_VERSIONS)
   const split = wide && mode === 'split'
   const comparison = useRevisionComparison(pageId, selection.from, selection.to)
   const options = (revisions.data ?? []).map((revision) => ({

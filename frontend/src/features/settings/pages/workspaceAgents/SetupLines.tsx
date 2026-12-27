@@ -326,7 +326,7 @@ export function AbilitiesLine({ agent, setup }: SetupProps) {
               {ABILITIES.map((ability) => (
                 <Checkbox
                   key={ability}
-                  className="min-h-8 max-[760px]:min-h-11"
+                  className="min-h-8 phone:min-h-11"
                   label={
                     <span className="block first-letter:uppercase">
                       {t(`abilities.${ability}`)}

@@ -83,7 +83,7 @@ export function LevelButton({
         </button>
       </Tooltip>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-125 flex-col">
+        <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-125 flex-col">
           {open && levels.data ? children(levels.data, () => setOpen(false)) : null}
         </DialogContent>
       </Dialog>

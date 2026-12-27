@@ -86,7 +86,7 @@ export function SuggestionDialog({ blockId, onClose }: { blockId: string; onClos
   })
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-140 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-140 flex-col">
         <DialogHeader title={t('suggestion.title')} />
         <form
           className="contents"

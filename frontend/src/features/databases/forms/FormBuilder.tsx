@@ -387,7 +387,7 @@ export function FormBuilder({
         }}
       >
         {audience && (
-          <DialogContent className="flex max-h-[calc(100dvh-var(--space-8))] flex-col">
+          <DialogContent className="flex max-h-[calc(var(--screen)-var(--space-8))] flex-col">
             <DialogHeader title={t('forms.preview')} />
             <DialogBody className="min-h-0 overflow-y-auto">
               <DialogDescription className="text-sm">{t('forms.audience')}</DialogDescription>

@@ -44,7 +44,7 @@ export function TemplatesDialog({ startNew, onClose }: { startNew: boolean; onCl
   const [editing, setEditing] = useState<Template | 'new' | null>(startNew ? 'new' : null)
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-140 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-140 flex-col">
         {editing ? (
           <TemplateForm
             template={editing === 'new' ? null : editing}

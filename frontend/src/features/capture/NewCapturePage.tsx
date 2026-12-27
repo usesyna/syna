@@ -45,7 +45,7 @@ export function NewCapturePage() {
   const client = !incoming ? 'web' : window.name === 'syna_capture' ? 'bookmarklet' : 'share'
 
   return (
-    <div className="canvas-ambient flex min-h-dvh items-start justify-center px-3 py-4 sm:items-center">
+    <div className="canvas-ambient flex min-h-dvh items-start justify-center px-3 pt-[calc(--spacing(4)+var(--safe-top))] pb-[calc(--spacing(4)+var(--safe-bottom))] sm:items-center">
       <div className="paper w-full max-w-130 overflow-hidden rounded-xl text-fg">
         <div className="flex items-center gap-2.5 px-5 pt-5">
           <MarkTile />

@@ -6,7 +6,7 @@ import { api, unwrap } from '@/api/client'
 import { useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import type { PaletteCommand } from '@/features/shell/CommandPalette'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { useToast } from '@/lib/toast'
 import { errorMessage } from '@/api/errors'
 import { invalidatePages, pageKeys, usePage, useUpdatePage } from './api'
@@ -51,7 +51,7 @@ export function usePageCommands(
   })
 
   // The page in view: editors can change its width from here, on screens wide enough to matter.
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const notify = useToast()
   const update = useUpdatePage()
   const viewed = usePage(paletteOpen ? (pageIdIn(pathname) ?? undefined) : undefined).data

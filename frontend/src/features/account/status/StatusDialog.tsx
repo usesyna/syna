@@ -18,7 +18,7 @@ import { Input, Select } from '@/components/ui/Input'
 import { EmojiPicker } from '@/features/conversations/emoji/EmojiPicker'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { useClearStatus, useMyStatus, usePauseNotifications, useSetStatus } from './api'
 import { DEFAULT_STATUS_EMOJI } from './PersonStatus'
 import { browserTimeZone, CLEAR_AFTER, clearAfterMoment, toLocalInput } from './time'
@@ -35,8 +35,8 @@ export const SUGGESTIONS = [
 
 /** On a phone a dialog rises from the bottom as a sheet. */
 export const phoneDialogClasses = cn(
-  'top-auto right-(--shell-gap) bottom-(--sheet-bottom) left-(--shell-gap) w-auto max-w-none translate-x-0 translate-y-0',
-  'max-h-[calc(100dvh-4.5rem)] overflow-y-auto',
+  'top-auto right-(--sheet-right) bottom-(--sheet-bottom) left-(--sheet-left) w-auto max-w-none translate-x-0 translate-y-0',
+  'max-h-[calc(var(--screen)-4.5rem)] overflow-y-auto',
   'data-[state=open]:anim-sheet-up data-[state=closed]:anim-sheet-up-out',
 )
 
@@ -54,7 +54,7 @@ export function StatusDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation('account')
   const { t: tCommon } = useTranslation()
   const notify = useToast()
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const current = useMyStatus().data?.status ?? null
   const setStatus = useSetStatus()
   const clearStatus = useClearStatus()

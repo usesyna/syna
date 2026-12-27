@@ -15,7 +15,7 @@ import { Switch } from '@/components/ui/Checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader } from '@/components/ui/Dialog'
 import { Select } from '@/components/ui/Input'
 import { cn } from '@/lib/cn'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { useDatabaseContext } from '../context'
 import type { ChartConfig, Property } from '../model/types'
 import { CHART_DIMENSIONS, CHART_MEASURES, showChartValues } from '../model/types'
@@ -78,7 +78,7 @@ export function ChartSettings({
   const { t } = useTranslation('databases')
   const { database, actions } = useDatabaseContext()
   const { view } = useViewControls()
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const [saving, setSaving] = useState(false)
   const dimensions = database.properties.filter((prop) => CHART_DIMENSIONS.has(prop.type))
   const measures = database.properties.filter((prop) => CHART_MEASURES.has(prop.type))

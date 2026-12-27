@@ -108,7 +108,7 @@ export function VersionsPanel({
                   className={cn(
                     'flex min-h-0 min-w-0 flex-col',
                     comparison
-                      ? 'w-(--panel-width) shrink-0 border-r border-glass-divider max-[760px]:hidden'
+                      ? 'w-(--panel-width) shrink-0 border-r border-glass-divider phone:hidden'
                       : 'flex-1',
                   )}
                 >
@@ -340,7 +340,7 @@ function VersionPreview({
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-200 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-200 flex-col">
         <DialogHeader title={versionName(revision, t)} />
         <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
           <p className="text-sm text-fg-subtle">

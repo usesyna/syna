@@ -165,7 +165,7 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
       <DialogContent
         className={cn(
-          'flex max-h-[calc(100dvh-2rem)] w-130 flex-col',
+          'flex max-h-[calc(var(--screen)-2rem)] w-130 flex-col',
           type === 'rollup' && 'w-200',
         )}
       >

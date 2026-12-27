@@ -31,18 +31,18 @@ function PlaceRow({
   return (
     <Link
       to={to}
-      className="grid min-h-14.5 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-t border-border py-2 outline-none last:border-b hover:bg-subtle focus-visible:shadow-focus min-[761px]:min-h-12 min-[761px]:grid-cols-[var(--line-name)_minmax(0,1fr)_auto]"
+      className="grid min-h-14.5 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-t border-border py-2 outline-none last:border-b hover:bg-subtle focus-visible:shadow-focus not-phone:min-h-12 not-phone:grid-cols-[var(--line-name)_minmax(0,1fr)_auto]"
     >
       <span className="flex min-w-0 items-center gap-2.5">
         {icon}
         <span className="min-w-0 truncate">{name}</span>
       </span>
-      <span className="col-start-1 min-w-0 truncate pl-8 text-sm text-fg-muted min-[761px]:col-start-2 min-[761px]:pl-0">
+      <span className="col-start-1 min-w-0 truncate pl-8 text-sm text-fg-muted not-phone:col-start-2 not-phone:pl-0">
         {value}
       </span>
       <ChevronRight
         aria-hidden
-        className="col-start-2 row-span-2 row-start-1 size-4 text-fg-subtle min-[761px]:col-start-3 min-[761px]:row-span-1"
+        className="col-start-2 row-span-2 row-start-1 size-4 text-fg-subtle not-phone:col-start-3 not-phone:row-span-1"
       />
     </Link>
   )

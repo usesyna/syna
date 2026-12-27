@@ -57,12 +57,12 @@ export function AgentHistory({
   const tokenNames = new Map(
     [...(tokens.data ?? []), ...revoked].map((item) => [item.id, item.name]),
   )
-  const tall = 'max-[760px]:h-11'
+  const tall = 'phone:h-11'
 
   return (
     <div className="grid gap-2">
       {tokenNames.size || filtered ? (
-        <div className="flex flex-wrap gap-2 max-[760px]:[&_select]:h-11">
+        <div className="flex flex-wrap gap-2 phone:[&_select]:h-11">
           <Select
             aria-label={t('youApps.log.which')}
             className="max-w-full"

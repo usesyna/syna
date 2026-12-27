@@ -484,8 +484,8 @@
 }
 
 /* Fallback · people who ask for less motion */
-/* On a phone a finger does the pressing: the same controls, tall enough to hit. */
-@media (max-width: 760px) and (pointer: coarse) {
+/* A finger does the pressing: the same controls, tall enough to hit. */
+@media (pointer: coarse) {
   :root {
     --control-xs: 32px;
     --control-sm: 36px;

@@ -53,7 +53,7 @@ type Created = Schemas['InviteBulkResult']['invites'][number]
 
 /** On a phone the dialog rises from the bottom. */
 const sheet =
-  'max-[760px]:top-auto max-[760px]:bottom-0 max-[760px]:left-0 max-[760px]:w-full max-[760px]:max-w-none max-[760px]:translate-x-0 max-[760px]:translate-y-0 max-[760px]:rounded-b-none max-[760px]:max-h-[calc(100dvh-1.5rem)]'
+  'phone:top-auto phone:bottom-(--keyboard) phone:left-0 phone:w-full phone:max-w-none phone:translate-x-0 phone:translate-y-0 phone:rounded-b-none phone:max-h-[calc(var(--screen)-1.5rem)]'
 
 interface InviteDialogProps {
   workspace: Workspace
@@ -66,7 +66,7 @@ interface InviteDialogProps {
 export function InviteDialog({ workspace, workspaceLabel, open, onOpenChange }: InviteDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn('flex max-h-[calc(100dvh-2rem)] w-130 flex-col', sheet)}>
+      <DialogContent className={cn('flex max-h-[calc(var(--screen)-2rem)] w-130 flex-col', sheet)}>
         {open ? (
           <InviteForm
             workspace={workspace}
@@ -310,7 +310,7 @@ function InviteForm({
               )
             }}
             onBlur={() => setLeft(true)}
-            className="max-[760px]:h-11"
+            className="phone:h-11"
           />
         </FormField>
         <div className="grid gap-1.5">
@@ -355,7 +355,7 @@ function InviteForm({
                 checked={isExternal}
                 onCheckedChange={(on) => setExternal(on === true)}
                 label={t('wsPeople.external.label')}
-                className="min-h-8.5 justify-self-start max-[760px]:min-h-11"
+                className="min-h-8.5 justify-self-start phone:min-h-11"
               />
               {external ? (
                 <p className="text-sm text-pretty text-fg-muted">{t('wsPeople.external.invite')}</p>
@@ -379,7 +379,7 @@ function InviteForm({
                     )
                   }
                   label={<span className="min-w-0 truncate">{group.name}</span>}
-                  className="flex min-h-8.5 min-w-0 max-[760px]:min-h-11"
+                  className="flex min-h-8.5 min-w-0 phone:min-h-11"
                 />
               ))}
             </div>
@@ -395,7 +395,7 @@ function InviteForm({
               aria-expanded={advanced}
               aria-controls={advanced ? advancedId : undefined}
               onClick={() => setAdvanced(!advanced)}
-              className="flex min-h-9 w-full cursor-pointer items-start gap-2 rounded-sm py-1.5 text-left text-sm outline-none focus-visible:shadow-focus max-[760px]:min-h-11"
+              className="flex min-h-9 w-full cursor-pointer items-start gap-2 rounded-sm py-1.5 text-left text-sm outline-none focus-visible:shadow-focus phone:min-h-11"
             >
               <ChevronRight
                 aria-hidden
@@ -444,16 +444,11 @@ function InviteForm({
       ) : null}
       <DialogFooter>
         <DialogClose asChild>
-          <Button variant="ghost" className="max-[760px]:h-11">
+          <Button variant="ghost" className="phone:h-11">
             {t('page.cancel')}
           </Button>
         </DialogClose>
-        <Button
-          type="submit"
-          variant="primary"
-          loading={create.isPending}
-          className="max-[760px]:h-11"
-        >
+        <Button type="submit" variant="primary" loading={create.isPending} className="phone:h-11">
           <Send aria-hidden />
           {t('wsPeople.invite.send', { count: Math.max(1, invited.length) })}
         </Button>
@@ -702,7 +697,7 @@ function Links({ invites, skipped }: Schemas['InviteBulkResult']) {
       </DialogBody>
       <DialogFooter>
         <DialogClose asChild>
-          <Button variant="primary" className="max-[760px]:h-11">
+          <Button variant="primary" className="phone:h-11">
             {t('page.done')}
           </Button>
         </DialogClose>

@@ -221,7 +221,7 @@ export function CommandPalette({
                 </Command.Group>
               ) : null}
             </Command.List>
-            <div className="flex h-9.5 items-center gap-4 border-t border-glass-divider bg-glass-hover px-4 text-xs text-fg-subtle max-[760px]:hidden">
+            <div className="flex h-9.5 items-center gap-4 border-t border-glass-divider bg-glass-hover px-4 text-xs text-fg-subtle phone:hidden">
               <span className="inline-flex items-center gap-1.5">
                 <Kbd>↑</Kbd>
                 <Kbd>↓</Kbd>

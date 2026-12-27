@@ -55,7 +55,7 @@ export function AgentPage({ agentId }: { agentId: string }) {
       above={
         <Link
           to={settingsPaths.workspace(workspace.slug, 'agents')}
-          className="mb-3 inline-flex h-8 items-center gap-1 rounded-sm pr-2 text-sm font-medium text-fg-muted hover:text-fg max-[760px]:h-11"
+          className="mb-3 inline-flex h-8 items-center gap-1 rounded-sm pr-2 text-sm font-medium text-fg-muted hover:text-fg phone:h-11"
         >
           <ChevronLeft aria-hidden className="size-4" />
           {t('page.back')}
@@ -111,7 +111,7 @@ function Controls({ agent }: { agent: AgentDetail }) {
   return (
     <div className="flex shrink-0 items-center gap-3">
       <Switch
-        className="min-h-8 max-[760px]:min-h-11"
+        className="min-h-8 phone:min-h-11"
         label={t(agent.enabled ? 'page.on' : 'page.off')}
         checked={agent.enabled}
         // Turning it off always works; who only looks after what it costs does no more than that.

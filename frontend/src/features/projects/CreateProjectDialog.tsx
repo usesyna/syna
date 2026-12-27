@@ -150,7 +150,7 @@ export function CreateProjectDialog({
       }}
     >
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] w-auto flex-col"
+        className="flex max-h-[calc(var(--screen)-2rem)] w-auto flex-col"
         onEscapeKeyDown={(event) => creating && event.preventDefault()}
         onInteractOutside={(event) => creating && event.preventDefault()}
       >

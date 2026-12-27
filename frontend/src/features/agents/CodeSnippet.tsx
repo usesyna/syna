@@ -38,12 +38,7 @@ export function CodeSnippet({ title, code, copyable = true }: CodeSnippetProps) 
         <div className="flex min-h-9 items-center justify-between gap-3 border-b border-border py-1 pr-1.5 pl-4">
           <span className="truncate font-mono text-xs text-fg-subtle">{title}</span>
           {copyable ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="max-[760px]:h-11"
-              onClick={() => void copy()}
-            >
+            <Button size="sm" variant="ghost" className="phone:h-11" onClick={() => void copy()}>
               {state === 'copied' ? <Check aria-hidden /> : <Copy aria-hidden />}
               {state === 'copied' ? t('client.copied') : t('client.copy')}
             </Button>

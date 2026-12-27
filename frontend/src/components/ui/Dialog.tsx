@@ -34,11 +34,11 @@ export function DialogContent({
       <DialogPrimitive.Overlay className={veilClasses} />
       <DialogPrimitive.Content
         className={cn(
-          'fixed top-1/2 left-1/2 z-(--z-modal) w-120 max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2',
+          'fixed top-(--screen-middle) left-1/2 z-(--z-modal) w-120 max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2',
           'glass-modal overflow-hidden rounded-xl text-fg outline-none',
           'data-[state=open]:anim-rise data-[state=closed]:anim-exit',
-          // On a phone, more so with the keyboard open, any dialog can be taller than the screen.
-          'fit-dialog max-[760px]:overflow-y-auto',
+          // On a small screen, more so with the keyboard open, any dialog can be taller than the screen.
+          'fit-dialog phone:overflow-y-auto narrow:overflow-y-auto',
           className,
         )}
         onCloseAutoFocus={(event) => {

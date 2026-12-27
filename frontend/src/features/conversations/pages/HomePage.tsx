@@ -16,6 +16,7 @@ import {
   usePageTitle,
 } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
+import { LAST_CONVERSATION } from '@/lib/layout'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useToast } from '@/lib/toast'
 import { useAccountConversations, useConversations, useOpenDirect } from '../api'
@@ -39,7 +40,7 @@ export function HomePage() {
   const [search] = useSearchParams()
   const all = search.get('scope') === 'all'
   const title = all ? sidebar('allMessages') : t('nav.title')
-  const wide = useMediaQuery('(min-width: 64rem)')
+  const wide = useMediaQuery(LAST_CONVERSATION)
   const workspaces = useWorkspaces()
   const scoped = useConversations(all ? undefined : workspace.id)
   const account = useAccountConversations(all ? workspaces.map(({ id }) => id) : [])

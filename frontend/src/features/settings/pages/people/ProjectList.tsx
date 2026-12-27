@@ -132,7 +132,7 @@ function ProjectPanel({
   }
 
   return (
-    <div className="grid gap-4 pt-1 min-[761px]:pl-8.5">
+    <div className="grid gap-4 pt-1 not-phone:pl-8.5">
       <Group title={t('wsPeople.project.opens')} people={inside}>
         {(person) => {
           const { member } = person
@@ -259,7 +259,7 @@ function Group({
         <button
           type="button"
           onClick={() => setAll(true)}
-          className="min-h-9 cursor-pointer rounded-xs text-sm font-semibold text-fg-muted outline-none hover:text-fg focus-visible:shadow-focus max-[760px]:min-h-11"
+          className="min-h-9 cursor-pointer rounded-xs text-sm font-semibold text-fg-muted outline-none hover:text-fg focus-visible:shadow-focus phone:min-h-11"
         >
           {t('wsPeople.people.more', { count: people.length - shown.length })}
         </button>

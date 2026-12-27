@@ -112,7 +112,7 @@ function BotItem({ bot, onEdit }: { bot: Bot; onEdit: () => void }) {
           >
             {t('wsChat.bots.edit')}
           </Button>
-          <span className="grid place-items-center max-[760px]:size-11">
+          <span className="grid place-items-center phone:size-11">
             <Switch
               checked={bot.active}
               disabled={setActive.isPending}

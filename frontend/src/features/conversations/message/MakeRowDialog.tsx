@@ -110,7 +110,7 @@ export function MakeRowDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] w-110 flex-col"
+        className="flex max-h-[calc(var(--screen)-2rem)] w-110 flex-col"
         onCloseAutoFocus={restoreFocus}
       >
         <form

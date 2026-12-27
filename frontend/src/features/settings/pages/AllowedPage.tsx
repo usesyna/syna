@@ -199,7 +199,7 @@ function ToChange({ id, action, choices }: AllowedProps) {
                           )
                         }
                         label={group.name}
-                        className="min-h-8.5 justify-self-start max-[760px]:min-h-11"
+                        className="min-h-8.5 justify-self-start phone:min-h-11"
                       />
                     ))}
                   </div>

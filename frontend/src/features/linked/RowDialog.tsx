@@ -64,7 +64,7 @@ export function RowDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] flex-col"
+        className="flex max-h-[calc(var(--screen)-2rem)] flex-col"
         aria-describedby={undefined}
       >
         <DialogHeader title={row.title || t('untitled')} />

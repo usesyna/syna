@@ -13,7 +13,7 @@ import {
 import { clipSources, useClip } from './useClip'
 import { clock } from './useRecorder'
 
-const touch = 'max-[760px]:h-11'
+const touch = 'phone:h-11'
 
 /** Records the camera or the screen, shows the clip, and gives it to the message being written. */
 export function ClipDialog({

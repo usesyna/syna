@@ -13,6 +13,7 @@ import { useInvitedPeople } from '@/features/people/invited'
 import type { InvitedPerson } from '@/features/people/invited'
 import { useCallableAgents } from '@/features/workspaceAgents/api'
 import { useToast } from '@/lib/toast'
+import { COMMENT_RAIL } from '@/lib/layout'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import {
   addAnchor,
@@ -43,8 +44,6 @@ import './comments.css'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyEditor = BlockNoteEditor<any, any, any>
 
-/** Wide enough for the threads to sit beside the text. */
-export const RAIL_QUERY = '(min-width: 84rem)'
 /** The page column while threads sit beside the text: room on the right for them. */
 export const RAIL_ARTICLE_CLASS =
   'min-[84rem]:max-w-[calc(var(--measure)+var(--space-16)*2+var(--space-6)+18rem)] min-[84rem]:pr-[calc(var(--space-16)+var(--space-6)+18rem)]'
@@ -159,7 +158,7 @@ export function CommentsProvider({
   const me = useMe().data!.user
   const query = usePageThreads(page.id)
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
-  const wideScreen = useMediaQuery(RAIL_QUERY)
+  const wideScreen = useMediaQuery(COMMENT_RAIL)
 
   const createThread = useCreateThread(page.id)
   const replyMutation = useReply(page.id)

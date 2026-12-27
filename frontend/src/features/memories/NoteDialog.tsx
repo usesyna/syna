@@ -42,7 +42,7 @@ interface NoteDialogProps {
 export function NoteDialog({ open, onOpenChange, note, projectSlug, onSaved }: NoteDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-150 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-150 flex-col">
         {open ? (
           <NoteForm
             note={note}

@@ -22,9 +22,9 @@ import type { LineId } from './registry'
 
 const rowClasses = cn(
   'relative isolate grid w-full items-center gap-x-4 py-2 text-left',
-  'min-h-14.5 grid-cols-[minmax(0,1fr)_auto] min-[761px]:min-h-12 min-[761px]:grid-cols-[var(--line-name)_minmax(0,1fr)_auto]',
+  'min-h-14.5 grid-cols-[minmax(0,1fr)_auto] not-phone:min-h-12 not-phone:grid-cols-[var(--line-name)_minmax(0,1fr)_auto]',
   // The hover paints a little wider than the text, so names and titles stay aligned.
-  "before:absolute before:inset-y-0 before:-inset-x-2.5 before:-z-1 before:rounded-md before:bg-subtle before:opacity-0 before:transition-opacity before:duration-(--duration-fast) before:content-[''] min-[761px]:before:-inset-x-3.5",
+  "before:absolute before:inset-y-0 before:-inset-x-2.5 before:-z-1 before:rounded-md before:bg-subtle before:opacity-0 before:transition-opacity before:duration-(--duration-fast) before:content-[''] not-phone:before:-inset-x-3.5",
 )
 const pressable =
   'cursor-pointer outline-none hover:before:opacity-100 focus-visible:before:opacity-100 focus-visible:before:shadow-focus group-data-open/line:before:bg-transparent'
@@ -41,9 +41,9 @@ function Name({
   return (
     <span
       className={cn(
-        'col-start-1 flex min-w-0 items-center gap-2.5 text-sm text-fg-muted min-[761px]:text-base',
+        'col-start-1 flex min-w-0 items-center gap-2.5 text-sm text-fg-muted not-phone:text-base',
         'group-data-open/line:font-semibold group-data-open/line:text-fg',
-        thing && 'text-md font-semibold text-fg min-[761px]:font-regular min-[761px]:text-fg',
+        thing && 'text-md font-semibold text-fg not-phone:font-regular not-phone:text-fg',
       )}
     >
       {icon ? <span className="grid size-6 shrink-0 place-items-center">{icon}</span> : null}
@@ -66,8 +66,8 @@ function Value({
   return (
     <span
       className={cn(
-        'col-start-1 min-w-0 text-[1rem] leading-snug font-[550] text-fg wrap-anywhere min-[761px]:col-start-2 min-[761px]:text-[0.9375rem]',
-        indent && 'pl-8.5 text-md font-regular text-fg-muted min-[761px]:pl-0 min-[761px]:text-fg',
+        'col-start-1 min-w-0 text-[1rem] leading-snug font-[550] text-fg wrap-anywhere not-phone:col-start-2 not-phone:text-[0.9375rem]',
+        indent && 'pl-8.5 text-md font-regular text-fg-muted not-phone:pl-0 not-phone:text-fg',
       )}
     >
       {children ?? <Skeleton className="my-1 w-36" />}
@@ -81,7 +81,7 @@ function Value({
 
 function End({ children }: { children: ReactNode }) {
   return (
-    <span className="col-start-2 row-span-2 row-start-1 flex min-h-7 items-center gap-3 text-fg-subtle min-[761px]:col-start-3 min-[761px]:row-span-1">
+    <span className="col-start-2 row-span-2 row-start-1 flex min-h-7 items-center gap-3 text-fg-subtle not-phone:col-start-3 not-phone:row-span-1">
       {children}
     </span>
   )
@@ -92,7 +92,7 @@ function Chevron({ open }: { open: boolean }) {
     <ChevronDown
       aria-hidden
       className={cn(
-        'size-4 opacity-45 transition-[rotate,opacity] duration-(--duration-base) ease-spring group-hover/line:opacity-100 max-[760px]:opacity-100',
+        'size-4 opacity-45 transition-[rotate,opacity] duration-(--duration-base) ease-spring group-hover/line:opacity-100 phone:opacity-100',
         open && 'rotate-180 opacity-100',
       )}
     />
@@ -108,7 +108,7 @@ function SaveNote({ save, right }: { save?: SaveState; right: string }) {
         {save?.status === 'saved' ? (
           <span
             className={cn(
-              'absolute top-0 z-1 flex h-14.5 items-center gap-2 bg-linear-to-r from-transparent to-surface to-25% pl-8 text-sm font-semibold text-secondary-text anim-fade group-data-open/line:to-raised min-[761px]:h-12',
+              'absolute top-0 z-1 flex h-14.5 items-center gap-2 bg-linear-to-r from-transparent to-surface to-25% pl-8 text-sm font-semibold text-secondary-text anim-fade group-data-open/line:to-raised not-phone:h-12',
               right,
             )}
           >
@@ -128,7 +128,7 @@ function SaveNote({ save, right }: { save?: SaveState; right: string }) {
       {save?.status === 'failed' ? (
         <p
           role="alert"
-          className="pb-3 text-sm text-danger-text min-[761px]:pl-[calc(var(--line-name)+1rem)]"
+          className="pb-3 text-sm text-danger-text not-phone:pl-[calc(var(--line-name)+1rem)]"
         >
           {t('page.notSaved', { reason: errorMessage(save.error) })}{' '}
           <button
@@ -232,7 +232,7 @@ function Row({ id, name, value, why, icon, thing, full, end, lockedBy, children 
       className={cn(
         'group/line relative scroll-m-4 border-t border-border last:border-b',
         open &&
-          'z-1 -mx-2.5 rounded-[10px] border-transparent bg-raised px-2.5 shadow-[0_0_0_1px_var(--color-border-strong),var(--shadow-lifted)] last:border-transparent min-[761px]:-mx-3.5 min-[761px]:px-3.5 [&+[data-line]]:border-transparent',
+          'z-1 -mx-2.5 rounded-[10px] border-transparent bg-raised px-2.5 shadow-[0_0_0_1px_var(--color-border-strong),var(--shadow-lifted)] last:border-transparent not-phone:-mx-3.5 not-phone:px-3.5 [&+[data-line]]:border-transparent',
       )}
     >
       <div className={cn('relative', end && 'flex items-center gap-3')}>
@@ -257,7 +257,7 @@ function Row({ id, name, value, why, icon, thing, full, end, lockedBy, children 
           id={bodyId}
           className={cn(
             'pt-0.5 pb-4.5 anim-fade',
-            !full && 'min-[761px]:@min-[701px]/settings:pl-[calc(var(--line-name)+1rem)]',
+            !full && 'not-phone:@min-[701px]/settings:pl-[calc(var(--line-name)+1rem)]',
           )}
         >
           <LineBodyContext.Provider value={true}>
@@ -340,7 +340,7 @@ export function SwitchLine({
       className={cn(
         'group/line relative scroll-m-4 border-t border-border last:border-b',
         open &&
-          'z-1 -mx-2.5 rounded-[10px] border-transparent bg-raised px-2.5 shadow-[0_0_0_1px_var(--color-border-strong),var(--shadow-lifted)] last:border-transparent min-[761px]:-mx-3.5 min-[761px]:px-3.5 [&+[data-line]]:border-transparent',
+          'z-1 -mx-2.5 rounded-[10px] border-transparent bg-raised px-2.5 shadow-[0_0_0_1px_var(--color-border-strong),var(--shadow-lifted)] last:border-transparent not-phone:-mx-3.5 not-phone:px-3.5 [&+[data-line]]:border-transparent',
       )}
     >
       <div className="relative flex items-center gap-3">
@@ -389,7 +389,7 @@ export function SwitchLine({
           id={bodyId}
           className={cn(
             'pt-0.5 pb-4.5 anim-fade',
-            !full && 'min-[761px]:@min-[701px]/settings:pl-[calc(var(--line-name)+1rem)]',
+            !full && 'not-phone:@min-[701px]/settings:pl-[calc(var(--line-name)+1rem)]',
           )}
         >
           <LineBodyContext.Provider value={true}>
@@ -532,7 +532,7 @@ export function Advanced({
         type="button"
         aria-expanded={shown}
         onClick={() => setShown(!shown)}
-        className="group/advanced grid min-h-11 w-full cursor-pointer items-center gap-x-4 gap-y-0.5 rounded-md text-left outline-none focus-visible:shadow-focus min-[761px]:grid-cols-[var(--line-name)_minmax(0,1fr)]"
+        className="group/advanced grid min-h-11 w-full cursor-pointer items-center gap-x-4 gap-y-0.5 rounded-md text-left outline-none focus-visible:shadow-focus not-phone:grid-cols-[var(--line-name)_minmax(0,1fr)]"
       >
         <span className="flex items-center gap-1.5 font-[650] group-hover/advanced:text-secondary-text">
           <ChevronRight

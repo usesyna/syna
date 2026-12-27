@@ -228,7 +228,7 @@ function ProjectMergeDialog({ project }: { project: Project }) {
       onEscapeKeyDown={(event) => pending && event.preventDefault()}
       onInteractOutside={(event) => pending && event.preventDefault()}
     >
-      <form onSubmit={submit} className="flex max-h-[calc(100dvh-2rem)] flex-col">
+      <form onSubmit={submit} className="flex max-h-[calc(var(--screen)-2rem)] flex-col">
         <DialogHeader
           title={t('merge.action')}
           closable={!pending}

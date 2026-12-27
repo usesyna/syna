@@ -392,7 +392,7 @@ export function PersonPanel({
               })
             }}
             label={t('wsPeople.external.label')}
-            className="min-h-8.5 justify-self-start max-[760px]:min-h-11"
+            className="min-h-8.5 justify-self-start phone:min-h-11"
           />
           <p className="text-sm text-pretty text-fg-muted">
             {t(`wsPeople.external.${member.is_external ? 'on' : now.all ? 'first' : 'off'}`)}
@@ -438,7 +438,7 @@ export function PersonPanel({
                     })
                   }}
                   label={t(`wsPeople.duties.${duty}.name`)}
-                  className="min-h-8.5 justify-self-start max-[760px]:min-h-11"
+                  className="min-h-8.5 justify-self-start phone:min-h-11"
                 />
                 <p className="pl-6.5 text-sm text-pretty text-fg-muted">
                   {t(`wsPeople.duties.${duty}.does`)}

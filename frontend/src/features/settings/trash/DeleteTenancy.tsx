@@ -362,7 +362,7 @@ export function ProjectTrashDialog({
           focusTrigger()
         }}
       >
-        <form onSubmit={form.submit} className="flex max-h-[calc(100dvh-2rem)] flex-col">
+        <form onSubmit={form.submit} className="flex max-h-[calc(var(--screen)-2rem)] flex-col">
           <DialogHeader
             title={t('trash.projectTitle', { name: project.name })}
             closable={!form.pending}
@@ -428,7 +428,7 @@ export function WorkspaceTrashDialog({
           focusTrigger()
         }}
       >
-        <form onSubmit={form.submit} className="flex max-h-[calc(100dvh-2rem)] flex-col">
+        <form onSubmit={form.submit} className="flex max-h-[calc(var(--screen)-2rem)] flex-col">
           <DialogHeader
             title={t('wsGeneral.delete.title', { workspace: workspace.name })}
             closable={!form.pending}

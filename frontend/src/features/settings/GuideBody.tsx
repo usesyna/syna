@@ -24,7 +24,7 @@ import type { AgentGuide, DraftCount, GuideScope } from './AgentGuideSection'
 import { Help } from './lines/controls'
 
 const OUTLINE = ['places', 'naming', 'untouchable', 'people'] as const
-const button = 'max-[760px]:h-11'
+const button = 'phone:h-11'
 
 interface GuideBodyProps {
   scope: GuideScope
@@ -158,7 +158,7 @@ export function GuideBody({
         </Button>
       </div>
       <Dialog open={looking} onOpenChange={setLooking}>
-        <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-160 flex-col">
+        <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-160 flex-col">
           <DialogHeader title={t('serverAgents.guide.dialog')} />
           <Received scope={scope} own={own} counted={counted} tooLong={unsaved && tooLong} />
           <DialogFooter>

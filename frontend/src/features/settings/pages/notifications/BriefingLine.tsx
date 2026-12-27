@@ -115,7 +115,7 @@ function Followed({
           {projects.data.map((project) => (
             <Checkbox
               key={project.id}
-              className="min-h-8 max-[760px]:min-h-11"
+              className="min-h-8 phone:min-h-11"
               label={project.name}
               checked={!hidden.includes(project.id)}
               onCheckedChange={(checked) =>

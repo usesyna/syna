@@ -9,7 +9,7 @@ import { lineAccess, lineDef } from '../lines/registry'
 import type { LineAccess, LineId } from '../lines/registry'
 
 /** On a phone a button inside a line is as tall as a finger needs. */
-export const touch = 'max-[760px]:h-11'
+export const touch = 'phone:h-11'
 
 /** What the person looking may do with a line; 'hidden' also when the search did not find it. */
 export function useAccessTo(id: LineId): LineAccess {
@@ -71,7 +71,7 @@ export function LongItems<T>({
         <button
           type="button"
           onClick={() => setAll(true)}
-          className="min-h-9 cursor-pointer rounded-xs text-sm font-semibold text-fg-muted outline-none hover:text-fg focus-visible:shadow-focus max-[760px]:min-h-11"
+          className="min-h-9 cursor-pointer rounded-xs text-sm font-semibold text-fg-muted outline-none hover:text-fg focus-visible:shadow-focus phone:min-h-11"
         >
           {t(more === 'people' ? 'wsPeople.people.more' : 'wsPeople.origin.more', { count })}
         </button>
@@ -83,8 +83,8 @@ export function LongItems<T>({
 /** Inside a line that uses the whole width: a name on the left, what it holds on the right. */
 export function Pair({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <div className="grid gap-x-4 gap-y-1.5 min-[761px]:@min-[701px]/settings:grid-cols-[var(--line-name)_minmax(0,1fr)]">
-      <p className="pt-0.5 text-sm font-semibold empty:hidden min-[761px]:@min-[701px]/settings:pl-8.5 min-[761px]:@min-[701px]/settings:empty:block">
+    <div className="grid gap-x-4 gap-y-1.5 not-phone:@min-[701px]/settings:grid-cols-[var(--line-name)_minmax(0,1fr)]">
+      <p className="pt-0.5 text-sm font-semibold empty:hidden not-phone:@min-[701px]/settings:pl-8.5 not-phone:@min-[701px]/settings:empty:block">
         {title}
       </p>
       <div className="grid min-w-0 content-start gap-1.5">{children}</div>

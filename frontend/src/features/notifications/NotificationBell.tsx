@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router'
 import type { Workspace } from '@/api/hooks'
 import { IconButton } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { paths } from '@/lib/paths'
 import { useNotificationCounts } from './api'
 import { useLiveNotifications } from './live'
@@ -18,7 +18,7 @@ import { NotificationList } from './NotificationList'
 export function NotificationBell({ workspace }: { workspace: Workspace }) {
   const { t } = useTranslation('notifications')
   const navigate = useNavigate()
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const [open, setOpen] = useState(false)
   const counts = useNotificationCounts()
   const unread = counts.data?.total ?? 0
@@ -53,7 +53,7 @@ export function NotificationBell({ workspace }: { workspace: Workspace }) {
         align="end"
         sideOffset={8}
         aria-label={t('title')}
-        className="flex max-h-[min(36rem,calc(100dvh-5rem))] w-[26rem] flex-col p-0"
+        className="flex max-h-[min(36rem,calc(var(--screen)-5rem))] w-[26rem] flex-col p-0"
       >
         <NotificationList workspace={workspace} onNavigate={() => setOpen(false)} />
       </PopoverContent>

@@ -14,7 +14,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { GIF_MAX_MB, gifFile, gifName, useAddGif, useGifs, useRemoveGif } from './gifs'
 import type { Gif } from './gifs'
 
-const touch = 'max-[760px]:h-11'
+const touch = 'phone:h-11'
 
 /** The GIFs of the workspace: pick one for the message, add one, take one away. */
 export function GifDialog({
@@ -108,7 +108,7 @@ export function GifDialog({
             type="button"
             aria-label={t('gif.remove', { name: gif.name })}
             onClick={() => setRemoving(gif.id)}
-            className="absolute top-1 right-1 grid size-7 cursor-pointer place-items-center rounded-sm bg-raised text-fg-muted opacity-0 shadow-pop outline-none group-hover/gif:opacity-100 hover:text-fg focus-visible:opacity-100 focus-visible:shadow-focus max-[760px]:size-9 max-[760px]:opacity-100"
+            className="absolute top-1 right-1 grid size-7 cursor-pointer place-items-center rounded-sm bg-raised text-fg-muted opacity-0 shadow-pop outline-none group-hover/gif:opacity-100 hover:text-fg focus-visible:opacity-100 focus-visible:shadow-focus phone:size-9 phone:opacity-100"
           >
             <X aria-hidden className="size-3.5" />
           </button>

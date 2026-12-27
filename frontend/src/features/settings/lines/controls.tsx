@@ -53,7 +53,7 @@ export function Choices<T extends string>({
       {options.map((option) => (
         <label
           key={option.value}
-          className="flex min-h-9 cursor-pointer items-start gap-2.5 py-1.5 text-md leading-snug has-disabled:cursor-default has-disabled:text-fg-disabled max-[760px]:min-h-11 max-[760px]:py-2.5"
+          className="flex min-h-9 cursor-pointer items-start gap-2.5 py-1.5 text-md leading-snug has-disabled:cursor-default has-disabled:text-fg-disabled phone:min-h-11 phone:py-2.5"
         >
           <RadioGroup.Item
             value={option.value}

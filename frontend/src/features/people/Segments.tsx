@@ -46,7 +46,7 @@ export function Segments<T extends string>({
           value={option.value}
           disabled={Boolean(option.blocked)}
           title={option.blocked}
-          className="inline-flex h-7 cursor-pointer items-center rounded-sm px-3 text-sm font-semibold text-fg-muted transition-[background-color,color] duration-(--duration-fast) outline-none hover:text-fg focus-visible:shadow-focus disabled:cursor-default disabled:text-fg-disabled data-[state=on]:bg-raised data-[state=on]:text-fg data-[state=on]:shadow-[var(--shadow-control),inset_0_0_0_1px_var(--color-border-control)] max-[760px]:h-10.5"
+          className="inline-flex h-7 cursor-pointer items-center rounded-sm px-3 text-sm font-semibold text-fg-muted transition-[background-color,color] duration-(--duration-fast) outline-none hover:text-fg focus-visible:shadow-focus disabled:cursor-default disabled:text-fg-disabled data-[state=on]:bg-raised data-[state=on]:text-fg data-[state=on]:shadow-[var(--shadow-control),inset_0_0_0_1px_var(--color-border-control)] phone:h-10.5"
         >
           {option.label}
         </ToggleGroup.Item>

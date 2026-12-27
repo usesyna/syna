@@ -63,7 +63,7 @@ function reachableFromTheWeb(url: string): boolean {
 }
 
 const textLink =
-  'cursor-pointer rounded-xs text-left font-semibold text-secondary-text underline underline-offset-2 outline-none focus-visible:shadow-focus max-[760px]:min-h-11'
+  'cursor-pointer rounded-xs text-left font-semibold text-secondary-text underline underline-offset-2 outline-none focus-visible:shadow-focus phone:min-h-11'
 
 /** From the choice of the assistant to its first call, with everything it needs on the way. */
 export function ConnectDialog({ start, onClose }: { start: ConnectStart; onClose: () => void }) {
@@ -75,7 +75,7 @@ export function ConnectDialog({ start, onClose }: { start: ConnectStart; onClose
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] w-170 flex-col"
+        className="flex max-h-[calc(var(--screen)-2rem)] w-170 flex-col"
         // The key just made is shown only here: a click beside the dialog must not lose it.
         onInteractOutside={(event) => event.preventDefault()}
       >
@@ -412,7 +412,7 @@ function KeptKey({
     <div className="grid gap-2.5">
       <FormField label={t('youApps.connect.whichKey')}>
         <Select
-          className="max-[760px]:[&_select]:h-11"
+          className="phone:[&_select]:h-11"
           value={token.id}
           onChange={(event) =>
             onChange(tokens.find((item) => item.id === event.target.value) ?? token)

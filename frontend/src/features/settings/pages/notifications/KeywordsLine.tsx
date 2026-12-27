@@ -42,14 +42,14 @@ export function KeywordsLine({ settings }: { settings: Settings }) {
             {words.map((word) => (
               <li
                 key={word}
-                className="flex min-h-7 max-w-full items-center rounded-md border border-border bg-raised pl-2.5 text-sm max-[760px]:min-h-11"
+                className="flex min-h-7 max-w-full items-center rounded-md border border-border bg-raised pl-2.5 text-sm phone:min-h-11"
               >
                 <span className="truncate">{word}</span>
                 <button
                   type="button"
                   disabled={saving}
                   aria-label={t('youNotifications.keywords.remove', { word })}
-                  className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-fg-muted outline-none hover:text-fg focus-visible:shadow-focus disabled:cursor-default max-[760px]:size-11"
+                  className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-fg-muted outline-none hover:text-fg focus-visible:shadow-focus disabled:cursor-default phone:size-11"
                   onClick={() => void change(words.filter((other) => other !== word))}
                 >
                   <X aria-hidden className="size-3.5" />
@@ -84,7 +84,7 @@ export function KeywordsLine({ settings }: { settings: Settings }) {
                   value={text}
                   maxLength={60}
                   autoComplete="off"
-                  className="max-[760px]:h-11"
+                  className="phone:h-11"
                   onChange={(event) => {
                     setText(event.target.value)
                     setProblem(false)

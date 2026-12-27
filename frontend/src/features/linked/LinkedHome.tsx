@@ -67,7 +67,7 @@ function WorkspaceBlock({
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="-mx-2 flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-sm px-2 text-left font-semibold hover:bg-subtle max-[760px]:min-h-11"
+          className="-mx-2 flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-sm px-2 text-left font-semibold hover:bg-subtle phone:min-h-11"
         >
           <Avatar name={workspace.name} icon={workspace.icon} shape="square" decorative />
           <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
@@ -89,7 +89,7 @@ function WorkspaceBlock({
                   <li key={project.id}>
                     <Link
                       to={linkedPaths.project(server.id, workspace.id, project.id)}
-                      className="-mx-2 flex min-h-9 items-center gap-2 rounded-sm px-2 hover:bg-subtle max-[760px]:min-h-11"
+                      className="-mx-2 flex min-h-9 items-center gap-2 rounded-sm px-2 hover:bg-subtle phone:min-h-11"
                     >
                       <Avatar
                         name={project.name}

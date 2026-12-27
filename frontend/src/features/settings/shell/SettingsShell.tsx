@@ -15,7 +15,7 @@ import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
 import { useShell } from '@/features/shell/ShellContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { settingsPaths } from '@/lib/paths'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { joinNames, useManagers, usePageName } from '../lines/names'
 import { pageClosed, workspacePages } from '../lines/registry'
 import type { PageId, WorkspacePage } from '../lines/registry'
@@ -108,7 +108,7 @@ export function SettingsShell() {
   const { pathname, search: query } = useLocation()
   const outer = useContext(ShellPageContext)!
   const workspaces = useWorkspaces()
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const moved = movedPage(pathname)
   const place = settingsPlace(pathname)
   const slug = placeWorkspace(place)
@@ -168,7 +168,7 @@ export function SettingsShell() {
           <div className="px-5 pt-3">
             <Link
               to={settingsPaths.root}
-              className="inline-flex h-8 items-center gap-1 rounded-sm pr-2 text-sm font-medium text-fg-muted hover:text-fg"
+              className="touch-area inline-flex h-8 items-center gap-1 rounded-sm pr-2 text-sm font-medium text-fg-muted hover:text-fg"
             >
               <ChevronLeft aria-hidden />
               {t('menu.back')}

@@ -142,7 +142,7 @@ export function BotDialog({ bot: opened, onClose }: { bot: Bot | null; onClose: 
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col"
+        className="flex max-h-[calc(var(--screen)-2rem)] w-130 flex-col"
         aria-describedby={undefined}
       >
         <DialogHeader
@@ -275,7 +275,7 @@ function BotChannels({
           {all.map((channel) => (
             <Checkbox
               key={channel.id}
-              className="min-h-8 max-[760px]:min-h-11"
+              className="min-h-8 phone:min-h-11"
               checked={picked[channel.id] ?? now.has(channel.id)}
               // A bot that is off can leave a channel, not join one.
               disabled={off && !now.has(channel.id)}

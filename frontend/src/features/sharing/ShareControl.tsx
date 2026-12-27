@@ -98,7 +98,7 @@ export function ShareControl({ workspace, page }: { workspace: Workspace; page: 
         {published ? null : <Share2 aria-hidden className={cn(iconSm, 'sm:hidden')} />}
         <span className="max-sm:sr-only">{published ? t('button.public') : t('button.share')}</span>
       </Button>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-130 flex-col">
         <DialogHeader title={t('dialog.title')} />
         <Tabs defaultValue={published ? 'web' : 'people'} className="flex min-h-0 flex-1 flex-col">
           <TabsList className="shrink-0 px-5">

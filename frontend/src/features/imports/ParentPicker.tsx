@@ -39,7 +39,7 @@ export function ParentPicker({ project, value, onChoose, onClose }: ParentPicker
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-120 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-120 flex-col">
         <DialogHeader title={t('parent.title')} />
         <DialogBody className="min-h-0 space-y-3 overflow-y-auto">
           <DialogDescription>{t('parent.lead')}</DialogDescription>

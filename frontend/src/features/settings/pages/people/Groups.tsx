@@ -272,7 +272,7 @@ function GroupPanel({
             maxLength={60}
             autoComplete="off"
             onChange={(event) => change({ name: event.target.value })}
-            className="max-w-80 max-[760px]:h-11"
+            className="max-w-80 phone:h-11"
           />
           <p className="text-sm text-fg-muted">
             {t('wsPeople.groups.mention', { name: group.mention })}
@@ -527,7 +527,7 @@ function GroupPanel({
                 disabled={workspace.role !== 'owner'}
                 onCheckedChange={(on) => change({ people_duty_adds: on === true })}
                 label={t('wsPeople.groups.dutyAdds')}
-                className="min-h-8.5 justify-self-start max-[760px]:min-h-11"
+                className="min-h-8.5 justify-self-start phone:min-h-11"
               />
               <p className="text-sm text-pretty text-fg-muted">{t('wsPeople.groups.dutyHelp')}</p>
             </Pair>

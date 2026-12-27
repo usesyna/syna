@@ -12,7 +12,7 @@ import { AddPasskeyDialog, RemovePasskeyDialog } from '@/features/account/Passke
 import { passkeyErrorMessage, passkeyKeys, usePasskeys } from '@/features/account/passkeys'
 import type { Passkey } from '@/features/account/passkeys'
 import { formatDate, formatRelative } from '@/lib/format'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { passkeysSupported } from '@/lib/webauthn'
 import { Help } from '../../lines/controls'
 import { Line } from '../../lines/Line'
@@ -24,7 +24,7 @@ export function PasskeysLine() {
   const { t, i18n } = useTranslation('settings')
   const { t: tAccount } = useTranslation('account')
   const user = useMe().data!.user
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const passkeys = usePasskeys()
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<Passkey | null>(null)
@@ -191,7 +191,7 @@ function RenameForm({ passkey, onClose }: { passkey: Passkey; onClose: () => voi
           <Input
             autoFocus
             maxLength={120}
-            className="min-w-40 flex-1 max-[760px]:h-11"
+            className="min-w-40 flex-1 phone:h-11"
             value={name}
             onFocus={(event) => event.target.select()}
             onChange={(event) => setName(event.target.value)}

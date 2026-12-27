@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { settingsPaths } from '@/lib/paths'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { focusSettingsSearch, lastSettingsPage, rememberReturnAddress } from './memory'
 import { shortcutTarget } from './registry'
 
@@ -22,7 +22,7 @@ function inSettings(pathname: string): boolean {
 export function useSettingsShortcut(): () => void {
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const here = inSettings(pathname)
 
   useEffect(() => {

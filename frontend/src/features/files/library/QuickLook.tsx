@@ -82,7 +82,7 @@ export function QuickLook({
           }}
           className={cn(
             'glass-modal fixed top-1/2 left-1/2 z-(--z-modal) grid -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl outline-none',
-            'h-[min(52rem,calc(100dvh-4rem))] w-[min(76rem,calc(100vw-4rem))] grid-cols-[minmax(0,1fr)_21.25rem]',
+            'h-[min(52rem,calc(var(--screen)-4rem))] w-[min(76rem,calc(100vw-4rem))] grid-cols-[minmax(0,1fr)_21.25rem]',
             'data-[state=open]:anim-pop data-[state=closed]:anim-exit',
             'max-[820px]:h-dvh max-[820px]:w-screen max-[820px]:grid-cols-1 max-[820px]:grid-rows-[minmax(0,1fr)_auto] max-[820px]:rounded-none',
           )}

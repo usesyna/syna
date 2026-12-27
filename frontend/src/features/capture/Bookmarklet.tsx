@@ -37,7 +37,7 @@ export function Bookmarklet() {
         event.preventDefault()
         notify({ title: t('youApps.bookmarklet.pressed') })
       }}
-      className="inline-flex h-(--control-md) cursor-grab max-[760px]:h-11 items-center gap-1.5 rounded-sm border border-dashed border-border-control bg-raised px-3 text-sm font-semibold text-fg shadow-control focus-visible:shadow-focus focus-visible:outline-none active:cursor-grabbing"
+      className="inline-flex h-(--control-md) cursor-grab phone:h-11 items-center gap-1.5 rounded-sm border border-dashed border-border-control bg-raised px-3 text-sm font-semibold text-fg shadow-control focus-visible:shadow-focus focus-visible:outline-none active:cursor-grabbing"
     >
       <GripVertical aria-hidden className="size-3.5 text-fg-subtle" />
       {t('youApps.bookmarklet.name')}

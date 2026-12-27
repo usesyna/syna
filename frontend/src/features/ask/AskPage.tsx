@@ -37,7 +37,7 @@ import {
   useWorkspaceCrumb,
 } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
-import { NARROW_SCREEN, PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import {
   askKeys,
   invalidateConversations,
@@ -87,8 +87,7 @@ export function AskPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const preferences = usePreferences().data
-  const narrow = useMediaQuery(NARROW_SCREEN)
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const targets = useSourceTargets(places)
   const conversation = useConversation(conversationId)
   usePageTitle(t('title'))
@@ -453,7 +452,7 @@ export function AskPage() {
     const found = targets.target(source)
     if (found.kind === 'link') void navigate(found.href)
     else if (found.kind === 'panel') {
-      if (narrow) void navigate(paths.memory(workspace.slug, found.itemId))
+      if (phone) void navigate(paths.memory(workspace.slug, found.itemId))
       else {
         const next = new URLSearchParams(params)
         next.set('item', found.itemId)
@@ -599,7 +598,7 @@ export function AskPage() {
             <aside
               id="ask-history"
               aria-label={t('list.title')}
-              className="sticky top-(--topbar-height) flex h-[calc(100dvh-var(--topbar-height)-2*var(--shell-gap))] w-64 shrink-0 self-start overflow-hidden border-r border-border bg-subtle xl:w-72"
+              className="sticky top-(--topbar-height) flex h-[calc(var(--screen)-var(--topbar-height)-2*var(--shell-gap))] w-64 shrink-0 self-start overflow-hidden border-r border-border bg-subtle xl:w-72"
             >
               {list}
             </aside>
@@ -722,7 +721,7 @@ export function AskPage() {
             <DialogContent
               id="ask-history"
               aria-describedby={undefined}
-              className="top-0 left-0 flex h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col rounded-none"
+              className="top-0 left-0 flex h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col rounded-none pt-(--safe-top) pb-[max(var(--safe-bottom),var(--keyboard))]"
               onCloseAutoFocus={(event) => {
                 event.preventDefault()
                 if (!privacyOpen) historyButton.current?.focus()
@@ -737,7 +736,7 @@ export function AskPage() {
         {/* A source opens beside the answer, in place of the conversations. */}
         <DockedPanel
           label={t('sources.panel')}
-          open={Boolean(panelItem) && !narrow}
+          open={Boolean(panelItem) && !phone}
           onOpenChange={(open) => {
             if (!open) closePanel()
           }}

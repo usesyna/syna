@@ -301,7 +301,7 @@ function EditTemplate({
         <Button
           size="sm"
           variant="ghost"
-          className="text-danger-text max-[760px]:h-11"
+          className="text-danger-text phone:h-11"
           disabled={pending}
           onClick={() => onAct({ kind: 'delete' })}
         >

@@ -55,7 +55,7 @@ export function ColorRulesDialog({ onClose }: { onClose: () => void }) {
   const complete = rules.every((rule) => leafFits(propOf(rule.property), rule))
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-160 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-160 flex-col">
         <DialogHeader title={t('coloring.title')} />
         <DialogBody className="min-h-0 overflow-y-auto">
           <DialogDescription>{t('coloring.help')}</DialogDescription>

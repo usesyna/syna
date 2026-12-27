@@ -89,7 +89,7 @@ function Shell({
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent
-        className={cn(wide && 'flex max-h-[min(40rem,calc(100dvh-2rem))] w-140 flex-col')}
+        className={cn(wide && 'flex max-h-[min(40rem,calc(var(--screen)-2rem))] w-140 flex-col')}
       >
         <DialogHeader title={title} />
         <DialogBody className={cn(wide && 'min-h-0 overflow-y-auto')}>{children}</DialogBody>

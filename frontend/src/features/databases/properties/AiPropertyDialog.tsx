@@ -79,7 +79,7 @@ export function AiPropertyDialog({ prop, onClose }: { prop: Property; onClose: (
 
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-130 flex-col">
         <DialogHeader title={t('ai.title', { name: prop.name })} />
         <form
           className="contents"

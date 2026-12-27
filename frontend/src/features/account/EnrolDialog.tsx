@@ -65,7 +65,7 @@ export function EnrolDialog({ onClose, onFinished, finishLabel }: EnrolDialogPro
   return (
     <Dialog open onOpenChange={(open) => !open && !locked && onClose()}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col"
+        className="flex max-h-[calc(var(--screen)-2rem)] w-130 flex-col"
         onEscapeKeyDown={(event) => locked && event.preventDefault()}
         onPointerDownOutside={(event) => locked && event.preventDefault()}
         onInteractOutside={(event) => locked && event.preventDefault()}

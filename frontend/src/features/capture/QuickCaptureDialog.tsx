@@ -25,7 +25,7 @@ export function QuickCaptureDialog({ open, onOpenChange }: QuickCaptureDialogPro
   const notify = useToast()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-135 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-135 flex-col">
         {open ? (
           <>
             <DialogHeader title={t('dialog.title')} />

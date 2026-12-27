@@ -657,13 +657,11 @@
   }
 }
 
-@media (max-width: 40rem) {
-  .syna-quick-look {
-    inset: 0;
-    border: 0;
-    border-radius: 0;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
+:root[data-layout='phone'] .syna-quick-look {
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  padding-block: var(--safe-top) var(--safe-bottom);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -694,7 +692,7 @@
   }
 }
 
-@media (max-width: 760px) {
+:root[data-layout='phone'] {
   /* The room a table keeps past the text for its controls ends where the screen does. */
   [data-wide] .syna-editor [data-content-type='table'] .tableWrapper {
     width: calc(100% + 9px + var(--space-5));

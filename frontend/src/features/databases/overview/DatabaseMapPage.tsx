@@ -15,7 +15,7 @@ import { ToolPage } from '@/features/shell/ToolPage'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { databaseKeys } from '../api'
 import { DatabaseCard } from './DatabaseCard'
 import { boundsOf, layoutMap, lineOf } from './mapLayout'
@@ -31,7 +31,7 @@ export function DatabaseMapPage() {
   const workspace = useCurrentWorkspace()
   const project = useProjectScope()!
   const projects = useProjects(workspace.id)
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   usePageTitle(t('databaseMap.title'))
   const map = useQuery({
     queryKey: databaseKeys.map(project.id),

@@ -14,7 +14,7 @@ import { ToolPage } from '@/features/shell/ToolPage'
 import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { useNeighbourhood, useOverview } from './api'
 import { ClusterScene, bubbleRadius } from './ClusterScene'
 import { GraphList } from './GraphList'
@@ -60,7 +60,7 @@ export function GraphPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [params] = useSearchParams()
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const projects = useProjects(workspace.id).data ?? []
   const levels = useLevels(workspace.kind === 'personal' ? undefined : workspace.id).data
   // In a project's tab the graph starts from the project and stays in the tab.

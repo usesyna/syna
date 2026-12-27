@@ -61,7 +61,7 @@ import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import {
   pageKeys,
   ROW_PAGE_REFRESH_MS,
@@ -242,7 +242,7 @@ function PageView({
           notify({ tone: 'error', title: t('rename.failed'), description: errorMessage(error) }),
       },
     )
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const offlineUpdates = useRef<Uint8Array[]>([])
   const controlsRef = useRef<EditorControls | null>(null)
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })

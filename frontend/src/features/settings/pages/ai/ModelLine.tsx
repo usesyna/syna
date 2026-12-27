@@ -277,14 +277,14 @@ function ModelForm({
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate className="flex max-h-[calc(100dvh-2rem)] flex-col">
+    <form onSubmit={onSubmit} noValidate className="flex max-h-[calc(var(--screen)-2rem)] flex-col">
       <DialogHeader title={title} />
       <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
         {submit.isError ? <FormAlert>{errorMessage(submit.error)}</FormAlert> : null}
         {embedding ? null : (
           <FormField label={t('wsAi.model.provider')}>
             <Select
-              className="max-[760px]:[&>select]:h-11"
+              className="phone:[&>select]:h-11"
               value={provider}
               onChange={(event) => setProvider(event.target.value as Provider)}
             >

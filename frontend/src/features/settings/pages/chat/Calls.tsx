@@ -154,7 +154,7 @@ export function CallRoomsLine({
             type="button"
             disabled={saving}
             onClick={() => store(JITSI_TEMPLATE)}
-            className="min-h-9 cursor-pointer justify-self-start rounded-xs text-sm font-semibold text-secondary-text underline-offset-3 hover:underline max-[760px]:min-h-11"
+            className="min-h-9 cursor-pointer justify-self-start rounded-xs text-sm font-semibold text-secondary-text underline-offset-3 hover:underline phone:min-h-11"
           >
             {t('wsChat.callRooms.jitsi')}
           </button>

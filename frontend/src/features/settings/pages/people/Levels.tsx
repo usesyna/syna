@@ -132,7 +132,7 @@ function Levels({ levels }: { levels: Level[] }) {
   )
 }
 
-const hue = 'w-14 shrink-0 cursor-pointer p-1 max-[760px]:h-11'
+const hue = 'w-14 shrink-0 cursor-pointer p-1 phone:h-11'
 
 function EditLevel({ level, onDone }: { level: Level; onDone: () => void }) {
   const { t } = useTranslation('settings')
@@ -191,7 +191,7 @@ function EditLevel({ level, onDone }: { level: Level; onDone: () => void }) {
             aria-label={t('wsPeople.levels.colour')}
             value={color}
             onChange={(event) => setColor(event.target.value)}
-            className="h-(--control-md) w-11 shrink-0 cursor-pointer rounded-sm border border-border-control bg-raised p-1 outline-none focus-visible:shadow-focus max-[760px]:h-11"
+            className="h-(--control-md) w-11 shrink-0 cursor-pointer rounded-sm border border-border-control bg-raised p-1 outline-none focus-visible:shadow-focus phone:h-11"
           />
           <Input
             autoFocus
@@ -199,7 +199,7 @@ function EditLevel({ level, onDone }: { level: Level; onDone: () => void }) {
             autoComplete="off"
             value={name}
             onChange={(event) => setName(event.target.value)}
-            className="w-auto min-w-36 flex-1 max-[760px]:h-11"
+            className="w-auto min-w-36 flex-1 phone:h-11"
           />
           <Button type="submit" variant="primary" loading={saving} className={touch}>
             {t('page.save')}
@@ -275,7 +275,7 @@ function AddLevel({ levels, onDone }: { levels: Level[]; onDone: () => void }) {
             placeholder={t('wsPeople.levels.example')}
             value={name}
             onChange={(event) => setName(event.target.value)}
-            className="max-[760px]:h-11"
+            className="phone:h-11"
           />
         </FormField>
         <FormField label={t('wsPeople.levels.where')} help={t('wsPeople.levels.whereHelp')}>

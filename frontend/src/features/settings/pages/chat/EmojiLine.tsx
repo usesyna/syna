@@ -88,7 +88,7 @@ export function EmojiLine({ everyone }: { everyone: boolean }) {
                     name: people.name(emoji.created_by_id) ?? tChat('people.someone'),
                     when: formatDateTime(emoji.created_at, i18n.language),
                   })}
-                  className="flex min-h-8 items-center gap-2 rounded-sm bg-muted pl-2 text-sm max-[760px]:min-h-11"
+                  className="flex min-h-8 items-center gap-2 rounded-sm bg-muted pl-2 text-sm phone:min-h-11"
                 >
                   <img src={emoji.url} alt="" className="size-5 object-contain" />
                   <span className={manages ? undefined : 'pr-2.5'}>:{emoji.name}:</span>
@@ -97,7 +97,7 @@ export function EmojiLine({ everyone }: { everyone: boolean }) {
                       type="button"
                       aria-label={t('wsChat.emoji.remove', { name: emoji.name })}
                       onClick={() => setRemoving(emoji)}
-                      className="grid size-8 cursor-pointer place-items-center rounded-sm text-fg-subtle outline-none hover:text-fg focus-visible:shadow-focus max-[760px]:size-11"
+                      className="grid size-8 cursor-pointer place-items-center rounded-sm text-fg-subtle outline-none hover:text-fg focus-visible:shadow-focus phone:size-11"
                     >
                       <X aria-hidden className="size-3.5" />
                     </button>

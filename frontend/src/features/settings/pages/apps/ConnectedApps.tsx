@@ -259,7 +259,7 @@ function Disconnect({ token, onClose }: { token: Token; onClose: () => void }) {
       {count ? <p>{t('youApps.disconnect.automations', { count })}</p> : null}
       {/* Also with none counted: one may have been written since. */}
       <Checkbox
-        className="max-[760px]:min-h-11"
+        className="phone:min-h-11"
         label={count ? t('youApps.disconnect.stop', { count }) : t('youApps.disconnect.stopAny')}
         checked={stop}
         onCheckedChange={(checked) => setStop(checked === true)}

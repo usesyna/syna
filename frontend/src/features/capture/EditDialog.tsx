@@ -27,7 +27,7 @@ interface EditDialogProps {
 export function EditDialog({ capture, onClose }: EditDialogProps) {
   return (
     <Dialog open={capture !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-135 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-135 flex-col">
         {capture ? <EditForm capture={capture} onClose={onClose} /> : null}
       </DialogContent>
     </Dialog>

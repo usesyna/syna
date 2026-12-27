@@ -64,7 +64,7 @@ function PasswordForm({ has, onDone }: { has: boolean; onDone: () => void }) {
     <form
       onSubmit={submit}
       noValidate
-      className="grid max-w-85 gap-4 max-[760px]:max-w-none max-[760px]:[&_input]:h-11"
+      className="grid max-w-85 gap-4 phone:max-w-none phone:[&_input]:h-11"
     >
       {has ? null : <Help>{t('youSecurity.password.noneHelp')}</Help>}
       {has ? (

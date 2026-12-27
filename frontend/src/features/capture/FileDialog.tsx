@@ -39,7 +39,7 @@ interface FileDialogProps {
 export function FileDialog({ capture, onClose }: FileDialogProps) {
   return (
     <Dialog open={capture !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-135 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-135 flex-col">
         {capture ? <FileForm capture={capture} onClose={onClose} /> : null}
       </DialogContent>
     </Dialog>

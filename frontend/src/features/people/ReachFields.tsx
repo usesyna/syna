@@ -49,7 +49,7 @@ export function ReachFields({
           checked={added.has(project.id)}
           disabled={disabled}
           onCheckedChange={(on) => onChange(toggled(value, project.id, on === true, before))}
-          className="flex min-h-8.5 min-w-0 max-[760px]:min-h-11"
+          className="flex min-h-8.5 min-w-0 phone:min-h-11"
           label={
             <span className="flex min-w-0 items-center gap-2">
               <ProjectMark project={project} />
@@ -109,7 +109,7 @@ export function ReachFields({
                 type="button"
                 disabled={disabled}
                 onClick={() => onChange({ ...value, only: [] })}
-                className="cursor-pointer rounded-xs text-sm font-semibold text-secondary-text underline-offset-3 outline-none hover:underline focus-visible:shadow-focus max-[760px]:min-h-11"
+                className="cursor-pointer rounded-xs text-sm font-semibold text-secondary-text underline-offset-3 outline-none hover:underline focus-visible:shadow-focus phone:min-h-11"
               >
                 {t('wsPeople.projects.clear')}
               </button>
@@ -138,7 +138,7 @@ export function ProjectMark({ project }: { project: Pick<ReachProject, 'name' | 
 function Answer({ value, title, hint }: { value: string; title: ReactNode; hint?: ReactNode }) {
   const id = useId()
   return (
-    <label className="flex cursor-pointer items-start gap-2.5 py-1.5 text-md leading-snug has-disabled:cursor-default max-[760px]:min-h-11 max-[760px]:py-2.5">
+    <label className="flex cursor-pointer items-start gap-2.5 py-1.5 text-md leading-snug has-disabled:cursor-default phone:min-h-11 phone:py-2.5">
       <RadioGroup.Item
         value={value}
         aria-labelledby={id}

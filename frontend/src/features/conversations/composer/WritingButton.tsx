@@ -79,7 +79,7 @@ export function WritingButton({
       key={name}
       size="sm"
       variant="ghost"
-      className="w-full justify-start px-2 max-[760px]:h-11"
+      className="w-full justify-start px-2 phone:h-11"
       onClick={() => write.mutate({ action: name })}
     >
       {tPages(`writing.actions.${name}`)}
@@ -123,7 +123,7 @@ export function WritingButton({
                 <Button
                   size="sm"
                   variant="primary"
-                  className="max-[760px]:h-11"
+                  className="phone:h-11"
                   onClick={() => {
                     if (read() !== write.data!.from) return setStale(true)
                     replace(write.data!.text)
@@ -136,7 +136,7 @@ export function WritingButton({
               <Button
                 size="sm"
                 variant="ghost"
-                className="max-[760px]:h-11"
+                className="phone:h-11"
                 onClick={() => write.reset()}
               >
                 {tPages('writing.discard')}

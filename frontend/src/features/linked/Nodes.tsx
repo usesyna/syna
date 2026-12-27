@@ -34,7 +34,7 @@ function Node({ server, node }: { server: LinkedServer; node: LinkedNode }) {
             aria-expanded={open}
             aria-label={t('under', { title })}
             onClick={() => setOpen(!open)}
-            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-sm text-fg-subtle hover:text-fg max-[760px]:size-11"
+            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-sm text-fg-subtle hover:text-fg phone:size-11"
           >
             <ChevronRight
               aria-hidden
@@ -45,11 +45,11 @@ function Node({ server, node }: { server: LinkedServer; node: LinkedNode }) {
             />
           </button>
         ) : (
-          <span aria-hidden className="size-8 shrink-0 max-[760px]:size-11" />
+          <span aria-hidden className="size-8 shrink-0 phone:size-11" />
         )}
         <Link
           to={linkedPaths.node(server.id, node)}
-          className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-sm pr-2 max-[760px]:min-h-11"
+          className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-sm pr-2 phone:min-h-11"
         >
           <PageIcon kind={node.kind} icon={node.icon} className="text-fg-subtle" />
           <span className="min-w-0 truncate">{title}</span>

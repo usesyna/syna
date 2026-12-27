@@ -77,7 +77,7 @@ export function ChannelBrowser({
 
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
-      <DialogContent className="flex max-h-[min(40rem,calc(100dvh-2rem))] w-140 flex-col">
+      <DialogContent className="flex max-h-[min(40rem,calc(var(--screen)-2rem))] w-140 flex-col">
         <DialogHeader title={t('browse.title')} />
         <DialogBody className="flex min-h-0 flex-1 flex-col gap-3">
           <p className="text-sm text-fg-muted">{t('browse.lead')}</p>

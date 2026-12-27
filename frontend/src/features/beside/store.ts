@@ -1,9 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { BESIDE_FRAME, canFrame, framed } from '@/lib/frame'
+import { TWO_HALVES } from '@/lib/layout'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 
-/** Two halves and the sidebar need this much room; below it only one half shows. */
-export const WIDE = '(min-width: 1100px)'
 /** No half gets narrower than this, in pixels. */
 export const MIN_HALF = 380
 
@@ -102,7 +101,7 @@ export function useBeside(): Beside | null {
 
 /** Whether both halves are on the screen. */
 export function useSplit(): boolean {
-  const wide = useMediaQuery(WIDE)
+  const wide = useMediaQuery(TWO_HALVES)
   const now = useBeside()
   return now !== null && !now.mode && wide
 }

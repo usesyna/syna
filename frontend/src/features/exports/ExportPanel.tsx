@@ -53,7 +53,7 @@ export function ExportPanel({ workspaceId, project }: ExportPanelProps) {
         ) : (
           <div>
             <Button
-              className="max-[760px]:h-11"
+              className="phone:h-11"
               loading={request.isPending}
               disabled={exports.isPending || (workspace && !mayDo(workspace, 'export'))}
               onClick={() => request.mutate(scope)}
@@ -168,7 +168,7 @@ function EarlierExport({ row }: { row: Export }) {
         )}
       </div>
       {row.status === 'ready' && url ? (
-        <Button asChild size="sm" className="max-[760px]:h-11">
+        <Button asChild size="sm" className="phone:h-11">
           <a href={url} download>
             {t('wsSharing.export.download')}
           </a>

@@ -148,7 +148,7 @@ function SourceDetails({ connection }: { connection: Connection }) {
             connection={connection}
             showSync
             primaryClassName={touch}
-            menuClassName="max-[760px]:size-11"
+            menuClassName="phone:size-11"
           />
         )}
       </div>

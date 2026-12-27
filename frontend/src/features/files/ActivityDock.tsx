@@ -24,7 +24,7 @@ import { useShell } from '@/features/shell/ShellContext'
 import { cn } from '@/lib/cn'
 import { formatBytes } from '@/lib/format'
 import { paths } from '@/lib/paths'
-import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { fileQuery, useRetryExtraction } from './api'
 import { canRetry, describeExtraction, isPending } from './extraction'
 import type { MemoryFile } from './extraction'
@@ -125,7 +125,7 @@ export function ActivityDock() {
       aria-label={t('dock.label')}
       className={cn(
         'glass fixed right-2 bottom-[calc(var(--space-2)+var(--bottom-inset))] left-2 z-(--z-float) overflow-hidden rounded-lg text-fg',
-        'min-[761px]:right-auto min-[761px]:bottom-[calc(var(--shell-gap)+var(--space-3))] min-[761px]:left-[calc(var(--sidebar-width)+2*var(--shell-gap)+var(--space-3))] min-[761px]:w-96',
+        'not-phone:right-auto not-phone:bottom-[calc(var(--shell-gap)+var(--space-3))] not-phone:left-[calc(var(--sidebar-width)+2*var(--shell-gap)+var(--space-3))] not-phone:w-96',
         'origin-bottom-left anim-pop',
         // Under a modal layer the dock steps aside: the veil covers it anyway, and
         // the screen keeps to its budget of blurred layers.
@@ -253,7 +253,7 @@ function UploadRow({ entry, file }: { entry: UploadEntry; file: MemoryFile | und
   const { t, i18n } = useTranslation('files')
   const manager = useUploadManager()
   const retry = useRetryExtraction()
-  const narrow = useMediaQuery(NARROW_SCREEN)
+  const narrow = usePhone()
   const percent = Math.round(entry.progress * 100)
 
   let status: ReactNode

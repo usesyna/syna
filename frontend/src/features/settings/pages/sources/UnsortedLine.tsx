@@ -122,7 +122,7 @@ export function UnsortedLine() {
       </Line>
       <Dialog open={sorting !== null} onOpenChange={(open) => (open ? null : setSorting(null))}>
         <DialogContent
-          className="flex max-h-[calc(100dvh-2rem)] flex-col"
+          className="flex max-h-[calc(var(--screen)-2rem)] flex-col"
           aria-describedby={undefined}
         >
           <DialogHeader title={t('serverSources.unsorted.dialog')} />
@@ -226,7 +226,7 @@ function Sort({
           <>
             <FormField label={t('serverSources.unsorted.project')}>
               <Select
-                className="max-[760px]:[&_select]:h-11"
+                className="phone:[&_select]:h-11"
                 value={project?.id}
                 onChange={(event) => {
                   setChosen(event.target.value)

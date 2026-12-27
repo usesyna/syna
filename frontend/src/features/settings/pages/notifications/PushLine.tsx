@@ -26,7 +26,7 @@ import {
 } from '@/features/notifications/push'
 import { formatRelative } from '@/lib/format'
 import { useToast } from '@/lib/toast'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { useSaveLine } from '../../lines/context'
 import { Help } from '../../lines/controls'
 import { Line, SwitchLine } from '../../lines/Line'
@@ -49,7 +49,7 @@ export function PushLine({ settings }: { settings: Settings }) {
   const { t, i18n } = useTranslation('settings')
   const { t: tOld } = useTranslation('notifications')
   const nameOfLine = useLineName()
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const queryClient = useQueryClient()
   const notify = useToast()
   const userId = useMe().data!.user.id

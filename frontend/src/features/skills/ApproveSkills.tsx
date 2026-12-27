@@ -44,7 +44,7 @@ export function ApproveSkills({
         <CheckCheck aria-hidden />
         {t('approveAll.action', { count: waiting.length })}
       </Button>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-130 flex-col">
         {open ? <ApproveForm waiting={waiting} href={href} onClose={() => setOpen(false)} /> : null}
       </DialogContent>
     </Dialog>

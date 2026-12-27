@@ -8,7 +8,7 @@ export function AgentCapabilities() {
   const { t } = useTranslation('agents')
   return (
     <details>
-      <summary className="cursor-pointer font-semibold text-fg max-[760px]:py-2.5">
+      <summary className="cursor-pointer font-semibold text-fg phone:py-2.5">
         {t('can.title')}
       </summary>
       <p className="mt-1 text-sm text-fg-muted">{t('can.lead')}</p>

@@ -5,7 +5,7 @@ export function AgentLimits() {
   const { t } = useTranslation('agents')
   return (
     <details>
-      <summary className="cursor-pointer font-semibold text-fg max-[760px]:py-2.5">
+      <summary className="cursor-pointer font-semibold text-fg phone:py-2.5">
         {t('limits.title')}
       </summary>
       <ul className="mt-2 grid list-disc gap-1.5 pl-5 text-sm text-fg-muted marker:text-fg-subtle">

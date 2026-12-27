@@ -127,7 +127,7 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-120 flex-col">
+      <DialogContent className="flex max-h-[calc(var(--screen)-2rem)] w-120 flex-col">
         <DialogHeader title={t('move.title', { title })} />
         {/* The list scrolls on its own, so what a choice brings stays in view below it. */}
         <DialogBody className="flex min-h-0 flex-col gap-4 overflow-hidden">

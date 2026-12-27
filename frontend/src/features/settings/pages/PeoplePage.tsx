@@ -10,7 +10,7 @@ import { InviteDialog } from '@/features/people/InviteDialog'
 import { Segments } from '@/features/people/Segments'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { FoundContext } from '../lines/context'
 import { ActionLine, Advanced, Line, LineError, LineList, Section } from '../lines/Line'
 import type { LineId } from '../lines/registry'
@@ -191,7 +191,7 @@ function GridLine() {
   const { people, projects, failed } = usePeople()
   const levels = useLevels(workspace.id).data
   // A table needs the width: on a phone "By project" says the same things.
-  if (useMediaQuery(PHONE)) return null
+  if (usePhone()) return null
   return (
     <Line id="ws.grid" value={t('wsPeople.grid.value')} full>
       {failed ? (
