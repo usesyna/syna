@@ -34,6 +34,7 @@ from syna.pages.schemas import (
 from syna.retention import copies
 from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
+from syna.workspaces import people as known_people
 from syna.workspaces.models import Role, Workspace, WorkspaceMember
 
 
@@ -199,12 +200,20 @@ async def change(
         raise ApiError(
             409, "page.preview_changed", "Preview the current audience before confirming"
         )
-    preview = PagePrivacyPreview(
-        preview_token=token,
-        gained=people(wanted - current) + gained_outside,
-        lost=people(current - wanted) + lost_outside,
-        unshared=unshared,
+    lists = {
+        "gained": people(wanted - current) + gained_outside,
+        "lost": people(current - wanted) + lost_outside,
+        "unshared": unshared,
+    }
+    known = await known_people.seen(session, found.principal, page.workspace_id)
+    told = {
+        name: [person for person in those if known is None or person.user_id in known]
+        for name, those in lists.items()
+    }
+    everybody, named = (
+        {person.user_id for those in one.values() for person in those} for one in (lists, told)
     )
+    preview = PagePrivacyPreview(preview_token=token, **told, hidden_people=len(everybody - named))
     if not change.confirm:
         return preview
     # Serialize owner removal with granting this audience. The member.remove

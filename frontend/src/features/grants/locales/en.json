@@ -32,7 +32,9 @@
     "lead": "Who can see this page, and why.",
     "loading": "Loading who can see this page",
     "title_one": "{{count}} person can see this",
-    "title_other": "{{count}} people can see this"
+    "title_other": "{{count}} people can see this",
+    "hidden_one": "And {{count}} person you don't know.",
+    "hidden_other": "And {{count}} people you don't know."
   },
   "add": {
     "label": "Share with one person",

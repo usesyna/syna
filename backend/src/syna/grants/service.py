@@ -601,15 +601,20 @@ async def people_with_access(session: AsyncSession, found: PageAccess) -> PageAc
         for row in rows
         if row.id in readers
     ]
+    people += await _shared_with(session, found, readers)
+    known = await people_of.seen(session, found.principal, page.workspace_id)
+    told = [person for person in people if known is None or person.user_id in known]
+    limited_to = await session.scalar(select(Database.restricted_to).where(Database.id == page.id))
+    if limited_to is not None and known is not None:
+        limited_to = [user_id for user_id in limited_to if uuid.UUID(str(user_id)) in known]
     allowed = await can_share(session, found)
     return PageAccessList(
-        people=people + await _shared_with(session, found, readers),
+        people=told,
+        hidden_people=len(people) - len(told),
         can_share_with_guests=allowed.guests,
         can_share_with_members=allowed.members,
         can_remove=allowed.remove,
-        limited_to=await session.scalar(
-            select(Database.restricted_to).where(Database.id == page.id)
-        ),
+        limited_to=limited_to,
         can_limit=page.kind is PageKind.DATABASE
         and page.trashed_at is None
         and found.principal.token_id is None

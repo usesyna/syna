@@ -32,7 +32,9 @@
     "lead": "Chi può vedere questa pagina, e perché.",
     "loading": "Carico chi può vedere questa pagina",
     "title_one": "Può vederla {{count}} persona",
-    "title_other": "Possono vederla {{count}} persone"
+    "title_other": "Possono vederla {{count}} persone",
+    "hidden_one": "E {{count}} persona che non conosci.",
+    "hidden_other": "E {{count}} persone che non conosci."
   },
   "add": {
     "label": "Condividi con una persona",

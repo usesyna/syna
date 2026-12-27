@@ -33679,6 +33679,12 @@
             "title": "Can Share With Members",
             "type": "boolean"
           },
+          "hidden_people": {
+            "default": 0,
+            "description": "How many more there are whom the caller may not know of.",
+            "title": "Hidden People",
+            "type": "integer"
+          },
           "limited_to": {
             "anyOf": [
               {
@@ -33705,6 +33711,7 @@
         },
         "required": [
           "people",
+          "hidden_people",
           "can_share_with_guests",
           "can_share_with_members",
           "can_remove",
@@ -34689,6 +34696,12 @@
             "title": "Has Public Link",
             "type": "boolean"
           },
+          "hidden_people": {
+            "default": 0,
+            "description": "How many more they are whom the caller may not know of.",
+            "title": "Hidden People",
+            "type": "integer"
+          },
           "lost_access": {
             "description": "Members of the project who can no longer open the page.",
             "items": {
@@ -34716,6 +34729,7 @@
           "to_rank",
           "gained_access",
           "lost_access",
+          "hidden_people",
           "raised_descendants",
           "has_public_link",
           "page"
@@ -35743,6 +35757,12 @@
             "title": "Gained",
             "type": "array"
           },
+          "hidden_people": {
+            "default": 0,
+            "description": "How many more they are whom the caller may not know of.",
+            "title": "Hidden People",
+            "type": "integer"
+          },
           "lost": {
             "items": {
               "$ref": "#/components/schemas/PageAudienceMember"
@@ -35767,7 +35787,8 @@
           "preview_token",
           "gained",
           "lost",
-          "unshared"
+          "unshared",
+          "hidden_people"
         ],
         "title": "PagePrivacyPreview",
         "type": "object"
@@ -107817,7 +107838,7 @@
     },
     "/api/v1/projects/{project_id}/members": {
       "get": {
-        "description": "Explicit members of the project. Workspace owners and admins always have access.",
+        "description": "Explicit members of the project. Workspace owners and admins always have access. An\nexternal person is told of the people they may know, and of their own groups.",
         "operationId": "list_project_members",
         "parameters": [
           {

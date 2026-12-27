@@ -661,6 +661,8 @@
     "gained": "People who gain access",
     "lost": "People who lose access",
     "unshared": "No longer shared with: {{names}}. If you open it again, share it with them again.",
+    "hidden_one": "And {{count}} person you don't know.",
+    "hidden_other": "And {{count}} people you don't know.",
     "nobody": "Nobody",
     "visibility": "Who can see this page",
     "people": "Selected people",

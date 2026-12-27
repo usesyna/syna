@@ -9775,7 +9775,8 @@ export interface paths {
     }
     /**
      * List Project Members
-     * @description Explicit members of the project. Workspace owners and admins always have access.
+     * @description Explicit members of the project. Workspace owners and admins always have access. An
+     *     external person is told of the people they may know, and of their own groups.
      */
     get: operations['list_project_members']
     put?: never
@@ -27829,6 +27830,12 @@ export interface components {
        */
       can_share_with_members: boolean
       /**
+       * Hidden People
+       * @description How many more there are whom the caller may not know of.
+       * @default 0
+       */
+      hidden_people: number
+      /**
        * Limited To
        * @description Databases only: the people of the project it is kept for, besides its admins; null when the whole project reads it.
        */
@@ -28287,6 +28294,12 @@ export interface components {
        */
       has_public_link: boolean
       /**
+       * Hidden People
+       * @description How many more they are whom the caller may not know of.
+       * @default 0
+       */
+      hidden_people: number
+      /**
        * Lost Access
        * @description Members of the project who can no longer open the page.
        */
@@ -28719,6 +28732,12 @@ export interface components {
     PagePrivacyPreview: {
       /** Gained */
       gained: components['schemas']['PageAudienceMember'][]
+      /**
+       * Hidden People
+       * @description How many more they are whom the caller may not know of.
+       * @default 0
+       */
+      hidden_people: number
       /** Lost */
       lost: components['schemas']['PageAudienceMember'][]
       /** Preview Token */

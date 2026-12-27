@@ -2094,12 +2094,15 @@ async def change_level(
                 boards_raised,
             ),
         )
+    known = await people.seen(session, principal, page.workspace_id)
+    told = [member for member in audience if known is None or member.user_id in known]
     outcome = PageLevelChange(
         applied=applied,
         from_rank=old,
         to_rank=level_rank,
-        gained_access=audience if lowering else [],
-        lost_access=[] if lowering else audience,
+        gained_access=told if lowering else [],
+        lost_access=[] if lowering else told,
+        hidden_people=len(audience) - len(told),
         raised_descendants=below or 0,
         has_public_link=(
             await public_link_lookup(session, page.id) if public_link_lookup is not None else False

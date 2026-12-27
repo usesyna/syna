@@ -138,6 +138,8 @@ export interface AudiencePreview {
   to_rank: number
   gained_access: { name: string }[]
   lost_access: { name: string }[]
+  /** Those whose name is not for the reader. */
+  hidden_people?: number
   /** Pages only: it is published on the web, by its own link or one above it. */
   has_public_link?: boolean
 }
@@ -263,8 +265,8 @@ export function LevelForm<
             onCheckedChange={(value) => setUnderstood(value === true)}
             className="items-start text-fg [&>button]:mt-0.5"
             label={
-              preview.data.gained_access.length
-                ? t('level.confirm', { count: preview.data.gained_access.length })
+              affected(preview.data)
+                ? t('level.confirm', { count: affected(preview.data) })
                 : t('level.confirmNobody')
             }
           />
@@ -285,6 +287,11 @@ export function LevelForm<
       </DialogFooter>
     </>
   )
+}
+
+/** How many people a level lets in or leaves out, those without a name here included. */
+function affected(preview: AudiencePreview): number {
+  return preview.gained_access.length + preview.lost_access.length + (preview.hidden_people ?? 0)
 }
 
 /** Who gains and who loses access with the chosen level: the audience preview. */
@@ -316,7 +323,8 @@ function Audience({
   const people = lowering ? preview.gained_access : preview.lost_access
   const names = people.map((person) => person.name)
   const shown = names.slice(0, NAMES_SHOWN).join(', ')
-  const rest = names.length - NAMES_SHOWN
+  const count = affected(preview)
+  const rest = count - Math.min(names.length, NAMES_SHOWN)
   const Icon = lowering ? UserPlus : UserMinus
   return (
     <section
@@ -325,9 +333,7 @@ function Audience({
     >
       <h3 className="flex items-center gap-2 font-semibold text-fg">
         <Icon aria-hidden className={iconSm} />
-        {lowering
-          ? t('level.gain', { count: people.length })
-          : t('level.lose', { count: people.length })}
+        {lowering ? t('level.gain', { count }) : t('level.lose', { count })}
       </h3>
       {names.length ? (
         <p className="text-fg-muted">

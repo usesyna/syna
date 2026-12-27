@@ -146,3 +146,9 @@ it('keeps a database for chosen people of the project, whose admins always read 
   expect(patch.mock.calls[0]![1]).toMatchObject({ body: { restricted_to: ['leo'] } })
   await waitFor(() => expect(close).toHaveBeenCalledOnce())
 })
+
+it('counts those whose name is not for the reader', async () => {
+  open({ ...list, hidden_people: 2 })
+  expect(await screen.findByText("And 2 people you don't know.")).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '4 people can see this' })).toBeInTheDocument()
+})

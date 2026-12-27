@@ -64,6 +64,9 @@ class PageAccessList(BaseModel):
     """Who can see a page and why."""
 
     people: list[PersonWithAccess]
+    hidden_people: int = Field(
+        default=0, description="How many more there are whom the caller may not know of."
+    )
     can_share_with_guests: bool
     can_share_with_members: bool = Field(
         description="Databases only: with members who do not have the project."

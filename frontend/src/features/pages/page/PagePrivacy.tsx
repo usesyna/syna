@@ -97,6 +97,9 @@ export function PagePrivacy({
                 {t('privacy.lost')}{' '}
                 {preview.lost.map((p) => p.name).join(', ') || t('privacy.nobody')}
               </p>
+              {preview.hidden_people ? (
+                <p>{t('privacy.hidden', { count: preview.hidden_people })}</p>
+              ) : null}
               {preview.unshared?.length ? (
                 <p>
                   {t('privacy.unshared', {

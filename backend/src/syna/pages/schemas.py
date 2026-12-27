@@ -345,6 +345,9 @@ class PageLevelChange(BaseModel):
     lost_access: list[PageAudienceMember] = Field(
         description="Members of the project who can no longer open the page."
     )
+    hidden_people: int = Field(
+        default=0, description="How many more they are whom the caller may not know of."
+    )
     raised_descendants: int = Field(
         description="Pages, and whiteboards under them, below this one raised with it so none "
         "is less confidential."
@@ -578,6 +581,9 @@ class PagePrivacyPreview(BaseModel):
         default_factory=list,
         description="Who this page, or one inside it, was shared with one by one: it stops "
         "being, also if the page is opened again later.",
+    )
+    hidden_people: int = Field(
+        default=0, description="How many more they are whom the caller may not know of."
     )
 
 

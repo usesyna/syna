@@ -60,7 +60,7 @@ export function PeopleWithAccess({ page, onClose }: { page: ReadPage; onClose: (
         {list.data ? (
           <section aria-labelledby="people-with-access">
             <h3 id="people-with-access" className="text-sm font-semibold text-fg">
-              {t('people.title', { count: people.length })}
+              {t('people.title', { count: people.length + (list.data.hidden_people ?? 0) })}
             </h3>
             <ul className="mt-1 divide-y divide-border">
               {people.map((person) => (
@@ -77,6 +77,11 @@ export function PeopleWithAccess({ page, onClose }: { page: ReadPage; onClose: (
                 />
               ))}
             </ul>
+            {list.data.hidden_people ? (
+              <p className="pt-2.5 text-sm text-fg-muted">
+                {t('people.hidden', { count: list.data.hidden_people })}
+              </p>
+            ) : null}
           </section>
         ) : null}
       </DialogBody>

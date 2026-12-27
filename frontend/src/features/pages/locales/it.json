@@ -661,6 +661,8 @@
     "gained": "Chi ottiene l’accesso",
     "lost": "Chi perde l’accesso",
     "unshared": "Non più condivisa con: {{names}}. Se la riapri, va condivisa di nuovo con loro.",
+    "hidden_one": "E {{count}} persona che non conosci.",
+    "hidden_other": "E {{count}} persone che non conosci.",
     "nobody": "Nessuno",
     "visibility": "Chi vede questa pagina",
     "people": "Persone selezionate",

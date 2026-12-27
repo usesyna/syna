@@ -17,7 +17,9 @@ from .messaging import create_channel, open_direct
 from .search_support import run_jobs
 from .test_ends import add, update_member
 from .test_groups import accept, change, invite, new_group, opens, person, state
+from .test_guests import invite_guest
 from .test_mcp import connect, ok, token
+from .test_sharing import page
 from .test_who_knows import choose, suggested, turn_on, written
 
 
@@ -267,6 +269,25 @@ async def test_who_knows_names_nobody_they_do_not_know(world: World, external: A
         key = (uuid.UUID(world.acme), world.viewer.id)
         assert key in await who._suggestible(session, [key], None, readers[1:])
         assert not await who._suggestible(session, [key], None, readers)
+
+
+async def test_who_a_page_is_shared_with_is_named_only_to_who_knows_them(
+    world: World, api: Api, external: Actor
+) -> None:
+    channel = await create_channel(world.owner, world.general, "partners", level_rank=0)
+    guest = await invite_guest(
+        api, world.owner, world.acme, "gina@rival.example.com", channel, clearance_rank=0
+    )
+    brief = await page(world.owner, world.secret, "Brief", level_rank=0)
+    given = await world.owner.client.put(f"/pages/{brief['id']}/grants/{guest.id}", json={})
+    assert given.is_success, given.text
+    level = {"level_rank": 10, "dry_run": True}
+    for actor, hidden in ((world.editor, 0), (external, 1)):
+        seen = (await actor.client.get(f"/pages/{brief['id']}/access")).json()
+        change_ = (await actor.client.put(f"/pages/{brief['id']}/level", json=level)).json()
+        for people_, told in ((seen["people"], seen), (change_["lost_access"], change_)):
+            assert told["hidden_people"] == hidden
+            assert (str(guest.id) in {one["user_id"] for one in people_}) is not bool(hidden)
 
 
 async def test_the_members_of_a_project_are_who_they_know_without_the_groups_of_others(
