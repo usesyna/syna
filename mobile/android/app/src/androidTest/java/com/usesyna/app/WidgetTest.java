@@ -6,6 +6,9 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
+import android.content.ComponentName;
 import android.content.Context;
 import android.view.View;
 import android.view.ViewGroup;
@@ -263,5 +266,17 @@ public class WidgetTest {
             new TodayWidget().onDeleted(context, new int[] { 7 });
             assertNotNull(Widgets.server(context, 7));
         }
+    }
+
+    @Test
+    public void theThingsToDoAreNotForTheLockScreen() {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        boolean found = false;
+        for (AppWidgetProviderInfo widget : manager.getInstalledProviders()) {
+            if (!widget.provider.equals(new ComponentName(context, TodayWidget.class))) continue;
+            found = true;
+            assertTrue((widget.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_NOT_KEYGUARD) != 0);
+        }
+        assertTrue(found);
     }
 }
