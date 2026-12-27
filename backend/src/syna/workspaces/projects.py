@@ -42,6 +42,9 @@ from syna.workspaces.schemas import (
 router = APIRouter(tags=["projects"])
 
 AsWorkspaceMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
+MayCreate = Annotated[
+    WorkspaceAccess, Depends(permissions.require_may(permissions.Action.CREATE_PROJECTS))
+]
 AsWorkspaceAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))]
 AsProjectMember = Annotated[ProjectAccess, Depends(require_project_role(Role.VIEWER))]
 AsProjectAdmin = Annotated[ProjectAccess, Depends(require_project_role(Role.ADMIN))]
@@ -158,7 +161,7 @@ async def list_projects(
     responses=responses(409),
 )
 async def create_project(
-    payload: ProjectCreate, access: AsWorkspaceMember, principal: PrincipalDep, session: SessionDep
+    payload: ProjectCreate, access: MayCreate, principal: PrincipalDep, session: SessionDep
 ) -> ProjectOut:
     """Create a project: who the workspace lets (``create_projects``). Who is not an admin of
     the workspace becomes an admin of the project."""

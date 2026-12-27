@@ -143,6 +143,8 @@ FastAPI dependencies:
 
 * :func:`require_duty`: for the routes of a part of the administration.
 
+* :func:`require_may`: for those that create what the settings leave to some (``Action``).
+
   The first two take the minimum role and resolve to the caller's access object::
 
       @router.post("/projects/{project_id}/pages")
@@ -253,6 +255,7 @@ __all__ = [
     "readership",
     "require_duty",
     "require_instance_admin",
+    "require_may",
     "require_project_access",
     "require_project_role",
     "require_workspace_access",
@@ -1390,6 +1393,21 @@ def require_duty(duty: Duty) -> Callable[..., Awaitable[WorkspaceAccess]]:
         return access
 
     dependency.duty = duty  # type: ignore[attr-defined]
+    return dependency
+
+
+def require_may(action: Action) -> Callable[..., Awaitable[WorkspaceAccess]]:
+    """Dependency for the routes of a workspace that need :func:`ensure_may`: who may not is told
+    so before anything is said of what they sent."""
+
+    @declares(403, 404)
+    async def dependency(
+        workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    ) -> WorkspaceAccess:
+        access = await require_workspace_access(session, principal, workspace_id)
+        await ensure_may(session, access, action)
+        return access
+
     return dependency
 
 

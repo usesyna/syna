@@ -26,11 +26,19 @@ from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.auth.schemas import Language
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
-from syna.permissions import Action, Duty, Role, WorkspaceAccess, require_workspace_role
+from syna.permissions import (
+    Action,
+    Duty,
+    Role,
+    WorkspaceAccess,
+    require_may,
+    require_workspace_role,
+)
 
 router = APIRouter(tags=["agents"])
 
 AsWorkspaceMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
+MayCreate = Annotated[WorkspaceAccess, Depends(require_may(Action.CREATE_AGENTS))]
 
 
 @router.get("/workspaces/{workspace_id}/agents")
@@ -42,12 +50,10 @@ async def list_workspace_agents(access: AsWorkspaceMember, session: SessionDep) 
 
 @router.get("/workspaces/{workspace_id}/agent-templates")
 async def list_agent_templates(
-    access: AsWorkspaceMember,
-    session: SessionDep,
+    _: MayCreate,
     language: Annotated[Language, Query(description="Of the texts, the instructions too.")] = "en",
 ) -> list[AgentTemplateOut]:
     """The ready examples to start from, for who may create agents."""
-    await permissions.ensure_may(session, access, Action.CREATE_AGENTS)
     return templates(language)
 
 
@@ -58,7 +64,7 @@ async def list_agent_templates(
 )
 async def create_workspace_agent(
     payload: AgentCreate,
-    access: AsWorkspaceMember,
+    access: MayCreate,
     principal: SessionPrincipalDep,
     session: SessionDep,
 ) -> AgentDetail:

@@ -73,11 +73,18 @@ async def test_permission_errors_answer_with_codes(world: World) -> None:
     viewer, editor = world.viewer.client, world.editor.client
 
     role = await viewer.post(f"/workspaces/{world.acme}/projects", json={"name": "P"})
+    agent = await viewer.post(f"/workspaces/{world.acme}/agents", json={})
     hidden = await viewer.get(f"/projects/{world.secret}")
     operator = await editor.get("/instance/settings")
 
-    assert role.json()["code"] == "permission.role_required"
-    assert role.json()["params"] == {"role": "admin"}
+    # Before what is missing in the body.
+    for refused, action in ((role, "create_projects"), (agent, "create_agents")):
+        assert (refused.status_code, refused.json()["code"]) == (403, "permission.not_allowed_here")
+        assert refused.json()["params"] == {
+            "action": action,
+            "who": "admins",
+            "workspace_id": world.acme,
+        }
     assert (hidden.status_code, hidden.json()["code"]) == (404, "project.not_found")
     assert operator.json()["code"] == "permission.instance_admin_required"
 
