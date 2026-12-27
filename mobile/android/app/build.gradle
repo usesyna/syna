@@ -47,6 +47,17 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
+// A web side built with SYNA_APP_LOCAL may talk to this computer: it never leaves it.
+tasks.register('checkReleasePolicy') {
+    def page = file('src/main/assets/public/index.html')
+    doLast {
+        if (page.text.contains('http://localhost')) {
+            throw new GradleException('The web side was built with SYNA_APP_LOCAL: build it again without.')
+        }
+    }
+}
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach { dependsOn 'checkReleasePolicy' }
+
 try {
     def servicesJSON = file('google-services.json')
     if (servicesJSON.text) {

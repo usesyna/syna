@@ -106,6 +106,7 @@
 				504EC3001FED79650016851F /* Sources */,
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
+				5A7E0C032F0000000000A001 /* Local servers in debug only */,
 			);
 			buildRules = (
 			);
@@ -170,6 +171,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		5A7E0C032F0000000000A001 /* Local servers in debug only */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Local servers in debug only";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "plist=\"$TARGET_BUILD_DIR/$INFOPLIST_PATH\"\nif [ \"$CONFIGURATION\" = Debug ]; then\n  # Lets the app being written talk to a server on this Mac without https.\n  /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' \"$plist\" 2>/dev/null || true\nelif grep -q 'http://localhost' \"$SRCROOT/App/public/index.html\"; then\n  echo 'error: the web side was built with SYNA_APP_LOCAL: build it again without.'\n  exit 1\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		504EC3001FED79650016851F /* Sources */ = {
