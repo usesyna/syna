@@ -127,7 +127,8 @@ async def post_message(
         uses_token=principal.token_id is not None,
     )
     access = await require_access(session, principal, access.conversation.id)
-    earlier = await messages.earlier_attempt(session, principal, payload.attempt_id)
+    attempt = messages.attempt_of(payload, access.conversation.id)
+    earlier = await messages.earlier_attempt(session, principal, attempt)
     if earlier is not None:
         return await messages.serialize_one(session, earlier, principal)
     message = await messages.post_message(
@@ -139,7 +140,7 @@ async def post_message(
         attachment_ids=payload.attachment_ids,
         wakes_assistant=may_wake_assistant(principal),
         buttons=buttons.of_bot(access, payload.buttons),
-        attempt_id=payload.attempt_id,
+        attempt=attempt,
     )
     await session.commit()
     return await messages.serialize_one(session, message, principal)

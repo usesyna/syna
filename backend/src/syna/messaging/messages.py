@@ -32,7 +32,7 @@ import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from fastapi import status
 from sqlalchemy import (
@@ -113,6 +113,7 @@ from syna.messaging.schemas import (
     MentionOut,
     MessageAttachmentOut,
     MessageButtonsOut,
+    MessageCreate,
     MessageOut,
     MessagePage,
     PollOptionOut,
@@ -127,6 +128,7 @@ from syna.messaging.schemas import (
 )
 from syna.pages.models import Page
 from syna.permissions import Principal
+from syna.security import attempt_digest
 from syna.storage import service as storage
 from syna.storage.models import Attachment
 from syna.workspaces import hold, invited_mentions
@@ -1276,6 +1278,30 @@ class Forwarded:
     quote: dict[str, Any]
 
 
+class Attempt(NamedTuple):
+    """The ``attempt_id`` a client chose for a message, and what it sent with it."""
+
+    id: uuid.UUID
+    digest: str
+
+
+def attempt_of(payload: MessageCreate, destination: uuid.UUID | str) -> Attempt | None:
+    if payload.attempt_id is None:
+        return None
+    return Attempt(
+        payload.attempt_id,
+        attempt_digest(
+            payload.attempt_id,
+            destination,
+            payload.body,
+            payload.thread_root_id,
+            payload.broadcast,
+            payload.attachment_ids,
+            [button.model_dump(mode="json") for button in payload.buttons],
+        ),
+    )
+
+
 async def create_message(
     session: AsyncSession,
     conversation: Conversation,
@@ -1293,7 +1319,7 @@ async def create_message(
     forwarded: Forwarded | None = None,
     poll: dict[str, Any] | None = None,
     buttons: dict[str, Any] | None = None,
-    attempt_id: uuid.UUID | None = None,
+    attempt: Attempt | None = None,
 ) -> Message:
     """Add a message to a conversation on behalf of ``author_id``.
 
@@ -1327,7 +1353,8 @@ async def create_message(
         seq=conversation.last_seq,
         author_id=author_id,
         author_kind=author_kind,
-        attempt_id=attempt_id,
+        attempt_id=attempt.id if attempt else None,
+        attempt_digest=attempt.digest if attempt else None,
         integration=integration,
         system_event={"event": "call.started", **call} if call else None,
         forwarded_from_id=forwarded.message_id if forwarded else None,
@@ -1372,22 +1399,31 @@ async def create_message(
 
 
 async def earlier_attempt(
-    session: AsyncSession, principal: Principal, attempt_id: uuid.UUID | None
+    session: AsyncSession, principal: Principal, attempt: Attempt | None
 ) -> Message | None:
-    """The message the caller already posted with this ``attempt_id``, if they can still read
-    it. Two requests with the same one wait for each other until the transaction ends."""
-    if attempt_id is None:
+    """The message the caller already posted with this attempt, if they can still read it;
+    409 when they sent something else with it, or elsewhere. Two requests with the same one
+    wait for each other until the transaction ends."""
+    if attempt is None:
         return None
-    key = f"message.attempt:{principal.user_id}:{attempt_id}"
+    key = f"message.attempt:{principal.user_id}:{attempt.id}"
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
-    message_id = await session.scalar(
-        select(Message.id).where(
-            Message.author_id == principal.user_id, Message.attempt_id == attempt_id
+    earlier = (
+        await session.execute(
+            select(Message.id, Message.attempt_digest).where(
+                Message.author_id == principal.user_id, Message.attempt_id == attempt.id
+            )
         )
-    )
-    if message_id is None:
+    ).one_or_none()
+    if earlier is None:
         return None
-    return (await require_message(session, principal, message_id))[0]
+    if earlier.attempt_digest != attempt.digest:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "message.attempt_reused",
+            "This attempt_id already posted another message",
+        )
+    return (await require_message(session, principal, earlier.id))[0]
 
 
 async def admit_post(
@@ -1425,7 +1461,7 @@ async def post_message(
     forwarded: Forwarded | None = None,
     poll: dict[str, Any] | None = None,
     buttons: dict[str, Any] | None = None,
-    attempt_id: uuid.UUID | None = None,
+    attempt: Attempt | None = None,
     integration: dict[str, Any] | None = None,
 ) -> Message:
     """Post as the caller. Posting in a public channel joins it; a bot never joins.
@@ -1451,7 +1487,7 @@ async def post_message(
             author_kind=AuthorKind.BOT,
             buttons=buttons,
             integration=integration,
-            attempt_id=attempt_id,
+            attempt=attempt,
         )
     joining = access.member is None
     # Announced after the message is written: nothing is published before the last write.
@@ -1469,7 +1505,7 @@ async def post_message(
         forwarded=forwarded,
         poll=poll,
         integration={"posted_in_messages": True} if posted_in_messages else None,
-        attempt_id=attempt_id,
+        attempt=attempt,
     )
     if joining and access.member is not None:
         await conversations.publish_member_added(session, access.conversation, access.member)

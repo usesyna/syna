@@ -28,6 +28,9 @@ def upgrade() -> None:
     op.add_column(
         "capture_receipts", sa.Column("capture_id", sa.Uuid(), nullable=True), if_not_exists=True
     )
+    op.add_column(
+        "capture_receipts", sa.Column("digest", sa.String(64), nullable=True), if_not_exists=True
+    )
     op.execute(f"ALTER TABLE capture_receipts DROP CONSTRAINT IF EXISTS {_CAPTURE}")
     op.execute(
         f"ALTER TABLE capture_receipts ADD CONSTRAINT {_CAPTURE} "
@@ -35,7 +38,12 @@ def upgrade() -> None:
     )
     # The messages last: everybody reads them.
     op.add_column("messages", sa.Column("attempt_id", sa.Uuid(), nullable=True), if_not_exists=True)
+    op.add_column(
+        "messages", sa.Column("attempt_digest", sa.String(64), nullable=True), if_not_exists=True
+    )
     with op.get_context().autocommit_block():
+        # The one above ended with its transaction.
+        op.execute("SET lock_timeout = '2s'")
         op.execute(f"ALTER TABLE capture_receipts VALIDATE CONSTRAINT {_CAPTURE}")
         # One left half built by a run that stopped is made again.
         op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {_BY_CAPTURE}")
@@ -45,6 +53,7 @@ def upgrade() -> None:
             f"CREATE UNIQUE INDEX CONCURRENTLY {_BY_ATTEMPT} ON messages (author_id, attempt_id) "
             "WHERE attempt_id IS NOT NULL"
         )
+        op.execute("RESET lock_timeout")
 
 
 def downgrade() -> None:
@@ -53,4 +62,6 @@ def downgrade() -> None:
     op.execute("DELETE FROM capture_receipts WHERE message_key LIKE 'attempt:%'")
     # Their indexes and the constraint go with the columns.
     op.drop_column("capture_receipts", "capture_id")
+    op.drop_column("capture_receipts", "digest")
     op.drop_column("messages", "attempt_id")
+    op.drop_column("messages", "attempt_digest")

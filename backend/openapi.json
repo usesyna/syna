@@ -9727,6 +9727,21 @@
         "title": "CallOut",
         "type": "object"
       },
+      "CaptureAdded": {
+        "description": "What a capture token hears back: it adds, and reads nothing.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "CaptureAdded",
+        "type": "object"
+      },
       "CaptureAddressOut": {
         "properties": {
           "address": {
@@ -9779,7 +9794,7 @@
                 "type": "null"
               }
             ],
-            "description": "An identifier the client makes for this capture. Sent again with the same one, as when the answer was lost, nothing is added: the answer is the first capture.",
+            "description": "An identifier the client makes for this capture. Sent again with the same one, as when the answer was lost, nothing is added: the answer is the first capture. With something else it is refused.",
             "title": "Attempt Id"
           },
           "client": {
@@ -10427,7 +10442,7 @@
                 "type": "null"
               }
             ],
-            "description": "An identifier the client makes for this capture. Sent again with the same one, as when the answer was lost, nothing is added: the answer is the first capture.",
+            "description": "An identifier the client makes for this capture. Sent again with the same one, as when the answer was lost, nothing is added: the answer is the first capture. With something else it is refused.",
             "title": "Attempt Id"
           },
           "client": {
@@ -22102,7 +22117,7 @@
                 "type": "null"
               }
             ],
-            "description": "An identifier the client makes for this message. Sent again with the same one, as when the answer was lost, nothing is posted: the answer is the first message.",
+            "description": "An identifier the client makes for this message. Sent again with the same one, as when the answer was lost, nothing is posted: the answer is the first message. With other content, or in another conversation, it is refused.",
             "title": "Attempt Id"
           },
           "body": {
@@ -32044,7 +32059,7 @@
                 "type": "null"
               }
             ],
-            "description": "An identifier the client makes for this message. Sent again with the same one, as when the answer was lost, nothing is posted: the answer is the first message.",
+            "description": "An identifier the client makes for this message. Sent again with the same one, as when the answer was lost, nothing is posted: the answer is the first message. With other content, or in another conversation, it is refused.",
             "title": "Attempt Id"
           },
           "body": {
@@ -68770,7 +68785,7 @@
     },
     "/api/v1/capture": {
       "post": {
-        "description": "Drop a link, selected text, a title or a note into your inbox.\n\nA link without selected text is read in the background: follow `fetch.state`.\nA person adds at most a few hundred captures an hour (429 `capture.rate_limited`)\nand has at most 20 pages being read at a time (429 `capture.too_many_pending`).\n409 `capture.already_taken` when the same `attempt_id` made one that was filed or\ndeleted since: there is nothing left to send.",
+        "description": "Drop a link, selected text, a title or a note into your inbox.\n\nA link without selected text is read in the background: follow `fetch.state`.\nA person adds at most a few hundred captures an hour (429 `capture.rate_limited`)\nand has at most 20 pages being read at a time (429 `capture.too_many_pending`).\n409 `capture.already_taken` when the same `attempt_id` made one that was filed or\ndeleted since: there is nothing left to send; `capture.attempt_reused` when it was sent\nwith something else. A capture token hears back only the `id`.",
         "operationId": "create_capture",
         "requestBody": {
           "content": {
@@ -68787,7 +68802,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CaptureOut"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CaptureOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CaptureAdded"
+                    }
+                  ],
+                  "title": "Response Create Capture"
                 }
               }
             },
@@ -69017,7 +69040,7 @@
     },
     "/api/v1/capture/files": {
       "post": {
-        "description": "Drop files into your inbox, with or without the rest of a capture.\n\nAt most ten, each within the upload limit of the server. As `POST /capture` otherwise.",
+        "description": "Drop files into your inbox, with or without the rest of a capture.\n\nAt most ten, each within the upload limit of the server and 100 MB together (or the\nupload limit, when it is higher). As `POST /capture` otherwise.",
         "operationId": "create_capture_with_files",
         "requestBody": {
           "content": {
@@ -69034,7 +69057,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CaptureOut"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CaptureOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CaptureAdded"
+                    }
+                  ],
+                  "title": "Response Create Capture With Files"
                 }
               }
             },

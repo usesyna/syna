@@ -4,9 +4,15 @@ import asyncio
 import uuid
 
 import pytest
+from psycopg.errors import LockNotAvailable
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+
+from syna.db import engine
 
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, history, join, open_direct, post
+from .migration_support import run_migration
 
 
 @pytest.fixture
@@ -55,12 +61,32 @@ async def test_an_attempt_says_nothing_of_a_channel_left(world: World, peer: Act
     await post(peer, private, "Between us", attempt_id=attempt)
     gone = await world.owner.client.delete(f"/conversations/{private['id']}/members/{peer.id}")
     assert gone.status_code == 204
-    for channel in (private, public):
+    for channel, status in ((private, 404), (public, 409)):
         answer = await peer.client.post(
             f"/conversations/{channel['id']}/messages",
             json={"body": "Between us", "attempt_id": attempt},
         )
-        assert answer.status_code == 404, answer.text
+        assert answer.status_code == status, answer.text
+
+
+async def test_an_attempt_is_not_used_for_another_message(world: World) -> None:
+    channel = await create_channel(world.owner, world.general)
+    other = await create_channel(world.owner, world.general, "other")
+    attempt = str(uuid.uuid4())
+    first = await post(world.owner, channel, "Once", attempt_id=attempt)
+    # Edited since, it still answers to what posted it.
+    await world.owner.client.patch(f"/messages/{first['id']}", json={"body": "Twice"})
+    assert (await post(world.owner, channel, "Once", attempt_id=attempt))["id"] == first["id"]
+    for where, sent in (
+        (channel, {"body": "Twice"}),
+        (channel, {"body": "Once", "thread_root_id": first["id"]}),
+        (other, {"body": "Once"}),
+    ):
+        answer = await world.owner.client.post(
+            f"/conversations/{where['id']}/messages", json={**sent, "attempt_id": attempt}
+        )
+        assert (answer.status_code, answer.json()["code"]) == (409, "message.attempt_reused")
+    assert (await history(world.owner, other))["items"] == []
 
 
 async def test_messages_of_all_workspaces_follow_the_same_rule(world: World, peer: Actor) -> None:
@@ -71,3 +97,24 @@ async def test_messages_of_all_workspaces_follow_the_same_rule(world: World, pee
     assert [answer.status_code for answer in answers] == [201, 201]
     assert answers[0].json()["id"] == answers[1].json()["id"]
     assert len((await history(world.owner, direct))["items"]) == 1
+    changed = await world.owner.client.post(path, json={**payload, "body": "Another"})
+    assert changed.json()["code"] == "message.attempt_reused"
+
+
+async def test_the_index_of_the_attempts_does_not_wait_for_long(world: World) -> None:
+    channel = await create_channel(world.owner, world.general)
+    await post(world.owner, channel, "Once", attempt_id=str(uuid.uuid4()))
+    await run_migration("f1b6c8d2a470", downgrade=True)
+    try:
+        # Somebody reads for a long time: an index made while others work waits for them.
+        async with engine.connect() as reader:
+            await reader.execution_options(isolation_level="REPEATABLE READ")
+            await reader.execute(text("SELECT 1 FROM users"))
+            async with asyncio.timeout(20):
+                with pytest.raises(OperationalError) as stopped:
+                    await run_migration("f1b6c8d2a470")
+            assert isinstance(stopped.value.orig, LockNotAvailable)
+    finally:
+        # It starts again from where it stopped.
+        await run_migration("f1b6c8d2a470")
+    await post(world.owner, channel, "Twice", attempt_id=str(uuid.uuid4()))

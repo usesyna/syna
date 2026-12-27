@@ -1,7 +1,9 @@
 """Password hashing and opaque token helpers."""
 
 import hashlib
+import json
 import secrets
+from typing import Any
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -37,3 +39,9 @@ def new_token(prefix: str = "") -> str:
 def hash_token(token: str) -> str:
     """Tokens are random and high-entropy: a plain SHA-256 is enough to store them."""
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def attempt_digest(*parts: Any) -> str:
+    """What a client sent with an ``attempt_id``, to tell a retry from the same identifier
+    used for something else."""
+    return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()

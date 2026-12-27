@@ -304,6 +304,8 @@ class Message(Base):
     )
     # Chosen by the client that sent it (``messages.earlier_attempt``).
     attempt_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    # Of what was sent with it, and where: the message itself may be edited since.
+    attempt_digest: Mapped[str | None] = mapped_column(String(64))
     # Integrations: {"name", "icon", "source"} shown as the author (``syna.messaging.hooks``).
     integration: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # System messages: {"event", "actor_id", "user_id", "from", "to"} (``syna.messaging.system``).

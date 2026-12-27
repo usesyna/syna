@@ -515,7 +515,8 @@ class MessageCreate(BaseModel):
     attempt_id: uuid.UUID | None = Field(
         default=None,
         description="An identifier the client makes for this message. Sent again with the same "
-        "one, as when the answer was lost, nothing is posted: the answer is the first message.",
+        "one, as when the answer was lost, nothing is posted: the answer is the first message. "
+        "With other content, or in another conversation, it is refused.",
     )
     thread_root_id: uuid.UUID | None = Field(
         default=None, description="Reply in the thread of this message."

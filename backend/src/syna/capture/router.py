@@ -52,7 +52,8 @@ class CaptureCreate(BaseModel):
     attempt_id: uuid.UUID | None = Field(
         default=None,
         description="An identifier the client makes for this capture. Sent again with the same "
-        "one, as when the answer was lost, nothing is added: the answer is the first capture.",
+        "one, as when the answer was lost, nothing is added: the answer is the first capture. "
+        "With something else it is refused.",
     )
 
     _url = field_validator("url")(_web_url)
@@ -97,8 +98,8 @@ class CaptureAdded(BaseModel):
     id: uuid.UUID
 
 
-    id: uuid.UUID
 class CaptureOut(BaseModel):
+    id: uuid.UUID
     url: str | None
     title: str | None = Field(description="The title given, else the page's, else the link.")
     note: str | None
@@ -218,8 +219,8 @@ class Adder(NamedTuple):
     by_token: bool
 
 
-async def capture_owner(
 @declares(401, writes=(403,))
+async def capture_owner(
     request: Request,
     session: SessionDep,
     bearer: Annotated[HTTPAuthorizationCredentials | None, Depends(auth._bearer)],
@@ -301,8 +302,8 @@ async def _create(
     await session.commit()
     if owner.by_token:
         return CaptureAdded(id=capture.id)
-
     return await _detail(session, capture)
+
 
 @router.get("/capture/inbox")
 async def list_capture_inbox(

@@ -111,6 +111,8 @@ class CaptureReceipt(Base):
     capture_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("captures.id", ondelete="SET NULL"), index=True
     )
+    # Of what an attempt sent: the capture itself may be edited since.
+    digest: Mapped[str | None] = mapped_column(String(64))
 
 
 class CaptureAddress(Base):

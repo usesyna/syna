@@ -2107,7 +2107,8 @@ export interface paths {
      *     A person adds at most a few hundred captures an hour (429 `capture.rate_limited`)
      *     and has at most 20 pages being read at a time (429 `capture.too_many_pending`).
      *     409 `capture.already_taken` when the same `attempt_id` made one that was filed or
-     *     deleted since: there is nothing left to send.
+     *     deleted since: there is nothing left to send; `capture.attempt_reused` when it was sent
+     *     with something else. A capture token hears back only the `id`.
      */
     post: operations['create_capture']
     delete?: never
@@ -2174,7 +2175,8 @@ export interface paths {
      * Create Capture With Files
      * @description Drop files into your inbox, with or without the rest of a capture.
      *
-     *     At most ten, each within the upload limit of the server. As `POST /capture` otherwise.
+     *     At most ten, each within the upload limit of the server and 100 MB together (or the
+     *     upload limit, when it is higher). As `POST /capture` otherwise.
      */
     post: operations['create_capture_with_files']
     delete?: never
@@ -18145,6 +18147,17 @@ export interface components {
        */
       url: string
     }
+    /**
+     * CaptureAdded
+     * @description What a capture token hears back: it adds, and reads nothing.
+     */
+    CaptureAdded: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+    }
     /** CaptureAddressOut */
     CaptureAddressOut: {
       /**
@@ -18164,7 +18177,7 @@ export interface components {
     CaptureCreate: {
       /**
        * Attempt Id
-       * @description An identifier the client makes for this capture. Sent again with the same one, as when the answer was lost, nothing is added: the answer is the first capture.
+       * @description An identifier the client makes for this capture. Sent again with the same one, as when the answer was lost, nothing is added: the answer is the first capture. With something else it is refused.
        */
       attempt_id?: string | null
       /**
@@ -18412,7 +18425,7 @@ export interface components {
     CaptureWithFiles: {
       /**
        * Attempt Id
-       * @description An identifier the client makes for this capture. Sent again with the same one, as when the answer was lost, nothing is added: the answer is the first capture.
+       * @description An identifier the client makes for this capture. Sent again with the same one, as when the answer was lost, nothing is added: the answer is the first capture. With something else it is refused.
        */
       attempt_id?: string | null
       /**
@@ -23161,7 +23174,7 @@ export interface components {
       attachment_ids?: string[]
       /**
        * Attempt Id
-       * @description An identifier the client makes for this message. Sent again with the same one, as when the answer was lost, nothing is posted: the answer is the first message.
+       * @description An identifier the client makes for this message. Sent again with the same one, as when the answer was lost, nothing is posted: the answer is the first message. With other content, or in another conversation, it is refused.
        */
       attempt_id?: string | null
       /** Body */
@@ -27465,7 +27478,7 @@ export interface components {
       attachment_ids?: string[]
       /**
        * Attempt Id
-       * @description An identifier the client makes for this message. Sent again with the same one, as when the answer was lost, nothing is posted: the answer is the first message.
+       * @description An identifier the client makes for this message. Sent again with the same one, as when the answer was lost, nothing is posted: the answer is the first message. With other content, or in another conversation, it is refused.
        */
       attempt_id?: string | null
       /** Body */
@@ -45944,7 +45957,8 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['CaptureOut']
+          'application/json':
+            components['schemas']['CaptureOut'] | components['schemas']['CaptureAdded']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -46136,7 +46150,8 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['CaptureOut']
+          'application/json':
+            components['schemas']['CaptureOut'] | components['schemas']['CaptureAdded']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

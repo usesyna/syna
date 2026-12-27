@@ -6,6 +6,7 @@ is reached only by the person who made it.
 
 import asyncio
 import enum
+import hashlib
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -42,7 +43,7 @@ from syna.pages.markdown import page_content, paragraph_block
 from syna.pages.models import PageKind
 from syna.permissions import Principal, Role
 from syna.ratelimit import RateLimiter
-from syna.security import hash_token, new_token
+from syna.security import attempt_digest, hash_token, new_token
 from syna.storage.backend import get_storage
 from syna.storage.download import INLINE_TYPES
 from syna.storage.service import (
@@ -73,8 +74,9 @@ MAX_REDIRECTS = 5
 STALE_FETCH = timedelta(minutes=10)
 # A fetch still pending after this long (a worker stopped in the middle) fails for good.
 GIVE_UP_FETCH = timedelta(hours=1)
-# How long an inbox remembers a mail or an attempt it took, to keep it once.
-RECEIPT_TTL = timedelta(days=30)
+# How long an inbox remembers a mail or an attempt it took, to keep it once. The app stops
+# sending again by itself what waits for 30 days: well before.
+RECEIPT_TTL = timedelta(days=60)
 _LAST_USED_RESOLUTION = timedelta(minutes=1)
 _HTML_TYPES = ("text/html", "application/xhtml+xml")
 _TEXT_TYPES = ("text/plain",)
@@ -175,18 +177,36 @@ async def has_receipt(session: AsyncSession, owner_id: uuid.UUID, key: str) -> b
     return found is not None
 
 
-async def _earlier_attempt(session: AsyncSession, owner_id: uuid.UUID, key: str) -> Capture | None:
-    """The capture an attempt already made. Two requests with the same one wait for each
-    other until the transaction ends."""
+def _content_digest(upload: UploadFile) -> str:
+    upload.file.seek(0)
+    digest = hashlib.file_digest(upload.file, "sha256").hexdigest()
+    upload.file.seek(0)
+    return digest
+
+
+async def _earlier_attempt(
+    session: AsyncSession, owner_id: uuid.UUID, key: str, digest: str
+) -> Capture | None:
+    """The capture an attempt already made; 409 when it was made of something else. Two
+    requests with the same one wait for each other until the transaction ends."""
     lock = f"capture.attempt:{owner_id}:{key}"
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(lock, 0))))
     if not await has_receipt(session, owner_id, key):
         return None
-    capture = await session.scalar(
-        select(Capture)
-        .join(CaptureReceipt, CaptureReceipt.capture_id == Capture.id)
-        .where(CaptureReceipt.owner_id == owner_id, CaptureReceipt.message_key == key)
-    )
+    capture, taken = (
+        await session.execute(
+            select(Capture, CaptureReceipt.digest)
+            .select_from(CaptureReceipt)
+            .outerjoin(Capture, CaptureReceipt.capture_id == Capture.id)
+            .where(CaptureReceipt.owner_id == owner_id, CaptureReceipt.message_key == key)
+        )
+    ).one()
+    if taken != digest:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "capture.attempt_reused",
+            "This attempt_id already captured something else",
+        )
     if capture is None:
         raise ApiError(
             status.HTTP_409_CONFLICT,
@@ -194,6 +214,11 @@ async def _earlier_attempt(session: AsyncSession, owner_id: uuid.UUID, key: str)
             "This was already captured, then filed or deleted",
         )
     return capture
+
+
+def total_limit_mb() -> int:
+    """How much the files of one capture may weigh together."""
+    return max(limits.CAPTURE_TOTAL_MB, get_settings().upload_max_mb)
 
 
 async def create_capture(
@@ -213,16 +238,6 @@ async def create_capture(
     Sent again with the same ``attempt_id``, it is there once. The files follow the rules of
     any upload: their number and size, and a type read from what they hold.
     """
-    key = f"attempt:{attempt_id}" if attempt_id is not None else None
-    if key is not None:
-        earlier = await _earlier_attempt(session, owner_id, key)
-def total_limit_mb() -> int:
-    """How much the files of one capture may weigh together."""
-    return max(limits.CAPTURE_TOTAL_MB, get_settings().upload_max_mb)
-
-
-        if earlier is not None:
-            return earlier
     if len(uploads) > limits.CAPTURE_FILES:
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -232,12 +247,30 @@ def total_limit_mb() -> int:
         )
     if any(upload.size is not None and upload.size > upload_limit_bytes() for upload in uploads):
         raise too_large_error()
+    if sum(upload.size or 0 for upload in uploads) > total_limit_mb() * limits.MB:
+        raise ApiError(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            "capture.too_large",
+            f"The files are larger than {total_limit_mb()} MB together",
+            params={"limit_mb": total_limit_mb()},
+        )
     if not (url or title or selection or note or uploads):
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "capture.empty",
             "Give at least a link, some text, a title, a note or a file",
         )
+    key = digest = None
+    if attempt_id is not None:
+        key = f"attempt:{attempt_id}"
+        files = [
+            (upload.filename, await asyncio.to_thread(_content_digest, upload))
+            for upload in uploads
+        ]
+        digest = attempt_digest(attempt_id, url, title, selection, note, files)
+        earlier = await _earlier_attempt(session, owner_id, key, digest)
+        if earlier is not None:
+            return earlier
     if url and not selection:
         await _ensure_room_to_fetch(session, owner_id)
     _count_capture(owner_id)
@@ -247,19 +280,14 @@ def total_limit_mb() -> int:
         title=title,
         selection=selection,
         note=note,
-    if sum(upload.size or 0 for upload in uploads) > total_limit_mb() * limits.MB:
-        raise ApiError(
-            status.HTTP_413_CONTENT_TOO_LARGE,
-            "capture.too_large",
-            f"The files are larger than {total_limit_mb()} MB together",
-            params={"limit_mb": total_limit_mb()},
-        )
         client_name=client_name,
     )
     session.add(capture)
     await session.flush()
     if key is not None:
-        session.add(CaptureReceipt(owner_id=owner_id, message_key=key, capture_id=capture.id))
+        session.add(
+            CaptureReceipt(owner_id=owner_id, message_key=key, capture_id=capture.id, digest=digest)
+        )
     for upload in uploads:
         await _add_upload(session, capture, upload)
     if url and not selection:
