@@ -46,7 +46,7 @@ import {
 } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { usePhone } from '@/lib/layout'
+import { useHeldPhone, usePhone } from '@/lib/layout'
 import { useSearch } from './api'
 import type { SearchHit, SearchResults } from './api'
 import { useTargetLinks } from './links'
@@ -86,6 +86,8 @@ export function SearchPage() {
   const state = readSearch(params)
   const selectedId = params.get('item')
   const narrow = usePhone()
+  // Opened with room for it, the panel stays when the screen folds.
+  const alone = useHeldPhone(Boolean(selectedId))
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
   const [recent, setRecent] = useState(() => recentSearches(workspace.id))
@@ -322,7 +324,7 @@ export function SearchPage() {
   const filters = activeFilters(state)
   const total = first ? first.facets.kinds.reduce((sum, facet) => sum + facet.count, 0) : 0
 
-  const showPanel = Boolean(selectedId) && !narrow
+  const showPanel = Boolean(selectedId) && !alone
   const detail = selectedId ? (
     <MemoryDetail
       key={selectedId}
@@ -519,7 +521,7 @@ export function SearchPage() {
       >
         {detail}
       </DockedPanel>
-      {selectedId && narrow ? (
+      {selectedId && alone ? (
         <NarrowRedirect to={paths.memory(workspace.slug, selectedId)} />
       ) : null}
     </div>

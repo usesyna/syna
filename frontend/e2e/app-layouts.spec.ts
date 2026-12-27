@@ -252,6 +252,24 @@ test('a row open beside the table is the same one after folding', async () => {
   }
 })
 
+for (const place of ['ask', 'search']) {
+  test(`a source being corrected beside ${place} stays while the screen folds`, async () => {
+    await page.setViewportSize(OPEN_SIDE)
+    await page.goto(`/w/harbour/${place}?item=${note}`)
+    const source = page.getByRole('dialog').filter({ hasText: 'Berths for visitors' })
+    await source.getByRole('button', { name: 'Edit', exact: true }).click()
+    const text = page.getByRole('dialog', { name: 'Edit note' }).getByRole('textbox', {
+      name: 'Text',
+    })
+    await text.fill('Berth four, after noon')
+    for (const size of [CLOSED, OPEN, DESKTOP, OPEN_SIDE]) {
+      await page.setViewportSize(size)
+      await expect(text, `at ${size.width}`).toHaveValue('Berth four, after noon')
+      await expect(text).toBeFocused()
+    }
+  })
+}
+
 test('the frame keeps clear of the notch and of the home bar', async ({ browser }) => {
   const context = await browser.newContext({
     storageState: await page.context().storageState(),

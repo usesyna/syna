@@ -38,6 +38,7 @@ import {
 } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { usePhone } from '@/lib/layout'
+import { useKept } from '@/lib/useKept'
 import {
   askKeys,
   invalidateConversations,
@@ -543,7 +544,11 @@ export function AskPage() {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [toggleHistory])
 
-  const list = (
+  const {
+    kept: list,
+    place: placeList,
+    holds: listHolds,
+  } = useKept(
     <Conversations
       currentId={conversationId}
       onDeletedCurrent={() => startNew(true)}
@@ -557,11 +562,19 @@ export function AskPage() {
         setHistoryOpen(false)
         if (!phone) historyButton.current?.focus()
       }}
-    />
+    />,
+    listOpen,
   )
+  // Folding, the list would cover what the person is writing: it stays only if they are in it.
+  const [wasPhone, setWasPhone] = useState(phone)
+  if (phone !== wasPhone) {
+    setWasPhone(phone)
+    if (phone && !listHolds(document.activeElement)) setHistoryOpen(false)
+  }
 
   return (
     <ScopePlacesContext.Provider value={places}>
+      {list}
       <ToolPage mode="scroll" className="[overflow-anchor:none]">
         <TopBarSlot slot="actions">
           <Tooltip content={t('list.title')} shortcut={`${modKeyLabel()}⇧Y`}>
@@ -600,7 +613,7 @@ export function AskPage() {
               aria-label={t('list.title')}
               className="sticky top-(--topbar-height) flex h-[calc(var(--screen)-var(--topbar-height)-2*var(--shell-gap))] w-64 shrink-0 self-start overflow-hidden border-r border-border bg-subtle xl:w-72"
             >
-              {list}
+              <div ref={placeList} className="contents" />
             </aside>
           ) : null}
           <div className="flex min-w-0 flex-1 flex-col">
@@ -721,6 +734,9 @@ export function AskPage() {
             <DialogContent
               id="ask-history"
               aria-describedby={undefined}
+              onInteractOutside={(event) => {
+                if (listHolds(event.detail.originalEvent.target)) event.preventDefault()
+              }}
               className="top-0 left-0 flex h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col rounded-none pt-(--safe-top) pb-[max(var(--safe-bottom),var(--keyboard))]"
               onCloseAutoFocus={(event) => {
                 event.preventDefault()
@@ -728,7 +744,7 @@ export function AskPage() {
               }}
             >
               <DialogPrimitive.Title className="sr-only">{t('list.title')}</DialogPrimitive.Title>
-              {list}
+              <div ref={placeList} className="contents" />
             </DialogContent>
           </Dialog>
         ) : null}
@@ -736,7 +752,7 @@ export function AskPage() {
         {/* A source opens beside the answer, in place of the conversations. */}
         <DockedPanel
           label={t('sources.panel')}
-          open={Boolean(panelItem) && !phone}
+          open={Boolean(panelItem)}
           onOpenChange={(open) => {
             if (!open) closePanel()
           }}
