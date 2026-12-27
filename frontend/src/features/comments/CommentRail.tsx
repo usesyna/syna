@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/Avatar'
 import { cn } from '@/lib/cn'
+import { useKept } from '@/lib/useKept'
 import { anchorElement } from './anchor'
 import { RAIL_ARTICLE_CLASS, RAIL_WIDE_ARTICLE_CLASS, useComments } from './CommentsContext'
 import { Composer } from './Composer'
@@ -129,41 +130,30 @@ export function CommentRail() {
     )
   }, [])
 
+  // A reply half written beside the text waits there while a narrower screen hides it.
+  const [railed, setRailed] = useState(railMode)
+  const waiting = railed && !railMode && !comments?.panelOpen
+  if (railed !== (railMode || waiting)) setRailed(!railed)
+
+  const draftCard =
+    comments && draft ? (
+      <div className="grid gap-2">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <Avatar name={comments.me.name} userId={comments.me.id} size="md" decorative />
+          {comments.me.name}
+        </div>
+        <Composer
+          autoFocus
+          label={t('new.label')}
+          placeholder={t('new.placeholder')}
+          submitLabel={t('new.send')}
+          onSubmit={comments.submitDraft}
+          onCancel={comments.cancelDraft}
+        />
+      </div>
+    ) : null
+  const { kept, place } = useKept(draftCard, draft !== null)
   if (!comments) return null
-
-  const draftCard = draft ? (
-    <div className="grid gap-2">
-      <div className="flex items-center gap-2 text-sm font-semibold">
-        <Avatar name={comments.me.name} userId={comments.me.id} size="md" decorative />
-        {comments.me.name}
-      </div>
-      <Composer
-        autoFocus
-        label={t('new.label')}
-        placeholder={t('new.placeholder')}
-        submitLabel={t('new.send')}
-        onSubmit={comments.submitDraft}
-        onCancel={comments.cancelDraft}
-      />
-    </div>
-  ) : null
-
-  if (!railMode) {
-    return (
-      <div ref={railRef} className="pointer-events-none absolute inset-0">
-        {draftCard && floating ? (
-          <div
-            role="dialog"
-            aria-label={t('new.label')}
-            style={{ top: floating.top, left: floating.left, width: floating.width }}
-            className="pointer-events-auto absolute z-20 rounded-lg border border-border-strong bg-raised p-3 shadow-pop motion-safe:animate-[comment-in_var(--duration-base)_var(--ease-out)]"
-          >
-            {draftCard}
-          </div>
-        ) : null}
-      </div>
-    )
-  }
 
   const active = draft ? DRAFT : comments.activeId
   const items = [
@@ -179,25 +169,32 @@ export function CommentRail() {
   return (
     <div
       ref={railRef}
-      role="region"
-      aria-label={t('rail.label')}
+      role={railMode ? 'region' : undefined}
+      aria-label={railMode ? t('rail.label') : undefined}
       // Only the cards take the pointer: the empty rail must not cover the edge of the text.
-      className="pointer-events-none absolute inset-y-0 right-16 w-72"
+      className={cn(
+        'pointer-events-none absolute',
+        railMode ? 'inset-y-0 right-16 w-72' : 'inset-0',
+      )}
     >
-      {threads.map((thread) => (
-        <RailCard
-          key={thread.id}
-          id={thread.id}
-          y={placed.get(thread.id)}
-          active={comments.activeId === thread.id}
-          onHeight={setHeight}
-          onActivate={() => comments.activate(thread.id)}
-          label={t('rail.thread', { name: thread.created_by?.name ?? t('body.formerMember') })}
-        >
-          <ThreadView thread={thread} variant="rail" active={comments.activeId === thread.id} />
-        </RailCard>
-      ))}
-      {draftCard ? (
+      {kept}
+      {railMode || waiting
+        ? threads.map((thread) => (
+            <RailCard
+              key={thread.id}
+              id={thread.id}
+              hidden={waiting}
+              y={placed.get(thread.id)}
+              active={comments.activeId === thread.id}
+              onHeight={setHeight}
+              onActivate={() => comments.activate(thread.id)}
+              label={t('rail.thread', { name: thread.created_by?.name ?? t('body.formerMember') })}
+            >
+              <ThreadView thread={thread} variant="rail" active={comments.activeId === thread.id} />
+            </RailCard>
+          ))
+        : null}
+      {draft && railMode ? (
         <RailCard
           id={DRAFT}
           y={placed.get(DRAFT)}
@@ -205,8 +202,18 @@ export function CommentRail() {
           onHeight={setHeight}
           label={t('new.label')}
         >
-          {draftCard}
+          <div ref={place} />
         </RailCard>
+      ) : null}
+      {draft && !railMode && floating ? (
+        <div
+          role="dialog"
+          aria-label={t('new.label')}
+          style={{ top: floating.top, left: floating.left, width: floating.width }}
+          className="pointer-events-auto absolute z-20 rounded-lg border border-border-strong bg-raised p-3 shadow-pop motion-safe:animate-[comment-in_var(--duration-base)_var(--ease-out)]"
+        >
+          <div ref={place} />
+        </div>
       ) : null}
     </div>
   )
@@ -216,6 +223,7 @@ function RailCard({
   id,
   y,
   active,
+  hidden,
   onHeight,
   onActivate,
   label,
@@ -224,6 +232,7 @@ function RailCard({
   id: string
   y: number | undefined
   active: boolean
+  hidden?: boolean
   onHeight: (id: string, height: number) => void
   onActivate?: () => void
   label: string
@@ -233,15 +242,19 @@ function RailCard({
   useLayoutEffect(() => {
     const element = ref.current
     if (!element) return
-    const observer = new ResizeObserver(() => onHeight(id, element.offsetHeight))
+    const measure = () => {
+      if (element.offsetHeight) onHeight(id, element.offsetHeight)
+    }
+    const observer = new ResizeObserver(measure)
     observer.observe(element)
-    onHeight(id, element.offsetHeight)
+    measure()
     return () => observer.disconnect()
   }, [id, onHeight])
 
   return (
     <section
       ref={ref}
+      hidden={hidden}
       aria-label={label}
       data-thread-card={id}
       tabIndex={active ? -1 : 0}

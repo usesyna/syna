@@ -389,6 +389,37 @@ test('an icon being looked for stays while the phone opens', async () => {
   await page.keyboard.press('Escape')
 })
 
+test('a comment half written stays when the margin has no more room for it', async () => {
+  await page.setViewportSize(DESKTOP)
+  await page.goto(places.page)
+  const editor = page.locator('.syna-editor [contenteditable="true"]').first()
+  await editor.click()
+  await page.keyboard.type('Cranes stop at dusk')
+  await page.keyboard.press('Shift+Home')
+  await expect(page.getByRole('button', { name: 'Comment on the selection' })).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+Shift+m')
+  const box = page.getByRole('textbox', { name: 'New comment' })
+  await expect(box).toBeFocused()
+  await page.keyboard.type('Also on')
+  for (const size of [OPEN_SIDE, CLOSED, DESKTOP]) {
+    await page.setViewportSize(size)
+    await expect(box).toHaveText('Also on')
+    await expect(box).toBeFocused()
+  }
+  await page.keyboard.type(' Sundays')
+  await page.keyboard.press('Enter')
+
+  const rail = page.getByRole('region', { name: 'Comments beside the text' })
+  await editor.locator('[data-comment-thread]').last().click()
+  const reply = rail.getByRole('textbox', { name: 'Reply' })
+  await reply.click()
+  await page.keyboard.type('Only in winter')
+  await page.setViewportSize(OPEN_SIDE)
+  await expect(reply).toBeHidden()
+  await page.setViewportSize(DESKTOP)
+  await expect(reply).toHaveText('Only in winter')
+})
+
 test('the frame keeps clear of the notch and of the home bar', async ({ browser }) => {
   const context = await browser.newContext({
     storageState: await page.context().storageState(),
