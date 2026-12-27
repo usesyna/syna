@@ -220,8 +220,13 @@ final class Download: OwnToken, URLSessionDataDelegate, @unchecked Sendable {
         let body = Body(self)
         let response = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                lock.withLock { answered = continuation }
-                task.resume()
+                let over: Error? = lock.withLock {
+                    // Stopped before it began, it says so only once: here nobody waited for it.
+                    if case .failure(let error) = end { return error }
+                    answered = continuation
+                    return nil
+                }
+                if let over { continuation.resume(throwing: over) } else { task.resume() }
             }
         } onCancel: {
             task.cancel()
