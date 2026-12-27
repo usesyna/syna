@@ -1,0 +1,56 @@
+import { useEffect } from 'react'
+import type { RefObject } from 'react'
+import type * as Y from 'yjs'
+import { dropText, keepText } from '@/features/app/waiting'
+import { inApp } from '@/lib/server'
+import { typedText } from './typedText'
+
+// Between one copy and the next while one types.
+const PAUSE_MS = 2000
+
+/**
+ * In the app, what was written and the server did not store yet is copied on the phone, for when
+ * the app is closed before it could be: as soon as the connection falls or the app is left. The
+ * document itself brings it back when the app was not closed, and the copy goes.
+ */
+export function useKeptTyping(
+  pageId: string,
+  doc: Y.Doc,
+  updates: RefObject<Uint8Array[]> | undefined,
+  connected: () => boolean,
+) {
+  useEffect(() => {
+    if (!inApp || !updates) return
+    let kept: { id: string; count: number } | null = null
+    let last: Promise<unknown> = Promise.resolve()
+    const look = (leaving: boolean) => {
+      last = last
+        .then(async () => {
+          const count = updates.current.length
+          if (!count) {
+            if (kept) await dropText(kept.id)
+            kept = null
+          } else if (count !== kept?.count && (leaving || !connected())) {
+            const before = kept
+            const id = await keepText(pageId, typedText(doc, updates.current))
+            if (id) kept = { id, count }
+            if (id && before) await dropText(before.id)
+          }
+        })
+        .catch(() => {})
+    }
+    const leave = () => look(document.visibilityState !== 'visible')
+    const timer = setInterval(() => look(false), PAUSE_MS)
+    const fallen = () => look(true)
+    document.addEventListener('visibilitychange', leave)
+    window.addEventListener('offline', fallen)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', leave)
+      window.removeEventListener('offline', fallen)
+      // The page is left with something unsent: it stays readable from the page itself.
+      look(true)
+      void last.then(() => kept && dropText(kept.id, false))
+    }
+  }, [pageId, doc, updates, connected])
+}

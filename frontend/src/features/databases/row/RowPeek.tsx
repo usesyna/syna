@@ -2,6 +2,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Copy, Ellipsis, ImagePlus, Maximize2, SmilePlus, Trash2, X } from 'lucide-react'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { KeptTyping, SavedDocument, useKeepPage } from '@/features/pages/page/OfflinePage'
+import { inApp } from '@/lib/server'
+import { useAway, useReadOnly } from '@/lib/offline'
 import { OpenBesideItem } from '@/features/beside/OpenBesideItem'
 import { pagePaths } from '@/features/pages/paths'
 import { isApiError } from '@/api/client'
@@ -78,6 +81,11 @@ export default function RowPeek({
   const [bodyHidden, setBodyHidden] = useState(false)
   const [titlePending, setTitlePending] = useState(false)
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
+  const lost = useAway() !== null
+  const unsent = useRef<Uint8Array[]>([])
+  const [met, setMet] = useState(false)
+  if (!met && (status.kind === 'saved' || status.kind === 'saving')) setMet(true)
+  useKeepPage(rowId, status.kind === 'saved')
   const onPeople = useCallback(() => undefined, [])
   const [coverOpen, setCoverOpen] = useState(false)
   const frame = useRef<HTMLDivElement>(null)
@@ -117,7 +125,9 @@ export default function RowPeek({
     [database.project_id, rowId, notify, t],
   )
 
-  const editable = Boolean(page.data && roleCanEdit(page.data.role) && !page.data.trashed_at)
+  const away = useReadOnly()
+  const mayEdit = Boolean(page.data && roleCanEdit(page.data.role) && !page.data.trashed_at)
+  const editable = mayEdit && !away
   const gone =
     (row.data && row.data.database_id !== database.id) ||
     (row.isError && (isApiError(row.error, 404) || isApiError(row.error, 403))) ||
@@ -287,7 +297,7 @@ export default function RowPeek({
             <>
               <PageCover
                 page={page.data}
-                canEdit={editable}
+                canEdit={mayEdit}
                 open={coverOpen}
                 onOpenChange={setCoverOpen}
               />
@@ -368,7 +378,18 @@ export default function RowPeek({
                   stacked
                 />
               </div>
+              <KeptTyping pageId={rowId} />
               <PageBody
+                offlineUpdates={inApp ? unsent : undefined}
+                replacement={
+                  lost && !met ? (
+                    <SavedDocument
+                      pageId={rowId}
+                      fallback={<Skeleton className="w-3/4" />}
+                      onContentChange={() => {}}
+                    />
+                  ) : undefined
+                }
                 workspace={workspace}
                 fallback={<Skeleton className="w-3/4" />}
                 className={cn(

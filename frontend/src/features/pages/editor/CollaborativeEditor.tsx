@@ -46,6 +46,7 @@ import { editorTheme } from './theme'
 import type { CollaborativeEditorProps, PagePerson } from './types'
 import { collaborativeUndo } from './undo'
 import { useCreateSubPage } from './useCreateSubPage'
+import { useKeptTyping } from './useKeptTyping'
 import { useWritingControls, WritingTools } from './WritingTools'
 import { PAGE_FRAGMENT } from './writingEditor'
 
@@ -255,6 +256,9 @@ function BoundEditor({
     queryClient,
     pageId,
   ])
+
+  const connected = useCallback(() => provider.wsconnected && provider.synced, [provider])
+  useKeptTyping(pageId, doc, canEdit ? offlineUpdates : undefined, connected)
 
   useEffect(() => {
     if (!ready || !onReady) return

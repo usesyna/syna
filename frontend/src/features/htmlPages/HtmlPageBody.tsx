@@ -3,6 +3,7 @@ import { CodeXml, PanelTop } from 'lucide-react'
 import { Suspense, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useBlocker } from 'react-router'
+import { keepText, unreached } from '@/features/app/waiting'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -76,6 +77,9 @@ function Editor({
         }),
       ),
     onMutate: () => queryClient.cancelQueries({ queryKey: sourceKey }),
+    onError: (error, { html }) => {
+      if (unreached(error)) void keepText(pageId, html, false).catch(() => {})
+    },
     onSuccess: (saved, sent) => {
       queryClient.setQueryData(sourceKey, saved)
       setDraft((current) => {

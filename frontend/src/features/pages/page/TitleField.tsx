@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { keepText, unreached } from '@/features/app/waiting'
 import { errorMessage } from '@/api/errors'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
@@ -197,8 +198,10 @@ export function TitleField({
     update.mutate(
       { pageId: page.id, title },
       {
-        onError: (error) =>
-          notify({ tone: 'error', title: t('rename.failed'), description: errorMessage(error) }),
+        onError: (error) => {
+          if (unreached(error)) void keepText(page.id, title, false).catch(() => {})
+          notify({ tone: 'error', title: t('rename.failed'), description: errorMessage(error) })
+        },
         // A failed save can be tried again.
         onSettled: () => {
           if (saving.current === title) saving.current = null

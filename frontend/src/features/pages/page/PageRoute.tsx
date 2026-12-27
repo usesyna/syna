@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { useAway } from '@/lib/offline'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { Trans, useTranslation } from 'react-i18next'
 import { OpenBesideItem } from '@/features/beside/OpenBesideItem'
@@ -98,6 +99,7 @@ import { hasPendingWork, isStopped } from './syncStatus'
 import { uploadAttachment } from './upload'
 import type { SyncStatus } from './syncStatus'
 import { useTitleFocus } from './holdTyping'
+import { KeptTyping, SavedDocument, useKeepPage } from './OfflinePage'
 import { TitleField } from './TitleField'
 import { recordVisit, VisitsDialog } from './VisitsDialog'
 import { VersionsPanel } from './VersionsPanel'
@@ -261,6 +263,10 @@ function PageView({
     },
     [refreshPage, thoughtLocked],
   )
+  // The editor has the page once it was in step with the server.
+  const [met, setMet] = useState(false)
+  if (!met && (status.kind === 'saved' || status.kind === 'saving')) setMet(true)
+  useKeepPage(page.id, status.kind === 'saved')
   const [liveHasContent, setLiveHasContent] = useState(false)
   const [snapshotHasContent, setSnapshotHasContent] = useState(false)
   const hasContent = status.kind === 'snapshot' ? snapshotHasContent : liveHasContent
@@ -333,7 +339,10 @@ function PageView({
   const lockable = page.kind === 'doc' || isHtml
   const locked = lockable && Boolean(page.locked_at)
   // Nothing of the page changes here: the connection stopped, or an editor locked it.
-  const closed = stopped || locked
+  const held = stopped || locked
+  // Nor in the app while the server is away: the text would have nobody to agree with.
+  const away = useAway() !== null
+  const closed = held || away
   const { requestFocus, onEditorReady } = useTitleFocus(canEdit && !closed)
   // The header actions stay quiet until the header is pointed at or focused; a page without a
   // title yet shows them, so a person meets them when the page is new.
@@ -803,9 +812,10 @@ function PageView({
             <RefusedNotice status={status} onReconnect={() => controlsRef.current?.reconnect()} />
           ) : null}
 
+          <KeptTyping pageId={page.id} />
           {isHtml ? (
             <Suspense fallback={<EditorSkeleton />}>
-              <HtmlPageBody page={page} canEdit={canEdit && !closed} onReady={onEditorReady} />
+              <HtmlPageBody page={page} canEdit={canEdit && !held} onReady={onEditorReady} />
             </Suspense>
           ) : (
             <PageBody
@@ -818,6 +828,12 @@ function PageView({
                     pageId={page.id}
                     onRestored={resumeEditing}
                     onContentChange={setSnapshotHasContent}
+                  />
+                ) : away && !met ? (
+                  <SavedDocument
+                    pageId={page.id}
+                    fallback={<EditorSkeleton />}
+                    onContentChange={setLiveHasContent}
                   />
                 ) : undefined
               }
