@@ -252,6 +252,30 @@ test('a row open beside the table is the same one after folding', async () => {
   }
 })
 
+test('a message opened beside the list keeps its caret, and leaves the focus where it is', async () => {
+  await page.setViewportSize(OPEN_SIDE)
+  await page.goto(places.chat)
+  const box = page.getByRole('textbox', { name: /^Message/ })
+  await box.fill('Tide high')
+  await box.press('End')
+  for (let n = 0; n < ' high'.length; n++) await page.keyboard.press('ArrowLeft')
+  for (const size of [DESKTOP, OPEN_SIDE, OPEN, DESKTOP]) {
+    await page.setViewportSize(size)
+    await page.waitForTimeout(100)
+  }
+  await page.keyboard.type(' is')
+  await expect(box).toHaveText('Tide is high')
+
+  await page.setViewportSize(OPEN_SIDE)
+  await page.goto(places.chat)
+  await expect(box).toBeVisible()
+  const level = page.getByRole('main').getByRole('button').first()
+  await level.focus()
+  await page.setViewportSize(DESKTOP)
+  await page.waitForTimeout(100)
+  await expect(box).not.toBeFocused()
+})
+
 for (const place of ['ask', 'search']) {
   test(`a source being corrected beside ${place} stays while the screen folds`, async () => {
     await page.setViewportSize(OPEN_SIDE)

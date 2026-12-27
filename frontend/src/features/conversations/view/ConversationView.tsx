@@ -19,7 +19,7 @@ import { ToolPage } from '@/features/shell/ToolPage'
 import { onScreen } from '@/lib/frame'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { useHeldPhone } from '@/lib/layout'
+import { usePhone } from '@/lib/layout'
 import { useToast } from '@/lib/toast'
 import { localPreviews, useMessageActions } from '../actions'
 import { expectAnswer, useOpenAnswerThread } from '../assistant/answering'
@@ -113,8 +113,10 @@ export function ConversationView({
     }),
     [directory, thread.participants],
   )
-  // As it opened: a screen that unfolds does not move the caret or bring up the keyboard.
-  const phone = useHeldPhone(true)
+  // As it opened: a change of size does not move the caret, take the focus or bring up a keyboard.
+  // A phone keeps its keyboard down until the person asks for it.
+  const phone = usePhone()
+  const [startsWriting] = useState(!split && !phone)
   const timeline = useTimeline(anchor, sourceKey)
   const members = useMembers(conversation.id)
   const saved = useSavedMessages(workspace.id)
@@ -712,8 +714,7 @@ export function ConversationView({
                           : t('composer.placeholderDirect', { name: title })
                       }
                       readable={readable}
-                      // A phone keeps its keyboard down until the person asks for it.
-                      autoFocus={!split && !threadId && !phone}
+                      autoFocus={startsWriting && !threadId}
                       onEditLast={editLast}
                       handleRef={attachComposer}
                       onSend={(message) => actions.send(message)}
