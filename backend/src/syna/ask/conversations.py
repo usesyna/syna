@@ -284,7 +284,7 @@ async def record(
     )
     inputs = await derived.input_map(session, ids)
     items = await _items_of(session, result)
-    read = await _versions(session, result, items)
+    read = await _versions(session, principal, result, items)
     sources = []
     for source in result.sources:
         stored = _stored_source(source)
@@ -372,7 +372,10 @@ async def _items_of(session: AsyncSession, result: AskResult) -> dict[int, uuid.
 
 
 async def _versions(
-    session: AsyncSession, result: AskResult, items: Mapping[int, uuid.UUID]
+    session: AsyncSession,
+    principal: Principal,
+    result: AskResult,
+    items: Mapping[int, uuid.UUID],
 ) -> dict[uuid.UUID, Version]:
     """The version of each source the answer shows: the one the model was given or, when no
     model was, the one found just now."""
@@ -383,7 +386,7 @@ async def _versions(
             passages = given.setdefault(item_id, [])
             if not isinstance(source.passage, ToolSource):
                 passages.append(source.passage.text)
-    return {**result.versions, **await read_versions(session, given)}
+    return {**result.versions, **await read_versions(session, given, [principal])}
 
 
 async def _memory_items(

@@ -1158,9 +1158,11 @@ async def _run(
     history: Sequence[HistoryTurn],
     mode: Mode,
     principal: Principal | None,
+    readers: Sequence[Principal] = (),
     question_rank: int | None = None,
     about: str | None = None,
 ) -> AsyncIterator[AskStart | str | AskResult]:
+    """``readers``: who reads the answer, when it is not ``principal`` alone."""
     question = question.strip()[:MAX_QUESTION_LENGTH]
     user_id = principal.user_id if principal else None
     query = _Query(question)
@@ -1324,7 +1326,11 @@ async def _run(
         replaced=replaced,
         dates=await dating.dates(session, {passage.item_id for passage in answerer.passages}),
         told={item_id: found.level_rank for item_id, found in told.items()},
-        versions=await read_versions(session, passages_of(answerer.passages)),
+        versions=await read_versions(
+            session,
+            passages_of(answerer.passages),
+            readers or ([principal] if principal else []),
+        ),
     )
     async for event in _generate(
         question, query, shown, answerer, ceiling_limited, user_id, read, about
@@ -1687,6 +1693,7 @@ async def stream_shared(
         history=(),
         mode="answer",
         principal=None,
+        readers=principals,
         question_rank=question_rank,
     ):
         yield event

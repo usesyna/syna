@@ -6,7 +6,7 @@ words, and a disagreement is kept only between the versions that were read.
 """
 
 import uuid
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Self
@@ -15,8 +15,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.contradictions.service import text_revision
-from syna.memory import dating, derivations
+from syna.memory import access, dating, derivations
 from syna.memory.models import MemoryItem
+from syna.permissions import Principal
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,9 +44,11 @@ class Version:
 
 
 async def read(
-    session: AsyncSession, given: Mapping[uuid.UUID, Collection[str]]
+    session: AsyncSession,
+    given: Mapping[uuid.UUID, Collection[str]],
+    readers: Sequence[Principal] = (),
 ) -> dict[uuid.UUID, Version]:
-    """The version of each memory item now. ``given``: the passages of it found by the search,
+    """The version of each memory item now. ``given``: the passages of it ``readers`` found,
     which may be older than its text, or be of a summary of it, which counts for the text it
     was written from; none when a tool read the item in this very snapshot."""
     if not given:
@@ -54,26 +57,40 @@ async def read(
     rows = await session.execute(
         select(
             MemoryItem.id,
+            MemoryItem.kind,
+            MemoryItem.source_type,
+            MemoryItem.external_id,
             MemoryItem.body,
             MemoryItem.summary,
             MemoryItem.summary_of,
             MemoryItem.content_hash,
-            text_revision(),
+            text_revision().label("revision"),
         ).where(MemoryItem.id.in_(given))
     )
+    rows = rows.all()
+    altered = [
+        row
+        for row in rows
+        if any(_plain(passage) not in _plain(row.body or "") for passage in given[row.id])
+    ]
+    own = await access.texts_for(session, readers, altered) if readers and altered else {}
     # The mirror of a page may not say yet what the page a tool read says.
     contents = await derivations.contents(session, [id_ for id_ in given if not given[id_]])
     behind = {item_id for item_id, (_, unmirrored) in contents.items() if unmirrored}
     found = {}
-    for item_id, body, summary, summary_of, content_hash, revision in rows:
-        of = None if item_id in behind else revision
+    for row in rows:
+        item_id = row.id
+        of = None if item_id in behind else row.revision
         for passage in map(_plain, given[item_id]):
-            if passage in _plain(body or ""):
+            if passage in _plain(row.body or "") or passage in _plain(own.get(item_id) or ""):
                 continue
-            if passage not in _plain(summary or "") or summary_of not in (None, content_hash):
+            if passage not in _plain(row.summary or "") or row.summary_of not in (
+                None,
+                row.content_hash,
+            ):
                 of = ""
                 break
-            if summary_of is None:
+            if row.summary_of is None:
                 of = None
         known = dates[item_id]
         found[item_id] = Version(of, known.latest if of else None, known.from_scan)
