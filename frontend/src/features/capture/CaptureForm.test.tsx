@@ -17,7 +17,11 @@ const sent: { path: string; body: unknown }[] = []
 let answers: (() => Response)[] = []
 const saved = () => Promise.resolve<unknown>({ id: 'c1', files: [] })
 let upload = saved
-let record: { onRecorded: (file: File) => void; onRecording?: (on: boolean) => void }
+let record: {
+  begin?: object | null
+  onRecorded: (file: File) => void
+  onRecording?: (on: boolean) => void
+}
 
 vi.mock('@/features/conversations/composer/VoiceButton', () => ({
   VoiceButton: (props: typeof record & { start: (go: () => void, off: boolean) => ReactNode }) => {
@@ -144,4 +148,27 @@ it('says when the files are too much together, before sending them', async () =>
   expect(save()).toBeDisabled()
   await userEvent.click(screen.getByRole('button', { name: 'Remove 0.png' }))
   expect(save()).toBeEnabled()
+})
+
+it('opens the camera or records for who came from a widget, without the keyboard', () => {
+  const press = vi.fn(() => Promise.resolve())
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+  vi.stubGlobal('Capacitor', { Plugins: { Phone: { press } } })
+  const form = (what: 'photo' | 'voice') => (
+    <QueryClientProvider client={createQueryClient()}>
+      <CaptureForm onSaved={() => {}} begin={{ what }} />
+    </QueryClientProvider>
+  )
+  const { rerender } = render(form('photo'))
+  expect(screen.getByRole('button', { name: 'Photo' })).toHaveFocus()
+  expect(press).toHaveBeenCalledOnce()
+  expect(record.begin).toBeNull()
+  rerender(form('voice'))
+  expect(press).toHaveBeenCalledOnce()
+  expect(record.begin).toEqual({ what: 'voice' })
 })

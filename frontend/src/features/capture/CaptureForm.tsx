@@ -16,6 +16,7 @@ import { TOUCH, useMediaQuery } from '@/lib/useMediaQuery'
 import { useCreateCapture } from './api'
 import type { Capture, CaptureDraft } from './api'
 import { AddToCapture, CaptureFiles } from './CaptureFiles'
+import type { Begin } from './events'
 import { LIMITS, MAX_FILES, hasContent, sizeOf, toBody, totalLimit } from './draft'
 
 interface CaptureFormProps {
@@ -26,6 +27,8 @@ interface CaptureFormProps {
   secondary?: ReactNode
   /** Set when the form is the whole window: the fields start with the link or the text. */
   client?: CaptureDraft['client']
+  /** What a widget of the phone was touched for. */
+  begin?: Begin | null
 }
 
 /**
@@ -33,9 +36,11 @@ interface CaptureFormProps {
  * its own is read by the server afterwards; ⌘↵ saves from any field. Under a finger it starts
  * from the note, and the rest is one tap away.
  */
-export function CaptureForm({ initial = {}, onSaved, secondary, client }: CaptureFormProps) {
+export function CaptureForm({ initial = {}, onSaved, secondary, client, begin }: CaptureFormProps) {
   const { t } = useTranslation('capture')
   const touch = useMediaQuery(TOUCH)
+  // The keyboard would cover the camera and the recording.
+  const writing = !begin || begin.what === 'note'
   const maxBytes = useUploadLimit()
   const [draft, setDraft] = useState(() => ({
     url: initial.url ?? '',
@@ -125,7 +130,7 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client }: Captur
   const note = (
     <FormField key="note" label={t('form.note')}>
       <Textarea
-        autoFocus={touch && !initial.url}
+        autoFocus={touch && !initial.url && writing}
         rows={touch ? 4 : 2}
         value={fields.note}
         maxLength={LIMITS.note}
@@ -185,6 +190,7 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client }: Captur
             onRemove={(gone) => edit({ files: files.filter((file) => file !== gone) })}
           />
           <AddToCapture
+            begin={begin}
             touch={touch}
             full={files.length >= MAX_FILES}
             onFiles={(chosen) => add(chosen)}

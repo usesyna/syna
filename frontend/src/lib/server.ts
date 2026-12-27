@@ -52,6 +52,9 @@ interface AppLock {
 }
 
 /** What the phone does for the server in use: PhonePlugin in mobile/. */
+/** What a widget of the phone begins. */
+export type CaptureStart = 'note' | 'photo' | 'voice'
+
 interface PhonePlugin {
   waiting: (options: { maxBytes: number }) => Promise<{ items: WaitingItem[] }>
   read: (options: { id: string; file: number; piece: number }) => Promise<{ data: string }>
@@ -60,8 +63,13 @@ interface PhonePlugin {
   /** Asks the person first. Without `after` it never locks. */
   setLock: (options: { after?: number }) => Promise<AppLock>
   /** The link that opened the app: a page of this server, or a server the app does not have. */
-  link: () => Promise<{ path?: string; unknown?: string }>
+  link: () => Promise<{ path?: string; unknown?: string; start?: CaptureStart }>
   forgetLink: () => Promise<void>
+  /**
+   * Presses the button that has the focus. Only once after a widget asked for the camera, which
+   * opens for a finger alone.
+   */
+  press: () => Promise<void>
   addListener: (event: 'link', then: () => void) => { remove: () => void }
 }
 

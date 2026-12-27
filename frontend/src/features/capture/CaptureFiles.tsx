@@ -1,6 +1,6 @@
 import { Camera, Image, Link2, Mic, Paperclip, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { iconXs } from '@/components/ui/icon'
@@ -10,6 +10,8 @@ import { FileKindIcon } from '@/features/files/FileKindIcon'
 import { kindOfName } from '@/features/files/limits'
 import { cn } from '@/lib/cn'
 import { formatBytes } from '@/lib/format'
+import { phone } from '@/lib/server'
+import type { Begin } from './events'
 
 /** The files a capture will have, each with a way to leave it out. */
 export function CaptureFiles({
@@ -82,11 +84,13 @@ interface FaceProps {
   touch: boolean
   disabled?: boolean
   onClick: () => void
+  ref?: Ref<HTMLButtonElement>
 }
 
-function Face({ icon, label, touch, disabled, onClick }: FaceProps) {
+function Face({ icon, label, touch, disabled, onClick, ref }: FaceProps) {
   return (
     <Button
+      ref={ref}
       variant={touch ? 'ghost' : 'secondary'}
       size={touch ? 'md' : 'sm'}
       disabled={disabled}
@@ -111,8 +115,10 @@ export function AddToCapture({
   recording,
   onRecording,
   onLink,
+  begin,
 }: {
   touch: boolean
+  begin?: Begin | null
   /** There is no room for another file. */
   full: boolean
   onFiles: (files: File[]) => void
@@ -137,6 +143,7 @@ export function AddToCapture({
             {...choice}
             accept="image/*"
             camera
+            begin={begin?.what === 'photo' ? begin : null}
             icon={<Camera aria-hidden />}
             label={t('add.photo')}
           />
@@ -151,6 +158,7 @@ export function AddToCapture({
       <VoiceButton
         onRecorded={onVoice}
         onRecording={onRecording}
+        begin={begin?.what === 'voice' ? begin : null}
         start={(record, disabled) => (
           <Face
             touch={touch}
@@ -175,14 +183,22 @@ export function AddToCapture({
 function Choose({
   accept,
   camera,
+  begin,
   onFiles,
   ...face
-}: Omit<FaceProps, 'onClick'> & {
+}: Omit<FaceProps, 'onClick' | 'ref'> & {
   accept?: string
   camera?: boolean
+  begin?: Begin | null
   onFiles: (files: File[]) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!begin) return
+    button.current?.focus()
+    void phone().press()
+  }, [begin])
   return (
     <>
       <input
@@ -197,7 +213,7 @@ function Choose({
           event.target.value = ''
         }}
       />
-      <Face {...face} onClick={() => input.current?.click()} />
+      <Face {...face} ref={button} onClick={() => input.current?.click()} />
     </>
   )
 }

@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogHeader } from '@/components/ui/Dialog'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import type { PaletteCommand } from '@/features/shell/CommandPalette'
 import { isCaptureShortcut, onOpenQuickCapture, openQuickCapture } from './events'
+import type { Begin } from './events'
 import { capturePaths } from './paths'
 
 function QuickCaptureLoadError({
@@ -45,15 +46,19 @@ export function useCaptureShell() {
   const { t } = useTranslation('capture')
   const navigate = useNavigate()
   const [open, setOpen] = useState<boolean | null>(null)
+  const [begin, setBegin] = useState<Begin | null>(null)
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (!isCaptureShortcut(event)) return
       event.preventDefault()
-      setOpen(true)
+      openQuickCapture()
     }
     document.addEventListener('keydown', onKeyDown)
-    const stopListening = onOpenQuickCapture(() => setOpen(true))
+    const stopListening = onOpenQuickCapture((begin) => {
+      setBegin(begin)
+      setOpen(true)
+    })
     return () => {
       document.removeEventListener('keydown', onKeyDown)
       stopListening()
@@ -82,7 +87,7 @@ export function useCaptureShell() {
   ]
   const dialog = open !== null && (
     <Suspense fallback={null}>
-      <QuickCaptureDialog open={open} onOpenChange={setOpen} />
+      <QuickCaptureDialog open={open} onOpenChange={setOpen} begin={begin} />
     </Suspense>
   )
   return { commands, dialog }

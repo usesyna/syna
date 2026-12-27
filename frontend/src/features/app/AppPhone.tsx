@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { router } from '@/app/router'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { refreshInboxes } from '@/features/capture/api'
+import { beginCapture } from '@/features/capture/events'
 import { capturePaths } from '@/features/capture/paths'
 import { useUploadLimit } from '@/features/files/useUploadLimit'
 import { phone, servers } from '@/lib/server'
@@ -58,8 +59,9 @@ function OpenedLink() {
   const look = useCallback(() => {
     void phone()
       .link()
-      .then(({ path, unknown }) => {
+      .then(({ path, unknown, start }) => {
         if (path) void router.navigate(path)
+        if (start) beginCapture(start)
         setUnknown(unknown ?? null)
       })
   }, [])

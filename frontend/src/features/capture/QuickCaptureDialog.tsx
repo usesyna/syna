@@ -10,15 +10,17 @@ import {
 } from '@/components/ui/Dialog'
 import { useToast } from '@/lib/toast'
 import { CaptureForm } from './CaptureForm'
+import type { Begin } from './events'
 import { capturePaths } from './paths'
 
 interface QuickCaptureDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  begin?: Begin | null
 }
 
 /** Keep something while doing something else: saved in one keystroke, filed whenever. */
-export function QuickCaptureDialog({ open, onOpenChange }: QuickCaptureDialogProps) {
+export function QuickCaptureDialog({ open, onOpenChange, begin }: QuickCaptureDialogProps) {
   const { t } = useTranslation('capture')
   const { t: tCommon } = useTranslation()
   const navigate = useNavigate()
@@ -33,6 +35,7 @@ export function QuickCaptureDialog({ open, onOpenChange }: QuickCaptureDialogPro
               {t('dialog.lead')}
             </DialogDescription>
             <CaptureForm
+              begin={begin}
               secondary={
                 <DialogClose asChild>
                   <Button>{tCommon('ui.cancel')}</Button>
