@@ -62,7 +62,11 @@ export function HomeFeed({
   const { t } = useTranslation('home')
   const query = useQuery(homeFeedQuery(userId, workspaceId))
   // The briefing is personal: the workspace filter narrows only the queue, pages and favourites.
-  const everywhere = useQuery(homeFeedQuery(userId))
+  // It waits for them, which the person looks at first.
+  const everywhere = useQuery({
+    ...homeFeedQuery(userId),
+    enabled: !workspaceId || query.isFetched,
+  })
   // What the person chose about the briefing: until it is read, the briefing lists nothing.
   const settings = useNotificationSettings()
   const inbox = useCaptureInbox()

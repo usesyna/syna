@@ -246,7 +246,7 @@ it('keeps the briefing across every workspace when Home is filtered to one', asy
     </QueryClientProvider>,
   )
   const brief = within(await screen.findByRole('region', { name: 'Morning briefing' }))
-  expect(brief.getByRole('link', { name: /Can you check the quote\?/ })).toHaveAttribute(
+  expect(await brief.findByRole('link', { name: /Can you check the quote\?/ })).toHaveAttribute(
     'href',
     '/w/club/messages/grace',
   )
@@ -966,4 +966,25 @@ it('offers to choose projects when the person left every one out of the briefing
   )
   expect(brief.queryByText('Nothing new for you today.')).toBeNull()
   expect(brief.queryByRole('button', { name: 'Refresh' })).toBeNull()
+})
+
+it('asks for what is in view first, then for every workspace', async () => {
+  const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const asked: (string | null)[] = []
+  let answer: (response: Response) => void = () => {}
+  renderHome(
+    [workspace],
+    (url) => {
+      asked.push(url.searchParams.get('workspace_id'))
+      return asked.length === 1
+        ? new Promise<Response>((resolve) => (answer = resolve))
+        : Response.json(empty)
+    },
+    'studio',
+  )
+  await waitFor(() => expect(asked).toEqual(['studio']))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  expect(asked).toEqual(['studio'])
+  answer(Response.json(empty))
+  await waitFor(() => expect(asked).toEqual(['studio', null]))
 })
