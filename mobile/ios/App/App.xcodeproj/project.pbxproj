@@ -26,11 +26,14 @@
 		5A7E0B102F0000000000A001 /* Stub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A102F0000000000A001 /* Stub.swift */; };
 		5A7E0B112F0000000000A001 /* AppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A112F0000000000A001 /* AppTests.swift */; };
 		5A7E0B482F0000000000A001 /* PhoneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A482F0000000000A001 /* PhoneTests.swift */; };
+		5A7E0B482F0000000000A0F9 /* OfflineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A482F0000000000A0F9 /* OfflineTests.swift */; };
 		5A7E0B402F0000000000A001 /* Waiting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A402F0000000000A001 /* Waiting.swift */; };
 		5A7E0B412F0000000000A001 /* MimeType.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A412F0000000000A001 /* MimeType.swift */; };
 		5A7E0B422F0000000000A001 /* Links.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A422F0000000000A001 /* Links.swift */; };
 		5A7E0B432F0000000000A001 /* Lock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A432F0000000000A001 /* Lock.swift */; };
 		5A7E0B442F0000000000A001 /* PhonePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A442F0000000000A001 /* PhonePlugin.swift */; };
+		5A7E0B442F0000000000A0F1 /* Offline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A442F0000000000A0F1 /* Offline.swift */; };
+		5A7E0B442F0000000000A0F2 /* OfflinePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A442F0000000000A0F2 /* OfflinePlugin.swift */; };
 		5A7E0B502F0000000000A001 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A502F0000000000A001 /* ShareViewController.swift */; };
 		5A7E0B512F0000000000A001 /* Share.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A512F0000000000A001 /* Share.swift */; };
 		5A7E0B522F0000000000A001 /* ShareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A522F0000000000A001 /* ShareView.swift */; };
@@ -111,12 +114,15 @@
 		5A7E0A102F0000000000A001 /* Stub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stub.swift; sourceTree = "<group>"; };
 		5A7E0A112F0000000000A001 /* AppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTests.swift; sourceTree = "<group>"; };
 		5A7E0A482F0000000000A001 /* PhoneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneTests.swift; sourceTree = "<group>"; };
+		5A7E0A482F0000000000A0F9 /* OfflineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineTests.swift; sourceTree = "<group>"; };
 		5A7E0A122F0000000000A001 /* AppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A7E0A402F0000000000A001 /* Waiting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Waiting.swift; sourceTree = "<group>"; };
 		5A7E0A412F0000000000A001 /* MimeType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MimeType.swift; sourceTree = "<group>"; };
 		5A7E0A422F0000000000A001 /* Links.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Links.swift; sourceTree = "<group>"; };
 		5A7E0A432F0000000000A001 /* Lock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lock.swift; sourceTree = "<group>"; };
 		5A7E0A442F0000000000A001 /* PhonePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhonePlugin.swift; sourceTree = "<group>"; };
+		5A7E0A442F0000000000A0F1 /* Offline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Offline.swift; sourceTree = "<group>"; };
+		5A7E0A442F0000000000A0F2 /* OfflinePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflinePlugin.swift; sourceTree = "<group>"; };
 		5A7E0A452F0000000000A001 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		5A7E0A502F0000000000A001 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		5A7E0A512F0000000000A001 /* Share.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Share.swift; sourceTree = "<group>"; };
@@ -252,6 +258,8 @@
 				5A7E0A422F0000000000A001 /* Links.swift */,
 				5A7E0A432F0000000000A001 /* Lock.swift */,
 				5A7E0A442F0000000000A001 /* PhonePlugin.swift */,
+				5A7E0A442F0000000000A0F1 /* Offline.swift */,
+				5A7E0A442F0000000000A0F2 /* OfflinePlugin.swift */,
 				5A7E0A802F0000000000A001 /* GroupKey.swift */,
 				5A7E0A812F0000000000A001 /* Glance.swift */,
 				5A7E0A822F0000000000A001 /* Widgets.swift */,
@@ -278,6 +286,7 @@
 				5A7E0A102F0000000000A001 /* Stub.swift */,
 				5A7E0A112F0000000000A001 /* AppTests.swift */,
 				5A7E0A482F0000000000A001 /* PhoneTests.swift */,
+				5A7E0A482F0000000000A0F9 /* OfflineTests.swift */,
 				5A7E0A272F0000000000A001 /* PushTests.swift */,
 				5A7E0A872F0000000000A001 /* WidgetTests.swift */,
 			);
@@ -560,6 +569,8 @@
 				5A7E0B422F0000000000A001 /* Links.swift in Sources */,
 				5A7E0B432F0000000000A001 /* Lock.swift in Sources */,
 				5A7E0B442F0000000000A001 /* PhonePlugin.swift in Sources */,
+				5A7E0B442F0000000000A0F1 /* Offline.swift in Sources */,
+				5A7E0B442F0000000000A0F2 /* OfflinePlugin.swift in Sources */,
 				5A7E0B802F0000000000A001 /* GroupKey.swift in Sources */,
 				5A7E0B812F0000000000A001 /* Glance.swift in Sources */,
 				5A7E0B822F0000000000A001 /* Widgets.swift in Sources */,
@@ -579,6 +590,7 @@
 				5A7E0B102F0000000000A001 /* Stub.swift in Sources */,
 				5A7E0B112F0000000000A001 /* AppTests.swift in Sources */,
 				5A7E0B482F0000000000A001 /* PhoneTests.swift in Sources */,
+				5A7E0B482F0000000000A0F9 /* OfflineTests.swift in Sources */,
 				5A7E0B272F0000000000A001 /* PushTests.swift in Sources */,
 				5A7E0B872F0000000000A001 /* WidgetTests.swift in Sources */,
 			);

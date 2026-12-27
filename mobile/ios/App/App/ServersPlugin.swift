@@ -171,7 +171,7 @@ public final class ServersPlugin: CAPPlugin, CAPBridgedPlugin, QLPreviewControll
             } catch is NotItsOwn {
                 call.reject("Not of this page", "not_its_own")
             } catch let refused as Refused {
-                call.reject("Refused with \(refused.status)", refused.code ?? "refused")
+                call.reject("Refused with \(refused.status)", refused.code ?? (ServerFiles.isAway(refused) ? "restarting" : "refused"))
             } catch let error as URLError where [.badURL, .cannotParseResponse].contains(error.code) {
                 call.reject("Not a Syna server", "not_syna")
             } catch {

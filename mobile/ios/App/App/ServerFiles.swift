@@ -64,15 +64,54 @@ final class ServerFiles: NSObject, WKURLSchemeHandler {
                 return
             }
         }
-        let (body, response) = try await ask(task.request, url)
+        let kept = Self.keepable(task.request)
+        let (body, response): (Body, HTTPURLResponse)
+        do {
+            (body, response) = try await ask(task.request, url)
+            if (502...504).contains(response.statusCode) { throw Refused(status: response.statusCode, code: nil) }
+        } catch let error where kept != nil && Self.isAway(error) {
+            try Task.checkCancellation()
+            let (entry, data) = try Offline.shared.read(kept!, of: server!.id, locked: Lock.shared.locked)
+            task.didReceive(HTTPURLResponse(
+                url: url, statusCode: 200, httpVersion: nil,
+                headerFields: Self.guarded(["content-type": entry.type, "content-length": String(data.count)]))!)
+            task.didReceive(data)
+            return
+        }
         try Task.checkCancellation()
+        let type = response.value(forHTTPHeaderField: "Content-Type") ?? ""
+        let keeps = kept != nil && response.statusCode == 200 && type.hasPrefix("image/")
+        if let kept, let server, [403, 404, 410].contains(response.statusCode) {
+            Offline.shared.forget(kept, of: server.id)
+        }
+        var whole = Data()
         task.didReceive(HTTPURLResponse(
             url: url, statusCode: response.statusCode, httpVersion: nil,
             headerFields: Self.headers(of: response))!)
         for try await chunk in body {
             try Task.checkCancellation()
             task.didReceive(chunk)
+            if keeps, whole.count <= Offline.largest { whole.append(chunk) }
         }
+        if keeps, let kept, let server { try? Offline.shared.save(whole, type: type, at: kept, of: server.id) }
+    }
+
+    /// The images of pages, messages and people, whole: what is kept to be seen without a network.
+    /// Of the other files nothing stays on the device.
+    static func keepable(_ request: URLRequest) -> String? {
+        guard let url = request.url, request.httpMethod ?? "GET" == "GET",
+            request.value(forHTTPHeaderField: "Range") == nil,
+            url.path.wholeMatch(
+                of: /\/api\/v1\/((conversations\/[^\/]+\/)?attachments\/[^\/]+\/content|users\/[^\/]+\/avatar|workspaces\/[^\/]+\/emoji\/[^\/]+\/image)/) != nil
+        else { return nil }
+        return "IMAGE \(url.path)" + (url.query.map { "?\($0)" } ?? "")
+    }
+
+    /// Whether the server could not be reached, or said it is starting. Any other answer is one.
+    static func isAway(_ error: Error) -> Bool {
+        if let refused = error as? Refused { return refused.code == nil && (502...504).contains(refused.status) }
+        guard let code = (error as? URLError)?.code else { return false }
+        return ![.cancelled, .unsupportedURL, .badURL, .userAuthenticationRequired].contains(code)
     }
 
     /// A video is read a few bytes at a time, hundreds of times: one request to the server
@@ -116,6 +155,11 @@ final class ServerFiles: NSObject, WKURLSchemeHandler {
         if headers.removeValue(forKey: "content-encoding") != nil { headers["content-length"] = nil }
         headers["transfer-encoding"] = nil
         headers["set-cookie"] = nil
+        return guarded(headers)
+    }
+
+    private static func guarded(_ headers: [String: String]) -> [String: String] {
+        var headers = headers
         // A file somebody uploaded never runs with the rights of the app, whatever shows it.
         // Nor does a page somebody wrote ask for anything here: its images say no origin, so a
         // second policy leaves out the address of the app, whatever the one of the server says.

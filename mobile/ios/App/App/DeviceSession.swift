@@ -102,6 +102,7 @@ actor DeviceSession {
     func replace(with tokens: Tokens) throws {
         // Saved first: once used, the one before is no longer good.
         try Keychain.write(tokens.refresh_token, account)
+        UserDefaults.standard.removeObject(forKey: Self.shut(account))
         access = (tokens.access_token, Date().addingTimeInterval(tokens.expires_in - 30))
     }
 
@@ -127,7 +128,11 @@ actor DeviceSession {
                 server.appending(path: "api/v1/auth/app/refresh"), body: ["refresh_token": old])
             let tokens = try JSONDecoder().decode(Tokens.self, from: data)
             try replace(with: tokens)
+            if let server = UUID(uuidString: account) { Offline.shared.reached(server) }
             return tokens.access_token
+        } catch let refused as Refused where refused.code == "app.disabled" {
+            await ended()
+            throw refused
         } catch let refused as Refused where refused.status == 401 {
             guard refused.code != Self.expired else {
                 await ended()
@@ -140,8 +145,17 @@ actor DeviceSession {
         }
     }
 
-    /// The widgets no longer show what was read with it.
+    /// The widgets no longer show what was read with it, and nothing of it is left to read. What
+    /// was not sent stays, and opens again when the same person is let in.
     private func ended() async {
-        if let server = UUID(uuidString: account) { await Widgets.shared.clear(server) }
+        UserDefaults.standard.set(true, forKey: Self.shut(account))
+        guard let server = UUID(uuidString: account) else { return }
+        Offline.shared.eraseAll(of: server)
+        await Widgets.shared.clear(server)
     }
+
+    /// Whether the server closed this device out: signed out, too long ago, or no app allowed.
+    static func isShut(_ server: UUID) -> Bool { UserDefaults.standard.bool(forKey: shut(server.uuidString)) }
+
+    private static func shut(_ account: String) -> String { "shut.\(account)" }
 }

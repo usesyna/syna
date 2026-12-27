@@ -65,6 +65,8 @@ final class Servers: ObservableObject {
     /// were removed while it could not be, as when the app was closed.
     func removeOldStorage() async {
         try? FileManager.default.removeItem(at: Self.files(of: nil).deletingLastPathComponent())
+        Offline.shared.clean(keeping: all.map(\.id))
+        for server in all where DeviceSession.isShut(server.id) { Waiting.shared.dropOld(of: server.id) }
         for id in await WKWebsiteDataStore.allDataStoreIdentifiers where !all.contains(where: { $0.id == id }) {
             try? await WKWebsiteDataStore.remove(forIdentifier: id)
         }
@@ -95,6 +97,8 @@ final class Servers: ObservableObject {
         await Push.shared.forget(id.uuidString)
         sessions[id] = nil
         all.removeAll { $0.id == id }
+        // Again, now that nothing can be kept for it any more.
+        Offline.shared.eraseAll(of: id)
         if active?.id == id { active = nil }
         save()
         try? FileManager.default.removeItem(at: Self.files(of: id))
