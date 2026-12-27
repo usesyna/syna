@@ -1,6 +1,8 @@
 package com.usesyna.app;
 
 import android.os.SystemClock;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import org.json.JSONObject;
 
 /**
@@ -12,10 +14,15 @@ final class DeviceSession {
     /** The device is signed out there: the person must let the app in again. */
     static final class SignedOut extends Exception {}
 
+    /** The person signed in too long ago. Kept to be said again, until they do. */
+    private static final String EXPIRED = "app.sign_in_expired";
+
     private final String server;
     private final String account;
     private String access;
     private long until;
+    /** The refresh under way: whoever asks meanwhile gets its answer, also when it fails. */
+    private FutureTask<String> refreshing;
 
     DeviceSession(String server, String account) {
         this.server = server;
@@ -23,19 +30,44 @@ final class DeviceSession {
     }
 
     /** A token that is good for a while. {@code refused}: one the server did not accept any more. */
-    synchronized String token(String refused) throws Exception {
-        if (access != null && !access.equals(refused) && SystemClock.elapsedRealtime() < until) return access;
-        String old = Vault.read(account);
-        if (old == null) throw new SignedOut();
+    String token(String refused) throws Exception {
+        FutureTask<String> refresh;
+        boolean mine = false;
+        synchronized (this) {
+            if (access != null && !access.equals(refused) && SystemClock.elapsedRealtime() < until) return access;
+            if (refreshing == null) {
+                refreshing = new FutureTask<>(this::refresh);
+                mine = true;
+            }
+            refresh = refreshing;
+        }
+        if (mine) refresh.run();
         try {
+            return refresh.get();
+        } catch (ExecutionException failed) {
+            throw (Exception) failed.getCause();
+        }
+    }
+
+    private String refresh() throws Exception {
+        try {
+            String old = Vault.read(account);
+            if (old == null) throw new SignedOut();
             JSONObject body = new JSONObject().put("refresh_token", old);
-            replace(new Tokens(Http.call(server + "/api/v1/auth/app/refresh", body, null)));
-            return access;
+            Tokens tokens = new Tokens(Http.call(server + "/api/v1/auth/app/refresh", body, null));
+            replace(tokens);
+            return tokens.access;
         } catch (Http.Refused answer) {
-            if (answer.status != 401) throw answer;
+            if (answer.status != 401 || EXPIRED.equals(answer.code)) throw answer;
             Vault.delete(account);
-            access = null;
+            synchronized (this) {
+                access = null;
+            }
             throw new SignedOut();
+        } finally {
+            synchronized (this) {
+                refreshing = null;
+            }
         }
     }
 
@@ -46,10 +78,26 @@ final class DeviceSession {
         until = SystemClock.elapsedRealtime() + (tokens.seconds - 30) * 1000;
     }
 
-    synchronized void signOut() {
-        String refresh = Vault.read(account);
-        Vault.delete(account);
-        access = null;
+    void signOut() {
+        String refresh;
+        while (true) {
+            FutureTask<String> pending;
+            synchronized (this) {
+                pending = refreshing;
+                if (pending == null) {
+                    refresh = Vault.read(account);
+                    Vault.delete(account);
+                    access = null;
+                    break;
+                }
+            }
+            // It would save a new token after this.
+            try {
+                pending.get();
+            } catch (ExecutionException | InterruptedException over) {
+                // Whatever it said, it is no longer under way.
+            }
+        }
         if (refresh == null) return;
         try {
             Http.call(server + "/api/v1/auth/app/sign-out", new JSONObject().put("refresh_token", refresh), null);
