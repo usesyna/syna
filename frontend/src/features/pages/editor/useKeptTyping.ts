@@ -21,19 +21,21 @@ export function useKeptTyping(
 ) {
   useEffect(() => {
     if (!inApp || !updates) return
-    let kept: { id: string; count: number } | null = null
+    let kept: { id: string; of: Uint8Array[] } | null = null
     let last: Promise<unknown> = Promise.resolve()
     const look = (leaving: boolean) => {
       last = last
         .then(async () => {
-          const count = updates.current.length
-          if (!count) {
+          const of = [...updates.current]
+          // As many as before may be others: one was stored and another was written.
+          const same = kept?.of.length === of.length && of.every((one, at) => one === kept?.of[at])
+          if (!of.length) {
             if (kept) await dropText(kept.id)
             kept = null
-          } else if (count !== kept?.count && (leaving || !connected())) {
+          } else if (!same && (leaving || !connected())) {
             const before = kept
-            const id = await keepText(pageId, typedText(doc, updates.current))
-            if (id) kept = { id, count }
+            const id = await keepText(pageId, typedText(doc, of))
+            if (id) kept = { id, of }
             if (id && before) await dropText(before.id)
           }
         })
