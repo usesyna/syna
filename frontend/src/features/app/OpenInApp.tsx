@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useInstance } from '@/api/hooks'
 import { router } from '@/app/router'
@@ -22,7 +22,11 @@ export function OpenInApp() {
   const { t: tCommon } = useTranslation()
   const phone = useMediaQuery(PHONE)
   const contract = useInstance().data?.app_contract
-  const [path, setPath] = useState(() => pageToOpen(window.location))
+  // Where the page is now, also while nothing is shown yet.
+  const path = useSyncExternalStore(
+    (changed) => router.subscribe(changed),
+    () => pageToOpen(router.state.location),
+  )
   const [gone, setGone] = useState(
     () => framed || !path || localStorage.getItem(DISMISSED) !== null,
   )
@@ -30,13 +34,11 @@ export function OpenInApp() {
 
   useEffect(() => {
     if (!shown) return
-    const start = window.location.pathname
+    const start = router.state.location.pathname
+    const first = pageToOpen(router.state.location)
     const leave = router.subscribe(({ location }) => {
-      const next = pageToOpen(location)
       // The first page may still be settling on its own address.
-      if (location.pathname !== start && next !== path) setGone(true)
-      // The same page at another place: it opens in the app where it is now.
-      else setPath(next)
+      if (location.pathname !== start && pageToOpen(location) !== first) setGone(true)
     })
     const onFocus = ({ target }: FocusEvent) => {
       if (target instanceof HTMLElement && target.matches('input, textarea, [contenteditable]'))
@@ -47,7 +49,7 @@ export function OpenInApp() {
       leave()
       document.removeEventListener('focusin', onFocus)
     }
-  }, [shown, path])
+  }, [shown])
 
   if (!shown || !path) return null
   return (
