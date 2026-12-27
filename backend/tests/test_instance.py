@@ -89,6 +89,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
         "ask_agent_mode": True,
         "maps": None,
         "app_contract": 1,
+        "app_offline": True,
     }
 
     await api.setup()
@@ -211,6 +212,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "accept_links": False,
         "agents_enabled": True,
         "app_enabled": True,
+        "app_offline_enabled": True,
         "push_enabled": None,
         "app_push_enabled": False,
     }
@@ -233,6 +235,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "accept_links": False,
         "agents_enabled": True,
         "app_enabled": True,
+        "app_offline_enabled": True,
         "push_enabled": None,
         "app_push_enabled": False,
     }
@@ -319,6 +322,7 @@ async def test_only_instance_admins_reach_the_operator_endpoints(
         "accept_links": False,
         "agents_enabled": True,
         "app_enabled": True,
+        "app_offline_enabled": True,
         "push_enabled": None,
         "app_push_enabled": False,
     }

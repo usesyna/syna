@@ -628,3 +628,23 @@ async def test_going_back_leaves_no_session_of_the_app(world: World, db: AsyncSe
         await db.commit()
     finally:
         await run_migration("c3f8a1d5e927")
+
+
+async def test_only_an_instance_admin_decides_whether_the_app_keeps_things_offline(
+    world: World, anonymous: AsyncClient
+) -> None:
+    async def told() -> bool:
+        return (await anonymous.get("/instance")).json()["app_offline"]
+
+    off = {"app_offline_enabled": False}
+    assert await told()
+    for actor in (world.admin, world.editor):
+        assert (await actor.client.patch("/instance/settings", json=off)).status_code == 403
+    assert (await anonymous.patch("/instance/settings", json=off)).status_code == 401
+    assert await told()
+    assert (await world.owner.client.patch("/instance/settings", json=off)).status_code == 200
+    assert not await told()
+    # Not while the app itself is off.
+    for body in ({"app_offline_enabled": True, "app_enabled": False}, {"app_enabled": True}):
+        await world.owner.client.patch("/instance/settings", json=body)
+        assert await told() is body["app_enabled"]

@@ -25063,6 +25063,12 @@ export interface components {
        */
       app_contract: number | null
       /**
+       * App Offline
+       * @description Whether the Syna app may keep what a person opened, to read it offline.
+       * @default false
+       */
+      app_offline: boolean
+      /**
        * Ask Agent Mode
        * @description Whether Ask Syna may answer in agent mode: the instance admin can switch it off (`ask_agent_mode` of the instance settings).
        */
@@ -25153,6 +25159,11 @@ export interface components {
        */
       app_enabled: boolean
       /**
+       * App Offline Enabled
+       * @default true
+       */
+      app_offline_enabled: boolean
+      /**
        * App Push Enabled
        * @default false
        */
@@ -25213,6 +25224,8 @@ export interface components {
       agents_enabled?: boolean
       /** App Enabled */
       app_enabled?: boolean
+      /** App Offline Enabled */
+      app_offline_enabled?: boolean
       /** App Push Enabled */
       app_push_enabled?: boolean
       /** Ask Agent Mode */

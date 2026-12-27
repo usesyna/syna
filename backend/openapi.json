@@ -26503,6 +26503,12 @@
             "description": "What the Syna app must agree on with this server; null while the server does not accept the app. A server that does not say is older than the app.",
             "title": "App Contract"
           },
+          "app_offline": {
+            "default": false,
+            "description": "Whether the Syna app may keep what a person opened, to read it offline.",
+            "title": "App Offline",
+            "type": "boolean"
+          },
           "ask_agent_mode": {
             "description": "Whether Ask Syna may answer in agent mode: the instance admin can switch it off (`ask_agent_mode` of the instance settings).",
             "title": "Ask Agent Mode",
@@ -26680,6 +26686,7 @@
           "ask_agent_mode",
           "upload_max_mb",
           "app_contract",
+          "app_offline",
           "maps"
         ],
         "title": "InstanceInfo",
@@ -26700,6 +26707,11 @@
           "app_enabled": {
             "default": true,
             "title": "App Enabled",
+            "type": "boolean"
+          },
+          "app_offline_enabled": {
+            "default": true,
+            "title": "App Offline Enabled",
             "type": "boolean"
           },
           "app_push_enabled": {
@@ -26803,6 +26815,7 @@
           "linking_hosts",
           "accept_links",
           "app_enabled",
+          "app_offline_enabled",
           "push_enabled",
           "app_push_enabled"
         ],
@@ -26821,6 +26834,10 @@
           },
           "app_enabled": {
             "title": "App Enabled",
+            "type": "boolean"
+          },
+          "app_offline_enabled": {
+            "title": "App Offline Enabled",
             "type": "boolean"
           },
           "app_push_enabled": {

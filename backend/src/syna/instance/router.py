@@ -117,6 +117,10 @@ class InstanceInfo(BaseModel):
         description="What the Syna app must agree on with this server; null while the server "
         "does not accept the app. A server that does not say is older than the app.",
     )
+    app_offline: bool = Field(
+        default=False,
+        description="Whether the Syna app may keep what a person opened, to read it offline.",
+    )
     # Null for who is signed out, and on an instance without maps.
     maps: MapsInfo | None = None
 
@@ -197,6 +201,7 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
         ),
         ask_agent_mode=settings.ask_agent_mode,
         app_contract=APP_CONTRACT if settings.app_enabled else None,
+        app_offline=settings.app_enabled and settings.app_offline_enabled,
         maps=MapsInfo.configured() if authenticated else None,
     )
 
