@@ -345,6 +345,22 @@ async def test_what_is_due_is_read_on_the_readers_calendar(world: World, model: 
     assert len(model.requests) == 1
 
 
+async def test_a_day_is_where_the_person_is_until_they_choose(
+    world: World, model: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = []
+    today_in = briefing.today_in
+    monkeypatch.setattr(briefing, "today_in", lambda zone: asked.append(zone) or today_in(zone))
+    await summary(world.editor)
+    told = await world.editor.client.patch("/auth/me", json={"time_zone": "Europe/Rome"})
+    assert told.status_code == 200, told.text
+    # Never one a request picks.
+    await summary(world.editor, time_zone="Pacific/Kiritimati")
+    await settle(world.editor, time_zone="Pacific/Pago_Pago")
+    await summary(world.editor)
+    assert asked == ["UTC", "Europe/Rome", "Pacific/Pago_Pago"]
+
+
 async def test_a_token_sees_and_replaces_no_hidden_project_beyond_its_reach(
     world: World, api: Api
 ) -> None:

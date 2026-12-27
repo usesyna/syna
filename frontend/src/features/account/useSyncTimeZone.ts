@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { api, unwrap } from '@/api/client'
 import { queryKeys, useMe } from '@/api/hooks'
 import { browserZone } from '@/features/conversations/scheduled/time'
+import { forgetBriefingSummaries } from '@/features/home/api'
 
 /**
  * Tells the account where this device is when it moved, so that others see what time it is
@@ -19,7 +20,11 @@ export function useSyncTimeZone(): void {
     const timer = setTimeout(
       () =>
         void unwrap(api.PATCH('/api/v1/auth/me', { body: { time_zone: zone } })).then(
-          (me) => queryClient.setQueryData(queryKeys.me, me),
+          (me) => {
+            queryClient.setQueryData(queryKeys.me, me)
+            // Its day is the one of where the person is.
+            forgetBriefingSummaries(queryClient)
+          },
           // Told again at the next visit.
           () => undefined,
         ),

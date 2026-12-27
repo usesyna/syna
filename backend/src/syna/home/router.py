@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import permissions
+from syna.auth.models import User
 from syna.auth.principal import Principal, PrincipalDep
 from syna.connections import service as connections
 from syna.connections.models import Connection, ConnectionState
@@ -131,12 +132,17 @@ async def write_briefing_summary(
 async def _briefing_day(
     session: AsyncSession, principal: Principal
 ) -> tuple[date, ZoneInfo] | None:
-    """The person's today in the time zone they saved, never one a request picks: one
-    paid summary a day. None when they turned the briefing off."""
+    """The person's today in the time zone they saved, or else where their device last said
+    they are, as in the lists. Never one a request picks: one paid summary a day. None when
+    they turned the briefing off."""
     chosen = await preferences.get_preferences(session, principal.user_id)
     if not chosen.briefing_enabled:
         return None
-    return briefing.today_in(chosen.time_zone)
+    zone = chosen.time_zone
+    # What is there before anybody chooses one.
+    if zone == preferences.NotificationPreferences().time_zone:
+        zone = (await session.get_one(User, principal.user_id)).time_zone or zone
+    return briefing.today_in(zone)
 
 
 async def _briefing_items(
