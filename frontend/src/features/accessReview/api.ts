@@ -67,7 +67,7 @@ export function useStart(workspaceId: string) {
 type Mine = Schemas['ReviewToAnswer']
 type Answer = { id: string; answer: 'keep' | 'remove'; by?: string }
 
-/** The lists once a person is answered for, without reading them all again. */
+/** The lists once a person is answered for, without waiting for them all to be read again. */
 const answeredIn = (review: Mine, { id, answer, by }: Answer): Mine => ({
   ...review,
   lists: review.lists.map((list) => {
@@ -106,6 +106,13 @@ export function useAnswerFor(workspaceId: string) {
         mineKey(workspaceId),
         (review) => review && answeredIn(review, given),
       )
+      const lists = queryClient.getQueryData<Mine>(mineKey(workspaceId))?.lists ?? []
+      const left = lists.some((list) =>
+        list.people.some((person) => person.is_there && person.answer === null),
+      )
+      // A removal can change who answers for the others, and the last answer ends the review.
+      if (given.answer === 'remove' || !left)
+        void queryClient.invalidateQueries({ queryKey: mineKey(workspaceId) })
       const changed = given.answer === 'remove' ? ['workspaces', 'projects'] : []
       for (const key of ['inbox', 'notifications', ...changed])
         void queryClient.invalidateQueries({ queryKey: [key] })

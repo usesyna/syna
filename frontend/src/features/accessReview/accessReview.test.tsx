@@ -82,6 +82,40 @@ it('says who else is awaited in a list where the owner answers for one', async (
   await waitFor(() => expect(screen.queryByText('Waiting for Sara')).toBeNull())
 })
 
+it('reads the lists again after a removal, which can change who answers for the others', async () => {
+  const people = [
+    person('1', 'Sara', { holds: ['responsible'] }),
+    person('2', 'Rosa', { is_yours: false }),
+  ]
+  const review = { started_at: '2027-01-02T10:00:00Z', lists: [{ ...design, people }] }
+  let now: unknown = review
+  showPage(ReviewPage, { [MINE]: () => now })
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove Sara' }))
+  now = {
+    ...review,
+    lists: [{ ...design, waiting_for: [], people: [person('2', 'Rosa')] }],
+  }
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(screen.queryByText('Sara')).toBeNull())
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Keep Rosa' })).toBeInTheDocument()
+})
+
+it('leaves nothing to change once the last answer ended the review', async () => {
+  const review = {
+    started_at: '2027-01-02T10:00:00Z',
+    lists: [{ ...design, people: [person('1', 'Rosa')] }],
+  }
+  let now: unknown = review
+  showPage(ReviewPage, { [MINE]: () => now })
+  const keep = await screen.findByRole('button', { name: 'Keep Rosa' })
+  now = { started_at: null, lists: [] }
+  await userEvent.click(keep)
+  expect(await screen.findByText(/You have answered for everybody/)).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove Rosa' })).toBeNull())
+})
+
 it('says who is awaited, with the list closed', async () => {
   showPage(ReviewPage, {
     [MINE]: {
