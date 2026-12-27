@@ -41,7 +41,7 @@ Ask Syna answers only from memory the person asking can read, cites every source
 
 ## Private audiences stay private
 
-Private channels, direct conversations and group conversations are readable only by the people in them, on top of project and level, and so is anything derived from them, everywhere: search, Ask Syna, rules and the agent server. Workspace owners and admins get no access to a conversation they are not part of. When the assistant answers inside a conversation, it uses only memory that every reader of that conversation can read, and nothing when a guest is present. An access token reads conversations only when it was created with the conversations option.
+Private channels, direct conversations and group conversations are readable only by the people in them, on top of project and level, and so is anything derived from them, everywhere: search, Ask Syna, rules and the agent server. Workspace owners and admins get no access to a conversation they are not part of. Someone in it who reports a message chooses to send them a copy of that one message. When the assistant answers inside a conversation, it uses only memory that every reader of that conversation can read, and nothing when a guest is present. An access token reads conversations only when it was created with the conversations option.
 
 ## Where to read more
 

@@ -203,6 +203,22 @@ Nobody answers their own request. Agents, bots, access tokens and apps neither a
 
 The audit log records that a request was made and how it ended, with the title only for those who can open the thing.
 
+## What people report
+
+Anyone can choose **Report** on a message, a comment or a page of somebody else, from its **...** menu, and on a person, from their profile. They choose a reason (spam, harassment or hate, dangerous or illegal, something else) and can add a note.
+
+A report reaches the owners and admins of the workspace who can read the thing, as a notification and in their **Inbox**. From there you can:
+
+- **open** the message, comment or page where it is;
+- **delete** it, or move the page to the trash, when you are allowed to. This also closes the report;
+- **close it as dealt with**. It goes from the Inbox of the other managers too, and the note is deleted.
+
+Syna never tells the person reported who reported them, and who reports is not told how it ended. A report about an owner or an admin goes to the others, and the person it is about sees nothing of it, not even in the audit log. When nobody else can receive it, the dialog says so before anything is sent.
+
+A report never opens what you cannot read. If your level or your projects do not reach the thing, you do not receive the report and do not learn that there is one. Direct and group conversations are different: no manager reads them, so whoever reports a message from there sends a copy of that one message, and the dialog tells them so. The copy is deleted when the report is closed.
+
+Each person can have one open report for the same thing. Reporting it again adds to the first.
+
 ## Review who has access
 
 Access given for a good reason tends to stay after the reason is gone. A review asks the people who know to look at each name again. It is off until an owner turns it on.

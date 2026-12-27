@@ -61,6 +61,7 @@ Actions are grouped by what they concern. The list is not exhaustive: new featur
 | --- | --- |
 | Workspace | `workspace.create`, `workspace.update`, `workspace.change_settings`, `workspace.change_models` |
 | Members | `member.change_role`, `member.change_clearance`, `member.change_projects`, `member.change_status`, `member.change_end`, `member.end_stay` (the last day of a stay went by), `member.remove`, `member.change_access` (many people at once, through a group or an end date), `member.correct_access` (the nightly check found somebody whose saved access was not what they were given, and kept the narrower of the two) |
+| Reports | `report.create`, `report.close`: the kind of thing and the reason, never the content or the note. Only who received the report sees them |
 | Requests and reviews | `access_request.*` for who asks to open something and the answer, `access_review.schedule`, `access_review.start`, `access_review.finish` |
 | Invitations | `invite.create`, `invite.accept`, `invite.regenerate`, `invite.revoke` |
 | Projects | `project.create`, `project.rename`, `project.change_visibility`, `project.change_default_level`, `project.change_fact_review_mode`, `project_member.add`, `project_member.change_role`, `project_member.remove` |
