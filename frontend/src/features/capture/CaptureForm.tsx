@@ -16,7 +16,7 @@ import { TOUCH, useMediaQuery } from '@/lib/useMediaQuery'
 import { useCreateCapture } from './api'
 import type { Capture, CaptureDraft } from './api'
 import { AddToCapture, CaptureFiles } from './CaptureFiles'
-import { LIMITS, MAX_FILES, hasContent, toBody } from './draft'
+import { LIMITS, MAX_FILES, hasContent, sizeOf, toBody, totalLimit } from './draft'
 
 interface CaptureFormProps {
   initial?: Partial<Record<keyof typeof LIMITS, string>>
@@ -52,15 +52,18 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client }: Captur
   const create = useCreateCapture()
   const { files, attempt, ...fields } = draft
   // Not in the middle of a recording, which would be left out.
-  const ready = !recording && (hasContent(fields) || files.length > 0)
+  const total = totalLimit(maxBytes)
+  const tooMuch = sizeOf(files) > total
+  const ready = !recording && !tooMuch && (hasContent(fields) || files.length > 0)
 
   const edit = (change: Partial<typeof draft>) =>
     setDraft((current) => ({ ...current, ...change, attempt: newAttempt() }))
 
-  function add(chosen: File[]) {
+  // A recording has its place from when it starts.
+  function add(chosen: File[], room = MAX_FILES - files.length - Number(recording)) {
     if (!chosen.length || create.isPending) return
     const fitting = chosen.filter((file) => file.size <= maxBytes)
-    const taken = fitting.slice(0, MAX_FILES - files.length)
+    const taken = fitting.slice(0, Math.max(0, room))
     setRefused(
       fitting.length < chosen.length
         ? t('form.tooLarge', { limit: Math.round(maxBytes / 2 ** 20) })
@@ -74,13 +77,13 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client }: Captur
   function submit(event?: FormEvent) {
     event?.preventDefault()
     if (!ready || create.isPending) return
-    create.mutate(
-      { ...toBody(fields), files, attempt_id: attempt, client: client ?? 'web' },
-      { onSuccess: onSaved },
     const body = toBody(fields)
     // A recording alone is called by its time, wherever it is filed.
     const name = files[0] && !hasContent(fields) ? voiceName(files[0].name) : null
     if (name) body.title = name
+    create.mutate(
+      { ...body, files, attempt_id: attempt, client: client ?? 'web' },
+      { onSuccess: onSaved },
     )
   }
 
@@ -148,41 +151,49 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client }: Captur
             {isApiError(create.error, 429) ? t('form.tooFast') : errorMessage(create.error)}
           </FormAlert>
         ) : null}
-        {touch ? note : link}
-        {touch && withLink ? link : null}
-        {!touch || initial.title ? (
-          <FormField label={t('form.title')}>
-            <Input
-              value={fields.title}
-              maxLength={LIMITS.title}
-              placeholder={t('form.titlePlaceholder')}
-              onChange={(event) => edit({ title: event.target.value })}
-            />
-          </FormField>
-        ) : null}
-        {!touch || initial.text ? (
-          <FormField label={t('form.text')} help={t('form.textHelp')}>
-            <Textarea
-              rows={3}
-              value={fields.text}
-              maxLength={LIMITS.text}
-              onChange={(event) => edit({ text: event.target.value })}
-            />
-          </FormField>
-        ) : null}
-        {touch ? null : note}
-        {refused ? <FormAlert>{refused}</FormAlert> : null}
-        <CaptureFiles
-          files={files}
-          onRemove={(gone) => edit({ files: files.filter((file) => file !== gone) })}
-        />
-        <AddToCapture
-          touch={touch}
-          onFiles={add}
-          recording={recording}
-          onRecording={setRecording}
-          onLink={touch && !withLink ? () => setWithLink(true) : undefined}
-        />
+        {/* What changes while it is being sent would be lost. */}
+        <fieldset disabled={create.isPending} className="space-y-4">
+          {touch ? note : link}
+          {touch && withLink ? link : null}
+          {!touch || initial.title ? (
+            <FormField label={t('form.title')}>
+              <Input
+                value={fields.title}
+                maxLength={LIMITS.title}
+                placeholder={t('form.titlePlaceholder')}
+                onChange={(event) => edit({ title: event.target.value })}
+              />
+            </FormField>
+          ) : null}
+          {!touch || initial.text ? (
+            <FormField label={t('form.text')} help={t('form.textHelp')}>
+              <Textarea
+                rows={3}
+                value={fields.text}
+                maxLength={LIMITS.text}
+                onChange={(event) => edit({ text: event.target.value })}
+              />
+            </FormField>
+          ) : null}
+          {touch ? null : note}
+          {refused ? <FormAlert>{refused}</FormAlert> : null}
+          {tooMuch ? (
+            <FormAlert>{t('form.tooMuch', { limit: Math.round(total / 2 ** 20) })}</FormAlert>
+          ) : null}
+          <CaptureFiles
+            files={files}
+            onRemove={(gone) => edit({ files: files.filter((file) => file !== gone) })}
+          />
+          <AddToCapture
+            touch={touch}
+            full={files.length >= MAX_FILES}
+            onFiles={(chosen) => add(chosen)}
+            onVoice={(file) => add([file], 1)}
+            recording={recording}
+            onRecording={setRecording}
+            onLink={touch && !withLink ? () => setWithLink(true) : undefined}
+          />
+        </fieldset>
       </div>
       <DialogFooter className="items-center">
         <span className="mr-auto hidden items-center gap-1 text-xs text-fg-subtle sm:inline-flex">

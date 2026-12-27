@@ -27,6 +27,7 @@
     "shortcut": "per salvare",
     "save": "Salva nella casella",
     "tooLarge": "Ogni file può pesare al massimo {{limit}} MB.",
+    "tooMuch": "Tutti insieme i file possono pesare al massimo {{limit}} MB. Togline qualcuno per salvare.",
     "tooMany_one": "Puoi aggiungere al massimo {{count}} file.",
     "tooMany_other": "Puoi aggiungere al massimo {{count}} file.",
     "notePlaceholderTouch": "Che cosa vuoi tenere?"

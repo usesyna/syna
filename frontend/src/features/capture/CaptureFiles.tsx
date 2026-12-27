@@ -100,13 +100,18 @@ function Face({ icon, label, touch, disabled, onClick }: FaceProps) {
 /** What can be added: on a phone also from its camera and its photos, each under a finger. */
 export function AddToCapture({
   touch,
+  full,
   onFiles,
+  onVoice,
   recording,
   onRecording,
   onLink,
 }: {
   touch: boolean
+  /** There is no room for another file. */
+  full: boolean
   onFiles: (files: File[]) => void
+  onVoice: (file: File) => void
   /** Nothing else is added meanwhile. */
   recording: boolean
   onRecording: (recording: boolean) => void
@@ -114,7 +119,7 @@ export function AddToCapture({
   onLink?: () => void
 }) {
   const { t } = useTranslation('capture')
-  const choice = { touch, onFiles }
+  const choice = { touch, disabled: full, onFiles }
   return (
     <div
       role="group"
@@ -139,14 +144,14 @@ export function AddToCapture({
         </>
       ) : null}
       <VoiceButton
-        onRecorded={(file) => onFiles([file])}
+        onRecorded={onVoice}
         onRecording={onRecording}
         start={(record, disabled) => (
           <Face
             touch={touch}
             icon={<Mic aria-hidden />}
             label={t('add.voice')}
-            disabled={disabled}
+            disabled={disabled || full}
             onClick={record}
           />
         )}

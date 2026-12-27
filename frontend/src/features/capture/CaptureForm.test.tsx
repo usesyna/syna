@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/app/providers'
 import { CaptureForm } from './CaptureForm'
@@ -8,16 +9,27 @@ import { CaptureForm } from './CaptureForm'
 vi.mock('@/api/upload', () => ({
   postForm: (path: string, body: FormData) => {
     sent.push({ path, body })
-    return Promise.resolve({ id: 'c1', files: [] })
+    return upload()
   },
 }))
 
 const sent: { path: string; body: unknown }[] = []
 let answers: (() => Response)[] = []
+const saved = () => Promise.resolve<unknown>({ id: 'c1', files: [] })
+let upload = saved
+let record: { onRecorded: (file: File) => void; onRecording?: (on: boolean) => void }
+
+vi.mock('@/features/conversations/composer/VoiceButton', () => ({
+  VoiceButton: (props: typeof record & { start: (go: () => void, off: boolean) => ReactNode }) => {
+    record = props
+    return props.start(() => {}, false)
+  },
+}))
 
 beforeEach(() => {
   sent.length = 0
   answers = []
+  upload = saved
   vi.stubGlobal('fetch', async (request: Request) => {
     const path = new URL(request.url).pathname
     if (path.endsWith('/instance')) return Response.json({}, { status: 503 })
@@ -79,4 +91,57 @@ it('is done when an earlier try had arrived and was filed since', async () => {
   await userEvent.type(screen.getByLabelText('Note'), 'Keep this')
   await userEvent.click(save())
   await waitFor(() => expect(onSaved.mock.calls[0]?.[0]).toBeNull())
+})
+
+const files = (count: number, size = 1) =>
+  Array.from({ length: count }, (_, index) => {
+    const file = new File(['x'], `${index}.png`, { type: 'image/png' })
+    Object.defineProperty(file, 'size', { value: size })
+    return file
+  })
+const voice = () => new File(['said'], 'voice-09-05-12.webm', { type: 'audio/webm' })
+
+it('keeps the place of a recording from when it starts', async () => {
+  const { choose } = show()
+  choose(...files(9))
+  act(() => record.onRecording!(true))
+  // Pasted meanwhile: there would be no room left for the voice.
+  fireEvent.paste(screen.getByLabelText('Note'), { clipboardData: { files: files(1) } })
+  act(() => {
+    record.onRecorded(voice())
+    record.onRecording!(false)
+  })
+  expect(await screen.findByText(/^Voice note, 9:05.AM$/)).toBeVisible()
+  expect(screen.getAllByRole('listitem')).toHaveLength(10)
+  expect(screen.getByRole('button', { name: 'Voice' })).toBeDisabled()
+})
+
+it('calls a recording by its time', async () => {
+  const { onSaved } = show()
+  act(() => record.onRecorded(voice()))
+  await userEvent.click(save())
+  await waitFor(() => expect(onSaved).toHaveBeenCalled())
+  expect((sent[0]!.body as FormData).get('title')).toMatch(/^Voice note, 9:05.AM$/)
+})
+
+it('changes nothing while it is being sent', async () => {
+  const { choose, onSaved } = show()
+  choose(...files(1))
+  let arrive: (saved: unknown) => void = () => {}
+  upload = () => new Promise((resolve) => (arrive = resolve))
+  await userEvent.click(save())
+  await waitFor(() => expect(screen.getByLabelText('Note')).toBeDisabled())
+  expect(screen.getByRole('button', { name: 'Remove 0.png' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Voice' })).toBeDisabled()
+  arrive({ id: 'c1', files: [] })
+  await waitFor(() => expect(onSaved).toHaveBeenCalled())
+})
+
+it('says when the files are too much together, before sending them', async () => {
+  const { choose } = show()
+  choose(...files(5, 21 << 20))
+  expect(await screen.findByRole('alert')).toHaveTextContent('at most 100 MB')
+  expect(save()).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove 0.png' }))
+  expect(save()).toBeEnabled()
 })

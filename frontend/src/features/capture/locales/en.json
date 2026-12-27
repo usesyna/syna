@@ -27,6 +27,7 @@
     "shortcut": "to save",
     "save": "Save to inbox",
     "tooLarge": "Each file can be at most {{limit}} MB.",
+    "tooMuch": "Together the files can be at most {{limit}} MB. Remove some to save.",
     "tooMany_one": "You can add at most {{count}} file.",
     "tooMany_other": "You can add at most {{count}} files.",
     "notePlaceholderTouch": "What do you want to keep?"
