@@ -51,18 +51,24 @@ export function Providers({
     [queryClient],
   )
 
-  // The server is back, in the app: what was read from the device meanwhile leaves the screen
-  // until the server gives it again, and the rest is read once more.
+  // The server is back, in the app: everything is read again. What is on screen stays while it
+  // is, as a page may hold what was being typed, and goes if it may no longer be read.
   useEffect(
     () =>
       onBack((since) => {
-        const shell = ['me', 'instance']
-        void queryClient.resetQueries({
-          predicate: ({ queryKey, state }) =>
-            state.dataUpdatedAt >= since &&
-            !(queryKey.length === 1 && shell.includes(`${queryKey[0]}`)),
+        queryClient.removeQueries({
+          type: 'inactive',
+          predicate: ({ state }) => state.dataUpdatedAt >= since,
         })
-        void queryClient.invalidateQueries()
+        void queryClient.invalidateQueries({ refetchType: 'none' })
+        for (const query of queryClient.getQueryCache().findAll({ type: 'active' })) {
+          const one = { queryKey: query.queryKey, exact: true }
+          void queryClient.refetchQueries(one).then(() => {
+            const { error, data } = query.state
+            if (data !== undefined && isApiError(error) && [403, 404, 410].includes(error.status))
+              void queryClient.resetQueries(one)
+          })
+        }
       }),
     [queryClient],
   )

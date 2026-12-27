@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { unreached } from '@/features/app/waiting'
 import { useAway } from '@/lib/offline'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { Trans, useTranslation } from 'react-i18next'
@@ -145,7 +146,13 @@ export function PageScreen({ projectSlug: slug, pageId, homeOf, fallback }: Page
   const { t } = useTranslation('pages')
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id)
-  const project = projects.data?.find((item) => item.slug === slug)
+  // Read again from nothing after the connection fell, they leave the page where it is: it may
+  // hold what was being typed, and says itself when it may no longer be read.
+  const [known, setKnown] = useState({ of: workspace.id, projects: projects.data })
+  if (projects.data ? projects.data !== known.projects : known.of !== workspace.id)
+    setKnown({ of: workspace.id, projects: projects.data })
+  const listed = projects.data ?? known.projects
+  const project = listed?.find((item) => item.slug === slug)
   const [signedOut, setSignedOut] = useState(false)
   const page = usePage(pageId, {
     refetchInterval: ({ state: { data } }) =>
@@ -179,9 +186,10 @@ export function PageScreen({ projectSlug: slug, pageId, homeOf, fallback }: Page
         ]),
   )
 
-  if (projects.isPending || page.isPending) return <PageSkeleton />
-  if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
-  if (page.isError) {
+  if ((projects.isPending && !listed) || page.isPending) return <PageSkeleton />
+  if (!listed) return <LoadError error={projects.error} onRetry={projects.refetch} />
+  // A server that does not answer takes nothing away either.
+  if (page.isError && !(page.data && unreached(page.error))) {
     if (isApiError(page.error, 404) || isApiError(page.error, 403)) {
       if (fallback) return fallback
       return page.data ? <AccessLost projectHref={projectHref} /> : <NotFoundPage />
@@ -190,7 +198,7 @@ export function PageScreen({ projectSlug: slug, pageId, homeOf, fallback }: Page
   }
   if (fallback && (page.data.trashed_at || page.data.project_id !== project?.id)) return fallback
   // Moved to another project: follow it there.
-  const home = projects.data.find((item) => item.id === page.data.project_id)
+  const home = listed.find((item) => item.id === page.data.project_id)
   if (!home) return <NotFoundPage />
   if (home.slug !== slug) {
     return <Navigate to={pagePaths.page(workspace.slug, home.slug, page.data.id)} replace />
