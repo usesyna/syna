@@ -1,0 +1,125 @@
+package com.usesyna.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.webkit.WebStorage;
+import androidx.webkit.Profile;
+import androidx.webkit.ProfileStore;
+import androidx.webkit.WebViewFeature;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.json.JSONArray;
+import org.json.JSONException;
+
+/** The servers of this device and the one in use. What signs in to them is in {@link Vault}. */
+final class Servers {
+
+    private static SharedPreferences saved;
+    private static final List<Server> all = new ArrayList<>();
+    private static final Map<String, DeviceSession> sessions = new HashMap<>();
+    /** None: the web side shows the list, where a server is chosen or added. */
+    private static Server active;
+
+    private Servers() {}
+
+    static synchronized void start(Context context) {
+        if (saved != null) return;
+        saved = context.getSharedPreferences("servers", Context.MODE_PRIVATE);
+        Vault.start(context);
+        try {
+            JSONArray list = new JSONArray(saved.getString("all", "[]"));
+            for (int i = 0; i < list.length(); i++) all.add(Server.from(list.getJSONObject(i)));
+        } catch (JSONException unreadable) {
+            all.clear();
+        }
+        active = find(saved.getString("active", null));
+    }
+
+    static synchronized List<Server> all() {
+        return new ArrayList<>(all);
+    }
+
+    static synchronized Server active() {
+        return active;
+    }
+
+    static synchronized Server find(String id) {
+        for (Server server : all) if (server.id.equals(id)) return server;
+        return null;
+    }
+
+    static synchronized DeviceSession session(Server server) {
+        return sessions.computeIfAbsent(server.id, (id) -> new DeviceSession(server.url, id));
+    }
+
+    static synchronized void activate(String id) {
+        Server next = find(id);
+        // An older WebView has one storage for all: no server may find what another left.
+        boolean shared = !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
+        if (shared && next != null && !next.id.equals(saved.getString("last", next.id))) {
+            WebStorage.getInstance().deleteAllData();
+        }
+        active = next;
+        save();
+    }
+
+    /** The server just signed in to, in the place it had if the person was already there. */
+    static void add(String url, Tokens tokens, String personId, String person) throws Exception {
+        Server known = null;
+        for (Server server : all()) {
+            if (server.url.equals(url) && server.personId.equals(personId)) known = server;
+        }
+        // The device is there once: what it had before ends.
+        if (known != null) session(known).signOut();
+        Server server = new Server(known == null ? UUID.randomUUID().toString() : known.id, url, personId, person);
+        session(server).replace(tokens);
+        synchronized (Servers.class) {
+            if (known == null) all.add(server);
+            else all.set(all.indexOf(known), server);
+        }
+        activate(server.id);
+    }
+
+    /** Signs out and forgets everything this device kept of the server. */
+    static void remove(String id) {
+        Server server = find(id);
+        if (server == null) return;
+        session(server).signOut();
+        synchronized (Servers.class) {
+            sessions.remove(id);
+            all.remove(server);
+            if (server == active) active = null;
+            save();
+        }
+    }
+
+    /** The storage of servers that were removed. One still in memory goes the next time. */
+    static void deleteOldStorage() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return;
+        ProfileStore store = ProfileStore.getInstance();
+        for (String name : store.getAllProfileNames()) {
+            if (name.equals(Profile.DEFAULT_PROFILE_NAME) || find(name) != null) continue;
+            try {
+                store.deleteProfile(name);
+            } catch (IllegalStateException inUse) {
+                // Tried again when the app starts.
+            }
+        }
+    }
+
+    private static void save() {
+        JSONArray list = new JSONArray();
+        try {
+            for (Server server : all) list.put(server.toJson());
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        SharedPreferences.Editor edit = saved.edit().putString("all", list.toString());
+        edit.putString("active", active == null ? null : active.id);
+        if (active != null) edit.putString("last", active.id);
+        edit.commit();
+    }
+}

@@ -1,0 +1,198 @@
+package com.usesyna.app;
+
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.webkit.MimeTypeMap;
+import android.webkit.URLUtil;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import androidx.core.content.FileProvider;
+import com.getcapacitor.Bridge;
+import com.getcapacitor.BridgeWebViewClient;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Answers the web side when it asks its own address for something of the server: images,
+ * videos and files, whose tags cannot carry a token. The rest comes from the app itself.
+ */
+final class ServerFiles extends BridgeWebViewClient {
+
+    private static final String[] PASSED_ON = { "Accept", "Range", "If-None-Match" };
+    private static final String FOLDER = "opened";
+    private static final String ENCODED_NAME = "filename*=UTF-8''";
+    private final Bridge bridge;
+
+    ServerFiles(Bridge bridge) {
+        super(bridge);
+        this.bridge = bridge;
+    }
+
+    private boolean ofServer(Uri url) {
+        return ofApp(url) && url.getPath() != null && url.getPath().startsWith("/api/");
+    }
+
+    private boolean ofApp(Uri url) {
+        return bridge.getLocalUrl().equals(url.getScheme() + "://" + url.getAuthority());
+    }
+
+    @Override
+    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+        if (!ofServer(request.getUrl())) return super.shouldInterceptRequest(view, request);
+        String method = request.getMethod();
+        if (!method.equals("GET") && !method.equals("HEAD")) return failed(405, "Method Not Allowed");
+        Map<String, String> headers = new HashMap<>();
+        for (Map.Entry<String, String> header : request.getRequestHeaders().entrySet()) {
+            for (String name : PASSED_ON) {
+                if (name.equalsIgnoreCase(header.getKey())) headers.put(name, header.getValue());
+            }
+        }
+        try {
+            return answer(ask(request.getUrl(), method, headers));
+        } catch (Exception unreachable) {
+            return failed(502, "Bad Gateway");
+        }
+    }
+
+    private static WebResourceResponse failed(int status, String reason) {
+        return new WebResourceResponse(
+            "text/plain", "utf-8", status, reason, Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+    }
+
+    private static HttpURLConnection ask(Uri url, String method, Map<String, String> headers) throws Exception {
+        Server server = Servers.active();
+        if (server == null) throw new IOException("No server");
+        DeviceSession session = Servers.session(server);
+        String query = url.getEncodedQuery();
+        String address = server.url + url.getEncodedPath() + (query == null ? "" : "?" + query);
+        String token = session.token(null);
+        HttpURLConnection connection = Http.get(address, token, method, headers);
+        if (connection.getResponseCode() != 401) return connection;
+        connection.disconnect();
+        return Http.get(address, session.token(token), method, headers);
+    }
+
+    private static WebResourceResponse answer(HttpURLConnection connection) throws IOException {
+        int status = connection.getResponseCode();
+        Map<String, String> headers = new HashMap<>();
+        for (Map.Entry<String, List<String>> header : connection.getHeaderFields().entrySet()) {
+            if (header.getKey() == null) continue;
+            headers.put(header.getKey().toLowerCase(Locale.ROOT), header.getValue().get(0));
+        }
+        headers.remove("set-cookie");
+        headers.remove("transfer-encoding");
+        // A file somebody uploaded never runs with the rights of the app, whatever shows it.
+        headers.putIfAbsent("content-security-policy", "sandbox");
+        headers.put("x-content-type-options", "nosniff");
+        String type = headers.getOrDefault("content-type", "application/octet-stream");
+        String reason = connection.getResponseMessage();
+        InputStream body = status < 400 ? connection.getInputStream() : connection.getErrorStream();
+        // A redirect is never handed on, and the web view takes none: 304 has no body of its own.
+        if (status / 100 == 3) return failed(502, "Bad Gateway");
+        return new WebResourceResponse(
+            type.split(";")[0].trim(),
+            type.startsWith("text/") ? "utf-8" : null,
+            status,
+            reason == null || reason.isEmpty() ? "OK" : reason,
+            headers,
+            body == null ? new ByteArrayInputStream(new byte[0]) : body
+        );
+    }
+
+    /**
+     * A link to a file of the server opens in the app made for it: going there would leave Syna,
+     * and show what somebody uploaded in its place. A link with the whole address of the server
+     * stays in the app.
+     */
+    @Override
+    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+        Uri url = request.getUrl();
+        if (!request.isForMainFrame()) return super.shouldOverrideUrlLoading(view, request);
+        Server server = Servers.active();
+        boolean whole = server != null && server.url.equals(url.getScheme() + "://" + url.getAuthority());
+        if (whole) url = url.buildUpon().scheme("https").encodedAuthority("localhost").build();
+        if (ofServer(url)) {
+            open(url.toString());
+            return true;
+        }
+        if (!whole) return super.shouldOverrideUrlLoading(view, request);
+        view.loadUrl(url.toString());
+        return true;
+    }
+
+    void open(String address) {
+        Uri url = Uri.parse(address);
+        if (!ofServer(url)) return;
+        ServersPlugin.WORK.execute(() -> {
+            try {
+                HttpURLConnection connection = ask(url, "GET", Collections.emptyMap());
+                if (connection.getResponseCode() != 200) throw new IOException("No file");
+                File file = place(bridge.getContext(), name(address, connection));
+                try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(file)) {
+                    byte[] block = new byte[1 << 16];
+                    for (int n; (n = in.read(block)) > 0; ) out.write(block, 0, n);
+                }
+                show(bridge.getContext(), file);
+            } catch (Exception failed) {
+                ((ServersPlugin) bridge.getPlugin("Servers").getInstance()).fileFailed();
+            }
+        });
+    }
+
+    /** The name the server gives, which may hold accents: Android reads only the plain form. */
+    private static String name(String address, HttpURLConnection connection) {
+        String given = connection.getHeaderField("Content-Disposition");
+        int start = given == null ? -1 : given.indexOf(ENCODED_NAME);
+        if (start < 0) return URLUtil.guessFileName(address, given, connection.getContentType());
+        return Uri.decode(given.substring(start + ENCODED_NAME.length()).split(";")[0].trim());
+    }
+
+    /** In a folder of its own, so that it keeps its name. */
+    static File place(Context context, String name) throws IOException {
+        File folder = new File(new File(context.getCacheDir(), FOLDER), UUID.randomUUID().toString());
+        if (!folder.mkdirs()) throw new IOException("No room");
+        return new File(folder, name.replace('/', '-'));
+    }
+
+    static void show(Context context, File file) {
+        String name = file.getName();
+        String ending = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        String type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ending);
+        Uri shared = FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", file);
+        int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK;
+        try {
+            context.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(shared, type).setFlags(flags));
+        } catch (ActivityNotFoundException nothingOpensIt) {
+            Intent send = new Intent(Intent.ACTION_SEND).setType(type == null ? "*/*" : type);
+            send.putExtra(Intent.EXTRA_STREAM, shared).setFlags(flags);
+            context.startActivity(Intent.createChooser(send, name).setFlags(flags));
+        }
+    }
+
+    /** What was opened before does not stay on the device. */
+    static void clean(Context context) {
+        File[] folders = new File(context.getCacheDir(), FOLDER).listFiles();
+        if (folders == null) return;
+        long yesterday = System.currentTimeMillis() - 24 * 60 * 60 * 1000;
+        for (File folder : folders) {
+            File[] files = folder.listFiles();
+            if (folder.lastModified() > yesterday || files == null) continue;
+            for (File file : files) file.delete();
+            folder.delete();
+        }
+    }
+}
