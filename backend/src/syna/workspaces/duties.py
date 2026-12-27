@@ -19,15 +19,14 @@ from syna import permissions
 from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
+from syna.workspaces import access
 from syna.workspaces.models import (
-    Action,
     Group,
     GroupProject,
     MembershipStatus,
     Project,
     ProjectVisibility,
     Role,
-    Workspace,
     WorkspaceMember,
 )
 
@@ -199,13 +198,11 @@ async def groups_to_add_to(
     ):
         opens[group_id][project_id] = role
         private[project_id] = visibility is ProjectVisibility.PRIVATE
-    workspace = await session.get_one(Workspace, actor.workspace_id)
     allowed: dict[uuid.UUID, bool] = {}
-    for action, listed in (workspace.settings.get("allowed_groups") or {}).items():
-        if listed:
-            may = await permissions.is_allowed(session, actor, Action(action))
-            for group_id in map(uuid.UUID, listed):
-                allowed[group_id] = allowed.get(group_id, True) and may
+    for action, listed in (await access.chosen_groups(session, actor.workspace_id)).items():
+        may = await permissions.is_allowed(session, actor, action)
+        for group_id in listed:
+            allowed[group_id] = allowed.get(group_id, True) and may
     return {
         group.id
         for group in groups

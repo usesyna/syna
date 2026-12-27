@@ -422,6 +422,19 @@ async def test_a_group_that_lets_do_what_they_may_not_takes_an_owner(
     ]
 
 
+async def test_a_group_chosen_for_what_is_left_to_others_lets_do_nothing(
+    world: World, keeper: Actor
+) -> None:
+    group = await new_group(world, "Creators", world.viewer)
+    await switch(world, create_projects="groups", allowed_groups={"create_projects": [group["id"]]})
+    await switch(world, create_projects="admins")
+    [seen] = await groups_of(world, keeper)
+    assert (seen["allows"], seen["adds"]) == ([], True)
+    more = [*group_people(seen), person(world.editor)]
+    response = await keeper.client.put(url(world, seen), json=state(seen, people=more))
+    assert response.status_code == 200, response.text
+
+
 # --- AI ------------------------------------------------------------------------------------------
 
 

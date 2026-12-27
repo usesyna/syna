@@ -443,12 +443,23 @@ async def lock_people(
     )
 
 
+async def chosen_groups(
+    session: AsyncSession, workspace_id: uuid.UUID
+) -> dict[Action, set[uuid.UUID]]:
+    """The groups whose people the settings let do something now: those chosen for what is
+    left to groups. A choice of groups stays written while something is left to others."""
+    settings = await session.scalar(select(Workspace.settings).where(Workspace.id == workspace_id))
+    return {
+        Action(action): {uuid.UUID(group_id) for group_id in ids}
+        for action, ids in (settings.get("allowed_groups") or {}).items()
+        if ids and settings.get(action) == "groups"
+    }
+
+
 async def allowed_by(session: AsyncSession, group: Group) -> set[Action]:
-    """What the people of the group are chosen for in the settings (``allowed_groups``)."""
-    listed = await session.scalar(
-        select(Workspace.settings["allowed_groups"]).where(Workspace.id == group.workspace_id)
-    )
-    return {Action(action) for action, ids in (listed or {}).items() if str(group.id) in ids}
+    """What the people of the group may do for being in it."""
+    chosen = await chosen_groups(session, group.workspace_id)
+    return {action for action, group_ids in chosen.items() if group.id in group_ids}
 
 
 async def opens_something(session: AsyncSession, group: Group) -> bool:
