@@ -21,6 +21,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Spinner } from '@/components/ui/Spinner'
 import { iconSm } from '@/components/ui/icon'
 import { TopBarSlot, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
 import { formatBytes, formatRelative } from '@/lib/format'
 import { useToast } from '@/lib/toast'
 import {
@@ -221,7 +222,13 @@ function CaptureRow({
         {capture.files.length ? (
           <ul aria-label={t('files')} className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm">
             {capture.files.map((file) => (
-              <li key={file.id} className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+              <li
+                key={file.id}
+                className={cn(
+                  'inline-flex min-w-0 flex-wrap items-center gap-1.5',
+                  file.content_type.startsWith('audio/') && 'w-full',
+                )}
+              >
                 <FilePreview address={captureFileUrl(capture.id, file.id)} file={file} />
                 {voiceName(file.name) ? null : (
                   <>

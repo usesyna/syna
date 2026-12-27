@@ -34,7 +34,12 @@ function CaptureFile({ file, onRemove }: { file: File; onRemove: () => void }) {
   const { t, i18n } = useTranslation('capture')
   const recorded = voiceName(file.name)
   return (
-    <li className="relative flex h-16 min-w-0 items-center gap-2.5 overflow-hidden rounded-md border border-border bg-subtle pr-10">
+    <li
+      className={cn(
+        'relative flex h-16 min-w-0 items-center gap-2.5 overflow-hidden rounded-md border border-border bg-subtle pr-10',
+        recorded && 'col-span-2',
+      )}
+    >
       {file.type.startsWith('image/') ? (
         <Picture file={file} />
       ) : recorded ? (
