@@ -23,7 +23,8 @@
   },
   "people": {
     "someone": "Qualcuno",
-    "formerMember": "Ex membro"
+    "formerMember": "Ex membro",
+    "deletedAccount": "Account eliminato"
   },
   "direct": {
     "notes": "Le tue note",

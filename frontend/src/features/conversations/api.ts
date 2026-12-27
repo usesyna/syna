@@ -217,6 +217,20 @@ export function usePeople(workspaceId: string | undefined) {
   return useWorkspaceMembers(workspaceId ?? '', Boolean(workspaceId))
 }
 
+/** Of the accounts that are deleted, the ones that still sign something here. */
+export function useDeletedPeople(workspaceId: string) {
+  return useQuery({
+    queryKey: ['deleted-people', workspaceId],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/deleted-people', {
+          params: { path: { workspace_id: workspaceId } },
+        }),
+      ),
+    staleTime: 5 * 60_000,
+  })
+}
+
 /** Replaces one conversation wherever it is cached. */
 export function storeConversation(queryClient: QueryClient, conversation: Conversation) {
   queryClient.setQueryData<Conversation>(conversationKeys.one(conversation.id), (current) =>

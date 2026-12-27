@@ -1,3 +1,4 @@
+import i18next from 'i18next'
 import createClient from 'openapi-fetch'
 import type { components, paths } from './schema'
 
@@ -9,6 +10,8 @@ export type Schemas = components['schemas']
  * sees it unless the second try fails too. Reads and uploads are never copied.
  */
 export async function fetchWithRetry(request: Request): Promise<Response> {
+  // The server writes some names itself, such as the one that stands for a deleted account.
+  if (i18next.resolvedLanguage) request.headers.set('Accept-Language', i18next.resolvedLanguage)
   const method = request.method.toUpperCase()
   const type = request.headers.get('Content-Type') ?? ''
   const again =

@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useMe } from '@/api/hooks'
 import { activeUntil } from '@/features/account/status/api'
 import { isGuest } from '@/features/guests/access'
@@ -7,7 +8,7 @@ import type { Contact } from '@/features/guests/api'
 import { useBots } from '@/features/bots/api'
 import type { Bot } from '@/features/bots/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
-import { usePeople, usePresence } from './api'
+import { useDeletedPeople, usePeople, usePresence } from './api'
 import type { PresenceEntry, UserStatus, WorkspaceMember } from './api'
 
 export type Presence = PresenceEntry['presence']
@@ -67,6 +68,7 @@ function asPresence(query: { data?: Contact[] }) {
 
 /** Names, presence and statuses of the people of the current workspace. */
 export function usePeopleDirectory(): PeopleDirectory {
+  const { t } = useTranslation('conversations')
   const workspace = useCurrentWorkspace()
   const me = useMe().data!.user
   // A guest sees only the people they share a conversation with, from their contacts.
@@ -77,6 +79,7 @@ export function usePeopleDirectory(): PeopleDirectory {
   const people = guest ? asPeople(contacts) : members
   const presence = guest ? asPresence(contacts) : everyone
   const bots = useBots(workspace.id)
+  const deleted = useDeletedPeople(workspace.id).data
   return useMemo(() => {
     const byId = new Map(people.data?.map((person) => [person.user_id, person]))
     const live = new Map(presence.data?.map((entry) => [entry.user_id, entry]))
@@ -93,7 +96,8 @@ export function usePeopleDirectory(): PeopleDirectory {
         userId
           ? (byId.get(userId)?.name ??
             botById.get(userId)?.name ??
-            (userId === me.id ? me.name : undefined))
+            (userId === me.id ? me.name : undefined) ??
+            (deleted?.includes(userId) ? t('people.deletedAccount') : undefined))
           : undefined,
       person: (userId) => byId.get(userId),
       bot: (userId) => (userId ? botById.get(userId) : undefined),
@@ -111,6 +115,8 @@ export function usePeopleDirectory(): PeopleDirectory {
     people.isPending,
     presence.data,
     bots.data,
+    deleted,
+    t,
     me.id,
     me.name,
     workspace.id,
