@@ -258,6 +258,14 @@ class Place:
     ends_at: datetime | None = None
 
 
+async def people_of(session: AsyncSession, group: Group) -> set[uuid.UUID]:
+    """Everybody with a place in the group, also one whose end has come: a change of the group
+    locks them all at once, with who comes in."""
+    return set(
+        await session.scalars(select(GroupMember.user_id).where(GroupMember.group_id == group.id))
+    )
+
+
 async def places_in(session: AsyncSession, group: Group) -> list[Place]:
     """The people of the group in their order, those whose end has come left out."""
     found = await session.execute(
@@ -279,9 +287,7 @@ async def set_group(
     the role and clearance its row holds now. The caller locked the group, and says what
     changed (:func:`announce_many`) for the people returned: those whose access did."""
     await _hold_groups(session, Group.id == group.id)
-    before = set(
-        await session.scalars(select(GroupMember.user_id).where(GroupMember.group_id == group.id))
-    )
+    before = await people_of(session, group)
     after = before if people is None else {place.user_id for place in people}
     # Before the rows of the group: who leaves the workspace takes them in this order too.
     await lock_people(session, group.workspace_id, before | after)

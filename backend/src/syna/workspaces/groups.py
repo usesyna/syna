@@ -544,7 +544,9 @@ async def update(
         _opens(payload, wanted) or bool(allows) or await access.opens_something(session, group)
     )
     affected = was.keys() | {place.user_id for place in people}
-    # From here on nobody becomes external or an admin, or leaves, until this is saved.
+    affected |= await access.people_of(session, group)
+    # From here on nobody becomes external or an admin, or leaves, until this is saved. All of
+    # them at once: another change of a group may hold some.
     await access.lock_people(session, caller.workspace_id, affected)
     if seen.by_duty:
         await _ensure_by_duty(session, caller, seen, was, people, opens=opens_something)
