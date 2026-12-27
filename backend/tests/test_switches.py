@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import syna
 from syna import permissions
+from syna.agents import credential
 from syna.agents.models import AgentRun
 from syna.automations import database_rules
 from syna.db import SessionLocal
@@ -801,3 +802,27 @@ async def test_preview_of_a_page_link_is_refused_with_who_may(world: World) -> N
     made = await page(world.editor, world.general, level_rank=0)
     refused = await preview(world.editor, made["id"], 403)
     assert refused["code"] == "public_link.disabled"
+
+
+async def test_what_was_left_going_stops_when_its_maker_comes_from_outside(
+    world: World,
+    agent: ScriptedAgent,  # noqa: F811
+) -> None:
+    await to_group(world, Action.CREATE_AGENTS, world.editor)
+    await create_agent(world.editor, world)
+    await switch(world, existing="keep", create_agents="admins")
+    acme = uuid.UUID(world.acme)
+    async with SessionLocal() as session:
+        assert await credential.may_run(session, world.editor.id, acme)
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    outside = await world.owner.client.patch(
+        member,
+        json={
+            "all_projects": False,
+            "is_external": True,
+            "projects": [{"project_id": world.general, "role": None}],
+        },
+    )
+    assert outside.is_success, outside.text
+    async with SessionLocal() as session:
+        assert not await credential.may_run(session, world.editor.id, acme)

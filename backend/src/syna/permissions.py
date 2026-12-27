@@ -582,10 +582,7 @@ def role_needed(
         .correlate_except(place)
         .exists()
     )
-    cases: list[tuple[ColumnElement[bool], int]] = []
-    if kept:
-        cases.append((listed("kept", cast(user_id, String)), base))
-    cases.append((who == "off", _NOBODY))
+    external = false()
     if action in _INTERNAL_ONLY:
         external = (
             select(person.id)
@@ -594,7 +591,10 @@ def role_needed(
             .correlate_except(person)
             .exists()
         )
-        cases.append((external, Role.ADMIN.order))
+    cases: list[tuple[ColumnElement[bool], int]] = []
+    if kept:
+        cases.append((and_(~external, listed("kept", cast(user_id, String))), base))
+    cases += [(who == "off", _NOBODY), (external, Role.ADMIN.order)]
     cases += [
         (who == "editors", max(base, Role.EDITOR.order)),
         (who.in_(("everyone", "managers")), base),
