@@ -1,16 +1,14 @@
 import CryptoKit
 import Foundation
-import Security
 
 /// What was shared to Syna and is still on this phone, waiting for the app to send it. The
 /// share extension writes here and knows the names of the servers, never a token of theirs.
 /// Every piece is encrypted with a key that stays on this device.
 struct Waiting {
-    static let group = "group.com.usesyna.app"
     static let shared = Waiting(
-        folder: FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+        folder: FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: GroupKey.group)?
             .appending(path: "Waiting") ?? FileManager.default.temporaryDirectory.appending(path: "Waiting"),
-        defaults: UserDefaults(suiteName: group) ?? .standard)
+        defaults: UserDefaults(suiteName: GroupKey.group) ?? .standard)
 
     /// A server a thing can be shared to.
     struct Place: Codable, Identifiable, Hashable {
@@ -205,39 +203,11 @@ struct Waiting {
 
     // MARK: - The key
 
-    private static let item: [CFString: Any] = [
-        kSecClass: kSecClassGenericPassword,
-        kSecAttrService: "com.usesyna.app.waiting",
-        kSecAttrAccount: "key",
-        kSecAttrAccessGroup: group,
-    ]
+    private static let kept = GroupKey(service: "com.usesyna.app.waiting")
 
-    private static func key() throws -> SymmetricKey {
-        if let key = try saved() { return key }
-        let new = SymmetricKey(size: .bits256)
-        var entry = item
-        entry[kSecValueData] = new.withUnsafeBytes { Data($0) }
-        entry[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        // The app and the extension may both be the first: the one that came second takes the other's.
-        let status = SecItemAdd(entry as CFDictionary, nil)
-        if status == errSecDuplicateItem, let key = try saved() { return key }
-        guard status == errSecSuccess else { throw Unreadable() }
-        return new
-    }
+    private static func key() throws -> SymmetricKey { try kept.key() }
 
-    private static func saved() throws -> SymmetricKey? {
-        var query = item
-        query[kSecReturnData] = true
-        var found: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &found)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = found as? Data else { throw Unreadable() }
-        return SymmetricKey(data: data)
-    }
-
-    static func deleteKey() {
-        SecItemDelete(item as CFDictionary)
-    }
+    static func deleteKey() { kept.delete() }
 }
 
 /// The copies in clear of what is being shared, until it is kept or given up. Another app may

@@ -8,7 +8,13 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         UNUserNotificationCenter.current().delegate = Push.shared
         NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { _ in Task { await Push.shared.renew() } }
+        ) { _ in
+            Task { await Push.shared.renew() }
+            Task { await Widgets.shared.refresh() }
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { _ in Task { await Widgets.shared.refresh() } }
         return true
     }
 
@@ -18,6 +24,17 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         Push.shared.answered(.failure(error))
+    }
+
+    /// A notification that also wakes the app, open or not.
+    func application(
+        _ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any],
+        fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        Task {
+            await Widgets.shared.refresh()
+            done(.newData)
+        }
     }
 
     func application(

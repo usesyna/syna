@@ -44,6 +44,7 @@ final class Lock: ObservableObject {
         opened = after == nil
         // Also for who locked the app before it had notifications.
         PushVault.setQuiet(after != nil)
+        Widgets.shared.setQuiet(after != nil)
     }
 
     /// What cannot be read, as before the phone was ever unlocked, counts as locked.
@@ -107,6 +108,8 @@ final class Lock: ObservableObject {
         if let after { try Keychain.write(String(after), Self.account) } else { Keychain.delete(Self.account) }
         self.after = after
         PushVault.setQuiet(after != nil)
+        Widgets.shared.setQuiet(after != nil)
+        if after == nil { Task { await Widgets.shared.refresh() } }
         // From now on they say nothing of what is inside: neither do those already shown.
         if after != nil { UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
     }

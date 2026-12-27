@@ -1,0 +1,162 @@
+import XCTest
+
+@testable import App
+
+@MainActor
+final class WidgetTests: XCTestCase {
+    private let widgets = Widgets.shared
+    private let tokens = Tokens(access_token: "a", refresh_token: "r", expires_in: 900)
+
+    override func setUp() async throws { widgets.setQuiet(false) }
+
+    override func tearDown() async throws {
+        Links.shared.forget()
+        for server in Servers.shared.all { await Servers.shared.remove(server.id) }
+        widgets.setQuiet(false)
+    }
+
+    private nonisolated static func feed(_ title: String = "Secret offer", due: String? = nil) -> Stub.Answer {
+        let row = { (title: String, due: Any) -> [String: Any] in
+            ["id": UUID().uuidString.lowercased(), "title": title, "project_name": "Secret project", "due": due]
+        }
+        let far = Glance.day(Date() + 30 * 24 * 3600)
+        return .json(["tasks": [row(title, due ?? Glance.day(.now)), row("Far", far), row("Never", NSNull())]])
+    }
+
+    private func signIn(_ stub: Stub, _ person: String = "a") async throws -> Server {
+        try await Servers.shared.add(url: stub.url, tokens: tokens, personId: person, person: "\(person)@example.com")
+        await widgets.refresh()
+        return try XCTUnwrap(Servers.shared.active)
+    }
+
+    func testWhatIsDueSoonIsKeptAndIsNotReadable() async throws {
+        let stub = await Stub { $0.path.contains("/me/tasks/feed") ? Self.feed() : .json([:]) }
+        let server = try await signIn(stub)
+        let rows = try XCTUnwrap(widgets.store.rows(of: server.id)).rows
+        XCTAssertEqual(rows.map(\.title), ["Secret offer"])
+        XCTAssertEqual(rows.map(\.day), [Glance.day(.now)])
+        let files = try FileManager.default.contentsOfDirectory(at: widgets.store.folder, includingPropertiesForKeys: nil)
+        XCTAssertGreaterThanOrEqual(files.count, 2)
+        for file in files {
+            let data = try Data(contentsOf: file)
+            for word in ["Secret", "example.com", "localhost"] { XCTAssertNil(data.range(of: Data(word.utf8))) }
+        }
+        // No token is there, in any form.
+        let known = try XCTUnwrap(widgets.store.known)
+        let all = String(decoding: try JSONEncoder().encode(known), as: UTF8.self)
+        XCTAssertFalse(all.contains("token"))
+        XCTAssertEqual(known.active, server.id)
+    }
+
+    func testWithTheLockOnOnlyDaysAreKept() async throws {
+        let stub = await Stub { $0.path.contains("/me/tasks/feed") ? Self.feed() : .json([:]) }
+        let server = try await signIn(stub)
+        let bare = [Glance.Row(day: Glance.day(.now))]
+        // What was there loses its names at once, and what comes next never has them.
+        widgets.setQuiet(true)
+        XCTAssertEqual(widgets.store.rows(of: server.id)?.rows, bare)
+        await widgets.refresh()
+        XCTAssertEqual(widgets.store.rows(of: server.id)?.rows, bare)
+    }
+
+    func testTheLockOfTheAppIsTheOneOfTheWidgets() async throws {
+        let lock = Lock()
+        lock.ask = { _ in }
+        try await lock.set(0)
+        XCTAssertEqual(widgets.store.known?.quiet, true)
+        try await lock.set(nil)
+        XCTAssertEqual(widgets.store.known?.quiet, false)
+    }
+
+    func testNothingIsLeftOfAServerThatIsOut() async throws {
+        let stub = await Stub { $0.path.contains("/me/tasks/feed") ? Self.feed() : .json([:]) }
+        let server = try await signIn(stub)
+        XCTAssertNotNil(widgets.store.rows(of: server.id))
+        await Servers.shared.session(of: server).signOut()
+        XCTAssertNil(widgets.store.rows(of: server.id))
+        await Servers.shared.remove(server.id)
+        XCTAssertEqual(widgets.store.known?.places, [])
+    }
+
+    func testAnEndedSessionClearsAndNoNetworkDoesNot() async throws {
+        let state = Box(200)
+        let stub = await Stub { request in
+            if state.value == 500 { return .json([:], status: 500) }
+            if request.path.contains("/me/tasks/feed") { return state.value == 200 ? Self.feed() : .json([:], status: 401) }
+            if request.path.contains("/refresh") { return .json(["code": "app.sign_in_expired"], status: 401) }
+            return .json([:])
+        }
+        let server = try await signIn(stub)
+        state.value = 500
+        await widgets.refresh()
+        XCTAssertNotNil(widgets.store.rows(of: server.id))
+        state.value = 401
+        await widgets.refresh()
+        XCTAssertNil(widgets.store.rows(of: server.id))
+    }
+
+    func testAnAnswerThatComesAfterTheSignOutIsNotKept() async throws {
+        let slow = Box(false)
+        let stub = await Stub { request in
+            guard request.path.contains("/me/tasks/feed") else { return .json([:]) }
+            var answer = Self.feed()
+            if slow.value { answer.after = .milliseconds(600) }
+            return answer
+        }
+        let server = try await signIn(stub)
+        slow.value = true
+        let late = Task { await widgets.refresh() }
+        try await Task.sleep(for: .milliseconds(200))
+        await Servers.shared.session(of: server).signOut()
+        await late.value
+        XCTAssertNil(widgets.store.rows(of: server.id))
+    }
+
+    func testTheDaysPassWithoutTheApp() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-27T11:00:00Z"))
+        let rows = Glance.Rows(at: now, rows: ["2026-12-20", "2026-12-27", "2026-12-28"].map {
+            .init(day: $0, id: UUID(), title: "x")
+        })
+        let today = Glance.shown(rows, at: now, quiet: false)
+        XCTAssertEqual([today.late, today.today, today.rows.count], [1, 1, 2])
+        XCTAssertNil(today.since)
+        let tomorrow = Glance.shown(rows, at: now + 24 * 3600, quiet: true)
+        XCTAssertEqual([tomorrow.late, tomorrow.today, tomorrow.rows.count], [2, 1, 0])
+        XCTAssertEqual(tomorrow.since, now)
+    }
+
+    func testADateOfTheServerIsTheDayItIsHere() {
+        XCTAssertEqual(Glance.day(due: "2026-12-27"), "2026-12-27")
+        let noon = ISO8601DateFormatter().date(from: "2026-12-27T23:30:00Z")!
+        for text in ["2026-12-27T23:30:00Z", "2026-12-27T23:30:00.123+00:00", "2026-12-27T23:30Z", "2026-12-28T01:30:00+02:00"] {
+            XCTAssertEqual(Glance.day(due: text), Glance.day(noon), text)
+        }
+        XCTAssertEqual(Glance.day(due: "2026-12-27T23:30:00"), "2026-12-27")
+    }
+
+    /// Two accounts on one server: the link opens the one of the widget. Anybody can write such a
+    /// link, so without the key it chooses nothing and begins nothing.
+    func testOnlyALinkOfAWidgetChoosesTheAccountAndBegins() async throws {
+        let stub = await Stub { _ in .json(["tasks": []]) }
+        let first = try await signIn(stub), second = try await signIn(stub, "b")
+        let known = try XCTUnwrap(widgets.store.known)
+        let place = try XCTUnwrap(known.places.first { $0.id == first.id })
+        let links = Links.shared
+
+        links.receive(try XCTUnwrap(Glance.link("/capture", to: place, key: "guessed", start: .voice)))
+        XCTAssertEqual(Servers.shared.active, second)
+        XCTAssertEqual(links.take(for: second), .path("/capture"))
+
+        links.receive(try XCTUnwrap(Glance.link("/capture", to: place, key: known.key, start: .voice)))
+        XCTAssertEqual(Servers.shared.active, first)
+        XCTAssertEqual(links.take(for: second), .none)
+        XCTAssertEqual(links.take(for: first), .path("/capture", start: .voice))
+        XCTAssertEqual(links.take(for: first), .none)
+    }
+}
+
+/// Something a test changes while its server answers.
+private final class Box<Value>: @unchecked Sendable {
+    var value: Value
+    init(_ value: Value) { self.value = value }
+}

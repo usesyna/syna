@@ -194,6 +194,7 @@ final class Push: NSObject, UNUserNotificationCenterDelegate {
         withCompletionHandler show: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         show([.banner, .list, .sound, .badge])
+        Task { await Widgets.shared.refresh() }
     }
 
     /// Not the async form: it answers away from the main thread, and there UIKit stops the app.

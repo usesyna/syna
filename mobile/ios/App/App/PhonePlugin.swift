@@ -14,10 +14,13 @@ public final class PhonePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setLock", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "link", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "forgetLink", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "press", returnType: CAPPluginReturnPromise),
     ]
 
     let server: Server?
     var store = Waiting.shared
+    /// The person asked for the camera from a widget, and the page has not opened it yet.
+    private var mayPress = false
 
     init(server: Server?) {
         self.server = server
@@ -105,7 +108,9 @@ public final class PhonePlugin: CAPPlugin, CAPBridgedPlugin {
         answer(call) {
             switch Links.shared.take(for: self.server) {
             case .none: return [:]
-            case .path(let path): return ["path": path]
+            case .path(let path, let start):
+                self.mayPress = start == .photo
+                return ["path": path].merging(start.map { ["start": $0.rawValue] } ?? [:]) { first, _ in first }
             case .unknown(let origin): return ["unknown": origin]
             }
         }
@@ -114,6 +119,17 @@ public final class PhonePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func forgetLink(_ call: CAPPluginCall) {
         answer(call) {
             Links.shared.forget()
+            return [:]
+        }
+    }
+
+    /// Presses the button that has the focus: a page opens the camera only for a finger, and
+    /// here the finger was on the widget. Once for each time.
+    @objc func press(_ call: CAPPluginCall) {
+        answer(call) {
+            guard self.mayPress else { return [:] }
+            self.mayPress = false
+            _ = try? await self.bridge?.webView?.evaluateJavaScript("document.activeElement?.click(); true")
             return [:]
         }
     }

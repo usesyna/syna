@@ -10,16 +10,20 @@ final class Links: ObservableObject {
     /// Set for the page that is open, which asks for what waits.
     var onChange: (() -> Void)?
     private(set) var waiting: URL?
+    /// What only a link of a widget may say: which of two accounts on a server, and what to begin.
+    private var of: UUID?
+    private var start: Glance.Start?
 
     enum Answer: Equatable {
         case none
-        case path(String)
+        case path(String, start: Glance.Start? = nil)
         case unknown(String)
     }
 
     func receive(_ link: URL) {
         guard let url = Self.address(in: link) else { return }
         waiting = url
+        (of, start) = Self.widget(link)
         bringServer()
         onChange?()
     }
@@ -29,8 +33,8 @@ final class Links: ObservableObject {
     func bringServer() {
         guard let waiting, !Lock.shared.locked else { return }
         let servers = Servers.shared
-        if let active = servers.active, Self.origin(active.url) == Self.origin(waiting) { return }
-        if let known = servers.all.first(where: { Self.origin($0.url) == Self.origin(waiting) }) {
+        if let active = servers.active, leads(waiting, to: active) { return }
+        if let known = servers.all.first(where: { leads(waiting, to: $0) }) {
             servers.activate(known.id)
         }
     }
@@ -38,15 +42,33 @@ final class Links: ObservableObject {
     /// What the page of a server, or of none, has to open.
     func take(for server: Server?) -> Answer {
         guard let waiting, !Lock.shared.locked else { return .none }
-        if let server, Self.origin(server.url) == Self.origin(waiting) {
-            self.waiting = nil
-            return .path(Self.path(of: waiting))
+        if let server, leads(waiting, to: server) {
+            let start = start
+            forget()
+            return .path(Self.path(of: waiting), start: start)
         }
-        let known = Servers.shared.all.contains { Self.origin($0.url) == Self.origin(waiting) }
+        let known = Servers.shared.all.contains { leads(waiting, to: $0) }
         return known ? .none : .unknown(Self.origin(waiting))
     }
 
-    func forget() { waiting = nil }
+    func forget() {
+        waiting = nil
+        of = nil
+        start = nil
+    }
+
+    private func leads(_ link: URL, to server: Server) -> Bool {
+        Self.origin(server.url) == Self.origin(link) && (of == nil || of == server.id)
+    }
+
+    /// Without the key of the widgets, or for an account that is gone, it is a link like any other.
+    private static func widget(_ link: URL) -> (UUID?, Glance.Start?) {
+        let items = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let value = { (name: String) in items.first { $0.name == name }?.value }
+        guard let key = value("key"), key == Widgets.shared.store.known?.key else { return (nil, nil) }
+        let server = value("server").flatMap(UUID.init)
+        return (Servers.shared.all.first { $0.id == server }?.id, value("start").flatMap(Glance.Start.init))
+    }
 
     /// The address of a page inside a link, or nil when it is not one the app opens.
     static func address(in link: URL) -> URL? {

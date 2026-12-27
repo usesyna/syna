@@ -33,7 +33,8 @@ final class Stub: @unchecked Sendable {
     private var asked: [Request] = []
     private var sent = 0
 
-    var requests: [Request] { queue.sync { asked } }
+    /// Not what the widgets ask: they do by themselves, whatever a test is about.
+    var requests: [Request] { queue.sync { asked.filter { !$0.path.contains("/me/tasks/feed") } } }
     /// The bytes of bodies that the network took.
     var bytes: Int { queue.sync { sent } }
     var url: URL { URL(string: "http://localhost:\(listener.port!.rawValue)")! }

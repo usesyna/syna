@@ -29,6 +29,7 @@ final class Servers: ObservableObject {
         if saved == nil {
             Keychain.deleteAll()
             Waiting.deleteKey()
+            Glance.deleteKey()
             PushVault.delete(nil)
             PushVault.setQuiet(false)
         }
@@ -37,7 +38,7 @@ final class Servers: ObservableObject {
         active = defaults.string(forKey: "active").flatMap { id in
             all.first { $0.id.uuidString == id }
         }
-        tellExtension()
+        tellExtensions()
     }
 
     func session(of server: Server) -> DeviceSession {
@@ -83,6 +84,7 @@ final class Servers: ObservableObject {
         activate(server.id)
         // Signed in again, it is a new device for the server.
         Task { await Push.shared.renew(now: true) }
+        Task { await Widgets.shared.refresh() }
     }
 
     /// Signs out and forgets everything this device kept of the server.
@@ -109,16 +111,17 @@ final class Servers: ObservableObject {
     private func save() {
         defaults.set(try? JSONEncoder().encode(all), forKey: "servers")
         defaults.set(active?.id.uuidString, forKey: "active")
-        tellExtension()
+        tellExtensions()
     }
 
-    /// The servers a thing can be shared to, by name. What waits for the others goes.
-    private func tellExtension() {
+    /// The servers a thing can be shared to and a widget can be of. What is kept for the others goes.
+    private func tellExtensions() {
         let first = all.filter { $0.id == active?.id }, others = all.filter { $0.id != active?.id }
         Waiting.shared.set(places: (first + others).map {
             let port = $0.url.port.map { ":\($0)" } ?? ""
             return .init(id: $0.id, host: ($0.url.host() ?? "") + port, person: $0.person)
         })
         Waiting.shared.keepOnly(all.map(\.id))
+        Widgets.shared.set(all, active: active)
     }
 }

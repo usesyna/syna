@@ -97,6 +97,7 @@ actor DeviceSession {
         let refresh = Keychain.read(account)
         Keychain.delete(account)
         access = nil
+        await ended()
         guard let refresh else { return }
         _ = try? await Http.call(
             server.appending(path: "api/v1/auth/app/sign-out"), body: ["refresh_token": refresh])
@@ -113,10 +114,20 @@ actor DeviceSession {
             let tokens = try JSONDecoder().decode(Tokens.self, from: data)
             try replace(with: tokens)
             return tokens.access_token
-        } catch let refused as Refused where refused.status == 401 && refused.code != Self.expired {
+        } catch let refused as Refused where refused.status == 401 {
+            guard refused.code != Self.expired else {
+                await ended()
+                throw refused
+            }
             Keychain.delete(account)
             access = nil
+            await ended()
             throw SignedOut()
         }
+    }
+
+    /// The widgets no longer show what was read with it.
+    private func ended() async {
+        if let server = UUID(uuidString: account) { await Widgets.shared.clear(server) }
     }
 }

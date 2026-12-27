@@ -49,6 +49,20 @@
 		5A7E0B272F0000000000A001 /* PushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A272F0000000000A001 /* PushTests.swift */; };
 		5A7E0B2B2F0000000000A001 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 5A7E0A2B2F0000000000A001 /* Localizable.strings */; };
 		5A7E0B282F0000000000A001 /* Notifications.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A7E0A282F0000000000A001 /* Notifications.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		5A7E0B702F0000000000A001 /* WidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A702F0000000000A001 /* WidgetsBundle.swift */; };
+		5A7E0B712F0000000000A001 /* ServerChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A712F0000000000A001 /* ServerChoice.swift */; };
+		5A7E0B722F0000000000A001 /* TodayWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A722F0000000000A001 /* TodayWidget.swift */; };
+		5A7E0B732F0000000000A001 /* CaptureWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A732F0000000000A001 /* CaptureWidget.swift */; };
+		5A7E0B802F0000000000A001 /* GroupKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A802F0000000000A001 /* GroupKey.swift */; };
+		5A7E0B812F0000000000A001 /* Glance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A812F0000000000A001 /* Glance.swift */; };
+		5A7E0B822F0000000000A001 /* Widgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A822F0000000000A001 /* Widgets.swift */; };
+		5A7E0B842F0000000000A001 /* GroupKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A802F0000000000A001 /* GroupKey.swift */; };
+		5A7E0B852F0000000000A001 /* GroupKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A802F0000000000A001 /* GroupKey.swift */; };
+		5A7E0B862F0000000000A001 /* Glance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A812F0000000000A001 /* Glance.swift */; };
+		5A7E0B872F0000000000A001 /* WidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0A872F0000000000A001 /* WidgetTests.swift */; };
+		5A7E0B742F0000000000A001 /* Colors.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5A7E0A742F0000000000A001 /* Colors.xcassets */; };
+		5A7E0B752F0000000000A001 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 5A7E0A752F0000000000A001 /* Localizable.strings */; };
+		5A7E0B782F0000000000A001 /* Widgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A7E0A782F0000000000A001 /* Widgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -60,6 +74,7 @@
 			files = (
 				5A7E0B582F0000000000A001 /* Share.appex in Embed Foundation Extensions */,
 				5A7E0B282F0000000000A001 /* Notifications.appex in Embed Foundation Extensions */,
+				5A7E0B782F0000000000A001 /* Widgets.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -117,6 +132,20 @@
 		5A7E0A282F0000000000A001 /* Notifications.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Notifications.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A7E0A292F0000000000A001 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		5A7E0A2A2F0000000000A001 /* it */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = it; path = it.lproj/Localizable.strings; sourceTree = "<group>"; };
+		5A7E0A702F0000000000A001 /* WidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetsBundle.swift; sourceTree = "<group>"; };
+		5A7E0A712F0000000000A001 /* ServerChoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerChoice.swift; sourceTree = "<group>"; };
+		5A7E0A722F0000000000A001 /* TodayWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayWidget.swift; sourceTree = "<group>"; };
+		5A7E0A732F0000000000A001 /* CaptureWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureWidget.swift; sourceTree = "<group>"; };
+		5A7E0A802F0000000000A001 /* GroupKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupKey.swift; sourceTree = "<group>"; };
+		5A7E0A812F0000000000A001 /* Glance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glance.swift; sourceTree = "<group>"; };
+		5A7E0A822F0000000000A001 /* Widgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Widgets.swift; sourceTree = "<group>"; };
+		5A7E0A872F0000000000A001 /* WidgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetTests.swift; sourceTree = "<group>"; };
+		5A7E0A742F0000000000A001 /* Colors.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Colors.xcassets; sourceTree = "<group>"; };
+		5A7E0A762F0000000000A001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		5A7E0A772F0000000000A001 /* Widgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widgets.entitlements; sourceTree = "<group>"; };
+		5A7E0A782F0000000000A001 /* Widgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Widgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A7E0A792F0000000000A001 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		5A7E0A7A2F0000000000A001 /* it */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = it; path = it.lproj/Localizable.strings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -141,6 +170,13 @@
 			remoteGlobalIDString = 5A7E0C202F0000000000A001;
 			remoteInfo = Notifications;
 		};
+		5A7E0C712F0000000000A001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5A7E0C702F0000000000A001;
+			remoteInfo = Widgets;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -162,6 +198,7 @@
 				5A7E0C232F0000000000A001 /* Notifications */,
 				5A7E0C022F0000000000A001 /* AppTests */,
 				5A7E0C402F0000000000A001 /* Share */,
+				5A7E0C722F0000000000A001 /* Widgets */,
 				504EC3051FED79650016851F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -173,6 +210,7 @@
 				5A7E0A122F0000000000A001 /* AppTests.xctest */,
 				5A7E0A582F0000000000A001 /* Share.appex */,
 				5A7E0A282F0000000000A001 /* Notifications.appex */,
+				5A7E0A782F0000000000A001 /* Widgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -195,6 +233,9 @@
 				5A7E0A422F0000000000A001 /* Links.swift */,
 				5A7E0A432F0000000000A001 /* Lock.swift */,
 				5A7E0A442F0000000000A001 /* PhonePlugin.swift */,
+				5A7E0A802F0000000000A001 /* GroupKey.swift */,
+				5A7E0A812F0000000000A001 /* Glance.swift */,
+				5A7E0A822F0000000000A001 /* Widgets.swift */,
 				5A7E0A452F0000000000A001 /* App.entitlements */,
 				5A7E0A462F0000000000A001 /* InfoPlist.strings */,
 				5A7E0A472F0000000000A001 /* Lock.strings */,
@@ -219,6 +260,7 @@
 				5A7E0A112F0000000000A001 /* AppTests.swift */,
 				5A7E0A482F0000000000A001 /* PhoneTests.swift */,
 				5A7E0A272F0000000000A001 /* PushTests.swift */,
+				5A7E0A872F0000000000A001 /* WidgetTests.swift */,
 			);
 			path = AppTests;
 			sourceTree = "<group>";
@@ -247,6 +289,21 @@
 			path = Notifications;
 			sourceTree = "<group>";
 		};
+		5A7E0C722F0000000000A001 /* Widgets */ = {
+			isa = PBXGroup;
+			children = (
+				5A7E0A702F0000000000A001 /* WidgetsBundle.swift */,
+				5A7E0A712F0000000000A001 /* ServerChoice.swift */,
+				5A7E0A722F0000000000A001 /* TodayWidget.swift */,
+				5A7E0A732F0000000000A001 /* CaptureWidget.swift */,
+				5A7E0A742F0000000000A001 /* Colors.xcassets */,
+				5A7E0A752F0000000000A001 /* Localizable.strings */,
+				5A7E0A762F0000000000A001 /* Info.plist */,
+				5A7E0A772F0000000000A001 /* Widgets.entitlements */,
+			);
+			path = Widgets;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -265,6 +322,7 @@
 			dependencies = (
 				5A7E0C442F0000000000A001 /* PBXTargetDependency */,
 				5A7E0C242F0000000000A001 /* PBXTargetDependency */,
+				5A7E0C732F0000000000A001 /* PBXTargetDependency */,
 			);
 			name = App;
 			packageProductDependencies = (
@@ -321,6 +379,22 @@
 			productReference = 5A7E0A282F0000000000A001 /* Notifications.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		5A7E0C702F0000000000A001 /* Widgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A7E0C742F0000000000A001 /* Build configuration list for PBXNativeTarget "Widgets" */;
+			buildPhases = (
+				5A7E0C752F0000000000A001 /* Sources */,
+				5A7E0C762F0000000000A001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Widgets;
+			productName = Widgets;
+			productReference = 5A7E0A782F0000000000A001 /* Widgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -361,6 +435,7 @@
 				5A7E0C002F0000000000A001 /* AppTests */,
 				5A7E0C452F0000000000A001 /* Share */,
 				5A7E0C202F0000000000A001 /* Notifications */,
+				5A7E0C702F0000000000A001 /* Widgets */,
 			);
 		};
 /* End PBXProject section */
@@ -387,6 +462,15 @@
 			files = (
 				5A7E0B572F0000000000A001 /* Colors.xcassets in Resources */,
 				5A7E0B592F0000000000A001 /* Localizable.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A7E0C762F0000000000A001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5A7E0B742F0000000000A001 /* Colors.xcassets in Resources */,
+				5A7E0B752F0000000000A001 /* Localizable.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -429,6 +513,9 @@
 				5A7E0B422F0000000000A001 /* Links.swift in Sources */,
 				5A7E0B432F0000000000A001 /* Lock.swift in Sources */,
 				5A7E0B442F0000000000A001 /* PhonePlugin.swift in Sources */,
+				5A7E0B802F0000000000A001 /* GroupKey.swift in Sources */,
+				5A7E0B812F0000000000A001 /* Glance.swift in Sources */,
+				5A7E0B822F0000000000A001 /* Widgets.swift in Sources */,
 				5A7E0B202F0000000000A001 /* PushVault.swift in Sources */,
 				5A7E0B212F0000000000A001 /* Push.swift in Sources */,
 				5A7E0B222F0000000000A001 /* PushPlugin.swift in Sources */,
@@ -445,6 +532,7 @@
 				5A7E0B112F0000000000A001 /* AppTests.swift in Sources */,
 				5A7E0B482F0000000000A001 /* PhoneTests.swift in Sources */,
 				5A7E0B272F0000000000A001 /* PushTests.swift in Sources */,
+				5A7E0B872F0000000000A001 /* WidgetTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -456,6 +544,7 @@
 				5A7E0B512F0000000000A001 /* Share.swift in Sources */,
 				5A7E0B522F0000000000A001 /* ShareView.swift in Sources */,
 				5A7E0B532F0000000000A001 /* Waiting.swift in Sources */,
+				5A7E0B842F0000000000A001 /* GroupKey.swift in Sources */,
 				5A7E0B542F0000000000A001 /* MimeType.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -466,6 +555,19 @@
 			files = (
 				5A7E0B232F0000000000A001 /* NotificationService.swift in Sources */,
 				5A7E0B242F0000000000A001 /* PushVault.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A7E0C752F0000000000A001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5A7E0B702F0000000000A001 /* WidgetsBundle.swift in Sources */,
+				5A7E0B712F0000000000A001 /* ServerChoice.swift in Sources */,
+				5A7E0B722F0000000000A001 /* TodayWidget.swift in Sources */,
+				5A7E0B732F0000000000A001 /* CaptureWidget.swift in Sources */,
+				5A7E0B852F0000000000A001 /* GroupKey.swift in Sources */,
+				5A7E0B862F0000000000A001 /* Glance.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -486,6 +588,11 @@
 			isa = PBXTargetDependency;
 			target = 5A7E0C202F0000000000A001 /* Notifications */;
 			targetProxy = 5A7E0C212F0000000000A001 /* PBXContainerItemProxy */;
+		};
+		5A7E0C732F0000000000A001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5A7E0C702F0000000000A001 /* Widgets */;
+			targetProxy = 5A7E0C712F0000000000A001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -530,6 +637,15 @@
 			children = (
 				5A7E0A292F0000000000A001 /* en */,
 				5A7E0A2A2F0000000000A001 /* it */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+		5A7E0A752F0000000000A001 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				5A7E0A792F0000000000A001 /* en */,
+				5A7E0A7A2F0000000000A001 /* it */,
 			);
 			name = Localizable.strings;
 			sourceTree = "<group>";
@@ -812,6 +928,52 @@
 			};
 			name = Release;
 		};
+		5A7E0C772F0000000000A001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Widgets/Widgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = Widgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.usesyna.app.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5A7E0C782F0000000000A001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Widgets/Widgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = Widgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.usesyna.app.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -856,6 +1018,15 @@
 			buildConfigurations = (
 				5A7E0C272F0000000000A001 /* Debug */,
 				5A7E0C282F0000000000A001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A7E0C742F0000000000A001 /* Build configuration list for PBXNativeTarget "Widgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A7E0C772F0000000000A001 /* Debug */,
+				5A7E0C782F0000000000A001 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
