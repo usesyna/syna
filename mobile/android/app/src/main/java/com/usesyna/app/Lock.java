@@ -67,15 +67,17 @@ final class Lock {
         leftAt = -1;
     }
 
+    /** Also while the person is being asked: they may go away without an answer. */
     static void leave() {
-        if (after() == NEVER || asking) return;
-        offered = false;
+        if (after() == NEVER) return;
+        // The system may ask over the app: what brings back here then is its answer.
+        if (!asking) offered = false;
         if (!locked) leftAt = clock.getAsLong();
     }
 
     static void enter() {
         int after = after();
-        if (after == NEVER || asking) return;
+        if (after == NEVER) return;
         if (leftAt >= 0 && clock.getAsLong() - leftAt >= after * 1000L) locked = true;
         leftAt = -1;
     }
@@ -105,6 +107,9 @@ final class Lock {
         }
         ask(activity, activity.getString(R.string.lock_reason_change), (own) -> {
             if (own) {
+                // It is them: whatever was noted while they were asked no longer counts.
+                locked = false;
+                leftAt = -1;
                 if (after == NEVER) saved.edit().remove("after").commit();
                 else saved.edit().putInt("after", after).commit();
             }

@@ -102,6 +102,7 @@ public class PhonePlugin extends Plugin {
             activity.runOnUiThread(() ->
                 Lock.set(activity, after, (own) -> {
                     activity.hideFromList();
+                    activity.cover();
                     if (own) answer(call, this::lockNow);
                     else call.reject("Cancelled", "cancelled");
                 })

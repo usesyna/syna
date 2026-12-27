@@ -174,7 +174,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     /** Over everything while the app is locked. What is under it takes no touch, key or reader. */
-    private void cover() {
+    void cover() {
         boolean locked = Lock.locked();
         back.setEnabled(locked);
         View page = findViewById(com.getcapacitor.android.R.id.webview);

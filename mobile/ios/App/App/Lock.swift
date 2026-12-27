@@ -52,24 +52,25 @@ final class Lock: ObservableObject {
 
     /// The app is no longer in front: the list of the apps, a call, a system question.
     func resign(_ scene: UIWindowScene?) {
-        guard after != nil, !asking else { return }
+        guard after != nil else { return }
         show(in: scene)
     }
 
+    /// Also while the person is being asked: they may go away without an answer.
     func leave() {
-        guard after != nil, !asking else { return }
+        guard after != nil else { return }
         offered = false
         if !locked { leftAt = now() }
     }
 
     func enter(_ scene: UIWindowScene?) {
-        guard let after, !asking else { return }
+        guard let after else { return }
         if let leftAt, now() - leftAt >= .seconds(after) { locked = true }
         leftAt = nil
         guard locked else { return hide() }
         show(in: scene)
         seal(true)
-        guard !offered else { return }
+        guard !offered, !asking else { return }
         offered = true
         Task { await unlock() }
     }
@@ -79,13 +80,18 @@ final class Lock: ObservableObject {
         asking = true
         defer { asking = false }
         guard (try? await ask(Self.text("reason.open"))) != nil else { return }
+        open()
+        Links.shared.bringServer()
+        Links.shared.onChange?()
+    }
+
+    /// It is them: whatever was noted while they were asked no longer counts.
+    private func open() {
         locked = false
         opened = true
         leftAt = nil
         seal(false)
         hide()
-        Links.shared.bringServer()
-        Links.shared.onChange?()
     }
 
     /// Turning it on, off or changing when: the person of the phone, each time.
@@ -94,6 +100,7 @@ final class Lock: ObservableObject {
         asking = true
         defer { asking = false }
         try await ask(Self.text("reason.change"))
+        open()
         if let after { try Keychain.write(String(after), Self.account) } else { Keychain.delete(Self.account) }
         self.after = after
     }
@@ -131,6 +138,8 @@ final class Lock: ObservableObject {
     }
 
     // MARK: - The cover
+
+    var covered: Bool { cover != nil }
 
     private func show(in scene: UIWindowScene?) {
         guard cover == nil, let scene else { return }
