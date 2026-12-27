@@ -556,7 +556,9 @@ def _page_verification(visibility: _Visibility) -> ColumnElement:
             Page.trashed_at.is_(None),
             Page.kind == PageKind.DOC,
             *(
-                permissions.content_visible(p, scope, Page.project_id, Page.level_rank)
+                permissions.content_visible(
+                    p, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+                )
                 for p in visibility.principals
             ),
         )

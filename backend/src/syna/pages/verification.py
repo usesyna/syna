@@ -269,7 +269,10 @@ async def notify_expired(session: AsyncSession) -> int:
         await session.scalars(
             select(Page)
             .join(
-                scope, permissions.content_visible(owner, scope, Page.project_id, Page.level_rank)
+                scope,
+                permissions.content_visible(
+                    owner, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+                ),
             )
             .options(undefer(Page.owner_assignment_id))
             .where(
