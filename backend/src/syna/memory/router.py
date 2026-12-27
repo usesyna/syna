@@ -117,6 +117,7 @@ async def _items_out(
     session: AsyncSession, principal: permissions.Principal, items: list[MemoryItem]
 ) -> list[MemoryItemOut]:
     """Items as the API returns them: a parent is named only when the caller can read it."""
+    await access.as_read(session, principal, items)
     parents = await access.resolve_references(
         session, principal, {item.parent_id for item in items if item.parent_id is not None}
     )

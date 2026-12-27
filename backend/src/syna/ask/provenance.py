@@ -72,7 +72,7 @@ from syna.automations.actions import (
 )
 from syna.databases.access import Reader
 from syna.llm import settings as llm_settings
-from syna.memory.access import readable_items
+from syna.memory.access import as_read, readable_items
 from syna.memory.models import MemoryItem
 from syna.messaging import access as conversation_access
 from syna.messaging.assistant import reader_principals
@@ -739,6 +739,7 @@ async def _readable_batch(
             .where(MemoryItem.id.in_(list(ids[SourceKind.ITEM])))
             .execution_options(populate_existing=True)
         )
+        await as_read(session, principal, rows)
     if ids.get(SourceKind.PAGE):
         found = await session.execute(
             pages.visible_pages(principal)

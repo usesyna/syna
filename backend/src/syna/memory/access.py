@@ -8,17 +8,24 @@ trash and minus the facts that are not approved.
 import enum
 import itertools
 import uuid
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import CTE, ColumnElement, Select, and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from sqlalchemy.orm.attributes import set_committed_value
 
 from syna import derived, permissions
 from syna.audiences.models import AudienceMember
 from syna.memory.errors import Conflict, ItemNotFound, RuleViolation
-from syna.memory.models import FactEvidence, MemoryItem, MemoryKind, ReviewStatus
+from syna.memory.models import (
+    WHITEBOARD_SOURCE_TYPE,
+    FactEvidence,
+    MemoryItem,
+    MemoryKind,
+    ReviewStatus,
+)
 from syna.permissions import Principal, ProjectAccess, Role
 
 EDITOR_ROLES = tuple(role for role in Role if role.at_least(Role.EDITOR))
@@ -170,7 +177,53 @@ async def get_readable(
     )
     if item is None:
         raise ItemNotFound()
-    return item
+    return (await as_read(session, principal, [item]))[0]
+
+
+# --- As its reader sees it --------------------------------------------------
+
+# The text of the rows of databases as these people read it, by the id of the page, where it
+# is not the one stored. Set by ``syna.databases.mirror``.
+row_texts: (
+    Callable[
+        [AsyncSession, Sequence[Principal], Collection[uuid.UUID]],
+        Awaitable[dict[uuid.UUID, str]],
+    ]
+    | None
+) = None
+
+
+async def texts_for(
+    session: AsyncSession, principals: Sequence[Principal], items: Iterable
+) -> dict[uuid.UUID, str]:
+    """By item id, the text these people read together where it is not the one stored: what
+    mirrors a row, for an external person. ``items`` have an id, a kind, a source type and an
+    external id."""
+    mirrors = {
+        uuid.UUID(item.external_id): item.id
+        for item in items
+        if item.kind is MemoryKind.PAGE and item.source_type != WHITEBOARD_SOURCE_TYPE
+    }
+    if not mirrors or row_texts is None:
+        return {}
+    found = await row_texts(session, principals, mirrors.keys())
+    return {mirrors[page_id]: text for page_id, text in found.items()}
+
+
+async def as_read(
+    session: AsyncSession, principal: Principal, items: Sequence[MemoryItem]
+) -> Sequence[MemoryItem]:
+    """The items with the text the caller reads. Whatever gives, matches or hands to a model
+    the text of items loaded for a caller passes them here first.
+
+    Nothing is written: the text is set as if it had been read so. A summary was made from
+    the whole text: it goes with it."""
+    texts = await texts_for(session, [principal], items)
+    for item in items:
+        if item.id in texts:
+            set_committed_value(item, "body", texts[item.id])
+            set_committed_value(item, "summary", None)
+    return items
 
 
 async def get_manageable(
@@ -269,6 +322,7 @@ async def resolve_references(
             .join(scope, reachable(principal, scope))
             .where(MemoryItem.id.in_(batch))
         )
+    await as_read(session, principal, within_reach)
     references = {}
     for item in within_reach:
         if item.kind is MemoryKind.FACT and item.review_status is not ReviewStatus.APPROVED:

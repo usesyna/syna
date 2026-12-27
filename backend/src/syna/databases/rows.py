@@ -38,6 +38,8 @@ Writing values
 """
 
 import itertools
+import json
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -95,6 +97,7 @@ from syna.databases.properties import (
 )
 from syna.databases.query import row_json
 from syna.databases.schemas import DatabaseRowDetail, DatabaseRowMove, DatabaseRowRevision
+from syna.db import matches_ids
 from syna.errors import ApiError
 from syna.memory.models import MemoryItem
 from syna.pages import branch_history, dependencies, document
@@ -104,7 +107,7 @@ from syna.pages.models import Page, PageKind
 from syna.pages.service import PageAccess
 from syna.permissions import Principal
 from syna.storage.models import Attachment
-from syna.workspaces import hold
+from syna.workspaces import hold, people
 from syna.workspaces.models import Role, WorkspaceMember
 
 T = PropertyType
@@ -2243,16 +2246,21 @@ def reads_other_content(schema: Schema, prop: Property, seen: frozenset[str] = f
 
 
 async def row_text(
-    session: AsyncSession, row_id: uuid.UUID, *, principal: Principal | None = None
+    session: AsyncSession,
+    row_id: uuid.UUID,
+    *,
+    principal: Principal | None = None,
+    shown_to: Sequence[Principal] = (),
 ) -> str:
     """The row as plain text: its title, then one ``Property: value`` line per non-empty value.
 
     With a principal, as that caller sees it. Without one (indexing, the memory
     mirror), only the row's own values: a cell that shows content of other rows
     or files (see :func:`reads_other_content`) is left out, because the mirror
-    is not rewritten when that content is raised, moved or trashed.
+    is not rewritten when that content is raised, moved or trashed. ``shown_to``: that
+    same text, naming only the people all of these know of.
     """
-    title, values = await row_values(session, row_id, principal=principal)
+    title, values = await row_values(session, row_id, principal=principal, shown_to=shown_to)
     return "\n".join([title, *(f"{name}: {value}" for name, value in values)])
 
 
@@ -2261,6 +2269,7 @@ async def row_values(
     row_id: uuid.UUID,
     *,
     principal: Principal | None = None,
+    shown_to: Sequence[Principal] = (),
     too_large: list[str] | None = None,
     used: Used | None = None,
 ) -> tuple[str, list[tuple[str, str]]]:
@@ -2280,7 +2289,7 @@ async def row_values(
         if loaded is None or loaded.kind is not PageKind.ROW:
             raise not_found("Row")
         page = loaded
-        reader = Reader(project_id=page.project_id, level_rank=page.level_rank)
+        reader = Reader(project_id=page.project_id, level_rank=page.level_rank, shown_to=shown_to)
     record = (await session.execute(rows_select().where(Page.id == page.id))).one()
     row = row_from(record)
     schema = Schema((await load_database(session, row.database_id)).properties)
@@ -2307,6 +2316,46 @@ async def row_values(
     if used is not None:
         used.take(computer)
     return title_line(row.title), values
+
+
+_ANY_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+async def texts_for(
+    session: AsyncSession, principals: Sequence[Principal], row_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """The text of the mirrors of these rows as external people read it: only of the rows
+    where it is not the one stored, and nothing for everybody else."""
+    readers = [person for person in principals if await people.limits(session, person)]
+    if not readers or not row_ids:
+        return {}
+    found = await session.execute(
+        select(
+            Page.id,
+            Page.content_text,
+            Page.memory_sync_requested_at,
+            Page.created_by_id,
+            Page.updated_by_id,
+            DatabaseRow.values,
+        )
+        .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
+        .where(matches_ids(Page.id, row_ids), Page.kind == PageKind.ROW)
+    )
+    named = []
+    for row in found.all():
+        ids = {uuid.UUID(user_id) for user_id in _ANY_ID.findall(json.dumps(row.values or {}))}
+        named.append((row, ids | {row.created_by_id, row.updated_by_id}))
+    unknown: set[uuid.UUID] = set()
+    everybody = set().union(*(ids for _, ids in named))
+    for reader in readers:
+        unknown |= await people.unknown(session, reader, everybody)
+    texts = {}
+    for row, ids in named:
+        # A mirror that waits may still hold who was there before.
+        if ids & unknown or row.memory_sync_requested_at is not None:
+            text = await row_text(session, row.id, shown_to=readers)
+            texts[row.id] = "\n\n".join(part for part in (text, row.content_text) if part)
+    return texts
 
 
 def title_line(title: str | None) -> str:

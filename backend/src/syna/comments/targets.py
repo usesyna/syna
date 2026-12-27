@@ -18,7 +18,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Protocol
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions, realtime
@@ -349,11 +349,12 @@ class MemoryItemTarget:
         anchored = [thread for thread in threads if thread.anchored]
         if not anchored:
             return set()
-        body = await session.scalar(
-            access.readable_items(principal)
-            .with_only_columns(func.coalesce(MemoryItem.title, "") + "\n" + MemoryItem.body)
-            .where(MemoryItem.id == target.id)
+        item = await session.scalar(
+            access.readable_items(principal).where(MemoryItem.id == target.id)
         )
+        if item is not None:
+            await access.as_read(session, principal, [item])
+        body = f"{item.title or ''}\n{item.body}" if item is not None else ""
         return {thread.id for thread in anchored if (thread.quote or "") not in (body or "")}
 
 

@@ -32,7 +32,7 @@ from syna.databases.properties import (
 )
 from syna.databases.properties import PropertyType as T
 from syna.errors import ApiError
-from syna.memory.access import readable_items
+from syna.memory.access import as_read, readable_items
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages import dependencies, document
 from syna.pages import service as pages
@@ -795,6 +795,8 @@ async def prepare_steps(ctx: actions.RunContext, row_id: uuid.UUID | None) -> Pr
                 MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == str(row.id)
             )
         )
+        if item is not None:
+            await as_read(ctx.session, ctx.principal, [item])
         if item is None or not engine.matches(ctx.rule, ctx.definition.conditions, item):
             continue
         if (

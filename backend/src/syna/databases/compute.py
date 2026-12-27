@@ -526,9 +526,9 @@ class Computer:
             )
             self.invited |= waiting
             self.users.update(dict.fromkeys(waiting, INVITED))
-            if self.reader.principal is not None:
-                for user_id in await people.unknown(self.session, self.reader.principal, missing):
-                    del self.users[user_id]
+            for principal in self.reader.shown_to:
+                for user_id in await people.unknown(self.session, principal, missing):
+                    self.users.pop(user_id, None)
 
     async def load_files(self, ids: Iterable[uuid.UUID]) -> None:
         missing = list({file_id for file_id in ids if file_id not in self.files})

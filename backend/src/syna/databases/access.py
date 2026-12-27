@@ -6,7 +6,7 @@ it, so opening them follows the page rules (project, level, trash).
 """
 
 import uuid
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -74,6 +74,7 @@ class Reader:
         published_pages: Collection[uuid.UUID] | None = None,
         published_files: Collection[uuid.UUID] = (),
         rows_of: uuid.UUID | None = None,
+        shown_to: Sequence[Principal] = (),
     ) -> None:
         self.principal = principal
         self.project_id = project_id
@@ -81,6 +82,8 @@ class Reader:
         self.published_pages = published_pages
         self.published_files = published_files
         self.rows_of = rows_of
+        # With the audience of a row: only the people all of these know of are named.
+        self.shown_to = (principal,) if principal is not None else tuple(shown_to)
         self.scope = permissions.access_scope_cte(principal) if principal is not None else None
 
     def can_read(

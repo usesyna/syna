@@ -6,6 +6,9 @@ other rows or files (relation titles, rollups, formulas over them) stays out of
 the mirror: raising, moving or trashing those would not rewrite it. Row
 changes refresh the mirror of the row; bulk changes, imports and schema changes
 mark the rows, which the sweeper of the pages syncs within minutes.
+
+The mirror names everybody in the row. An external person reads it without the people they
+may not know of (:func:`syna.databases.rows.texts_for`, by ``syna.memory.access.as_read``).
 """
 
 import uuid
@@ -16,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events
 from syna.databases import rows
 from syna.databases.access import load_database
+from syna.memory import access as memory_access
 from syna.pages import mirror
 from syna.pages.models import Page, PageKind
 
@@ -70,6 +74,7 @@ async def _on_database_change(session: AsyncSession, event: events.Event) -> Non
 
 mirror.body_providers[PageKind.ROW] = _row_body
 mirror.title_lines[PageKind.ROW] = rows.title_line
+memory_access.row_texts = rows.texts_for
 mirror.body_providers[PageKind.DATABASE] = _database_body
 events.subscribe(_on_row_change, actions=["database_row.create", "database_row.update"])
 events.subscribe(_on_rows_change, actions=["database_row.bulk_update"])

@@ -59,7 +59,7 @@ from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.llm.pricing import estimate_cost
 from syna.memory import service as memory
-from syna.memory.access import emptied, get_readable, readable_items
+from syna.memory.access import as_read, emptied, get_readable, readable_items
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind
 from syna.messaging import access as conversation_access
@@ -1877,7 +1877,7 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
     # Their text with what it was derived from and where everything was read, as it was
     # before the model wrote from it: the checks below load the same items again as they
     # are now.
-    changed, inputs, frozen = await _read_together(changed, private)
+    changed, inputs, frozen = await _read_together(ctx.principal, changed, private)
     ctx.read += len(changed)
     provenance = _digest_provenance(changed, private)
     statements = await _digest_statements(ctx, changed, provenance, channel=channel)
@@ -1957,7 +1957,7 @@ def _digest_provenance(items, private):
 
 
 async def _read_together(
-    changed: list[MemoryItem], private
+    principal: Principal, changed: list[MemoryItem], private
 ) -> tuple[list[MemoryItem], list[uuid.UUID], list[dict[str, Any]]]:
     """The items read, what they were derived from (``derived.all_inputs``: a fact, a page
     mirror) and where all of it was read, from one snapshot of the database: a source
@@ -1980,6 +1980,7 @@ async def _read_together(
         if upstream:
             items += await snapshot.scalars(select(MemoryItem).where(MemoryItem.id.in_(upstream)))
         provenance = _digest_provenance(items, private)
+        await as_read(snapshot, principal, read)
         # Closed, the snapshot leaves the items as it read them.
         snapshot.expunge_all()
     return read, inputs, provenance
@@ -2150,7 +2151,7 @@ async def digest(ctx: RunContext) -> None:
         if action.approval is not None and not ctx.dry_run:
             # What a draft is derived from, read with its text before the model writes
             # from it: a source rebuilt meanwhile keeps what the text came from.
-            changed, derived_from, frozen = await _read_together(changed, private)
+            changed, derived_from, frozen = await _read_together(ctx.principal, changed, private)
             drafted = (derived_from, frozen)
         ctx.read += len(changed)
         provenance = _digest_provenance(changed, private)

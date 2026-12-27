@@ -17,7 +17,7 @@ from syna.databases.invited import invited_among
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import PropertyType, Schema
 from syna.errors import ApiError
-from syna.memory.access import readable_items
+from syna.memory.access import as_read, readable_items
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.notifications import registry
 from syna.pages import document
@@ -151,6 +151,8 @@ async def execute(ctx: actions.RunContext, row_id: uuid.UUID | None) -> None:
                 MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == str(page.id)
             )
         )
+        if item is not None:
+            await as_read(ctx.session, ctx.principal, [item])
         if item is None or not engine.matches(ctx.rule, ctx.definition.conditions, item):
             continue
         ctx.inputs.add(item.id)

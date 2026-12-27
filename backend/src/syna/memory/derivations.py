@@ -277,7 +277,8 @@ async def shown(
     query = access.readable_items(principal).where(MemoryItem.id.in_(wanted))
     if max_level_rank is not None:
         query = query.where(MemoryItem.level_rank <= max_level_rank)
-    readable = {item.id: item for item in await session.scalars(query)} if wanted else {}
+    sources = list(await session.scalars(query)) if wanted else []
+    readable = {item.id: item for item in await access.as_read(session, principal, sources)}
     return {
         item_id: Shown(
             needs_redo=entry.needs_redo,

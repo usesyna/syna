@@ -144,7 +144,10 @@ def seen(principal: Principal, among: Among, workspace_id: uuid.UUID | None = No
             ThingKind.MEMORY_ITEM,
             MemoryItem,
             MemoryItem.level_rank,
-            func.coalesce(func.nullif(MemoryItem.title, ""), func.left(MemoryItem.body, 160)),
+            func.coalesce(
+                func.nullif(MemoryItem.title, ""),
+                func.left(func.split_part(MemoryItem.body, "\n", 1), 160),
+            ),
             _text(None),
             and_(runs, MemoryItem.audience_id.is_(None)),
         )

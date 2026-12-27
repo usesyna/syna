@@ -339,7 +339,9 @@ async def _found_to_disagree(
     pairs = disagreements.told(
         result.disagreements, items, await contradictions.between(session, items.values())
     )
-    texts = await _said(session, result, {n for pair in pairs for n in pair if n in items}, items)
+    texts = await _said(
+        session, principal, result, {n for pair in pairs for n in pair if n in items}, items
+    )
     await contradictions.report(
         session,
         principal,
@@ -400,6 +402,7 @@ async def _memory_items(
 
 async def _said(
     session: AsyncSession,
+    principal: Principal,
     result: AskResult,
     numbers: Collection[int],
     items: Mapping[int, uuid.UUID],
@@ -410,11 +413,17 @@ async def _said(
     whole = {items[number] for number in numbers if not passages[number]}
     if whole:
         rows = await session.execute(
-            select(MemoryItem.id, func.left(MemoryItem.body, MAX_READ)).where(
-                MemoryItem.id.in_(whole)
-            )
+            select(
+                MemoryItem.id,
+                MemoryItem.kind,
+                MemoryItem.source_type,
+                MemoryItem.external_id,
+                func.left(MemoryItem.body, MAX_READ).label("body"),
+            ).where(MemoryItem.id.in_(whole))
         )
-        bodies = {row[0]: row[1] for row in rows}
+        found = rows.all()
+        bodies = {row.id: row.body for row in found}
+        bodies |= await access.texts_for(session, [principal], found)
         passages |= {
             number: bodies.get(items[number]) or "" for number in numbers if not passages[number]
         }

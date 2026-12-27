@@ -66,6 +66,7 @@ from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.llm import settings as llm_settings
 from syna.memory.access import (
+    as_read,
     emptied,
     get_readable,
     readable_items,
@@ -332,6 +333,7 @@ async def recent_matches(
     found = await session.scalars(
         stmt.order_by(MemoryItem.updated_at.desc(), MemoryItem.id.desc()).limit(MATCH_SCAN)
     )
+    found = await as_read(session, caller, list(found))
     matching = [item for item in found if matches(rule, definition.conditions, item)]
     if not matching:
         return []
@@ -661,7 +663,7 @@ async def _act(
         await actions.PAGE_ACTIONS[action](ctx)
         return
     matched = 0
-    for item in items or []:
+    for item in await as_read(ctx.session, ctx.principal, items or []):
         # A batch moves its checkpoint past each item once it is done with it.
         position = (item.updated_at, item.id)
         if batch:
@@ -958,6 +960,7 @@ async def _run_chunk(
         else:
             dedupe_key = f"{trigger}:{key or uuid.uuid4()}"
         if item is not None:
+            await as_read(session, principal, [item])
             if not matches(rule, definition.conditions, item):
                 return await nothing_to_do()
             if action in ITEM_ACTIONS and actions.precondition(definition, item) is not None:
