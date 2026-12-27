@@ -68,9 +68,31 @@ it('keeps at once and removes only after saying what is lost', async () => {
   await waitFor(() => expect(sent[1]?.body).toEqual({ answer: 'remove' }))
 })
 
+it('says who else is awaited in a list where the owner answers for one', async () => {
+  const people = [
+    person('1', 'Rosa', { is_yours: false }),
+    person('2', 'Sara', { holds: ['responsible'] }),
+  ]
+  showPage(ReviewPage, {
+    [MINE]: { started_at: '2027-01-02T10:00:00Z', lists: [{ ...design, people }] },
+  })
+  expect(await screen.findByText('Waiting for Sara')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Keep Rosa' }))
+  await waitFor(() => expect(screen.queryByText('Waiting for Sara')).toBeNull())
+})
+
 it('says who is awaited, with the list closed', async () => {
   showPage(ReviewPage, {
-    [MINE]: { started_at: '2027-01-02T10:00:00Z', lists: [{ ...design, is_yours: false }] },
+    [MINE]: {
+      started_at: '2027-01-02T10:00:00Z',
+      lists: [
+        {
+          ...design,
+          is_yours: false,
+          people: design.people.map((item) => ({ ...item, is_yours: false })),
+        },
+      ],
+    },
   })
   expect(await screen.findByText('Waiting for Sara')).toBeInTheDocument()
   expect(screen.getByText('Nobody waits for your answer.')).toBeInTheDocument()

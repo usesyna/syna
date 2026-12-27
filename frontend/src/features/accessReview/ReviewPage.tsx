@@ -91,6 +91,10 @@ function List({ list, onAnswered }: { list: ReviewList; onAnswered: () => void }
   const { t, i18n } = useTranslation('accessReview')
   const [open, setOpen] = useState(list.is_yours)
   const waiting = left(list)
+  // Also in a list where the person answers for some, and somebody else for the others.
+  const others = list.people.some(
+    (person) => person.can_answer && person.answer === null && !person.is_yours,
+  )
   return (
     <div className="border-t border-border last:border-b">
       <h3>
@@ -108,7 +112,7 @@ function List({ list, onAnswered }: { list: ReviewList; onAnswered: () => void }
             <span className="block font-semibold wrap-anywhere">
               {t(list.kind, { name: list.name })}
             </span>
-            {list.waiting_for.length && !list.is_yours ? (
+            {list.waiting_for.length && others ? (
               <span className="block text-sm text-fg-muted wrap-anywhere">
                 {t('waitingFor', { people: formatList(list.waiting_for, i18n.language) })}
               </span>
