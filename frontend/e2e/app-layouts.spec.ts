@@ -270,6 +270,31 @@ for (const place of ['ask', 'search']) {
   })
 }
 
+test('a wide window with little height opens a thread as a sheet, and the halves wait', async () => {
+  await page.setViewportSize(DESKTOP)
+  await page.goto(places.chat)
+  await crate(30).hover()
+  await page.getByRole('button', { name: 'Reply in thread' }).last().click()
+  await expect(page.getByRole('complementary', { name: 'Thread' })).toBeVisible()
+  await page.setViewportSize({ width: 1440, height: 450 })
+  const sheet = page.getByRole('dialog', { name: 'Thread' })
+  await expect(sheet).toBeVisible()
+  await expect(page.locator('[data-shell]')).toHaveCSS('grid-template-columns', '1440px')
+  await page.setViewportSize(DESKTOP)
+  await expect(page.getByRole('complementary', { name: 'Thread' })).toBeVisible()
+  await page.goto(places.page)
+  await page.getByRole('button', { name: 'Page actions' }).click()
+  await page.getByRole('menuitem', { name: /beside/i }).click()
+  const half = page.locator('iframe')
+  await expect(half).toBeVisible()
+  await page.setViewportSize({ width: 1440, height: 450 })
+  await expect(half).toBeHidden()
+  await expect(page.locator('[data-shell]')).toHaveCSS('grid-template-columns', '1440px')
+  await page.setViewportSize(DESKTOP)
+  await expect(half).toBeVisible()
+  await page.evaluate(() => sessionStorage.clear())
+})
+
 test('the frame keeps clear of the notch and of the home bar', async ({ browser }) => {
   const context = await browser.newContext({
     storageState: await page.context().storageState(),

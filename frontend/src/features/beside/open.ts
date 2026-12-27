@@ -1,7 +1,6 @@
 import { useMe } from '@/api/hooks'
 import { framed } from '@/lib/frame'
-import { TWO_HALVES } from '@/lib/layout'
-import { useMediaQuery } from '@/lib/useMediaQuery'
+import { hasRoom, TWO_HALVES, useRoom } from '@/lib/layout'
 import { openFirst } from './actions'
 import { besideReady, readBeside, setMode, startBeside, tell } from './store'
 
@@ -25,7 +24,7 @@ function openBeside(userId: string, path: string) {
 
 /** Opens a page of the app in the other half; null where there is room for one only. */
 export function useOpenBeside(): ((path: string) => void) | null {
-  const wide = useMediaQuery(TWO_HALVES)
+  const wide = useRoom(TWO_HALVES)
   const userId = useMe().data?.user.id
   if (!userId || !(wide || framed)) return null
   return (path) => openBeside(userId, path)
@@ -45,7 +44,7 @@ const asksBeside = (event: MouseEvent) =>
 /** ⌥ click on a link opens it in the other half, wherever the link is. */
 export function listenForClicks(userId: string): () => void {
   const onClick = (event: MouseEvent) => {
-    modified = asksBeside(event) && (framed || window.matchMedia(TWO_HALVES).matches)
+    modified = asksBeside(event) && (framed || hasRoom(TWO_HALVES))
     if (!modified) return
     setTimeout(() => (modified = false))
     const link = event.target instanceof Element ? event.target.closest('a') : null

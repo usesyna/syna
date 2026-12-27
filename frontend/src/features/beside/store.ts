@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { BESIDE_FRAME, canFrame, framed } from '@/lib/frame'
-import { TWO_HALVES } from '@/lib/layout'
-import { useMediaQuery } from '@/lib/useMediaQuery'
+import { TWO_HALVES, useRoom } from '@/lib/layout'
 
 /** No half gets narrower than this, in pixels. */
 export const MIN_HALF = 380
@@ -101,7 +100,7 @@ export function useBeside(): Beside | null {
 
 /** Whether both halves are on the screen. */
 export function useSplit(): boolean {
-  const wide = useMediaQuery(TWO_HALVES)
+  const wide = useRoom(TWO_HALVES)
   const now = useBeside()
   return now !== null && !now.mode && wide
 }

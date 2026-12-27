@@ -6,8 +6,9 @@ const listeners = new Set<() => void>()
 
 function matches(query: string) {
   if (query === '(hover: none)') return room.touch
-  const [, side, limit] = /\((?:max)-(width|height): ([\d.]+)px\)/.exec(query)!
-  return room[side as 'width' | 'height'] <= Number(limit)
+  const [, bound, side, limit] = /\((max|min)-(width|height): ([\d.]+)px\)/.exec(query)!
+  const size = room[side as 'width' | 'height']
+  return bound === 'max' ? size <= Number(limit) : size >= Number(limit)
 }
 
 function resize(width: number, height: number, touch = false) {
@@ -73,4 +74,16 @@ test('what is open keeps its form until it closes', async () => {
   expect(result.current).toBe(false)
   rerender({ open: false })
   expect(result.current).toBe(true)
+})
+
+test('a wide window with little height has no room for a column more', async () => {
+  const { DOCKED, hasRoom, useRoom } = await import('./layout')
+  const { result } = renderHook(() => useRoom(DOCKED))
+  expect(result.current).toBe(true)
+  resize(1440, 450)
+  expect(result.current).toBe(false)
+  expect(hasRoom(DOCKED)).toBe(false)
+  resize(1440, 900)
+  expect(result.current).toBe(true)
+  expect(hasRoom(DOCKED)).toBe(true)
 })

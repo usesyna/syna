@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from 'react'
-import { TOUCH } from './useMediaQuery'
+import { TOUCH, useMediaQuery } from './useMediaQuery'
 import { takesText } from './takesText'
 
 /**
@@ -18,7 +18,7 @@ const UNDER_640 = '(max-width: 639.98px)'
 const LOW = '(max-height: 479.98px)'
 const UNDER_1000 = '(max-width: 999.98px)'
 
-// Room for one thing beside another, whatever the layout. Read them with useMediaQuery.
+// Room for one thing beside another, whatever the layout. Read them with useRoom or useMediaQuery.
 
 /** Room for a panel in a column of its own beside the page. */
 export const DOCKED = '(min-width: 1280px)'
@@ -76,6 +76,15 @@ export function useLayout(): Layout {
 }
 
 export const usePhone = () => useLayout() === 'phone'
+
+/** Whether there is the room of `query`; a phone never has it, however wide on its side. */
+export function useRoom(query: string): boolean {
+  const phone = usePhone()
+  return useMediaQuery(query) && !phone
+}
+
+/** The same, asked once while handling an event. */
+export const hasRoom = (query: string) => layout !== 'phone' && matches(query)
 
 /**
  * The layout something opened in, for as long as it is open: a row or a cell being written

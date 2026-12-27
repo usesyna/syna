@@ -9,8 +9,7 @@ import { readShare, useAlone, useBeside, useSplit } from '@/features/beside/stor
 import { cn } from '@/lib/cn'
 import { useKeyboardInset } from '@/lib/useKeyboardInset'
 import { framed } from '@/lib/frame'
-import { DOCKED, useLayout } from '@/lib/layout'
-import { useMediaQuery } from '@/lib/useMediaQuery'
+import { DOCKED, useLayout, useRoom } from '@/lib/layout'
 import { CommandPalette } from './CommandPalette'
 import type { PaletteCommand, PaletteSearchProps } from './CommandPalette'
 import { overlaySheetClasses, phoneSheetClasses, veilClasses } from './DockedPanel'
@@ -81,7 +80,7 @@ export function AppShell({
   const alone = useAlone()
   const [share, setShare] = useState(readShare)
   // Half a window has no room for a column of its own: panels open over it.
-  const panelDocked = useMediaQuery(DOCKED) && !split && !alone && !framed
+  const panelDocked = useRoom(DOCKED) && !split && !alone && !framed
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [dockedPanelOpen, setDockedPanelOpen] = useState(defaultPanelOpen)
   const [overlayPanelOpen, setOverlayPanelOpen] = useState(false)
