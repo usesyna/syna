@@ -1,6 +1,7 @@
 import { Bell, BellOff, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { WaitingMessages } from '@/features/app/WaitingMessages'
 import { api, isApiError } from '@/api/client'
 import { useWorkspaces } from '@/api/hooks'
 import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
@@ -299,6 +300,11 @@ function ReplyThread({
             conversationId={conversation.id}
             threadRootId={rootId}
             me={people.me}
+            className="mb-2"
+          />
+          <WaitingMessages
+            conversations={[conversation.id]}
+            threadRootId={rootId}
             className="mb-2"
           />
           <Composer

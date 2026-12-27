@@ -4,7 +4,9 @@ import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
 import type { Schemas } from '@/api/client'
+import { sendMessage } from '@/features/app/waiting'
 import { newAttempt } from '@/lib/attempt'
+import { mayKeep } from '@/lib/offline'
 import { useToast } from '@/lib/toast'
 import {
   conversationKeys,
@@ -132,15 +134,35 @@ export function useMessageActions(
     (stand: TimelineMessage) => {
       const outgoing = stand.outgoing!
       const rootId = stand.thread_root_id
-      const deliver = globalAnchor && !rootId ? postGlobalMessage : postMessage
-      deliver(globalAnchor && !rootId ? globalAnchor : conversationId, {
-        body: stand.body ?? '',
-        attempt_id: outgoing.attemptId,
+      const global = Boolean(globalAnchor && !rootId)
+      const to = global ? globalAnchor! : conversationId
+      const body = stand.body ?? ''
+      const more = {
         thread_root_id: rootId,
         broadcast: outgoing.broadcast,
         attachment_ids: outgoing.attachmentIds,
-      })
+      }
+      const sent = mayKeep()
+        ? sendMessage(outgoing.attemptId, body, {
+            kind: 'message',
+            conversation: to,
+            global,
+            ...more,
+          })
+        : (global ? postGlobalMessage : postMessage)(to, {
+            body,
+            attempt_id: outgoing.attemptId,
+            ...more,
+          })
+      sent
         .then((message) => {
+          if (!message) {
+            // It waits on the phone, and shows above the composer.
+            const drop = (timeline: Timeline) => dropOutgoing(timeline, outgoing.clientId)
+            changeTimeline(queryClient, timelineKey, drop)
+            if (rootId) changeThread(queryClient, rootId, drop)
+            return
+          }
           if (inTimeline(message)) {
             changeTimeline(queryClient, timelineKey, (timeline) =>
               settleOutgoing(timeline, outgoing.clientId, message),

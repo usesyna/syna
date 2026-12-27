@@ -2453,15 +2453,16 @@
       "none": "Niente",
       "count_one": "{{count}} cosa",
       "count_other": "{{count}} cose",
-      "help": "Le hai condivise da altre app. Sono cifrate su questo telefono e partono quando Syna è aperta e c'è connessione.",
+      "help": "Quello che hai condiviso da altre app o scritto senza connessione. È cifrato su questo telefono e parte quando Syna è aperta e c'è connessione.",
       "next": "Parte appena c'è connessione",
+      "page": "Scritta in una pagina e forse non salvata. Apri la pagina per copiarla.",
       "sending": "Invio in corso",
-      "expired": "Non inviata per {{count}} giorni, quindi Syna non ci prova più. Condividila di nuovo dall'altra app, poi eliminala qui.",
+      "expired": "Non inviata per {{count}} giorni, quindi Syna non ci prova più. Se ti serve ancora, condividila o scrivila di nuovo, poi eliminala qui.",
       "unreadable": "Una parte non si riesce a leggere sul telefono. Riprova, oppure condividila di nuovo dall'altra app.",
       "delete": "Elimina",
       "send": "Invia ora",
       "deleteTitle": "Eliminare questa cosa dal telefono?",
-      "deleteBody": "Non è ancora arrivata nelle tue catture: non potrai recuperarla."
+      "deleteBody": "Non è ancora arrivata al server: non potrai recuperarla."
     }
   },
   "youApps": {

@@ -2453,15 +2453,16 @@
       "none": "Nothing",
       "count_one": "{{count}} thing",
       "count_other": "{{count}} things",
-      "help": "You shared them from other apps. They are encrypted on this phone and are sent when Syna is open and connected.",
+      "help": "What you shared from other apps or wrote without a connection. It is encrypted on this phone and is sent when Syna is open and connected.",
       "next": "Sent as soon as there is a connection",
+      "page": "Written in a page and maybe not saved there. Open the page to copy it.",
       "sending": "Being sent now",
-      "expired": "Not sent for {{count}} days, so Syna stopped trying. Share it again from the other app, then delete it here.",
+      "expired": "Not sent for {{count}} days, so Syna stopped trying. If you still need it, share or write it again, then delete it here.",
       "unreadable": "Part of this could not be read on the phone. Try again, or share it again from the other app.",
       "delete": "Delete",
       "send": "Send now",
       "deleteTitle": "Delete this from the phone?",
-      "deleteBody": "It has not reached your captures yet: you will not be able to get it back."
+      "deleteBody": "It has not reached the server yet: you will not be able to get it back."
     }
   },
   "youApps": {

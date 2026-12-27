@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
+import { WaitingMessages } from '@/features/app/WaitingMessages'
 import { api, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useProjects } from '@/api/hooks'
@@ -271,6 +272,7 @@ function Talk({ conversation, workspace }: { conversation: Conversation; workspa
       </div>
       <TypingLine conversationId={id} threadId={null} people={people} className="px-4" />
       <div className="shrink-0 px-3 pb-3">
+        <WaitingMessages conversations={[id]} className="mb-2" />
         <Suspense fallback={<div className="h-16" aria-busy />}>
           <Composer
             conversation={conversation}

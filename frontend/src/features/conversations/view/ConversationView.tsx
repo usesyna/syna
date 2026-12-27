@@ -14,6 +14,7 @@ import { useRetentionText } from '@/features/retention/ConversationRetention'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useFileDrag } from '@/features/files/FileDrop'
 import { useSetRead } from '@/features/notifications/api'
+import { WaitingMessages } from '@/features/app/WaitingMessages'
 import { DockedPanel } from '@/features/shell/DockedPanel'
 import { ToolPage } from '@/features/shell/ToolPage'
 import { onScreen } from '@/lib/frame'
@@ -596,6 +597,7 @@ export function ConversationView({
           >
             <div>
               <EphemeralLines conversationId={conversation.id} me={people.me} className="mb-2" />
+              <WaitingMessages conversations={[conversation.id, anchor]} className="mb-2" />
               {conversation.membership?.welcome_pending && conversation.welcome ? (
                 <WelcomeCard conversation={conversation} />
               ) : null}

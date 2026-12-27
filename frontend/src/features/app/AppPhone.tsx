@@ -6,11 +6,13 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { refreshInboxes } from '@/features/capture/api'
 import { beginCapture } from '@/features/capture/events'
 import { capturePaths } from '@/features/capture/paths'
+import { applyMessage } from '@/features/conversations/events'
 import { useUploadLimit } from '@/features/files/useUploadLimit'
+import { isAway, onBack } from '@/lib/offline'
 import { phone, servers } from '@/lib/server'
 import { useToast } from '@/lib/toast'
 import { serverName } from './model'
-import { sendWaiting } from './waiting'
+import { onWritten, sendWaiting } from './waiting'
 
 /** What the phone brings while the person is signed in: things shared to Syna, and links. */
 export function AppPhone() {
@@ -26,7 +28,7 @@ function useSharedThings() {
   useEffect(() => {
     const look = () => {
       if (document.visibilityState !== 'visible') return
-      sendWaiting(maxBytes).then(
+      sendWaiting(maxBytes, (message) => applyMessage(queryClient, message)).then(
         (count) => {
           if (!count) return
           void refreshInboxes(queryClient)
@@ -45,7 +47,12 @@ function useSharedThings() {
     look()
     document.addEventListener('visibilitychange', look)
     window.addEventListener('online', look)
+    const stops = [onBack(look), onWritten(look)]
+    // A server that was only busy.
+    const timer = setInterval(() => !isAway() && look(), 60_000)
     return () => {
+      stops.forEach((stop) => stop())
+      clearInterval(timer)
       document.removeEventListener('visibilitychange', look)
       window.removeEventListener('online', look)
     }

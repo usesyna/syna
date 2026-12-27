@@ -4,13 +4,39 @@ import { errorMessage } from '@/api/errors'
 import { createCapture } from '@/features/capture/api'
 import { sizeOf, totalLimit } from '@/features/capture/draft'
 import i18n from '@/i18n'
-import { phone } from '@/lib/server'
-import type { WaitingItem } from '@/lib/server'
+import { postMessage } from '@/features/conversations/api'
+import type { Message } from '@/features/conversations/api'
+import { postGlobalMessage } from '@/features/conversations/global/api'
+import { framed } from '@/lib/frame'
+import { newAttempt } from '@/lib/attempt'
+import { mayKeep } from '@/lib/offline'
+import { handOver, phone } from '@/lib/server'
+import type { KeptItem, WaitingItem } from '@/lib/server'
 
 /*
- * What was shared to Syna from other apps waits on the phone, encrypted, until the app sends
- * it to the inbox. The item is its own attempt: sent twice, the server keeps it once.
+ * What was shared to Syna from other apps, and what was written here and did not leave, waits on
+ * the phone, encrypted, until the app sends it. The item is its own attempt: sent twice, the
+ * server keeps it once. What was being written in a page waits too, to be read and copied: it is
+ * never sent, as the page may have changed since.
  */
+
+/** What an item is, when it was not shared from another app: its `more`, in JSON. */
+export type Written =
+  | { kind: 'capture' }
+  | {
+      kind: 'message'
+      conversation: string
+      /** The messages with a person across workspaces: the server chooses where it goes. */
+      global: boolean
+      thread_root_id: string | null
+      broadcast: boolean
+      attachment_ids: string[]
+    }
+  | { kind: 'page'; page_id: string }
+
+export function writtenOf(item: WaitingItem): Written | null {
+  return item.more ? (JSON.parse(item.more) as Written) : null
+}
 
 // How much of a file comes from the native side at once: Waiting.piece in mobile/.
 const PIECE = 1 << 20
@@ -28,13 +54,35 @@ interface State {
   sending: string | null
 }
 
-let state: State = { items: null, refused: {}, sending: null }
-// Deleted by the person, also from a round of sending that had already begun.
-const unwanted = new Set<string>()
-const listeners = new Set<() => void>()
+interface Shared {
+  state: State
+  listeners: Set<() => void>
+  /** Deleted by the person, also from a round of sending that had already begun. */
+  unwanted: Set<string>
+  /** On their way straight from where they were written: a round leaves them alone. */
+  direct: Set<string>
+  /** What was written in the pages that are open: still in them. */
+  live: Set<string>
+  round: Promise<number> | null
+  /** Begins a round, where the person is signed in: AppPhone. */
+  begin: (() => void) | null
+}
+
+// Both halves of the window look at the same queue.
+const host = (framed ? window.parent : window) as unknown as { synaWaiting?: Shared }
+const shared = (host.synaWaiting ??= {
+  state: { items: null, refused: {}, sending: null },
+  listeners: new Set(),
+  unwanted: new Set(),
+  direct: new Set(),
+  live: new Set(),
+  round: null,
+  begin: null,
+})
+const { listeners, unwanted, direct } = shared
 
 function set(change: Partial<State>) {
-  state = { ...state, ...change }
+  shared.state = { ...shared.state, ...change }
   for (const listener of listeners) listener()
 }
 
@@ -44,7 +92,7 @@ export function useWaiting(): State {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    () => state,
+    () => shared.state,
   )
 }
 
@@ -76,24 +124,44 @@ function mayPass(error: unknown): boolean {
   )
 }
 
-let sending: Promise<number> | null = null
+type Arrived = (message: Message) => void
 
-/** Sends what waits for this server, one at a time, and says how many arrived. */
-export function sendWaiting(maxBytes: number): Promise<number> {
-  sending ??= send(maxBytes).finally(() => {
-    sending = null
+/**
+ * Sends what waits for this server, one at a time, and says how many reached the captures.
+ * `arrived` hears of the messages.
+ */
+export function sendWaiting(maxBytes: number, arrived?: Arrived): Promise<number> {
+  shared.round ??= send(maxBytes, arrived).finally(() => {
+    shared.round = null
   })
-  return sending
+  return shared.round
 }
 
-async function send(maxBytes: number): Promise<number> {
-  const { items } = await phone().waiting({ maxBytes })
-  set({ items: items.filter((item) => !unwanted.has(item.id)) })
-  const refuse = (item: WaitingItem, why: string) =>
-    set({ refused: { ...state.refused, [item.id]: why } })
+/** Asks the phone what waits. */
+async function look(maxBytes?: number): Promise<WaitingItem[]> {
+  const items = (await phone().waiting({ maxBytes })).items.filter(
+    (item) => !unwanted.has(item.id) && !direct.has(item.id),
+  )
+  set({ items })
+  return items
+}
+
+const refuse = (item: { id: string }, why: string) =>
+  set({ refused: { ...shared.state.refused, [item.id]: why } })
+
+function deliver(id: string, body: string, to: Written & { kind: 'message' }): Promise<Message> {
+  const { conversation, global, thread_root_id, broadcast, attachment_ids } = to
+  const rest = { thread_root_id, broadcast, attachment_ids }
+  return (global ? postGlobalMessage : postMessage)(conversation, { body, attempt_id: id, ...rest })
+}
+
+async function send(maxBytes: number, arrived?: Arrived): Promise<number> {
+  const items = await look(maxBytes)
   let sent = 0
   for (const item of items) {
-    if (state.refused[item.id] || unwanted.has(item.id)) continue
+    if (shared.state.refused[item.id] || unwanted.has(item.id)) continue
+    const written = writtenOf(item)
+    if (written?.kind === 'page') continue
     if (daysOf(item) > DAYS) {
       refuse(item, i18n.t('youPhone.waiting.expired', { ns: 'settings', count: DAYS }))
       continue
@@ -118,8 +186,14 @@ async function send(maxBytes: number): Promise<number> {
     set({ sending: item.id })
     try {
       const { url, title, text, note } = item
-      await createCapture({ url, title, text, note, client: 'share', attempt_id: item.id }, files)
-      sent += 1
+      if (written?.kind === 'message') {
+        const message = await deliver(item.id, text ?? '', written)
+        arrived?.(message)
+      } else {
+        const client = written ? 'web' : 'share'
+        await createCapture({ url, title, text, note, client, attempt_id: item.id }, files)
+        sent += 1
+      }
       // It arrived: a phone that cannot delete it now does not stop the others.
       await letGo(item.id).catch(() => unwanted.add(item.id))
     } catch (error) {
@@ -134,12 +208,12 @@ async function send(maxBytes: number): Promise<number> {
 
 async function letGo(id: string): Promise<void> {
   await phone().forget({ id })
-  set({ items: state.items?.filter((item) => item.id !== id) ?? null })
+  set({ items: shared.state.items?.filter((item) => item.id !== id) ?? null })
 }
 
 /** Deletes one that is no longer wanted. Too late for the one that is being sent. */
 export async function forgetWaiting(id: string): Promise<void> {
-  if (state.sending === id) return
+  if (shared.state.sending === id) return
   unwanted.add(id)
   try {
     await letGo(id)
@@ -150,7 +224,101 @@ export async function forgetWaiting(id: string): Promise<void> {
 }
 
 /** Tries again also what was refused, because the person asks. */
-export function retryWaiting(maxBytes: number): Promise<number> {
+export function retryWaiting(maxBytes: number, arrived?: Arrived): Promise<number> {
   set({ refused: {} })
-  return sendWaiting(maxBytes)
+  return sendWaiting(maxBytes, arrived)
 }
+
+/** Keeps on the phone something written here. */
+export async function keepWaiting(
+  item: Omit<KeptItem, 'more' | 'files'>,
+  written: Written,
+  files: File[] = [],
+): Promise<void> {
+  const handed: KeptItem['files'] = []
+  for (const file of files)
+    handed.push({ file: await handOver(file), name: file.name, type: file.type })
+  await phone().keep({ ...item, more: JSON.stringify(written), files: handed })
+  await look()
+}
+
+/**
+ * Sends a message that is on the phone before it leaves, so that nothing loses it: a network
+ * that falls, the app closed meanwhile. Null when it stays there, waiting or refused.
+ */
+export async function sendMessage(
+  id: string,
+  body: string,
+  to: Written & { kind: 'message' },
+): Promise<Message | null> {
+  direct.add(id)
+  let kept = false
+  let behind = false
+  try {
+    // Those written before it to the same place go first.
+    const queued = shared.state.items?.some((item) => {
+      const other = writtenOf(item)
+      return (
+        other?.kind === 'message' &&
+        other.conversation === to.conversation &&
+        !shared.state.refused[item.id]
+      )
+    })
+    kept = await keepWaiting({ id, text: body }, to).then(
+      () => true,
+      // A phone that is full: sent all the same.
+      () => false,
+    )
+    behind = kept && queued === true
+    if (behind) return null
+    const message = await deliver(id, body, to)
+    if (kept)
+      await phone()
+        .forget({ id })
+        .catch(() => unwanted.add(id))
+    return message
+  } catch (error) {
+    if (!kept) throw error
+    if (!mayPass(error)) refuse({ id }, errorMessage(error))
+    return null
+  } finally {
+    direct.delete(id)
+    if (kept) await look().catch(() => {})
+    // One written while a round went on is not of that round.
+    if (behind) void Promise.resolve(shared.round).finally(() => shared.begin?.())
+  }
+}
+
+/** Says who begins a round of sending when something new waits. */
+export function onWritten(begin: () => void): () => void {
+  shared.begin = begin
+  return () => {
+    if (shared.begin === begin) shared.begin = null
+  }
+}
+
+/**
+ * Keeps on the phone what was written in a page and may not be stored, to be read there and
+ * copied. Its name, or null when there is nothing to keep or it may not be.
+ */
+export async function keepText(pageId: string, text: string, live = true): Promise<string | null> {
+  if (!mayKeep() || !text.trim()) return null
+  const id = newAttempt()
+  if (live) shared.live.add(id)
+  await keepWaiting({ id, text }, { kind: 'page', page_id: pageId })
+  return id
+}
+
+/** The page has it: the copy goes. Or, not `stored`, the page is closed and the copy stays. */
+export async function dropText(id: string, stored = true): Promise<void> {
+  shared.live.delete(id)
+  if (stored) await letGo(id)
+  else set({})
+}
+
+/** Whether a page that is open still has it. */
+export const isLive = (id: string) => shared.live.has(id)
+
+/** Whether a failure is only that the server was not reached: 502 to 504 are of a proxy. */
+export const unreached = (error: unknown) =>
+  isApiError(error) && [0, 502, 503, 504].includes(error.status) && !error.code

@@ -1,9 +1,17 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
-import { forgetWaiting, retryWaiting, sendWaiting, useWaiting } from '@/features/app/waiting'
+import {
+  forgetWaiting,
+  retryWaiting,
+  sendWaiting,
+  useWaiting,
+  writtenOf,
+} from '@/features/app/waiting'
 import { refreshInboxes } from '@/features/capture/api'
+import type { Message } from '@/features/conversations/api'
+import { applyMessage } from '@/features/conversations/events'
 import { useUploadLimit } from '@/features/files/useUploadLimit'
 import type { WaitingItem } from '@/lib/server'
 import { Line } from '../../lines/Line'
@@ -17,12 +25,16 @@ export function WaitingLine() {
   const maxBytes = useUploadLimit()
   const { items, refused, sending } = useWaiting()
   const [letting, setLetting] = useState<WaitingItem | null>(null)
+  const arrived = useCallback(
+    (message: Message) => applyMessage(queryClient, message),
+    [queryClient],
+  )
   const send = useMutation({
-    mutationFn: () => retryWaiting(maxBytes),
+    mutationFn: () => retryWaiting(maxBytes, arrived),
     onSuccess: () => refreshInboxes(queryClient),
   })
   const drop = useMutation({ mutationFn: forgetWaiting, onSettled: () => setLetting(null) })
-  useEffect(() => void sendWaiting(maxBytes).catch(() => {}), [maxBytes])
+  useEffect(() => void sendWaiting(maxBytes, arrived).catch(() => {}), [maxBytes, arrived])
   const name = (item: WaitingItem) =>
     item.title || item.url || item.text || item.files[0]?.name || item.note || ''
   if (!items?.length) return <Line id="you.waiting" value={t('youPhone.waiting.none')} fixed />
@@ -38,7 +50,13 @@ export function WaitingLine() {
                   <span className="block truncate font-medium">{name(item)}</span>
                   <span className="block text-fg-muted">
                     {refused[item.id] ??
-                      t(sending === item.id ? 'youPhone.waiting.sending' : 'youPhone.waiting.next')}
+                      t(
+                        writtenOf(item)?.kind === 'page'
+                          ? 'youPhone.waiting.page'
+                          : sending === item.id
+                            ? 'youPhone.waiting.sending'
+                            : 'youPhone.waiting.next',
+                      )}
                   </span>
                 </span>
                 <Button size="sm" disabled={sending === item.id} onClick={() => setLetting(item)}>
