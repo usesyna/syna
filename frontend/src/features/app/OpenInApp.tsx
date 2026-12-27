@@ -21,7 +21,6 @@ export function OpenInApp() {
   const { t } = useTranslation('app')
   const { t: tCommon } = useTranslation()
   const phone = useMediaQuery(PHONE)
-  const contract = useInstance().data?.app_contract
   // Where the page is now, also while nothing is shown yet.
   const path = useSyncExternalStore(
     (changed) => router.subscribe(changed),
@@ -30,6 +29,8 @@ export function OpenInApp() {
   const [gone, setGone] = useState(
     () => framed || !path || localStorage.getItem(DISMISSED) !== null,
   )
+  // Public pages ask nothing of the instance: there it is never shown.
+  const contract = useInstance({ enabled: phone && !gone }).data?.app_contract
   const shown = phone && contract != null && !gone
 
   useEffect(() => {
