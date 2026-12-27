@@ -124,16 +124,20 @@ async def exchange_code(session: AsyncSession, code: str, verifier: str) -> Toke
     """Sign the app in. None when the code is unknown, used, expired or of another app; it is
     gone then, whatever the cause: the caller commits before it answers."""
     code_hash = hash_token(code)
-    user_id = await session.scalar(
-        select(UserSession.user_id)
+    owner = await session.execute(
+        select(UserSession.user_id, UserSession.id)
         .join(AppCode, AppCode.session_id == UserSession.id)
         .where(AppCode.code_hash == code_hash)
     )
-    if user_id is None:
+    found = owner.one_or_none()
+    if found is None:
         return None
+    user_id, session_id = found
     # As every sign-in: a new password or a deactivation is seen here, or waits and then
     # ends the session opened below.
     await two_step.lock_user(session, user_id)
+    # Before its code: a sign-out takes them in this order too, and then one waits for the other.
+    principal = await principal_of_session(session, session_id, lock="no_key_update")
     row = (
         await session.execute(
             delete(AppCode)
@@ -152,10 +156,10 @@ async def exchange_code(session: AsyncSession, code: str, verifier: str) -> Toke
         row is None
         or not row.valid
         or not hmac.compare_digest(_challenge_of(verifier), row.challenge)
-        or await principal_of_session(session, row.session_id) is None
+        or principal is None
     ):
         return None
-    browser = await session.get_one(UserSession, row.session_id)
+    browser = await session.get_one(UserSession, session_id)
     opened = UserSession(
         user_id=user_id,
         # Nobody holds this token: the session answers only to those of the device.
