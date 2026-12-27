@@ -4,7 +4,7 @@ import calendar
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -186,13 +186,23 @@ async def finish_if_done(session: AsyncSession, review: AccessReview) -> bool:
 
 
 async def _finish(session: AsyncSession, review: AccessReview) -> None:
-    gone = lists.entries_of(AccessReviewEntry.id).where(
+    without = lists.entries_of(AccessReviewEntry.id).where(
         AccessReview.id == review.id, AccessReviewEntry.answer.is_(None), ~lists.still_held()
+    )
+    for answer, which in ((Answer.TRASHED, lists.in_trash()), (Answer.GONE, true())):
+        await session.execute(
+            update(AccessReviewEntry)
+            .where(AccessReviewEntry.id.in_(without.where(which)))
+            .values(answer=answer)
+            .execution_options(synchronize_session=False)
+        )
+    by_group = lists.entries_of(AccessReviewEntry.id).where(
+        AccessReview.id == review.id, AccessReviewEntry.answer.is_not(None), lists.by_group()
     )
     await session.execute(
         update(AccessReviewEntry)
-        .where(AccessReviewEntry.id.in_(gone))
-        .values(answer=Answer.GONE)
+        .where(AccessReviewEntry.id.in_(by_group))
+        .values(by_group=True)
         .execution_options(synchronize_session=False)
     )
     review.finished_at = datetime.now(UTC)

@@ -15322,7 +15322,7 @@ export interface components {
      * Answer
      * @enum {string}
      */
-    Answer: 'keep' | 'remove' | 'gone'
+    Answer: 'keep' | 'remove' | 'gone' | 'trashed'
     /**
      * AskAnswerAction
      * @description Turn a saved answer into a proposal, in one step and without a model.
@@ -31689,6 +31689,11 @@ export interface components {
        */
       id: string
       /**
+       * In Trash
+       * @description A project in the trash: nobody opens it.
+       */
+      in_trash: boolean
+      /**
        * Is Yours
        * @description The caller is among those who have to answer now.
        */
@@ -31814,6 +31819,11 @@ export interface components {
        * Format: date-time
        */
       started_at: string
+      /**
+       * Trashed
+       * @description Of a project in the trash, not checked.
+       */
+      trashed: number
       /**
        * With Owners
        * @description It passed to the owners after two reminders.

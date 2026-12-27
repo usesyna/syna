@@ -46,6 +46,7 @@ class ReviewSummary(BaseModel):
     people: int
     answered: int = Field(description="Kept or removed by somebody.")
     removed: int
+    trashed: int = Field(description="Of a project in the trash, not checked.")
     gone: int = Field(description="Lost it in another way: nobody answered for them.")
 
 
@@ -76,6 +77,7 @@ async def _reviews(session: SessionDep, workspace_id: uuid.UUID) -> ReviewsOut:
             func.count().filter(answer.in_((Answer.KEEP, Answer.REMOVE))),
             func.count().filter(answer == Answer.REMOVE),
             func.count().filter(answer == Answer.GONE),
+            func.count().filter(answer == Answer.TRASHED),
         )
         .outerjoin(AccessReviewList, AccessReviewList.review_id == AccessReview.id)
         .outerjoin(AccessReviewEntry, AccessReviewEntry.list_id == AccessReviewList.id)
@@ -97,8 +99,9 @@ async def _reviews(session: SessionDep, workspace_id: uuid.UUID) -> ReviewsOut:
                 answered=answered,
                 removed=removed,
                 gone=gone,
+                trashed=trashed,
             )
-            for review, people, answered, removed, gone in rows
+            for review, people, answered, removed, gone, trashed in rows
         ],
     )
 

@@ -33,6 +33,8 @@ class Answer(enum.StrEnum):
     REMOVE = "remove"
     # They lost it in another way before anyone answered.
     GONE = "gone"
+    # The project was in the trash: nobody opens it, and restored it is as before.
+    TRASHED = "trashed"
 
 
 class AccessReviewPlan(UpdatedAtMixin, Base):
@@ -108,3 +110,5 @@ class AccessReviewEntry(Base):
     )
     answered_by: Mapped[str | None] = mapped_column(Text)
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Without it, they still opened the project through a group when the review ended.
+    by_group: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))

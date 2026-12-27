@@ -81,6 +81,34 @@ def still_held() -> ColumnElement[bool]:
     )
 
 
+def in_trash() -> ColumnElement[bool]:
+    """Whether a list is of a project in the trash, that nobody opens until it is restored."""
+    return and_(
+        AccessReviewList.kind == ListKind.PROJECT,
+        select(Project.id)
+        .where(Project.id == AccessReviewList.target_id, Project.trashed_at.is_not(None))
+        .correlate(AccessReviewList)
+        .exists(),
+    )
+
+
+def by_group() -> ColumnElement[bool]:
+    """Whether a person removed from a project, or no longer in it, opens it through a group."""
+    return and_(
+        AccessReviewList.kind == ListKind.PROJECT,
+        AccessReviewEntry.answer.is_distinct_from(Answer.KEEP),
+        select(ProjectMember.id)
+        .where(
+            ProjectMember.project_id == AccessReviewList.target_id,
+            ProjectMember.user_id == AccessReviewEntry.user_id,
+            ~access.added_by_hand(),
+            access.not_ended(ProjectMember.valid_until),
+        )
+        .correlate(AccessReviewList, AccessReviewEntry)
+        .exists(),
+    )
+
+
 def waiting() -> ColumnElement[bool]:
     return and_(AccessReviewEntry.answer.is_(None), still_held())
 
@@ -365,6 +393,7 @@ class ReviewList(BaseModel):
         description="Who has to answer. Empty when nobody has to, or the owners do."
     )
     is_yours: bool = Field(description="The caller is among those who have to answer now.")
+    in_trash: bool = Field(description="A project in the trash: nobody opens it.")
     people: list[ReviewPerson]
 
 
@@ -385,8 +414,8 @@ async def lists_of(
     me = principal.user_id
     found: dict[uuid.UUID, ReviewList] = {}
     titles = await _names_now(session, of)
-    for listed, entry, there in await session.execute(
-        entries_of(AccessReviewList, AccessReviewEntry, still_held())
+    for listed, entry, there, trashed in await session.execute(
+        entries_of(AccessReviewList, AccessReviewEntry, still_held(), in_trash())
         .where(AccessReviewList.id.in_(of))
         .order_by(func.lower(AccessReviewList.name), AccessReviewList.id)
         .order_by(func.lower(AccessReviewEntry.name), AccessReviewEntry.id)
@@ -400,6 +429,7 @@ async def lists_of(
                 name=titles.get(listed.target_id, listed.name),
                 waiting_for=waited.names.get(listed.id, []),
                 is_yours=False,
+                in_trash=trashed,
                 people=[],
             ),
         )

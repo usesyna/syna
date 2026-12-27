@@ -228,9 +228,9 @@ Nobody answers for themselves. Another responsible person or an owner does it, a
 
 After one week without an answer there is a reminder, after two weeks another, and after three the list passes to the owners. When the responsible person leaves, who takes their place gets the list, or the owners if nobody does. Owners see every list from the start and can answer at any time.
 
-**Silence never removes anybody.** Who was not answered for keeps what they have, and the review says so. A review ends when every person has an answer, or when the next one starts. The owners then find a notice in the inbox, which opens how it went.
+**Silence never removes anybody.** Who was not answered for keeps what they have, and the review says so. A review ends when every person has an answer, or when the next one starts. A project that is in the trash when the review ends counts as not checked: restored, it opens to the same people as before. The owners then find a notice in the inbox, which opens how it went.
 
-Owners download each review as a CSV file from the same line: who had what, the answer, who gave it and when. It can serve as evidence of access reviews for ISO 27001 or SOC 2. The audit log records when a review starts and ends, and each removal like any other.
+Owners download each review as a CSV file from the same line: who had what, the answer, who gave it and when. For who no longer has a project by hand, it also says whether they still opened it through a group. It can serve as evidence of access reviews for ISO 27001 or SOC 2. The audit log records when a review starts and ends, and each removal like any other.
 
 ## See who can access what
 

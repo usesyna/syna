@@ -34,6 +34,7 @@
   "kept": "Resta",
   "removed": "Accesso tolto",
   "gone": "Non ce l’ha più",
+  "inTrash": "Il progetto è nel cestino",
   "keptBy": "Resta, lo dice {{name}}",
   "removedBy": "Accesso tolto da {{name}}",
   "yourself": "Per te risponde qualcun altro",
@@ -63,6 +64,8 @@
     "result": "{{people}} controllate, {{removed}} tolte",
     "gone_one": "{{count}} non aveva più l’accesso",
     "gone_other": "{{count}} non avevano più l’accesso",
+    "trashed_one": "{{count}} non controllata, il progetto era nel cestino",
+    "trashed_other": "{{count}} non controllate, il progetto era nel cestino",
     "silent": "{{count}} senza risposta",
     "download": "Scarica",
     "downloadOf": "Scarica la revisione del {{date}}"

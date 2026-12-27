@@ -3133,7 +3133,8 @@
         "enum": [
           "keep",
           "remove",
-          "gone"
+          "gone",
+          "trashed"
         ],
         "title": "Answer",
         "type": "string"
@@ -42310,6 +42311,11 @@
             "title": "Id",
             "type": "string"
           },
+          "in_trash": {
+            "description": "A project in the trash: nobody opens it.",
+            "title": "In Trash",
+            "type": "boolean"
+          },
           "is_yours": {
             "description": "The caller is among those who have to answer now.",
             "title": "Is Yours",
@@ -42350,6 +42356,7 @@
           "name",
           "waiting_for",
           "is_yours",
+          "in_trash",
           "people"
         ],
         "title": "ReviewList",
@@ -42616,6 +42623,11 @@
             "title": "Started At",
             "type": "string"
           },
+          "trashed": {
+            "description": "Of a project in the trash, not checked.",
+            "title": "Trashed",
+            "type": "integer"
+          },
           "with_owners": {
             "description": "It passed to the owners after two reminders.",
             "title": "With Owners",
@@ -42630,6 +42642,7 @@
           "people",
           "answered",
           "removed",
+          "trashed",
           "gone"
         ],
         "title": "ReviewSummary",

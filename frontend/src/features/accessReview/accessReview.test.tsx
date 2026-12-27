@@ -31,6 +31,7 @@ const design: ReviewList = {
   name: 'Design',
   waiting_for: ['Sara'],
   is_yours: true,
+  in_trash: false,
   people: [
     person('1', 'Rosa'),
     person('2', 'Ugo', {
@@ -111,6 +112,7 @@ it('an owner turns it on, starts one and downloads the last', async () => {
     answered: 7,
     removed: 2,
     gone: 1,
+    trashed: 0,
   }
   const { sent } = showPage(
     () => (

@@ -179,7 +179,7 @@ function Person({
         ? t('removedBy', { name: person.answered_by })
         : t('removed')
       : !person.is_there
-        ? t('gone')
+        ? t(list.in_trash ? 'inTrash' : 'gone')
         : person.answer === 'keep'
           ? person.answered_by
             ? t('keptBy', { name: person.answered_by })

@@ -16,7 +16,7 @@ from syna.auth.models import User
 from syna.db import SessionLocal
 from syna.permissions import Role
 from syna.reviews import answers, lists, running, tasks
-from syna.reviews.models import AccessReview, AccessReviewPlan
+from syna.reviews.models import AccessReview, AccessReviewEntry, AccessReviewPlan
 from syna.workspaces.models import GroupMember, WorkspaceMember
 
 from .conftest import Actor, Api, World
@@ -469,3 +469,82 @@ async def test_owners_are_told_once_when_it_ends(world: World) -> None:
     await world.owner.client.patch(f"{member}/{world.admin.id}", json={"role": "owner"})
     await world.admin.client.patch(f"{member}/{world.owner.id}", json={"role": "editor"})
     assert await ended(world.owner) == []
+
+
+# --- The outcome ------------------------------------------------------------------
+
+
+async def outcome(world: World, review: dict, of: str) -> list[list[str]]:
+    """What the file says each person of a list has, and what became of it."""
+    found = await world.owner.client.get(url(world, review["id"], "file"))
+    assert found.status_code == 200, found.text
+    lines = list(csv.reader(io.StringIO(found.text.lstrip("\ufeff"))))
+    return [[line[7], line[9]] for line in lines[1:] if line[3] == of]
+
+
+async def add_to_secret(world: World, actor: Actor, **role) -> None:
+    path = f"/projects/{world.secret}/members"
+    added = await world.owner.client.post(path, json={"user_id": str(actor.id), **role})
+    assert added.is_success, added.text
+
+
+async def test_who_has_no_role_of_their_own_in_a_project_has_that_of_the_workspace(
+    world: World,
+) -> None:
+    await add_to_secret(world, world.viewer)
+    review = await start(world)
+    listed = (await mine(world, world.owner))["Secret"]
+    assert entry(listed, world.viewer)["holds"] == ["viewer"]
+    assert ["Viewer", "No answer yet"] in await outcome(world, review, "Secret")
+    async with SessionLocal() as session:
+        await session.execute(update(AccessReviewEntry).values(holds=["of the future"]))
+        await session.commit()
+    assert ["of the future", "No answer yet"] in await outcome(world, review, "Secret")
+
+
+async def test_the_file_says_who_still_opens_a_project_through_a_group(world: World) -> None:
+    group = await new_group(world, "Design", world.viewer, world.editor)
+    group = await change(world, group, projects=[opens(world.secret)])
+    for actor in (world.viewer, world.editor, world.admin):
+        await add_to_secret(world, actor, role="viewer")
+    review = await start(world)
+    listed = (await mine(world, world.owner))["Secret"]
+    for actor in (world.viewer, world.admin):
+        await answer(world, world.owner, entry(listed, actor), "remove")
+    path = f"/projects/{world.secret}/members/{world.editor.id}"
+    assert (await world.owner.client.delete(path)).is_success
+    assert world.secret in await reach(world, world.viewer)
+    said = [what for _, what in await outcome(world, review, "Secret")]
+    assert "Removed, still opens it through a group" in said
+    assert "Removed" in said
+    for listed in (await mine(world, world.owner)).values():
+        for item in listed["people"]:
+            if item["can_answer"] and item["answer"] is None:
+                await answer(world, world.owner, item, "keep")
+    # As it was when the review ended.
+    await change(world, group, projects=[])
+    said = [what for _, what in await outcome(world, review, "Secret")]
+    assert "Removed, still opens it through a group" in said
+    assert "Removed" in said
+    assert "Already without it, still opens it through a group" in said
+
+
+async def test_a_project_in_the_trash_is_not_an_access_that_was_lost(world: World) -> None:
+    owner = world.owner.client
+    await add_to_secret(world, world.viewer, role="viewer")
+    review = await start(world)
+    trashed = await owner.post(f"/trash/project/{world.secret}", json={"name": "Secret"})
+    assert trashed.is_success, trashed.text
+    lists_now = await mine(world, world.owner)
+    assert lists_now["Secret"]["in_trash"]
+    for name, listed in lists_now.items():
+        for item in listed["people"]:
+            if name != "Secret":
+                await answer(world, world.owner, item, "keep")
+    [done] = (await owner.get(url(world))).json()["reviews"]
+    assert done["finished_at"]
+    assert done["gone"] == 0
+    assert done["trashed"] == done["people"] - done["answered"] > 0
+    assert (await owner.post(f"/trash/project/{world.secret}/restore")).is_success
+    said = {what for _, what in await outcome(world, review, "Secret")}
+    assert said == {"Not checked, the project was in the trash"}

@@ -106,9 +106,11 @@ def upgrade() -> None:
         sa.Column("answered_by_id", sa.Uuid(), nullable=True),
         sa.Column("answered_by", sa.Text(), nullable=True),
         sa.Column("answered_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("by_group", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         _moment("created_at"),
         sa.CheckConstraint(
-            "answer IN ('keep', 'remove', 'gone')", name=op.f("ck_access_review_entries_answer")
+            "answer IN ('keep', 'remove', 'gone', 'trashed')",
+            name=op.f("ck_access_review_entries_answer"),
         ),
         _to("access_review_entries", "list_id", "access_review_lists", "CASCADE"),
         _to("access_review_entries", "user_id", "users", "SET NULL"),
