@@ -442,6 +442,7 @@ test('share a page with its preview, read it without signing in, then stop shari
   const chooser = page.waitForEvent('filechooser')
   await page.keyboard.press('Enter')
   await page.keyboard.type('/image')
+  await expect(page.getByRole('option', { name: 'Image', exact: true })).toBeVisible()
   await page.keyboard.press('Enter')
   await page.getByRole('button', { name: /Upload image/i }).click()
   await (
