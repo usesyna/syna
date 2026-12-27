@@ -1218,4 +1218,4 @@ def test_a_large_archive_passes_the_ceilings_of_the_api_and_of_the_proxy():
     assert re.search(bulk, f"/api/v1/projects/{uuid.uuid4()}/imports")
     assert not re.search(bulk, path + "/other")
     # What is not large is under the other ceiling.
-    assert re.search(r"@other not path_regexp (\S+)", proxy)[1] == bulk
+    assert re.search(r"@other \{\s+not path_regexp (\S+)", proxy)[1] == bulk

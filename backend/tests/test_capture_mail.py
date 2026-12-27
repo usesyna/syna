@@ -314,7 +314,7 @@ async def test_a_message_is_kept_once_even_after_its_capture_is_gone(
     assert [capture["title"] for capture in await inbox(editor)] == ["No id"]
 
     # Weeks later the receipt is gone: the message is taken as new.
-    await db.execute(text("UPDATE capture_receipts SET created_at = now() - interval '31 days'"))
+    await db.execute(text("UPDATE capture_receipts SET created_at = now() - interval '61 days'"))
     await db.commit()
     await post_mail(anonymous, raw)
     assert len(await inbox(editor)) == 2
