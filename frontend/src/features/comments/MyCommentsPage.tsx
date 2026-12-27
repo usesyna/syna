@@ -1,3 +1,4 @@
+import { useIsBlocked } from '@/features/blocks/api'
 import { useQueries } from '@tanstack/react-query'
 import { AtSign, FileText, MessageSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -60,6 +61,8 @@ export function MyCommentsPage() {
 
 function ThreadList({ threads }: { threads: MyCommentThread[] }) {
   const { t, i18n } = useTranslation('comments')
+  const { t: tBlocks } = useTranslation('blocks')
+  const isBlocked = useIsBlocked()
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id).data
   const pageIds = [...new Set(threads.map((thread) => thread.target_id))]
@@ -133,7 +136,7 @@ function ThreadList({ threads }: { threads: MyCommentThread[] }) {
                     <span className="font-medium text-fg">
                       {first.author?.name ?? t('body.formerMember')}
                     </span>{' '}
-                    {plain(first.body, names)}
+                    {isBlocked(first.author?.id) ? tBlocks('comment') : plain(first.body, names)}
                   </p>
                 ) : detail ? null : (
                   <Skeleton className="mt-1.5 w-2/3" />

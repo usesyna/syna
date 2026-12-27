@@ -26,6 +26,7 @@ import type { Message, SavedMessage } from '../api'
 import { MessageBody } from '../message/MessageBody'
 import { AuthorAvatar, AuthorName, authorOf } from '../message/author'
 import { conversationTitle } from '../names'
+import { useIsBlocked } from '@/features/blocks/api'
 import { usePeopleDirectory } from '../people'
 import type { PeopleDirectory } from '../people'
 import { MessageReferencesProvider, targetsOf } from '../references'
@@ -114,6 +115,8 @@ export function UnreadPage() {
 /** /c/threads: the threads that replied to the person or mentioned them, unread ones first. */
 export function ThreadsPage() {
   const { t, i18n } = useTranslation('conversations')
+  const { t: tBlocks } = useTranslation('blocks')
+  const isBlocked = useIsBlocked()
   const workspace = useCurrentWorkspace()
   const people = usePeopleDirectory()
   const notifications = useNotifications(workspace.id)
@@ -191,7 +194,9 @@ export function ThreadsPage() {
                     <AuthorAvatar author={authorOf(thread.latest, people, '?')} size="md" />
                     <span className="min-w-0 flex-1">
                       <AuthorName message={thread.latest} className="text-sm" />
-                      {thread.latest.body ? (
+                      {isBlocked(thread.latest.author_id) ? (
+                        <span className="block text-sm text-fg-subtle">{tBlocks('message')}</span>
+                      ) : thread.latest.body ? (
                         <MessageBody
                           body={thread.latest.body}
                           withheld={thread.latest.withheld}
@@ -214,6 +219,8 @@ export function ThreadsPage() {
 /** /c/saved: what the person kept for later, newest saved first. */
 export function SavedPage() {
   const { t, i18n } = useTranslation('conversations')
+  const { t: tBlocks } = useTranslation('blocks')
+  const isBlocked = useIsBlocked()
   const workspace = useCurrentWorkspace()
   const people = usePeopleDirectory()
   const queryClient = useQueryClient()
@@ -270,7 +277,9 @@ export function SavedPage() {
                   <span className="flex items-center gap-1.5">
                     <AuthorName message={item.message} className="text-sm" />
                   </span>
-                  {item.message.body ? (
+                  {isBlocked(item.message.author_id) ? (
+                    <span className="text-sm text-fg-subtle">{tBlocks('message')}</span>
+                  ) : item.message.body ? (
                     <MessageBody
                       body={item.message.body}
                       withheld={item.message.withheld}

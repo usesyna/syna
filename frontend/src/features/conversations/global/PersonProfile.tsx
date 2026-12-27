@@ -1,10 +1,13 @@
-import { Layers, X } from 'lucide-react'
+import { Ban, Flag, Layers, X } from 'lucide-react'
 import { HoverCard } from 'radix-ui'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/Avatar'
 import { Button, IconButton } from '@/components/ui/Button'
+import { useIsBlocked } from '@/features/blocks/api'
+import { BlockDialog, useUnblock } from '@/features/blocks/Blocking'
+import { ReportDialog } from '@/features/reports/ReportDialog'
 import { DockedPanel } from '@/features/shell/DockedPanel'
 import { useCommonWorkspaces } from './api'
 import type { CommonWorkspace } from './api'
@@ -47,14 +50,29 @@ export function PersonProfileTrigger({
   const { t } = useTranslation('conversations')
   const [open, setOpen] = useState(false)
   const common = useCommonWorkspaces(person.id, open)
+  // The hover that ends in a click would open the card over the profile a moment later.
+  const chosen = useRef(false)
   const showProfile = () => {
+    chosen.current = true
     setOpen(false)
     onProfile(person)
   }
   return (
-    <HoverCard.Root open={open} onOpenChange={setOpen} openDelay={200} closeDelay={150}>
+    <HoverCard.Root
+      open={open}
+      onOpenChange={(next) => setOpen(next && !chosen.current)}
+      openDelay={200}
+      closeDelay={150}
+    >
       <HoverCard.Trigger asChild>
-        <button type="button" className={className} onClick={showProfile}>
+        <button
+          type="button"
+          className={className}
+          onClick={showProfile}
+          onPointerEnter={() => {
+            chosen.current = false
+          }}
+        >
           {children}
         </button>
       </HoverCard.Trigger>
@@ -77,15 +95,58 @@ export function PersonProfileTrigger({
   )
 }
 
+/** Of somebody one still meets: reporting them, and blocking or unblocking them. */
+function PersonActions({ person, workspaceId }: { person: ProfilePerson; workspaceId: string }) {
+  const { t } = useTranslation('blocks')
+  const { t: tReports } = useTranslation('reports')
+  const blocked = useIsBlocked()(person.id)
+  const { unblock, isPending } = useUnblock()
+  const [asking, setAsking] = useState<'block' | 'report' | null>(null)
+  return (
+    <div className="grid gap-3 border-t border-border pt-4">
+      {blocked ? (
+        <p className="text-sm text-fg-muted">
+          {t('youBlocked', { name: person.name })} {t('effect')}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          loading={isPending}
+          onClick={() => (blocked ? unblock(person) : setAsking('block'))}
+        >
+          <Ban aria-hidden />
+          {t(blocked ? 'unblock' : 'block')}
+        </Button>
+        <Button onClick={() => setAsking('report')}>
+          <Flag aria-hidden />
+          {tReports('report')}
+        </Button>
+      </div>
+      {asking === 'block' ? <BlockDialog person={person} onClose={() => setAsking(null)} /> : null}
+      {asking === 'report' ? (
+        <ReportDialog
+          target={{ kind: 'person', id: person.id, workspaceId }}
+          name={person.name}
+          onClose={() => setAsking(null)}
+        />
+      ) : null}
+    </div>
+  )
+}
+
 export function PersonProfile({
   person,
+  workspaceId,
   onClose,
 }: {
   person: ProfilePerson | null
+  /** Of the conversation: who manages it is told, when the person is in it too. */
+  workspaceId: string
   onClose: () => void
 }) {
   const { t } = useTranslation('conversations')
-  const common = useCommonWorkspaces(person?.id)
+  const common = useCommonWorkspaces(person?.id).data
+  const met = common?.find((space) => space.id === workspaceId) ?? common?.[0]
 
   return (
     <DockedPanel
@@ -106,7 +167,8 @@ export function PersonProfile({
               <Avatar name={person.name} userId={person.id} size="lg" decorative />
               <strong className="text-lg">{person.name}</strong>
             </div>
-            <SharedWorkspaces workspaces={common.data} />
+            <SharedWorkspaces workspaces={common} />
+            {met ? <PersonActions key={person.id} person={person} workspaceId={met.id} /> : null}
           </div>
         </>
       )}

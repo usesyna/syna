@@ -21,7 +21,7 @@ vi.mock('./MessageBody', () => ({ MessageBody: ({ body }: { body: string }) => <
 
 const actions = { react: vi.fn(), save: vi.fn(), pin: vi.fn() }
 
-function show({ readOnly = false } = {}) {
+function show({ readOnly = false, author = 'ada', kind = 'channel' } = {}) {
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -33,7 +33,7 @@ function show({ readOnly = false } = {}) {
               {
                 id: 'm',
                 conversation_id: 'c',
-                author_id: 'ada',
+                author_id: author,
                 author_kind: 'person',
                 body: 'The crane is free.',
                 created_at: '2026-12-26T09:00:00Z',
@@ -48,7 +48,7 @@ function show({ readOnly = false } = {}) {
             editing={false}
             onEditingChange={vi.fn()}
             context={{
-              conversation: { id: 'c', workspace_id: 'w', kind: 'channel' } as Conversation,
+              conversation: { id: 'c', workspace_id: 'w', kind } as Conversation,
               people: {
                 me: 'ada',
                 people: [],
@@ -124,4 +124,29 @@ test('a dialog opened from the sheet keeps the focus', async () => {
   await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
   expect(screen.getByRole('dialog')).toContainElement(cancel)
   expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
+})
+
+test('folds what a blocked person wrote where others write too', async () => {
+  vi.stubGlobal('fetch', async () => Response.json([{ user_id: 'ugo', name: 'Ugo' }]))
+  show({ author: 'ugo' })
+  expect(await screen.findByText('Message from a person you blocked')).toBeVisible()
+  expect(screen.queryByText('The crane is free.')).toBeNull()
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Show' }))
+  expect(screen.getByText('The crane is free.')).toBeVisible()
+  cleanup()
+  show({ author: 'ugo', kind: 'direct' })
+  expect(await screen.findByText('The crane is free.')).toBeVisible()
+  expect(screen.queryByText('Message from a person you blocked')).toBeNull()
+})
+
+test('reports what others wrote, never what is one\u2019s own', async () => {
+  const user = userEvent.setup()
+  show({ author: 'ugo' })
+  await user.click(screen.getByRole('button', { name: 'More actions' }))
+  expect(await screen.findByRole('button', { name: 'Report' })).toBeVisible()
+  cleanup()
+  show()
+  await user.click(screen.getByRole('button', { name: 'More actions' }))
+  expect(await screen.findByRole('button', { name: 'Edit' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Report' })).toBeNull()
 })

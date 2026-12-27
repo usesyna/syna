@@ -1,8 +1,21 @@
-import { Check, Ellipsis, Link2, Pencil, RotateCcw, SmilePlus, Trash2, Unlink } from 'lucide-react'
-import { useState } from 'react'
+import {
+  Check,
+  Ellipsis,
+  Flag,
+  Link2,
+  Pencil,
+  RotateCcw,
+  SmilePlus,
+  Trash2,
+  Unlink,
+} from 'lucide-react'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useMe } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
+import { useIsBlocked } from '@/features/blocks/api'
+import { Folded } from '@/features/blocks/Blocking'
 import { useBots } from '@/features/bots/api'
 import { AuthorAvatar, AuthorTag } from '@/features/conversations/message/author'
 import { IconButton } from '@/components/ui/Button'
@@ -16,6 +29,7 @@ import {
 import { iconXs } from '@/components/ui/icon'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { fullDate, timeAgo } from '@/features/pages/time'
+import { ReportDialog } from '@/features/reports/ReportDialog'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { pageAddress } from '@/lib/server'
@@ -185,6 +199,12 @@ function CommentItem({
   const comments = useComments()!
   const editKey = `edit:${comment.id}`
   const [editing, setEditing] = useState(() => comments.drafts.has(editKey))
+  const { t: tReports } = useTranslation('reports')
+  const me = useMe().data?.user.id
+  const isBlocked = useIsBlocked()
+  const [unfolded, setUnfolded] = useState(false)
+  const [reporting, setReporting] = useState(false)
+  const menu = useRef<HTMLButtonElement>(null)
   const name = comment.author?.name ?? t('body.formerMember')
   const bots = useBots(comments.workspace.id).data
   // An agent of the workspace signs what it writes.
@@ -198,6 +218,14 @@ function CommentItem({
       </p>
     )
   }
+
+  if (!unfolded && isBlocked(comment.author?.id))
+    return (
+      <div className="relative min-h-6 pr-8 pl-8">
+        <Folded what="comment" onShow={() => setUnfolded(true)} />
+        {resolveControl ? <div className="absolute -top-1 right-0">{resolveControl}</div> : null}
+      </div>
+    )
 
   return (
     <article
@@ -318,9 +346,17 @@ function CommentItem({
             <ReactionPicker onPick={(emoji) => comments.react(comment, emoji)} />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <IconButton size="xs" label={t('comment.more')} icon={<Ellipsis aria-hidden />} />
+                <IconButton
+                  ref={menu}
+                  size="xs"
+                  label={t('comment.more')}
+                  icon={<Ellipsis aria-hidden />}
+                />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent
+                align="end"
+                onCloseAutoFocus={(event) => reporting && event.preventDefault()}
+              >
                 {onCopyLink ? (
                   <DropdownMenuItem icon={<Link2 aria-hidden />} onSelect={onCopyLink}>
                     {t('thread.copyLink')}
@@ -331,9 +367,16 @@ function CommentItem({
                     {t('comment.edit')}
                   </DropdownMenuItem>
                 ) : null}
+                {comment.author?.id !== me ? (
+                  <DropdownMenuItem icon={<Flag aria-hidden />} onSelect={() => setReporting(true)}>
+                    {tReports('report')}
+                  </DropdownMenuItem>
+                ) : null}
                 {comment.can_delete ? (
                   <>
-                    {onCopyLink || comment.can_edit ? <DropdownMenuSeparator /> : null}
+                    {onCopyLink || comment.can_edit || comment.author?.id !== me ? (
+                      <DropdownMenuSeparator />
+                    ) : null}
                     <DropdownMenuItem
                       icon={<Trash2 aria-hidden />}
                       onSelect={() => comments.remove(comment)}
@@ -349,6 +392,13 @@ function CommentItem({
           </div>
           {resolveControl}
         </div>
+      ) : null}
+      {reporting ? (
+        <ReportDialog
+          target={{ kind: 'comment', id: comment.id }}
+          onClose={() => setReporting(false)}
+          restoreFocus={() => menu.current?.focus()}
+        />
       ) : null}
     </article>
   )

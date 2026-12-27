@@ -1,4 +1,14 @@
-import { Bell, BellOff, CheckCheck, Info, Lock, LogOut, MoreHorizontal, Search } from 'lucide-react'
+import {
+  Ban,
+  Bell,
+  BellOff,
+  CheckCheck,
+  Info,
+  Lock,
+  LogOut,
+  MoreHorizontal,
+  Search,
+} from 'lucide-react'
 import { useState } from 'react'
 import { useGlobalPreferences } from '../global/api'
 import type { GlobalThread } from '../global/api'
@@ -38,6 +48,8 @@ import { othersOf } from '../names'
 import { PresenceDot } from '../presence/PresenceDot'
 import { StatusEmoji, untilText } from '@/features/account/status/PersonStatus'
 import { RetentionChip } from '@/features/retention/ConversationRetention'
+import { useIsBlocked } from '@/features/blocks/api'
+import { BlockDialog, useUnblock } from '@/features/blocks/Blocking'
 import { CallIconButton, StartCallMenuItem, useStartCall } from '@/features/calls/StartCall'
 
 interface HeaderProps {
@@ -65,6 +77,7 @@ export function ConversationHeader({
   onSearch,
 }: HeaderProps) {
   const { t } = useTranslation('conversations')
+  const { t: tBlocks } = useTranslation('blocks')
   const navigate = useNavigate()
   const notify = useToast()
   const [details, setDetails] = useState<DetailsTab | null>(null)
@@ -78,6 +91,12 @@ export function ConversationHeader({
   const showLevel = conversation.kind === 'channel' && level
   const others = othersOf(conversation, people.me)
   const peer = conversation.kind === 'direct' && others.length === 1 ? others[0]! : null
+
+  const blocked = useIsBlocked()(peer)
+  const { unblock } = useUnblock()
+  const [blocking, setBlocking] = useState(false)
+  // A deleted account, or who left, is nobody to block.
+  const known = peer && people.person(peer) ? { id: peer, name: people.name(peer) ?? title } : null
 
   const memberPeople = (members ?? []).slice(0, 3).map((member) => ({
     name: people.name(member.user_id) ?? t('people.someone'),
@@ -142,7 +161,9 @@ export function ConversationHeader({
         <FavouritesProvider value={favourites}>
           <FavouriteStar target={{ kind: 'conversation', target_id: global.anchor }} name={title} />
         </FavouritesProvider>
-        {global.thread.writable && <CallIconButton call={call} className="hidden sm:inline-flex" />}
+        {global.thread.writable && !blocked && (
+          <CallIconButton call={call} className="hidden sm:inline-flex" />
+        )}
         <IconButton label={t('header.search')} icon={<Search aria-hidden />} onClick={onSearch} />
         <IconButton
           label={t('header.details')}
@@ -156,7 +177,9 @@ export function ConversationHeader({
               <IconButton label={t('header.more')} icon={<MoreHorizontal aria-hidden />} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64">
-              {global.thread.writable && <StartCallMenuItem call={call} className="sm:hidden" />}
+              {global.thread.writable && !blocked && (
+                <StartCallMenuItem call={call} className="sm:hidden" />
+              )}
               <DropdownMenuItem icon={<Info aria-hidden />} onSelect={() => setDetails('about')}>
                 {t('header.details')}
               </DropdownMenuItem>
@@ -182,6 +205,17 @@ export function ConversationHeader({
               >
                 {muted ? t('header.unmute') : t('header.mute')}
               </DropdownMenuItem>
+              {known ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    icon={<Ban aria-hidden />}
+                    onSelect={() => (blocked ? unblock(known) : setBlocking(true))}
+                  >
+                    {tBlocks(blocked ? 'unblock' : 'block')}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
               {conversation.kind === 'channel' ? (
                 <>
                   <DropdownMenuSeparator />
@@ -212,6 +246,7 @@ export function ConversationHeader({
         ) : null}
       </TopBarSlot>
       {call.dialog}
+      {blocking && known ? <BlockDialog person={known} onClose={() => setBlocking(false)} /> : null}
       {details ? (
         <ConversationDetails
           conversation={conversation}

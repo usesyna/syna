@@ -1,3 +1,4 @@
+import { useIsBlocked } from '@/features/blocks/api'
 import { ChevronLeft, Hash, Lock, PenSquare, Users } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -157,6 +158,8 @@ function MessagesList({
   alone: boolean
 }) {
   const { t, i18n } = useTranslation('conversations')
+  const { t: tBlocks } = useTranslation('blocks')
+  const isBlocked = useIsBlocked()
   const toast = useToast()
   const navigate = useNavigate()
   const me = useMe().data!.user.id
@@ -312,7 +315,9 @@ function MessagesList({
                     {': '}
                   </span>
                 )}
-                {row.preview ?? t(`global.preview.${row.preview_kind}`)}
+                {(c.kind !== 'direct' && isBlocked(row.preview_author_id)
+                  ? tBlocks('message')
+                  : row.preview) ?? t(`global.preview.${row.preview_kind}`)}
               </span>
             )}
             {c.kind === 'channel' && (

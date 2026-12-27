@@ -3,6 +3,7 @@ import {
   Bookmark,
   BookmarkCheck,
   Copy,
+  Flag,
   Forward,
   Languages,
   Link2,
@@ -59,6 +60,9 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { AssistantBody } from '../assistant/AssistantBody'
 import { QuestionLine } from '../assistant/AnsweringRow'
 import { CallCard } from '@/features/calls/CallCard'
+import { useIsBlocked } from '@/features/blocks/api'
+import { Folded } from '@/features/blocks/Blocking'
+import { ReportDialog } from '@/features/reports/ReportDialog'
 import { serverOrigin } from '@/lib/server'
 import { Attachments } from './Attachments'
 import type { MessageAction } from './actions'
@@ -149,6 +153,10 @@ function MessageRowContent({
   const [picking, setPicking] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [reminding, setReminding] = useState(false)
+  const [reporting, setReporting] = useState(false)
+  const [unfolded, setUnfolded] = useState(false)
+  const isBlocked = useIsBlocked()
+  const { t: tReports } = useTranslation('reports')
   const [takingOut, setTakingOut] = useState<'forward' | 'row' | null>(null)
   const [translated, setTranslated] = useTranslationShown(message.id)
   // Asked once per conversation, when somebody opens the menu of a message.
@@ -229,6 +237,30 @@ function MessageRowContent({
       ?.writeText(new URL(context.linkTo(message), serverOrigin).toString())
       .then(() => context.say(t('actions.linkCopied')))
   }
+
+  // Between two people nothing is folded: who opens it wants to read it.
+  if (
+    writer.kind === 'person' &&
+    !deleted &&
+    !unfolded &&
+    conversation.kind !== 'direct' &&
+    isBlocked(message.author_id)
+  )
+    return (
+      <article
+        data-message-id={message.id}
+        tabIndex={tabStop ? 0 : -1}
+        className={cn(
+          'px-4 py-1.5 pl-16 sm:px-5 sm:pl-17',
+          compact && 'px-0 pl-8.5 sm:px-0 sm:pl-8.5',
+        )}
+      >
+        <Folded what="message" onShow={() => setUnfolded(true)} />
+        {!compact && message.reply_count > 0 && context.openThread ? (
+          <ThreadLink message={message} context={context} />
+        ) : null}
+      </article>
+    )
 
   if (editing) {
     return (
@@ -315,6 +347,12 @@ function MessageRowContent({
         shortcut: 'U',
         run: () => actions.unreadFrom(message),
       },
+    !mine &&
+      !message.call && {
+        label: tReports('report'),
+        icon: <Flag aria-hidden />,
+        run: () => setReporting(true),
+      },
     mine && {
       label: t('actions.delete'),
       icon: <Trash2 aria-hidden />,
@@ -359,7 +397,7 @@ function MessageRowContent({
         className={cn(
           'absolute -top-3.5 right-4 z-2 hidden items-center gap-px rounded-md bg-raised p-0.5 shadow-pop ring-1 ring-border-strong sm:right-5',
           'group-hover/message:flex group-focus-within/message:flex',
-          (picking || menuOpen || reminding || takingOut) && 'flex',
+          (picking || menuOpen || reminding || reporting || takingOut) && 'flex',
           compact && 'right-0 sm:right-0',
         )}
       >
@@ -421,7 +459,7 @@ function MessageRowContent({
             align="end"
             className="w-56"
             onCloseAutoFocus={(event) => {
-              if (reminding || takingOut) event.preventDefault()
+              if (reminding || reporting || takingOut) event.preventDefault()
             }}
           >
             {menuItems.map((item) => (
@@ -449,6 +487,13 @@ function MessageRowContent({
           messageId={message.id}
           onClose={() => setReminding(false)}
           onSaved={context.say}
+          restoreFocus={() => menuTrigger.current?.focus()}
+        />
+      )}
+      {reporting && (
+        <ReportDialog
+          target={{ kind: 'message', id: message.id }}
+          onClose={() => setReporting(false)}
           restoreFocus={() => menuTrigger.current?.focus()}
         />
       )}

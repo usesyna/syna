@@ -1,0 +1,15 @@
+{
+  "block": "Blocca",
+  "unblock": "Sblocca",
+  "blockNamed": "Bloccare {{name}}?",
+  "unblockNamed": "Sblocca {{name}}",
+  "effect": "Non potrà più scriverti in privato né chiamarti. Quello che scrive nei canali e nei commenti ti appare chiuso, e niente di quello che fa lì ti manda avvisi.",
+  "stays": "Non viene avvisata. Quello che ognuno di voi può aprire resta uguale, e le attività che ti assegna ti arrivano ancora.",
+  "blocked": "Hai bloccato {{name}}",
+  "unblocked": "Hai sbloccato {{name}}",
+  "youBlocked": "Hai bloccato {{name}}.",
+  "failed": "Non riuscito",
+  "message": "Messaggio di una persona che hai bloccato",
+  "comment": "Commento di una persona che hai bloccato",
+  "show": "Mostra"
+}

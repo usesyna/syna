@@ -60,6 +60,7 @@ import { UserMenuSheet } from '@/features/account/status/UserMenu'
 import { useDraftSync } from '@/features/conversations/composer/draftSync'
 import { useSyncTextSize } from '@/features/account/textSize'
 import { useGoogleReturn } from '@/features/google/useGoogleReturn'
+import { useLiveBlocks } from '@/features/blocks/api'
 import { useSyncLanguage } from '@/features/account/useSyncLanguage'
 import { useSyncTimeZone } from '@/features/account/useSyncTimeZone'
 import { WorkspaceUnavailable } from '@/features/account/WorkspaceUnavailable'
@@ -170,6 +171,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
   useSyncLanguage()
   useSyncTimeZone()
   useDraftSync()
+  useLiveBlocks()
   useSyncTextSize()
   // Coming back from connecting a Google account, wherever it was started.
   useGoogleReturn()

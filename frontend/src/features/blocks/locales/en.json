@@ -1,0 +1,15 @@
+{
+  "block": "Block",
+  "unblock": "Unblock",
+  "blockNamed": "Block {{name}}?",
+  "unblockNamed": "Unblock {{name}}",
+  "effect": "They can no longer write to you directly or call you. What they write in channels and comments is folded for you, and nothing they do there notifies you.",
+  "stays": "They are not told. What each of you can open stays the same, and tasks they assign to you still arrive.",
+  "blocked": "{{name}} is blocked",
+  "unblocked": "{{name}} is no longer blocked",
+  "youBlocked": "You blocked {{name}}.",
+  "failed": "Not done",
+  "message": "Message from a person you blocked",
+  "comment": "Comment from a person you blocked",
+  "show": "Show"
+}

@@ -1,3 +1,4 @@
+import { useIsBlocked } from '@/features/blocks/api'
 import { useQuery } from '@tanstack/react-query'
 import { Pin } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -23,6 +24,8 @@ export function PinnedMessages({
   onJump: (message: Message) => void
 }) {
   const { t, i18n } = useTranslation('conversations')
+  const { t: tBlocks } = useTranslation('blocks')
+  const isBlocked = useIsBlocked()
   const pins = useQuery({
     queryKey: globalKeys.pins(anchor),
     queryFn: () =>
@@ -63,7 +66,9 @@ export function PinnedMessages({
                   {formatMoment(message.created_at, i18n.language, t)}
                 </time>
               </span>
-              {message.body ? (
+              {isBlocked(message.author_id) ? (
+                <span className="text-sm text-fg-subtle">{tBlocks('message')}</span>
+              ) : message.body ? (
                 <MessageBody
                   body={message.body}
                   withheld={message.withheld}

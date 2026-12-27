@@ -1,4 +1,4 @@
-import { Archive, BellOff, Hash, Lock, Megaphone, Users } from 'lucide-react'
+import { Archive, Ban, BellOff, Hash, Lock, Megaphone, Users } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
@@ -35,6 +35,8 @@ import { applyMessage } from '../events'
 import { MessageReferencesProvider, targetsOf } from '../references'
 import type { RowContext } from '../message/MessageRow'
 import { conversationTitle, othersOf } from '../names'
+import { useIsBlocked } from '@/features/blocks/api'
+import { useUnblock } from '@/features/blocks/Blocking'
 import { usePeopleDirectory } from '../people'
 import { PeerClock } from './PeerClock'
 import { ConversationBar } from './ConversationBar'
@@ -85,6 +87,9 @@ export function ConversationView({
 }: ConversationViewProps) {
   const { t } = useTranslation('conversations')
   const { t: tCommon } = useTranslation()
+  const { t: tBlocks } = useTranslation('blocks')
+  const isBlocked = useIsBlocked()
+  const unblocking = useUnblock()
   const navigate = useNavigate()
   const { key: navigationKey, state: navigationState } = useLocation()
   const reminderId = (navigationState as { reminderId?: string } | null)?.reminderId
@@ -159,6 +164,10 @@ export function ConversationView({
   const title = conversationTitle(conversation, people, t)
   // A direct conversation with someone who paused notifications says so above the composer.
   const peers = othersOf(conversation, people.me)
+  const blockedPeer =
+    conversation.kind === 'direct' && peers.length === 1 && isBlocked(peers[0])
+      ? { id: peers[0]!, name: people.name(peers[0]) ?? title }
+      : null
   const pausedPeer =
     conversation.kind === 'direct' && peers.length === 1 && people.paused(peers[0]!)
       ? peers[0]!
@@ -664,6 +673,23 @@ export function ConversationView({
                   <Megaphone aria-hidden className="size-4 shrink-0" />
                   {t('announcements.readOnly')}
                 </div>
+              ) : blockedPeer ? (
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center gap-3 glass rounded-xl px-4 py-3 text-sm text-fg-muted"
+                >
+                  <Ban aria-hidden className="size-4 shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    {tBlocks('youBlocked', { name: blockedPeer.name })}
+                  </span>
+                  <Button
+                    size="sm"
+                    loading={unblocking.isPending}
+                    onClick={() => unblocking.unblock(blockedPeer)}
+                  >
+                    {tBlocks('unblock')}
+                  </Button>
+                </div>
               ) : (
                 <>
                   {peerZone ? (
@@ -786,7 +812,11 @@ export function ConversationView({
             </Suspense>
           ) : null}
         </DockedPanel>
-        <PersonProfile person={panelPerson} onClose={() => setProfile(null)} />
+        <PersonProfile
+          person={panelPerson}
+          workspaceId={conversation.workspace_id}
+          onClose={() => setProfile(null)}
+        />
         <DockedPanel
           label={t('search.label')}
           open={searching && !showThread}
