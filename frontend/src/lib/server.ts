@@ -124,9 +124,9 @@ export const phone = (): PhonePlugin => host.Capacitor!.Plugins.Phone
 
 /** An app without notifications: built without them, or older than this page. */
 const noPush: PushPlugin = {
-  state: () => Promise.resolve({ supported: false, permission: 'denied', on: false, id: null }),
+  state: () =>
+    Promise.resolve({ supported: false, permission: 'denied', on: false, id: null, relay: '' }),
   turnOn: () => Promise.reject(Object.assign(new Error('No notifications'), { code: 'failed' })),
-  registered: () => Promise.resolve(),
   turnOff: () => Promise.resolve(),
   unread: () => Promise.resolve(),
   openSettings: () => Promise.resolve(),
