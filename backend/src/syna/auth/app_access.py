@@ -70,9 +70,16 @@ async def ensure_enabled(session: AsyncSession) -> None:
 
 
 async def create_code(
-    session: AsyncSession, principal: Principal, *, challenge: str, name: str, platform: str
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    challenge: str,
+    name: str,
+    platform: str,
+    only_for_app: bool = False,
 ) -> str:
-    """A code for the app the person lets in from the session of their browser."""
+    """A code for the app the person lets in from the session of their browser, which ends
+    with the use of the code when they signed in there ``only_for_app``."""
     await ensure_enabled(session)
     device = select(AppDevice.id).where(AppDevice.session_id == principal.session_id)
     if principal.session_id is None or await session.scalar(device) is not None:
@@ -100,6 +107,7 @@ async def create_code(
             challenge=challenge,
             name=name,
             platform=platform,
+            only_for_app=only_for_app,
             expires_at=datetime.now(UTC) + CODE_LIFETIME,
         )
     )
@@ -135,6 +143,7 @@ async def exchange_code(session: AsyncSession, code: str, verifier: str) -> Toke
                 AppCode.challenge,
                 AppCode.name,
                 AppCode.platform,
+                AppCode.only_for_app,
                 (AppCode.expires_at > func.clock_timestamp()).label("valid"),
             )
         )
@@ -173,6 +182,8 @@ async def exchange_code(session: AsyncSession, code: str, verifier: str) -> Toke
         actor_user_id=user_id,
         metadata={"app": row.name, "platform": row.platform},
     )
+    if row.only_for_app:
+        await _end(session, user_id, row.session_id, "session.end", {"reason": "app_let_in"})
     return tokens
 
 

@@ -23,6 +23,11 @@ class AppCodeCreate(BaseModel):
     )
     name: Name = Field(description="How the person will tell this device from the others.")
     platform: AppPlatform
+    only_for_app: bool = Field(
+        default=False,
+        description="The person signed in to this browser only to let the app in: its session "
+        "ends when the app uses the code.",
+    )
 
 
 class AppCodeCreated(BaseModel):
@@ -74,8 +79,11 @@ async def create_app_code(
 ) -> AppCodeCreated:
     """Let the Syna app in, from a browser the caller is signed in on.
 
-    403 ``app.disabled`` while the instance does not accept the app, and
-    ``app.browser_required`` when the app itself asks.
+    403 ``app.disabled`` while the instance does not accept the app,
+    ``app.browser_required`` when the app itself asks, ``auth.two_step_confirmation_required``
+    when an account with two-step verification has not confirmed it recently, and
+    ``auth.recent_sign_in_required`` when the browser was signed in to for longer than a device
+    may be.
     """
     code = await app_access.create_code(
         session,
@@ -83,6 +91,7 @@ async def create_app_code(
         challenge=payload.challenge,
         name=payload.name,
         platform=payload.platform,
+        only_for_app=payload.only_for_app,
     )
     await session.commit()
     return AppCodeCreated(code=code)

@@ -158,6 +158,8 @@ class AppCode(Base):
     challenge: Mapped[str] = mapped_column(String(43))
     name: Mapped[str] = mapped_column(String(120))
     platform: Mapped[str] = mapped_column(String(16))
+    # The browser was signed in to only for this: its session ends when the code is used.
+    only_for_app: Mapped[bool] = mapped_column(server_default=text("false"))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

@@ -580,8 +580,11 @@ export interface paths {
      * Create App Code
      * @description Let the Syna app in, from a browser the caller is signed in on.
      *
-     *     403 ``app.disabled`` while the instance does not accept the app, and
-     *     ``app.browser_required`` when the app itself asks.
+     *     403 ``app.disabled`` while the instance does not accept the app,
+     *     ``app.browser_required`` when the app itself asks, ``auth.two_step_confirmation_required``
+     *     when an account with two-step verification has not confirmed it recently, and
+     *     ``auth.recent_sign_in_required`` when the browser was signed in to for longer than a device
+     *     may be.
      */
     post: operations['create_app_code']
     delete?: never
@@ -602,7 +605,8 @@ export interface paths {
     /**
      * Refresh App Tokens
      * @description Public: new tokens for a device. 401 ``app.sign_in_again`` when it was signed out, or
-     *     when the token was used before, which signs the device out.
+     *     when the token was used before, which signs the device out; ``app.sign_in_expired`` ninety
+     *     days after the person signed in.
      */
     post: operations['refresh_app_tokens']
     delete?: never
@@ -826,7 +830,10 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Logout */
+    /**
+     * Logout
+     * @description End the session of the cookie, whatever else comes with it, or else the one of the app.
+     */
     post: operations['logout']
     delete?: never
     options?: never
@@ -15440,6 +15447,11 @@ export interface components {
        * @description How the person will tell this device from the others.
        */
       name: string
+      /**
+       * Only For App
+       * @description The person signed in to this browser only to let the app in: its session ends when the app uses the code.
+       */
+      only_for_app?: boolean
       /**
        * Platform
        * @enum {string}
@@ -41684,24 +41696,6 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
-      }
-      /** @description Not signed in, or the credential is invalid or expired. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-      /** @description The caller is not allowed to do this. */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
       }
     }
   }
