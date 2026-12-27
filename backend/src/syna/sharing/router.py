@@ -374,14 +374,18 @@ async def _database_parts(
     return _DatabaseParts(row=await databases.row_detail(session, scope, page.id, parent))
 
 
+async def leave_out_unseen(session: AsyncSession, reading: Reading) -> None:
+    """Takes out of a publication the rows no view of it shows."""
+    from syna.sites import databases
+
+    reading.publication.unseen = await databases.unseen(session, _database_scope(reading))
+
+
 async def _open(session: AsyncSession, token: str) -> service.Opened | None:
     """The link of a token, without the rows no view of it shows."""
     opened = await service.open_link(session, token)
     if opened is not None:
-        from syna.sites import databases
-
-        scope = _database_scope(_reading(opened, token))
-        opened.publication.unseen = await databases.unseen(session, scope)
+        await leave_out_unseen(session, _reading(opened, token))
     return opened
 
 

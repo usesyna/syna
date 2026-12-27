@@ -22,7 +22,7 @@ from syna.pages import dependencies
 from syna.pages.models import PageKind
 from syna.permissions import Principal
 from syna.sharing import content
-from syna.sharing.router import Reading, read_page
+from syna.sharing.router import Reading, leave_out_unseen, read_page
 from syna.storage.models import Attachment
 
 # Pages, or rows, one person is served of what was shared with them.
@@ -67,6 +67,9 @@ async def open_grant(
         # A guest is told nobody's name; a member knows the people of the workspace.
         names_people=not held.is_guest,
     )
+    await leave_out_unseen(session, reading)
+    if wanted in publication.unseen:
+        raise service.not_found()
     return held, reading, wanted
 
 
