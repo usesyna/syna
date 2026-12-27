@@ -148,6 +148,8 @@ public class MainActivity extends BridgeActivity {
         cover();
         super.onStart();
         Push.renew(getApplicationContext(), false);
+        // Behind the lock nothing is read.
+        if (!Lock.locked()) Widgets.refresh();
     }
 
     @Override
@@ -160,7 +162,9 @@ public class MainActivity extends BridgeActivity {
     public void onStop() {
         super.onStop();
         // Turning the phone, or starting the page after the unlock, is not leaving.
-        if (!isChangingConfigurations()) Lock.leave();
+        if (isChangingConfigurations()) return;
+        Lock.leave();
+        Widgets.refresh();
     }
 
     @Override
@@ -177,6 +181,7 @@ public class MainActivity extends BridgeActivity {
             }
             cover();
             follow();
+            Widgets.refresh();
         });
     }
 

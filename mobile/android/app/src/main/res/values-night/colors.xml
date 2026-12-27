@@ -5,6 +5,7 @@
     <color name="ink_muted">#B5C2BB</color>
     <color name="line">#26322D</color>
     <color name="accent">#74D1B5</color>
+    <color name="subtle">#1A2320</color>
     <color name="danger">#F59AA4</color>
     <color name="button">#1B7F65</color>
 </resources>

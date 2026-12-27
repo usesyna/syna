@@ -1,6 +1,8 @@
 package com.usesyna.app;
 
 import android.util.Base64;
+import android.view.KeyEvent;
+import android.webkit.WebView;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -19,6 +21,8 @@ import org.json.JSONObject;
 public class PhonePlugin extends Plugin {
 
     Server server;
+    /** The person asked for the camera from a widget, and the page has not opened it yet. */
+    private volatile boolean mayPress;
 
     @Override
     public void load() {
@@ -115,8 +119,12 @@ public class PhonePlugin extends Plugin {
     @PluginMethod
     public void link(PluginCall call) {
         answer(call, () -> {
-            String path = Links.take(server);
-            if (path != null) return new JSObject().put("path", path);
+            Links.Taken taken = Links.take(server);
+            if (taken != null) {
+                mayPress = "photo".equals(taken.start);
+                // With no start, it is left out.
+                return new JSObject().put("path", taken.path).put("start", taken.start);
+            }
             String unknown = Links.unknown();
             return unknown == null ? new JSObject() : new JSObject().put("unknown", unknown);
         });
@@ -126,6 +134,25 @@ public class PhonePlugin extends Plugin {
     public void forgetLink(PluginCall call) {
         Links.forget();
         call.resolve();
+    }
+
+    /**
+     * Presses the button that has the focus: a page opens the camera only for a finger, and here
+     * the finger was on the widget. Once for each time.
+     */
+    @PluginMethod
+    public void press(PluginCall call) {
+        boolean may = mayPress;
+        mayPress = false;
+        getActivity().runOnUiThread(() -> {
+            if (may && !Lock.locked()) {
+                WebView page = getBridge().getWebView();
+                page.requestFocus();
+                page.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
+                page.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER));
+            }
+            call.resolve();
+        });
     }
 
     void linkArrived() {

@@ -12,6 +12,21 @@ final class Links {
 
     static final String HOST = "open";
     private static Uri waiting;
+    /** What only a link of a widget may say: which of two accounts on a server, and what to begin. */
+    private static String of;
+    private static String start;
+
+    static final class Taken {
+
+        final String path;
+        /** One of {@link Glance#STARTS}, or none. */
+        final String start;
+
+        Taken(String path, String start) {
+            this.path = path;
+            this.start = start;
+        }
+    }
 
     private Links() {}
 
@@ -19,11 +34,24 @@ final class Links {
         Uri url = address(link);
         if (url == null) return false;
         waiting = url;
+        widget(link);
         return true;
+    }
+
+    /** Without the key of the widgets, or for an account that is gone, it is a link like any other. */
+    private static void widget(Uri link) {
+        of = start = null;
+        String key = link.getQueryParameter("key");
+        if (key == null || !key.equals(Glance.key())) return;
+        Server server = Servers.find(link.getQueryParameter("server"));
+        if (server != null) of = server.id;
+        String begin = link.getQueryParameter("start");
+        if (begin != null && Glance.STARTS.contains(begin)) start = begin;
     }
 
     static synchronized void forget() {
         waiting = null;
+        of = start = null;
     }
 
     /**
@@ -32,23 +60,28 @@ final class Links {
      */
     static synchronized Server another(Server current) {
         if (waiting == null || Lock.locked()) return null;
-        if (current != null && current.url.equals(origin(waiting))) return null;
+        if (current != null && leads(current)) return null;
         return known();
     }
 
     private static Server known() {
-        for (Server server : Servers.all()) if (server.url.equals(origin(waiting))) return server;
+        for (Server server : Servers.all()) if (leads(server)) return server;
         return null;
     }
 
+    private static boolean leads(Server server) {
+        return server.url.equals(origin(waiting)) && (of == null || of.equals(server.id));
+    }
+
     /** The path for the page of its server, which takes it: null when it is not for this one. */
-    static synchronized String take(Server server) {
-        if (waiting == null || Lock.locked() || server == null || !server.url.equals(origin(waiting))) return null;
+    static synchronized Taken take(Server server) {
+        if (waiting == null || Lock.locked() || server == null || !leads(server)) return null;
         String path = "/" + (waiting.getEncodedPath() == null ? "" : waiting.getEncodedPath().replaceFirst("^/+", ""));
         if (waiting.getEncodedQuery() != null) path += "?" + waiting.getEncodedQuery();
         if (waiting.getEncodedFragment() != null) path += "#" + waiting.getEncodedFragment();
-        waiting = null;
-        return path;
+        Taken taken = new Taken(path, start);
+        forget();
+        return taken;
     }
 
     /** The address of the server of the link, when the app does not have it. */

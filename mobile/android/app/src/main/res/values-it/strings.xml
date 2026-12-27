@@ -27,4 +27,26 @@
     <string name="push_channel">Messaggi e menzioni</string>
     <string name="push_unreadable">Hai una novità in Syna</string>
     <string name="push_quiet">Nuovo messaggio</string>
+    <string name="widget_today">Le mie cose di oggi</string>
+    <string name="widget_today_about">Ciò che è assegnato a te e scade oggi o è in ritardo.</string>
+    <string name="widget_none">Niente in scadenza oggi.</string>
+    <string name="widget_today_number">per oggi</string>
+    <string name="widget_late_number">in ritardo</string>
+    <string name="widget_day">Oggi</string>
+    <string name="widget_total">%1$d per oggi o in ritardo</string>
+    <string name="widget_late_since">In ritardo, scadeva il %1$s</string>
+    <string name="widget_updated">Aggiornato: %1$s</string>
+    <string name="widget_untitled">Senza titolo</string>
+    <string name="widget_sign_in">Apri Syna e accedi a un server.</string>
+    <string name="widget_update">Apri Syna per aggiornare.</string>
+    <string name="widget_sample_1">Mandare l\'offerta al panificio</string>
+    <string name="widget_sample_2">Ordinare la vernice</string>
+    <string name="widget_sample_3">Chiamare l\'elettricista</string>
+    <string name="widget_capture">Cattura</string>
+    <string name="widget_capture_about">Una nota, una foto o la tua voce, subito nelle tue catture.</string>
+    <string name="widget_note">Nota</string>
+    <string name="widget_photo">Foto</string>
+    <string name="widget_voice">Voce</string>
+    <string name="widget_server">Server</string>
+    <string name="widget_in_use">Quello in uso</string>
 </resources>

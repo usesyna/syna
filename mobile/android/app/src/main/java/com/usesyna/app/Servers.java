@@ -46,6 +46,7 @@ final class Servers {
         active = find(saved.getString("active", null));
         // What a removal that was stopped left behind.
         Waiting.keepOnly(all);
+        Widgets.start(context);
     }
 
     static synchronized List<Server> all() {
@@ -68,6 +69,7 @@ final class Servers {
     static synchronized void activate(String id) {
         active = find(id);
         save();
+        Widgets.show();
     }
 
     /** The server just signed in to, in the place it had if the person was already there. */
@@ -88,6 +90,7 @@ final class Servers {
         }
         activate(server.id);
         if (known != null) Push.renew(context, true);
+        Widgets.refresh();
     }
 
     /** Signs out and forgets everything this device kept of the server. */
@@ -103,6 +106,8 @@ final class Servers {
             if (server == active) active = null;
             save();
         }
+        // Again, now that nothing can be kept for it any more.
+        Widgets.clear(id);
     }
 
     /**

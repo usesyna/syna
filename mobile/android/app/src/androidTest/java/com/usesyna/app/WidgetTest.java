@@ -1,0 +1,267 @@
+package com.usesyna.app;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import android.content.Context;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.RemoteViews;
+import android.widget.TextView;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+@RunWith(AndroidJUnit4.class)
+public class WidgetTest {
+
+    private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    private final Lock.Asker system = Lock.asker;
+
+    @Before
+    public void start() {
+        Servers.start(context);
+    }
+
+    @After
+    public void forget() {
+        for (Server server : Servers.all()) Servers.remove(server.id);
+        context.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().clear().commit();
+        Lock.restart();
+        Lock.asker = system;
+        Links.forget();
+    }
+
+    private static JSONObject row(String title, Object due) throws Exception {
+        return new JSONObject()
+            .put("id", UUID.randomUUID().toString())
+            .put("title", title)
+            .put("project_name", "Secret project")
+            .put("due", due);
+    }
+
+    private static Stub.Answer feed(Stub.Request request) throws Exception {
+        if (!request.path.contains("/me/tasks/feed")) return new Stub.Answer(200, "{}");
+        LocalDate today = LocalDate.now();
+        JSONArray tasks = new JSONArray()
+            .put(row("Secret offer", today.minusDays(1).toString()))
+            .put(row("Secret paint", today.toString()))
+            .put(row("Far", today.plusDays(30).toString()))
+            .put(row("Never", JSONObject.NULL));
+        return new Stub.Answer(200, new JSONObject().put("tasks", tasks).toString());
+    }
+
+    private static Server signIn(Stub stub, String person) throws Exception {
+        Servers.add(stub.url(), new Tokens(Stub.json("one")), person, person + "@example.com");
+        return Servers.active();
+    }
+
+    private static void until(BooleanSupplier done) throws Exception {
+        for (int i = 0; i < 100 && !done.getAsBoolean(); i++) Thread.sleep(50);
+        assertTrue(done.getAsBoolean());
+    }
+
+    private static int kept(Server server) {
+        Glance rows = Glance.read(server.id);
+        return rows == null ? -1 : rows.rows.size();
+    }
+
+    /** The widget on the home screen, where each drawing goes over the one before. */
+    private View home;
+
+    /** The words a person reads on it. */
+    private List<String> words(RemoteViews views) {
+        List<String> words = new ArrayList<>();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            if (home == null) home = views.apply(context, new FrameLayout(context));
+            else views.reapply(context, home);
+            read(home, words);
+        });
+        return words;
+    }
+
+    private static void read(View view, List<String> words) {
+        if (view.getVisibility() != View.VISIBLE) return;
+        if (view instanceof TextView) words.add(((TextView) view).getText().toString());
+        if (!(view instanceof ViewGroup)) return;
+        for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) read(((ViewGroup) view).getChildAt(i), words);
+    }
+
+    @Test
+    public void whatIsDueSoonIsKeptAndIsNotReadable() throws Exception {
+        try (Stub stub = new Stub(WidgetTest::feed)) {
+            Server server = signIn(stub, "anna");
+            until(() -> kept(server) == 2);
+            assertEquals("Secret offer", Glance.read(server.id).rows.get(0).title);
+            String saved = context.getSharedPreferences("vault", Context.MODE_PRIVATE).getAll().toString();
+            assertFalse(saved.contains("Secret"));
+            List<String> words = words(Widgets.today(server, 300, 180));
+            assertTrue(words.contains("Secret offer"));
+            assertTrue(words.contains(context.getString(R.string.widget_day)));
+            // In a low one there is room for one row.
+            assertFalse(words(Widgets.today(server, 300, 100)).contains("Secret paint"));
+        }
+    }
+
+    @Test
+    public void withTheLockOnThereAreOnlyNumbers() throws Exception {
+        Lock.asker = (activity, reason, answer) -> answer.accept(true);
+        AtomicInteger asked = new AtomicInteger();
+        try (Stub stub = new Stub((request) -> {
+            if (request.path.contains("/me/tasks/feed")) asked.incrementAndGet();
+            return feed(request);
+        })) {
+            Server server = signIn(stub, "anna");
+            until(() -> kept(server) == 2);
+            assertTrue(words(Widgets.today(server, 300, 300)).contains("Secret offer"));
+            try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+                app.onActivity((activity) -> Lock.set(activity, 0, (own) -> assertTrue(own)));
+                // At once, and also in what comes next.
+                assertNull(Glance.read(server.id).rows.get(0).title);
+                int before = asked.get();
+                Widgets.refresh();
+                until(() -> asked.get() > before);
+                Thread.sleep(500);
+                assertNull(Glance.read(server.id).rows.get(0).title);
+                assertNull(Glance.read(server.id).rows.get(0).id);
+                List<String> words = words(Widgets.today(server, 300, 300));
+                assertFalse(words.toString().contains("Secret"));
+                assertEquals(2, words.stream().filter("1"::equals).count());
+
+                app.onActivity((activity) -> Lock.set(activity, Lock.NEVER, (own) -> assertTrue(own)));
+                until(() -> Glance.read(server.id).rows.get(0).title != null);
+                words = words(Widgets.today(server, 300, 300));
+                assertTrue(words.contains("Secret offer"));
+                assertFalse(words.contains("1"));
+            }
+        }
+    }
+
+    @Test
+    public void nothingIsLeftOfAServerThatIsOut() throws Exception {
+        AtomicBoolean slow = new AtomicBoolean();
+        try (Stub stub = new Stub((request) -> feed(request).after(slow.get() && request.path.contains("feed") ? 600 : 0))) {
+            Server server = signIn(stub, "anna");
+            until(() -> kept(server) == 2);
+            // An answer that comes after the sign out is not kept.
+            slow.set(true);
+            Widgets.refresh();
+            Thread.sleep(200);
+            Servers.session(server).signOut();
+            assertEquals(-1, kept(server));
+            Thread.sleep(1000);
+            assertEquals(-1, kept(server));
+            assertEquals(List.of(), Vault.accounts("glance:"));
+        }
+    }
+
+    @Test
+    public void anEndedSessionClearsAndNoNetworkDoesNot() throws Exception {
+        AtomicInteger state = new AtomicInteger(200);
+        AtomicInteger asked = new AtomicInteger();
+        try (Stub stub = new Stub((request) -> {
+            asked.incrementAndGet();
+            if (state.get() == 200) return feed(request);
+            JSONObject expired = new JSONObject().put("code", "app.sign_in_expired");
+            return new Stub.Answer(state.get(), expired.toString());
+        })) {
+            Server server = signIn(stub, "anna");
+            until(() -> kept(server) == 2);
+            state.set(500);
+            int before = asked.get();
+            Widgets.refresh();
+            until(() -> asked.get() > before);
+            Thread.sleep(500);
+            assertEquals(2, kept(server));
+            state.set(401);
+            Widgets.refresh();
+            until(() -> kept(server) == -1);
+        }
+    }
+
+    @Test
+    public void theDaysPassWithoutTheApp() {
+        long now = 1_798_369_200_000L;
+        LocalDate today = Glance.day(now);
+        List<Glance.Row> rows = new ArrayList<>();
+        for (int days : new int[] { -7, 0, 1 }) rows.add(new Glance.Row(today.plusDays(days), "1", "x", "y"));
+        Glance kept = new Glance(now, rows);
+        assertEquals(2, kept.due(now).size());
+        assertFalse(kept.old(now));
+        assertEquals(3, kept.due(now + 24 * 3600_000L).size());
+        assertTrue(kept.old(now + 24 * 3600_000L));
+    }
+
+    @Test
+    public void aDateOfTheServerIsTheDayItIsHere() {
+        assertEquals(LocalDate.of(2026, 12, 27), Glance.day("2026-12-27"));
+        assertEquals(LocalDate.of(2026, 12, 27), Glance.day("2026-12-27T23:30:00"));
+        LocalDate here = Glance.day(java.time.Instant.parse("2026-12-27T23:30:00Z").toEpochMilli());
+        for (String text : new String[] {
+            "2026-12-27T23:30:00Z", "2026-12-27T23:30:00.123+00:00", "2026-12-27T23:30Z", "2026-12-28T01:30:00+02:00" }) {
+            assertEquals(text, here, Glance.day(text));
+        }
+        assertNull(Glance.day("soon"));
+    }
+
+    /**
+     * Two accounts on one server: the link opens the one of the widget. Anybody can write such a
+     * link, so without the key it chooses nothing and begins nothing.
+     */
+    @Test
+    public void onlyALinkOfAWidgetChoosesTheAccountAndBegins() throws Exception {
+        try (Stub stub = new Stub(WidgetTest::feed)) {
+            Server first = signIn(stub, "anna");
+            Server second = signIn(stub, "bruno");
+            Links.receive(Glance.link(first, "/capture", "voice", "guessed"));
+            assertNull(Links.another(second));
+            Links.Taken taken = Links.take(second);
+            assertEquals("/capture", taken.path);
+            assertNull(taken.start);
+
+            Links.receive(Glance.link(first, "/capture", "voice", Glance.key()));
+            assertEquals(first.id, Links.another(second).id);
+            assertNull(Links.take(second));
+            taken = Links.take(first);
+            assertEquals("/capture", taken.path);
+            assertEquals("voice", taken.start);
+            assertNull(Links.take(first));
+        }
+    }
+
+    @Test
+    public void aWidgetIsOfTheServerThatWasChosen() throws Exception {
+        try (Stub stub = new Stub(WidgetTest::feed)) {
+            assertNull(Widgets.server(context, 7));
+            Server first = signIn(stub, "anna");
+            Server second = signIn(stub, "bruno");
+            assertEquals(second.id, Widgets.server(context, 7).id);
+            Widgets.choices(context).edit().putString("7", first.id).commit();
+            assertEquals(first.id, Widgets.server(context, 7).id);
+            // Another one would not be what was asked.
+            Servers.remove(first.id);
+            assertNull(Widgets.server(context, 7));
+            assertEquals(List.of(context.getString(R.string.widget_today), context.getString(R.string.widget_sign_in)),
+                words(Widgets.today(null, 300, 180)));
+            new TodayWidget().onDeleted(context, new int[] { 7 });
+            assertNotNull(Widgets.server(context, 7));
+        }
+    }
+}

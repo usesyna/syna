@@ -31,4 +31,26 @@
     <string name="push_channel">Messages and mentions</string>
     <string name="push_unreadable">You have news in Syna</string>
     <string name="push_quiet">New message</string>
+    <string name="widget_today">My things today</string>
+    <string name="widget_today_about">What is assigned to you and due today or late.</string>
+    <string name="widget_none">Nothing due today.</string>
+    <string name="widget_today_number">due today</string>
+    <string name="widget_late_number">late</string>
+    <string name="widget_day">Today</string>
+    <string name="widget_total">%1$d due today or late</string>
+    <string name="widget_late_since">Late, was due %1$s</string>
+    <string name="widget_updated">Updated %1$s</string>
+    <string name="widget_untitled">Untitled</string>
+    <string name="widget_sign_in">Open Syna and sign in to a server.</string>
+    <string name="widget_update">Open Syna to update.</string>
+    <string name="widget_sample_1">Send the offer to the bakery</string>
+    <string name="widget_sample_2">Order the paint</string>
+    <string name="widget_sample_3">Call the electrician</string>
+    <string name="widget_capture">Capture</string>
+    <string name="widget_capture_about">A note, a photo or your voice, straight to your captures.</string>
+    <string name="widget_note">Note</string>
+    <string name="widget_photo">Photo</string>
+    <string name="widget_voice">Voice</string>
+    <string name="widget_server">Server</string>
+    <string name="widget_in_use">The one in use</string>
 </resources>

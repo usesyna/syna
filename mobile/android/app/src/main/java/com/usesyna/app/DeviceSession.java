@@ -58,6 +58,7 @@ final class DeviceSession {
             replace(tokens);
             return tokens.access;
         } catch (Http.Refused answer) {
+            if (answer.status == 401) Widgets.clear(account);
             if (answer.status != 401 || EXPIRED.equals(answer.code)) throw answer;
             Vault.delete(account);
             synchronized (this) {
@@ -98,6 +99,7 @@ final class DeviceSession {
                 // Whatever it said, it is no longer under way.
             }
         }
+        Widgets.clear(account);
         if (refresh == null) return;
         try {
             Http.call(server + "/api/v1/auth/app/sign-out", new JSONObject().put("refresh_token", refresh), null);

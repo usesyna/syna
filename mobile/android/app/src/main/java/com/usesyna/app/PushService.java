@@ -8,8 +8,9 @@ public class PushService extends FirebaseMessagingService {
 
     @Override
     public void onMessageReceived(RemoteMessage message) {
-        Vault.start(getApplicationContext());
+        Servers.start(getApplicationContext());
         Push.show(getApplicationContext(), message.getData().get("packet"));
+        Widgets.refresh();
     }
 
     /** Google gave this phone another name: what the servers have leads nowhere. */

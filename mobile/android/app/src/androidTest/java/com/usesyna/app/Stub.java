@@ -97,7 +97,8 @@ final class Stub implements AutoCloseable {
             byte[] body = new byte[Integer.parseInt(request.headers.getOrDefault("content-length", "0"))];
             for (int n = 0; n < body.length; ) n += in.read(body, n, body.length - n);
             request.body = new String(body, StandardCharsets.UTF_8);
-            requests.add(request);
+            // The widgets ask by themselves, whatever a test is about.
+            if (!request.path.contains("/me/tasks/feed")) requests.add(request);
             Answer answer = answers.to(request);
             Thread.sleep(answer.after);
             byte[] back = answer.body.getBytes(StandardCharsets.UTF_8);

@@ -115,6 +115,7 @@ final class Lock {
                 else saved.edit().putInt("after", after).commit();
                 // From now on they say nothing of what is inside (Push): neither do those shown.
                 if (after != NEVER) activity.getSystemService(NotificationManager.class).cancelAll();
+                Widgets.lockChanged();
             }
             done.accept(own);
         });
