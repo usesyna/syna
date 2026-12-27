@@ -13,8 +13,10 @@ import androidx.core.content.FileProvider;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebViewClient;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -25,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Answers the web side when it asks its own address for something of the server: images,
@@ -33,6 +36,8 @@ import java.util.UUID;
 final class ServerFiles extends BridgeWebViewClient {
 
     private static final String[] PASSED_ON = { "Accept", "Range" };
+    private static final Pattern IMAGES = Pattern.compile(
+        "/api/v1/((conversations/[^/]+/)?attachments/[^/]+/content|users/[^/]+/avatar|workspaces/[^/]+/emoji/[^/]+/image)");
     private static final String FOLDER = "opened";
     private static final String ENCODED_NAME = "filename*=UTF-8''";
     private final Bridge bridge;
@@ -64,10 +69,90 @@ final class ServerFiles extends BridgeWebViewClient {
                 if (name.equalsIgnoreCase(header.getKey())) headers.put(name, header.getValue());
             }
         }
+        String kept = keepable(request.getUrl(), method, headers);
         try {
-            return answer(ask(request.getUrl(), method, headers));
+            HttpURLConnection connection = ask(request.getUrl(), method, headers);
+            int status = connection.getResponseCode();
+            if (kept == null) return answer(connection);
+            if (isAway(status)) return kept(kept);
+            if (status == 403 || status == 404 || status == 410) Offline.forget(kept, server.id);
+            String type = connection.getContentType();
+            WebResourceResponse answer = answer(connection);
+            if (status == 200 && type != null && type.startsWith("image/")) {
+                answer.setData(new Kept(answer.getData(), type, kept, server.id));
+            }
+            return answer;
+        } catch (DeviceSession.SignedOut | Http.Refused refused) {
+            boolean away = refused instanceof Http.Refused && isAway(((Http.Refused) refused).status);
+            return away && kept != null ? kept(kept) : failed(502, "Bad Gateway");
         } catch (Exception unreachable) {
+            return kept == null ? failed(502, "Bad Gateway") : kept(kept);
+        }
+    }
+
+    /** Whether the server says it is starting, or a proxy that it is not there. */
+    static boolean isAway(int status) {
+        return status >= 502 && status <= 504;
+    }
+
+    /**
+     * The images of pages, messages and people, whole: what is kept to be seen without a network.
+     * Of the other files nothing stays on the device.
+     */
+    static String keepable(Uri url, String method, Map<String, String> headers) {
+        String path = url.getEncodedPath();
+        if (!method.equals("GET") || header(headers, "Range") != null || !IMAGES.matcher(path).matches()) return null;
+        String query = url.getEncodedQuery();
+        return "IMAGE " + path + (query == null ? "" : "?" + query);
+    }
+
+    private WebResourceResponse kept(String address) {
+        try {
+            Offline.Entry entry = Offline.read(address, server.id);
+            Map<String, String> headers = new HashMap<>();
+            guard(headers);
+            return new WebResourceResponse(
+                entry.type.split(";")[0].trim(), null, 200, "OK", headers, new ByteArrayInputStream(entry.body));
+        } catch (Exception nothing) {
             return failed(502, "Bad Gateway");
+        }
+    }
+
+    /** An image on its way to the page, kept once all of it went by. */
+    private static final class Kept extends FilterInputStream {
+
+        private final ByteArrayOutputStream whole = new ByteArrayOutputStream();
+        private final String type;
+        private final String address;
+        private final String server;
+        private boolean done;
+
+        Kept(InputStream in, String type, String address, String server) {
+            super(in);
+            this.type = type;
+            this.address = address;
+            this.server = server;
+        }
+
+        @Override
+        public int read() throws IOException {
+            byte[] one = new byte[1];
+            return read(one, 0, 1) < 0 ? -1 : one[0] & 0xff;
+        }
+
+        @Override
+        public int read(byte[] block, int start, int length) throws IOException {
+            int n = super.read(block, start, length);
+            if (n > 0 && whole.size() <= Offline.LARGEST) whole.write(block, start, n);
+            if (n < 0 && !done) {
+                done = true;
+                try {
+                    Offline.save(whole.toByteArray(), type, address, server);
+                } catch (Exception notKept) {
+                    // It is shown all the same.
+                }
+            }
+            return n;
         }
     }
 
@@ -110,6 +195,12 @@ final class ServerFiles extends BridgeWebViewClient {
         return Http.get(address, session.token(token), method, headers);
     }
 
+    /** A file somebody uploaded never runs with the rights of the app, whatever shows it. */
+    private static void guard(Map<String, String> headers) {
+        headers.putIfAbsent("content-security-policy", "sandbox");
+        headers.put("x-content-type-options", "nosniff");
+    }
+
     private static WebResourceResponse answer(HttpURLConnection connection) throws IOException {
         int status = connection.getResponseCode();
         Map<String, String> headers = new HashMap<>();
@@ -119,9 +210,7 @@ final class ServerFiles extends BridgeWebViewClient {
         }
         headers.remove("set-cookie");
         headers.remove("transfer-encoding");
-        // A file somebody uploaded never runs with the rights of the app, whatever shows it.
-        headers.putIfAbsent("content-security-policy", "sandbox");
-        headers.put("x-content-type-options", "nosniff");
+        guard(headers);
         String type = headers.getOrDefault("content-type", "application/octet-stream");
         String reason = connection.getResponseMessage();
         InputStream body = status < 400 ? connection.getInputStream() : connection.getErrorStream();

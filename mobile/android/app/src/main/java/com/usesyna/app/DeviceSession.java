@@ -1,6 +1,7 @@
 package com.usesyna.app;
 
 import android.os.SystemClock;
+import java.security.GeneralSecurityException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import org.json.JSONObject;
@@ -16,6 +17,7 @@ final class DeviceSession {
 
     /** The person signed in too long ago. Kept to be said again, until they do. */
     private static final String EXPIRED = "app.sign_in_expired";
+    private static final String DISABLED = "app.disabled";
 
     private final String server;
     private final String account;
@@ -56,9 +58,10 @@ final class DeviceSession {
             JSONObject body = new JSONObject().put("refresh_token", old);
             Tokens tokens = new Tokens(Http.call(server + "/api/v1/auth/app/refresh", body, null));
             replace(tokens);
+            Offline.reached(account);
             return tokens.access;
         } catch (Http.Refused answer) {
-            if (answer.status == 401) Widgets.clear(account);
+            if (answer.status == 401 || DISABLED.equals(answer.code)) ended();
             if (answer.status != 401 || EXPIRED.equals(answer.code)) throw answer;
             Vault.delete(account);
             synchronized (this) {
@@ -75,6 +78,7 @@ final class DeviceSession {
     synchronized void replace(Tokens tokens) throws Exception {
         // Saved first: once used, the one before is no longer good.
         Vault.write(tokens.refresh, account);
+        Vault.delete(shut(account));
         access = tokens.access;
         until = SystemClock.elapsedRealtime() + (tokens.seconds - 30) * 1000;
     }
@@ -99,12 +103,35 @@ final class DeviceSession {
                 // Whatever it said, it is no longer under way.
             }
         }
-        Widgets.clear(account);
+        ended();
         if (refresh == null) return;
         try {
             Http.call(server + "/api/v1/auth/app/sign-out", new JSONObject().put("refresh_token", refresh), null);
         } catch (Exception unreachable) {
             // The device is out either way: on the server the session ends by itself.
         }
+    }
+
+    /**
+     * The widgets no longer show what was read with it, and nothing of it is left to read. What was
+     * not sent stays, and opens again when the same person is let in.
+     */
+    private void ended() {
+        try {
+            Vault.write("yes", shut(account));
+        } catch (GeneralSecurityException noRoom) {
+            // What follows matters more.
+        }
+        Offline.erase(account);
+        Widgets.clear(account);
+    }
+
+    /** Whether the server closed this device out: signed out, too long ago, or no app allowed. */
+    static boolean isShut(String server) {
+        return Vault.read(shut(server)) != null;
+    }
+
+    static String shut(String server) {
+        return "shut." + server;
     }
 }

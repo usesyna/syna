@@ -1,5 +1,6 @@
 package com.usesyna.app;
 
+import android.content.Context;
 import android.net.Uri;
 import android.util.Base64;
 import com.getcapacitor.JSArray;
@@ -75,7 +76,8 @@ public class ServersPlugin extends Plugin {
         else if (failed instanceof NotSyna || failed instanceof JSONException) call.reject("Not a Syna server", "not_syna");
         else if (failed instanceof Http.Refused) {
             String code = ((Http.Refused) failed).code;
-            call.reject(failed.getMessage(), code == null ? "refused" : code);
+            String other = ServerFiles.isAway(((Http.Refused) failed).status) ? "restarting" : "refused";
+            call.reject(failed.getMessage(), code == null ? other : code);
         } else call.reject(failed.getMessage(), "unreachable");
     }
 
@@ -192,9 +194,13 @@ public class ServersPlugin extends Plugin {
     }
 
     private File written(String id) throws IOException {
+        return written(getContext(), server, id);
+    }
+
+    static File written(Context context, Server server, String id) throws IOException {
         // Only the name of a folder made here, never a way out of it.
         String folder = UUID.fromString(id).toString();
-        File file = new File(new File(ServerFiles.folder(getContext(), server), folder), PART);
+        File file = new File(new File(ServerFiles.folder(context, server), folder), PART);
         if (!file.exists()) throw new IOException("No file");
         return file;
     }

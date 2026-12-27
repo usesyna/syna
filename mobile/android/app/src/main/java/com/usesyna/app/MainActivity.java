@@ -34,6 +34,7 @@ public class MainActivity extends BridgeActivity {
         if (savedInstanceState == null) Push.open(getIntent());
         registerPlugin(ServersPlugin.class);
         registerPlugin(PhonePlugin.class);
+        registerPlugin(OfflinePlugin.class);
         registerPlugin(PushPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);

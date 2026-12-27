@@ -37,6 +37,7 @@ final class Servers {
         oneStorage = !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
         Vault.start(context);
         Waiting.start(context);
+        Offline.start(context);
         try {
             JSONArray list = new JSONArray(saved.getString("all", "[]"));
             for (int i = 0; i < list.length(); i++) all.add(Server.from(list.getJSONObject(i)));
@@ -46,6 +47,8 @@ final class Servers {
         active = find(saved.getString("active", null));
         // What a removal that was stopped left behind.
         Waiting.keepOnly(all);
+        for (Server server : all) if (DeviceSession.isShut(server.id)) Waiting.dropOld(server.id);
+        Offline.clean(all);
         Widgets.start(context);
     }
 
@@ -110,6 +113,8 @@ final class Servers {
             save();
         }
         // Again, now that nothing can be kept for it any more.
+        Offline.erase(id);
+        Vault.delete(DeviceSession.shut(id));
         Widgets.clear(id);
     }
 
