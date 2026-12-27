@@ -109,6 +109,7 @@ from syna.ask.service import (
 from syna.ask.versions import Version, revisions
 from syna.auth.principal import still_valid
 from syna.contradictions import service as contradictions
+from syna.databases.rows import with_people
 from syna.llm import settings as llm_settings
 from syna.mcp import content
 from syna.mcp.authorization import Transcripts, note_transcript
@@ -120,6 +121,7 @@ from syna.permissions import Principal
 from syna.search.service import page_verifications
 from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
+from syna.workspaces import people
 from syna.workspaces.models import Workspace
 from syna.workspaces.settings import get_settings
 
@@ -766,6 +768,8 @@ class AgentTurn:
         result = Provenance()
         for row in rows or ():
             result.note(_as_read(row, read))
+        if result.sources and (outside := await people.outside(self.session, [self.principal])):
+            result = Provenance.load(await with_people(self.session, outside, result.dump()))
         inputs = await derived.input_map(self.session, [row.id for row in rows or ()])
         additional = {item for upstream in inputs.values() for item in upstream}
         if additional:

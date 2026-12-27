@@ -150,6 +150,9 @@ class Source:
     project_private: bool = field(default=False, compare=False)
 
     conversation_id: uuid.UUID | None = None
+    # Of a row read for an external person, whom it named to them then: what was written from
+    # it is theirs while they may know of them all (``databases.rows.people_lost``).
+    people: frozenset[uuid.UUID] | None = field(default=None, compare=False)
 
     @property
     def key(self) -> SourceKey:
@@ -236,6 +239,9 @@ class Provenance:
                 level_rank=max(levels) if levels else None,
                 audience_id=earlier.audience_id or source.audience_id,
                 project_private=earlier.project_private or source.project_private,
+                people=earlier.people
+                if source.people is None
+                else source.people | (earlier.people or frozenset()),
             )
         self.sources[source.key] = source
 
@@ -255,6 +261,9 @@ class Provenance:
                     if source.conversation_id
                     else {}
                 ),
+                **(
+                    {"people": sorted(map(str, source.people))} if source.people is not None else {}
+                ),
             }
             for source in self.sources.values()
         ]
@@ -273,6 +282,7 @@ class Provenance:
                     _uuid(entry["audience_id"]),
                     entry.get("project_private", False),
                     _uuid(entry.get("conversation_id")),
+                    frozenset(map(uuid.UUID, entry["people"])) if "people" in entry else None,
                 )
             )
         return provenance

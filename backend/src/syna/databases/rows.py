@@ -2396,7 +2396,8 @@ async def with_people(
     session: AsyncSession, principals: Sequence[Principal], provenance: Iterable[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """The sources of a text (``syna.ask.provenance``), those that are rows with the people
-    they name to these readers: what :func:`people_lost` compares later."""
+    they name to these readers, and those they are said to have named before: what
+    :func:`people_lost` compares later."""
     provenance = list(provenance)
     pages = await _pages_of(session, {uuid.UUID(entry["id"]) for entry in provenance})
     named = {row.id: ids for row, ids in await _with_ids(session, set(pages.values()))}
@@ -2408,7 +2409,7 @@ async def with_people(
     )
     ids -= await _unknown_to_any(session, readers, ids)
     return [
-        entry | {"people": sorted(str(one) for one in named[page_id] & ids)}
+        entry | {"people": sorted({*entry.get("people", ()), *map(str, named[page_id] & ids)})}
         if (page_id := pages[uuid.UUID(entry["id"])]) in named
         else entry
         for entry in provenance

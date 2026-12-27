@@ -321,7 +321,7 @@ async def record(
         model=result.model,
         query=result.query,
         stopped=result.stopped,
-        provenance=await _provenance(session, principal, conversation, result),
+        provenance=_provenance(result, read),
     )
     session.add(turn)
     await session.flush()
@@ -356,24 +356,19 @@ async def _found_to_disagree(
     return pairs
 
 
-async def _provenance(
-    session: AsyncSession, principal: Principal, conversation: AskConversation, result: AskResult
+def _provenance(
+    result: AskResult, read: Mapping[uuid.UUID, Version]
 ) -> list[dict[str, Any]] | None:
-    """Where the answer was read. For an external person also whom each row named to them,
-    here and in the turns before, which this one may repeat (:func:`_references`)."""
+    """Where the answer was read, with whom each row named to an external person then. Of a row
+    that changed while it was read, whom it named is not known (:func:`_references`)."""
     if result.provenance is None:
         return None
-    if not await people.outside(session, [principal]):
-        return list(result.provenance)
-    before: dict[str, set[str]] = defaultdict(set)
-    for turn in await turns_of(session, conversation):
-        for entry in turn.provenance or ():
-            before[entry["id"]].update(entry.get("people", ()))
+    changed = {str(item_id) for item_id, version in read.items() if version.revision == ""}
     return [
-        entry | {"people": sorted({*entry["people"], *before[entry["id"]]})}
-        if "people" in entry
+        {key: value for key, value in entry.items() if key != "people"}
+        if entry["id"] in changed
         else entry
-        for entry in await rows_of_databases.with_people(session, [principal], result.provenance)
+        for entry in result.provenance
     ]
 
 

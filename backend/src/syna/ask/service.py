@@ -91,6 +91,7 @@ from syna.auth.principal import still_valid
 from syna.contradictions import service as contradictions
 from syna.contradictions.models import Relation, Resolution
 from syna.contradictions.models import Status as PairStatus
+from syna.databases.rows import with_people
 from syna.llm import settings as llm_settings
 from syna.llm.types import ModelConfig
 from syna.memory import dating, derivations
@@ -100,6 +101,7 @@ from syna.pages.models import VerificationState
 from syna.permissions import Principal
 from syna.search import service as search
 from syna.search.service import Readable, RetrievedChunk, SearchFilters
+from syna.workspaces import people as known_people
 from syna.workspaces.models import Workspace
 from syna.workspaces.settings import get_settings
 
@@ -971,7 +973,9 @@ async def _rechecked(
     return rechecked, query, shown, current
 
 
-def _read(
+async def _read(
+    session: AsyncSession,
+    readers: Sequence[Principal],
     current: dict[uuid.UUID, Readable],
     passages: Sequence[RetrievedChunk],
     query: _Query,
@@ -981,7 +985,7 @@ def _read(
     passages, the facts it is told dispute them (``told``) and the items of the earlier
     answers a follow-up was written from, those as their own turns kept them too (a source
     keeps where it was first read). A turn that kept none (a legacy one) adds nothing, but
-    every restriction known is kept."""
+    every restriction known is kept. For an external person, with whom each row names."""
     read = Provenance()
     for snapshot in query.provenance:
         if snapshot is None:
@@ -1002,7 +1006,9 @@ def _read(
                     now.project_private,
                 )
             )
-    return tuple(read.dump())
+    if not read.sources or not (outside := await known_people.outside(session, readers)):
+        return tuple(read.dump())
+    return tuple(await with_people(session, outside, read.dump()))
 
 
 # --- Generation -----------------------------------------------------------------
@@ -1165,6 +1171,7 @@ async def _run(
     """``readers``: who reads the answer, when it is not ``principal`` alone."""
     question = question.strip()[:MAX_QUESTION_LENGTH]
     user_id = principal.user_id if principal else None
+    readers = readers or ([principal] if principal else [])
     query = _Query(question)
     if question_rank is not None and workspaces:
         # Embedded and answered only within the ceiling of its level, like a follow-up
@@ -1183,7 +1190,7 @@ async def _run(
         found = _relevant(await retriever(query.text, False, rewritten))
         sources = _numbered(found)
         current = (await recheck(_ids(found, query)) or {}) if found else {}
-        read = _read(current, found, query)
+        read = await _read(session, readers, current, found, query)
         yield AskStart(query.text, sources, query.items, query.level_rank, provenance=read)
         outcome = "sources_only" if sources else "not_covered"
         text = NOT_COVERED_TEXT if not sources else None
@@ -1225,7 +1232,7 @@ async def _run(
             ):
                 yield event
             return
-        read = _read(current, (), query)
+        read = await _read(session, readers, current, (), query)
         yield AskStart(query.text, [], query.items, query.level_rank, provenance=read)
         if profile is not None:
             async for event in _generate(
@@ -1264,7 +1271,7 @@ async def _run(
                 yield event
             return
         query = checked
-        read = _read(current, passages, query)
+        read = await _read(session, readers, current, passages, query)
         yield AskStart(query.text, sources, query.items, query.level_rank, provenance=read)
         yield AskResult(
             "no_model",
@@ -1289,7 +1296,7 @@ async def _run(
             yield event
         return
     disputed, replaced, told = await _left_out(session, recheck, answerer)
-    read = _read({**current, **told}, answerer.passages, query, told)
+    read = await _read(session, readers, {**current, **told}, answerer.passages, query, told)
     if not answerer.passages:
         yield AskStart(query.text, [], query.items, query.level_rank, provenance=read)
         yield AskResult(
@@ -1329,7 +1336,7 @@ async def _run(
         versions=await read_versions(
             session,
             passages_of(answerer.passages),
-            readers or ([principal] if principal else []),
+            readers,
         ),
     )
     async for event in _generate(
