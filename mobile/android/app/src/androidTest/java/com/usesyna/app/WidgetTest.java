@@ -20,6 +20,8 @@ import android.widget.TextView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.work.WorkInfo;
+import androidx.work.WorkManager;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -349,6 +351,41 @@ public class WidgetTest {
             Widgets.refreshAndWait();
             assertEquals(2, asked.get());
         }
+    }
+
+    /** The system keeps the app alive for it: over only when a new token has been saved. */
+    @Test
+    public void afterANotificationTheUpdateIsWaitedFor() throws Exception {
+        AtomicBoolean expired = new AtomicBoolean();
+        try (Stub stub = new Stub((request) -> {
+            if (request.path.contains("/refresh")) {
+                expired.set(false);
+                return Stub.tokens("two").after(600);
+            }
+            return expired.get() ? new Stub.Answer(401, "{}") : feed(request);
+        })) {
+            Server server = signIn(stub, "anna");
+            until(() -> kept(server) == 2);
+            Glance.forget(server.id);
+            expired.set(true);
+            WidgetWork.wait = 0;
+            WorkManager works = WorkManager.getInstance(context);
+            WidgetWork.ask(context);
+            WidgetWork.ask(context);
+            for (int i = 0; i < 200 && !done(works); i++) Thread.sleep(20);
+            assertTrue(done(works));
+            assertEquals(2, kept(server));
+            assertEquals("refresh-two", Vault.read(server.id));
+        } finally {
+            WidgetWork.wait = 10;
+            WorkManager.getInstance(context).cancelUniqueWork(WidgetWork.NAME);
+        }
+    }
+
+    private static boolean done(WorkManager works) throws Exception {
+        List<WorkInfo> all = works.getWorkInfosForUniqueWork(WidgetWork.NAME).get();
+        assertEquals(1, all.size());
+        return all.get(0).getState() == WorkInfo.State.SUCCEEDED;
     }
 
     @Test

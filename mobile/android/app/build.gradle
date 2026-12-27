@@ -44,6 +44,8 @@ dependencies {
     // How Google hands over notifications: it has no other way. Without google-services.json the
     // app builds and works all the same, and says that it cannot receive them.
     implementation "com.google.firebase:firebase-messaging:$firebaseMessagingVersion"
+    // Finishes what a notification starts also when the app is not open.
+    implementation "androidx.work:work-runtime:$androidxWorkVersion"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
