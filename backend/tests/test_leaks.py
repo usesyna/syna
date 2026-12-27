@@ -12,14 +12,16 @@ import asyncio
 import json
 import re
 from collections import defaultdict
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import limits, realtime
 from syna.ask import router as ask_router
+from syna.auth.service import create_session
 from syna.config import get_settings
 from syna.main import app
 from syna.mcp.server import rate_limit
@@ -27,12 +29,13 @@ from syna.mcp.tools import TOOLS
 from syna.notifications import email
 from syna.notifications.models import Notification
 from syna.pages.router import link_previews
+from syna.realtime.models import RealtimeConnection
 from syna.sharing.limits import public_limiter
 
 from . import leak_routes
 from .ask_support import FakeChat, install_models
 from .automation_support import run_due
-from .conftest import Api, Streams, World
+from .conftest import SESSION_COOKIE, Api, Streams, World
 from .connection_fakes import Scenario, install, item
 from .leak_world import LeakWorld, build, work_in_closed
 from .mcp_support import call, connect
@@ -40,6 +43,7 @@ from .route_walk import api_routes
 from .search_support import install_embeddings
 from .test_claude_code import api
 from .test_notification_events import cursor_of
+from .test_push import PushService, decrypt, device, run_push, service, subscribe  # noqa: F401
 
 __all__ = ["api"]
 
@@ -244,9 +248,10 @@ async def test_work_in_what_is_reserved_is_not_noticed_by_others(
     world: World,
     db: AsyncSession,
     streams: Streams,
+    service: PushService,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Not in live events, missed events, mails, counts or the order of anything."""
+    """Not in live events, missed events, mails, pushes, counts or the order of anything."""
     people = ("editor", "limited", "external")
     cursors = {}
 
@@ -297,6 +302,10 @@ async def test_work_in_what_is_reserved_is_not_noticed_by_others(
         look("mail", name, " ".join(map(repr, mails)))
     assert sent["owner"]
     assert not sent["editor"]
+    pushed = await _pushes(company, db, service)
+    for name, messages in pushed.items():
+        look("push", name, " ".join(messages))
+    assert pushed["owner"]
     assert not leaks, told(leaks)
 
 
@@ -338,3 +347,24 @@ async def _mails(
             await db.commit()
         sent[name] = list(outbox)
     return sent
+
+
+async def _pushes(company: LeakWorld, db: AsyncSession, sent: PushService) -> dict[str, list[str]]:
+    """What the browser of each person is sent of all that they were ever told of."""
+    await db.execute(update(Notification).values(read_at=None))
+    # Nobody is looking: who is gets no push.
+    await db.execute(delete(RealtimeConnection))
+    await db.commit()
+    found = {}
+    for name in ("editor", "limited", "external", "viewer", "author", "owner"):
+        browser = company.api.client()
+        browser.cookies.set(SESSION_COOKIE, await create_session(db, company.people[name].id))
+        await db.commit()
+        actor = replace(company.people[name], client=browser)
+        subscription, key = device()
+        await subscribe(actor, subscription)
+        sent.requests.clear()
+        await run_push(db, actor)
+        auth = subscription["keys"]["auth"]
+        found[name] = [decrypt(r.content, key, auth).decode() for r in sent.requests]
+    return found
