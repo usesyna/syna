@@ -8,6 +8,7 @@ public final class PhonePlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "Phone"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "waiting", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "keep", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "read", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "forget", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "lock", returnType: CAPPluginReturnPromise),
@@ -38,7 +39,8 @@ public final class PhonePlugin: CAPPlugin, CAPBridgedPlugin {
     /// `maxBytes`: the largest file the server takes, for the next things shared to it.
     @objc func waiting(_ call: CAPPluginCall) {
         answer(call) {
-            guard let server = self.server else { return ["items": []] }
+            // Closed out, nobody reads it: it waits for the same person to be let in again.
+            guard let server = self.server, !DeviceSession.isShut(server.id) else { return ["items": []] }
             if let max = call.getInt("maxBytes") {
                 self.store.set(places: self.store.places.map {
                     var place = $0
@@ -52,11 +54,41 @@ public final class PhonePlugin: CAPPlugin, CAPBridgedPlugin {
                     "at": item.at.ISO8601Format(),
                     "files": item.files.map { ["name": $0.name, "type": $0.type, "size": $0.size] },
                 ]
-                for (name, value) in [("url", item.url), ("title", item.title), ("text", item.text), ("note", item.note)] {
+                for (name, value) in [("url", item.url), ("title", item.title), ("text", item.text), ("note", item.note), ("more", item.more)] {
                     if let value { said[name] = value }
                 }
                 return said
             }]
+        }
+    }
+
+    /// Something written here that could not be sent, or may not be. `files`: handed over with
+    /// `Servers.write`. The same `id` twice is kept once.
+    @objc func keep(_ call: CAPPluginCall) {
+        answer(call) {
+            let (server, id) = try self.item(call)
+            guard let place = self.store.places.first(where: { $0.id == server }) else { throw Waiting.Gone() }
+            guard !self.store.has(id, for: server) else { return [:] }
+            let item = Waiting.Item(
+                id: id, at: .now, url: call.getString("url"), title: call.getString("title"),
+                text: call.getString("text"), note: call.getString("note"), more: call.getString("more"))
+            let folder = Servers.files(of: server).appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            var files: [URL] = [], types: [String] = []
+            for (index, file) in (call.getArray("files") ?? []).enumerated() {
+                guard let file = file as? [String: Any], let written = (file["file"] as? String).flatMap(UUID.init)
+                else { throw Waiting.Unreadable() }
+                let home = folder.appending(path: String(index))
+                let name = (file["name"] as? String ?? "file").replacingOccurrences(of: "/", with: "-")
+                try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+                try FileManager.default.moveItem(
+                    at: Servers.files(of: server).appending(path: written.uuidString), to: home.appending(path: name))
+                files.append(home.appending(path: name))
+                types.append(file["type"] as? String ?? "")
+            }
+            let store = self.store, all = files, kinds = types
+            try await Task.detached { try store.add(item, files: all, types: kinds, for: place) }.value
+            return [:]
         }
     }
 
@@ -79,7 +111,7 @@ public final class PhonePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func item(_ call: CAPPluginCall) throws -> (server: UUID, id: UUID) {
-        guard let server, let id = call.getString("id").flatMap(UUID.init) else { throw Waiting.Unreadable() }
+        guard let server, !DeviceSession.isShut(server.id), let id = call.getString("id").flatMap(UUID.init) else { throw Waiting.Unreadable() }
         return (server.id, id)
     }
 
@@ -146,6 +178,10 @@ public final class PhonePlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve(try await work())
             } catch is Lock.Cancelled {
                 call.reject("Cancelled", "cancelled")
+            } catch is Waiting.TooLarge {
+                call.reject("Too large", "too_large")
+            } catch is Waiting.TooMuch {
+                call.reject("Too much", "too_large")
             } catch is Lock.NoCode {
                 call.reject("No passcode on this phone", "no_code")
             } catch {
