@@ -9,6 +9,12 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -50,7 +56,8 @@ public class PhonePlugin extends Plugin {
     public void waiting(PluginCall call) {
         answer(call, () -> {
             JSArray items = new JSArray();
-            if (server != null) {
+            // Closed out, nobody reads it: it waits for the same person to be let in again.
+            if (server != null && !DeviceSession.isShut(server.id)) {
                 Integer max = call.getInt("maxBytes");
                 if (max != null) Waiting.setMaxBytes(server.id, max);
                 for (JSONObject item : Waiting.items(server.id)) items.put(item);
@@ -59,10 +66,69 @@ public class PhonePlugin extends Plugin {
         });
     }
 
+    /**
+     * Something written here that could not be sent, or may not be. {@code files}: handed over with
+     * {@code Servers.write}. The same {@code id} twice is kept once.
+     */
+    @PluginMethod
+    public void keep(PluginCall call) {
+        ServersPlugin.WORK.execute(() -> {
+            List<File> parts = new ArrayList<>();
+            try {
+                if (server == null || DeviceSession.isShut(server.id)) throw new DeviceSession.SignedOut();
+                JSONObject said = new JSONObject();
+                // What only the page understands is in `more`, as a message and where it goes.
+                for (String name : new String[] { "url", "title", "text", "note", "more" }) {
+                    said.put(name, call.getString(name));
+                }
+                List<Waiting.Source> files = new ArrayList<>();
+                JSArray list = call.getArray("files", new JSArray());
+                for (int i = 0; i < list.length(); i++) {
+                    JSONObject file = list.getJSONObject(i);
+                    File part = ServersPlugin.written(getContext(), server, file.getString("file"));
+                    parts.add(part);
+                    files.add(source(part, file.optString("name", "file"), file.optString("type")));
+                }
+                String id = call.getString("id");
+                if (!Waiting.has(server.id, id)) Waiting.add(id, said, files, server.id);
+                call.resolve();
+            } catch (Waiting.TooLarge | Waiting.TooMuch large) {
+                call.reject(large.getMessage(), "too_large");
+            } catch (Exception failed) {
+                call.reject(failed.getMessage(), "failed");
+            } finally {
+                for (File part : parts) {
+                    part.delete();
+                    part.getParentFile().delete();
+                }
+            }
+        });
+    }
+
+    private static Waiting.Source source(File file, String name, String type) {
+        return new Waiting.Source() {
+            @Override
+            public String name() {
+                return name;
+            }
+
+            @Override
+            public String type() {
+                return type;
+            }
+
+            @Override
+            public InputStream open() throws IOException {
+                return new FileInputStream(file);
+            }
+        };
+    }
+
     /** A file crosses in pieces: one large message could end the process of the page. */
     @PluginMethod
     public void read(PluginCall call) {
         answer(call, () -> {
+            if (DeviceSession.isShut(server.id)) throw new DeviceSession.SignedOut();
             byte[] data = Waiting.read(server.id, call.getString("id"), call.getInt("file", 0), call.getInt("piece", 0));
             return new JSObject().put("data", Base64.encodeToString(data, Base64.NO_WRAP));
         });
