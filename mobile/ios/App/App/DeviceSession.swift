@@ -75,9 +75,11 @@ actor DeviceSession {
     func token(refused: String? = nil) async throws -> String {
         if let access, access.token != refused, access.until > Date() { return access.token }
         if let refreshing { return try await refreshing.value }
-        let task = Task { try await refresh() }
+        let task = Task {
+            defer { refreshing = nil }
+            return try await refresh()
+        }
         refreshing = task
-        defer { refreshing = nil }
         return try await task.value
     }
 
@@ -89,7 +91,7 @@ actor DeviceSession {
 
     func signOut() async {
         // A refresh under way would save a new token after this.
-        _ = try? await refreshing?.value
+        while let refreshing { _ = try? await refreshing.value }
         let refresh = Keychain.read(account)
         Keychain.delete(account)
         access = nil
