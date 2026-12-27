@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Annotated, Self
+from typing import Annotated, NamedTuple, Self
 
 from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
@@ -91,8 +91,14 @@ class CaptureFileOut(BaseModel):
         )
 
 
-class CaptureOut(BaseModel):
+class CaptureAdded(BaseModel):
+    """What a capture token hears back: it adds, and reads nothing."""
+
     id: uuid.UUID
+
+
+    id: uuid.UUID
+class CaptureOut(BaseModel):
     url: str | None
     title: str | None = Field(description="The title given, else the page's, else the link.")
     note: str | None
@@ -205,13 +211,20 @@ class Bookmarklet(BaseModel):
     capture_url: str = Field(description="The page of the web app the bookmarklet opens.")
 
 
-@declares(401, writes=(403,))
+class Adder(NamedTuple):
+    """Who adds to an inbox, and whether with a capture token."""
+
+    user_id: uuid.UUID
+    by_token: bool
+
+
 async def capture_owner(
+@declares(401, writes=(403,))
     request: Request,
     session: SessionDep,
     bearer: Annotated[HTTPAuthorizationCredentials | None, Depends(auth._bearer)],
     cookie: Annotated[str | None, Depends(auth._cookie)],
-) -> uuid.UUID:
+) -> Adder:
     """Who adds to an inbox: a capture token, or any credential that may write."""
     if bearer is not None and bearer.credentials.startswith(service.CAPTURE_TOKEN_PREFIX):
         user_id = await service.user_for_token(session, bearer.credentials)
@@ -223,30 +236,31 @@ async def capture_owner(
                 headers={"WWW-Authenticate": "Bearer"},
             )
         events.set_actor(user_id, None)
-        return user_id
+        return Adder(user_id, by_token=True)
     # As on every route: no bot, and no account that is only a guest.
     principal = await auth.current_principal(
         request, session, await auth.optional_principal(request, session, bearer, cookie)
     )
-    return principal.user_id
+    return Adder(principal.user_id, by_token=False)
 
 
-CaptureOwner = Annotated[uuid.UUID, Depends(capture_owner)]
+CaptureOwner = Annotated[Adder, Depends(capture_owner)]
 
 
 @router.post("/capture", status_code=status.HTTP_201_CREATED, responses=responses(409, 429))
 async def create_capture(
-    payload: CaptureCreate, owner_id: CaptureOwner, session: SessionDep
-) -> CaptureOut:
+    payload: CaptureCreate, owner: CaptureOwner, session: SessionDep
+) -> CaptureOut | CaptureAdded:
     """Drop a link, selected text, a title or a note into your inbox.
 
     A link without selected text is read in the background: follow `fetch.state`.
     A person adds at most a few hundred captures an hour (429 `capture.rate_limited`)
     and has at most 20 pages being read at a time (429 `capture.too_many_pending`).
     409 `capture.already_taken` when the same `attempt_id` made one that was filed or
-    deleted since: there is nothing left to send.
+    deleted since: there is nothing left to send; `capture.attempt_reused` when it was sent
+    with something else. A capture token hears back only the `id`.
     """
-    return await _create(session, owner_id, payload)
+    return await _create(session, owner, payload)
 
 
 @router.post(
@@ -256,26 +270,26 @@ async def create_capture(
 )
 async def create_capture_with_files(
     payload: Annotated[CaptureWithFiles, Form(media_type="multipart/form-data")],
-    owner_id: CaptureOwner,
+    owner: CaptureOwner,
     session: SessionDep,
-) -> CaptureOut:
+) -> CaptureOut | CaptureAdded:
     """Drop files into your inbox, with or without the rest of a capture.
 
     At most ten, each within the upload limit of the server and 100 MB together (or the
     upload limit, when it is higher). As `POST /capture` otherwise.
     """
-    return await _create(session, owner_id, payload, payload.files)
+    return await _create(session, owner, payload, payload.files)
 
 
 async def _create(
     session: SessionDep,
-    owner_id: uuid.UUID,
+    owner: Adder,
     payload: CaptureCreate,
     uploads: Sequence[UploadFile] = (),
-) -> CaptureOut:
+) -> CaptureOut | CaptureAdded:
     capture = await service.create_capture(
         session,
-        owner_id,
+        owner.user_id,
         url=payload.url,
         title=payload.title or None,
         selection=payload.text or None,
@@ -285,8 +299,10 @@ async def _create(
         uploads=uploads,
     )
     await session.commit()
-    return await _detail(session, capture)
+    if owner.by_token:
+        return CaptureAdded(id=capture.id)
 
+    return await _detail(session, capture)
 
 @router.get("/capture/inbox")
 async def list_capture_inbox(
