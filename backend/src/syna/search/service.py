@@ -293,7 +293,8 @@ class SearchResults:
 class RetrievedChunk:
     """A passage to ground an answer on, with what a citation needs."""
 
-    chunk_id: uuid.UUID
+    # None for a passage rebuilt for its readers, which is no chunk of those stored.
+    chunk_id: uuid.UUID | None
     item_id: uuid.UUID
     workspace_id: uuid.UUID
     project_id: uuid.UUID
@@ -956,7 +957,8 @@ async def _as_read(
 ) -> list[_Scored]:
     """``scored`` with the text its readers read (``memory.access.texts_for``). An item whose
     text is not the one stored is found by the words of its own, and once, with its passage
-    that answers best: the vector of the whole text does not bring it. Of a row whose text is
+    that answers best: the vector of the whole text does not bring it. That passage is no
+    chunk of those stored, and counts as the last of its item. Of a row whose text is
     the one stored, only its passages: a summary may tell what the row said before."""
     texts = await access.texts_for(session, principals, [entry.candidate for entry in scored])
     if not texts:
@@ -1782,7 +1784,7 @@ async def _passages(
         entry = scored[position]
         passages.append(
             RetrievedChunk(
-                chunk_id=entry.candidate.chunk_id,
+                chunk_id=entry.candidate.chunk_id if entry.text is None else None,
                 item_id=item.id,
                 workspace_id=item.workspace_id,
                 project_id=item.project_id,

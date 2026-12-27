@@ -1593,8 +1593,9 @@ def _merged_passages(
     best: dict[uuid.UUID, tuple[int, int, search.RetrievedChunk]] = {}
     for order, passages in enumerate(results):
         for rank, passage in enumerate(passages):
-            if passage.chunk_id not in best or (rank, order) < best[passage.chunk_id][:2]:
-                best[passage.chunk_id] = (rank, order, passage)
+            key = passage.chunk_id or passage.item_id
+            if key not in best or (rank, order) < best[key][:2]:
+                best[key] = (rank, order, passage)
     ranked = sorted(best.values(), key=lambda entry: entry[:2])
     return [passage for _, _, passage in ranked[:LIVING_PASSAGES]]
 

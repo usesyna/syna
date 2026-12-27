@@ -491,7 +491,7 @@ def _stored_source(source: AskSource) -> dict[str, Any]:
     return {
         "number": number,
         "item_id": str(passage.item_id),
-        "chunk_id": str(passage.chunk_id),
+        "chunk_id": str(passage.chunk_id) if passage.chunk_id else None,
         "excerpt": passage.text,
     }
 
