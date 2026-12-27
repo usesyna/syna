@@ -58,6 +58,7 @@ def upgrade() -> None:
         SELECT a.workspace_id, a.sponsor_id, s.month, sum(s.cost_usd)
         FROM agent_spending s JOIN agents a ON a.id = s.agent_id
         WHERE a.sponsor_id IS NOT NULL
+          AND s.month = date_trunc('month', now() AT TIME ZONE 'UTC')::date
         GROUP BY a.workspace_id, a.sponsor_id, s.month
         """
     )

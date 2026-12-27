@@ -2,6 +2,7 @@ import asyncio
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from datetime import timedelta
 from inspect import getsource
 from io import StringIO
 
@@ -31,6 +32,7 @@ from syna.pages import mirror as page_mirror
 from syna.pages.models import Page
 from syna.workspaces.models import Project
 
+from .agents_support import setup as agent_setup
 from .automation_support import create_rule, install_model, only_defaults, run_due, waiting_jobs
 from .conftest import BACKEND_DIR, Api, World, wait_for_waiters
 from .database_support import add_property, create_database, create_row
@@ -1561,3 +1563,31 @@ async def test_going_back_turns_new_kinds_of_dependency_into_older_ones(
         await run_migration("a9e0c4d17b52")
         # The tables it made again have what a later revision added to them.
         await run_migration("e6b2d9f4a183")
+
+
+async def test_what_agents_spent_this_month_counts_for_who_made_them(world, db):
+    from syna.agents.runner import this_month
+
+    config = Config(BACKEND_DIR / "alembic.ini")
+    made = await world.owner.client.post(
+        f"/workspaces/{world.acme}/agents", json=agent_setup(world)
+    )
+    assert made.status_code == 201, made.text
+    month = this_month()
+    for when, cost in ((month, 3), (month - timedelta(days=1), 40)):
+        await db.execute(
+            text("""
+                INSERT INTO agent_spending (agent_id, month, cost_usd)
+                VALUES (:agent, date_trunc('month', CAST(:day AS date)), :cost)
+            """),
+            {"agent": made.json()["id"], "day": when, "cost": cost},
+        )
+    await db.commit()
+    try:
+        await asyncio.to_thread(command.downgrade, config, "e6b2d9f1c840")
+        await asyncio.to_thread(command.upgrade, config, "head")
+        kept = await db.execute(text("SELECT user_id, month, cost_usd FROM agent_person_spending"))
+        assert [tuple(row) for row in kept] == [(world.owner.id, month, 3)]
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
