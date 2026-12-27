@@ -99,6 +99,21 @@ final class PhoneTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
     }
 
+    func testNothingIsCopiedOnceTheShareIsGivenUp() async throws {
+        let parent = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let copies = Copies(in: parent), lent = try file("van.jpg", Data(count: 20 << 20))
+        XCTAssertNotNil(copies.keep(lent, named: "a.jpg", number: 0))
+        // Many still arriving when the person cancels, and one after.
+        let arriving = (1..<20).map { number in
+            Task.detached { copies.keep(lent, named: "a.jpg", number: number) }
+        }
+        await copies.end()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copies.folder.path))
+        for one in arriving { _ = await one.value }
+        XCTAssertNil(copies.keep(lent, named: "a.jpg", number: 20))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copies.folder.path))
+    }
+
     func testWhatWaitsGoesWithItsServer() async throws {
         let stub = await Stub { _ in .json([:]) }
         let tokens = Tokens(access_token: "a", refresh_token: "r", expires_in: 900)

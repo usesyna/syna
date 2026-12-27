@@ -12,7 +12,7 @@ struct ShareView: View {
                     said("noServer")
                 } else if share.state == .nothing {
                     said("nothing")
-                } else if share.state == .reading {
+                } else if share.state == .reading || share.state == .closing {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     form

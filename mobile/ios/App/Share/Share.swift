@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// What another app shares, read once and kept when the person says so.
 @MainActor
 final class Share: ObservableObject {
-    enum State { case reading, ready, nothing, saving, saved }
+    enum State { case reading, ready, nothing, saving, saved, closing }
 
     @Published private(set) var places = Waiting.shared.places
     @Published var place: UUID?
@@ -24,7 +24,7 @@ final class Share: ObservableObject {
     private var title: String?
     /// The same for every try: it is kept once.
     private let id = UUID()
-    private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    private let copies = Copies(in: FileManager.default.temporaryDirectory)
 
     init(items: [NSExtensionItem], done: @escaping (Bool) -> Void) {
         self.items = items
@@ -44,6 +44,7 @@ final class Share: ObservableObject {
         for item in items {
             let said = item.attributedContentText?.string.trimmingCharacters(in: .whitespacesAndNewlines)
             for provider in item.attachments ?? [] {
+                guard state == .reading else { return }
                 shared += 1
                 if await !take(provider) { lost += 1 }
             }
@@ -51,6 +52,8 @@ final class Share: ObservableObject {
             // Beside a link it is the name of the page; beside a photo, what goes with it.
             if url != nil { title = String(said.prefix(300)) } else if text == nil { text = said }
         }
+        // Given up while the last one arrived.
+        guard state == .reading else { return }
         if let file = files.first { picture = Self.thumbnail(file) }
         if lost > 0 {
             let full = files.count == Waiting.most
@@ -97,7 +100,7 @@ final class Share: ObservableObject {
 
     /// The file the other app lends is gone when this returns: it is copied, never read whole.
     private func copy(_ provider: NSItemProvider, _ type: UTType, number: Int) async -> URL? {
-        let folder = folder.appending(path: String(number))
+        let copies = copies
         let given = provider.suggestedName
         return await withCheckedContinuation { continuation in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { file, _ in
@@ -107,14 +110,7 @@ final class Share: ObservableObject {
                 if !ending.isEmpty, (name as NSString).pathExtension.lowercased() != ending.lowercased() {
                     name += ".\(ending)"
                 }
-                let place = folder.appending(path: name)
-                do {
-                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                    try FileManager.default.copyItem(at: file, to: place)
-                    continuation.resume(returning: place)
-                } catch {
-                    continuation.resume(returning: nil)
-                }
+                continuation.resume(returning: copies.keep(file, named: name, number: number))
             }
         }
     }
@@ -141,7 +137,7 @@ final class Share: ObservableObject {
         do {
             let files = files
             try await Task.detached { try Waiting.shared.add(item, files: files, for: place) }.value
-            clean()
+            await copies.end()
             state = .saved
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             try? await Task.sleep(for: .milliseconds(900))
@@ -165,14 +161,15 @@ final class Share: ObservableObject {
     }
 
     /// Too late once it is being saved: it would be kept all the same.
-    var canCancel: Bool { state != .saving && state != .saved }
+    var canCancel: Bool { [.reading, .ready, .nothing].contains(state) }
 
     func cancel() {
         guard canCancel else { return }
-        clean()
-        done(false)
+        state = .closing
+        // The system may stop this extension as soon as it is told: the copies in clear go first.
+        Task {
+            await copies.end()
+            done(false)
+        }
     }
-
-    /// The copies in clear do not stay.
-    private func clean() { try? FileManager.default.removeItem(at: folder) }
 }

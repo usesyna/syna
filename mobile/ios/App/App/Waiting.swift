@@ -239,3 +239,38 @@ struct Waiting {
         SecItemDelete(item as CFDictionary)
     }
 }
+
+/// The copies in clear of what is being shared, until it is kept or given up. Another app may
+/// still be handing a file over when the person cancels: after `end` nothing is copied any more.
+final class Copies: @unchecked Sendable {
+    let folder: URL
+    private let lock = NSLock()
+    private var ended = false
+
+    init(in parent: URL) { folder = parent.appending(path: UUID().uuidString) }
+
+    func keep(_ file: URL, named name: String, number: Int) -> URL? {
+        lock.withLock {
+            guard !ended else { return nil }
+            let home = folder.appending(path: String(number)), place = home.appending(path: name)
+            do {
+                try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+                try FileManager.default.copyItem(at: file, to: place)
+                return place
+            } catch {
+                try? FileManager.default.removeItem(at: home)
+                return nil
+            }
+        }
+    }
+
+    /// Waits for the copy being made: when this returns nothing is left, and nothing follows.
+    func end() async {
+        await Task.detached { [self] in
+            lock.withLock {
+                ended = true
+                try? FileManager.default.removeItem(at: folder)
+            }
+        }.value
+    }
+}
