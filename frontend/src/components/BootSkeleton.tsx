@@ -7,16 +7,16 @@ export function BootSkeleton() {
   return (
     <div
       aria-busy
-      className="canvas-ambient grid h-dvh grid-cols-1 min-[761px]:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] min-[761px]:gap-(--shell-gap) min-[761px]:p-(--shell-gap)"
+      className="canvas-ambient grid h-dvh grid-cols-1 not-phone:grid-cols-[var(--rail-width)_minmax(0,1fr)] not-phone:not-narrow:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] not-phone:gap-(--shell-gap) not-phone:p-(--shell-gap)"
     >
       <span className="sr-only">{t('ui.loading')}</span>
-      <div className="glass-chrome hidden content-start gap-4 rounded-lg px-4 pt-5 min-[761px]:grid">
+      <div className="glass-chrome hidden content-start gap-4 rounded-lg px-4 pt-5 not-phone:grid">
         <Skeleton className="h-4 w-2/3" />
         <Skeleton className="mt-4 w-3/4" />
         <Skeleton className="w-1/2" />
         <Skeleton className="w-2/3" />
       </div>
-      <div className="paper min-[761px]:rounded-lg" />
+      <div className="paper not-phone:rounded-lg" />
     </div>
   )
 }

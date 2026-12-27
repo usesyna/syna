@@ -97,6 +97,7 @@ import { CreateWorkspaceDialog } from './CreateWorkspaceDialog'
 import { landingWorkspace } from './landing'
 import { NotFoundPage } from './NotFoundPage'
 import { Sidebar } from './Sidebar'
+import { SidebarRail } from './SidebarRail'
 import type { SidebarNavItem, SidebarProject } from './Sidebar'
 import { GuestGate } from '@/features/guests/GuestGate'
 import { isGuest } from '@/features/guests/access'
@@ -376,7 +377,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
     () => (framed ? undefined : onTold(({ type }) => type === 'sidebar' && toggleSidebar())),
     [toggleSidebar],
   )
-  useSidebarShortcut(framed || layout !== 'phone', framed ? toggleFirstSidebar : toggleSidebar)
+  useSidebarShortcut(framed || layout === 'full', framed ? toggleFirstSidebar : toggleSidebar)
   const soloConversations = useSidebarConversations(solo ? workspace : undefined, me.user.id)
   const halfCommands = useHalfCommands()
   const conversationCommands = useConversationCommands(workspace)
@@ -539,7 +540,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
         )
       },
     },
-    ...(layout === 'phone'
+    ...(layout !== 'full'
       ? []
       : [
           {
@@ -777,6 +778,21 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
                   }
                   {...account}
                   more={<MoreGroup workspaceSlug={ws} />}
+                />
+              )
+            }
+            // Settings keep their index beside them, as long as it fits.
+            rail={
+              inSettings ? undefined : (
+                <SidebarRail
+                  workspace={sidebarWorkspace}
+                  nav={nav}
+                  chat={{
+                    ...chat,
+                    current:
+                      pathname.startsWith('/messages') || /^\/w\/[^/]+\/c(\/|$)/.test(pathname),
+                  }}
+                  account={account}
                 />
               )
             }

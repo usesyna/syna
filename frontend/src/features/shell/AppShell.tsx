@@ -7,24 +7,25 @@ import { EmbeddedRowProvider } from '@/features/embeds/EmbeddedRowSurface'
 import { BesidePane } from '@/features/beside/BesidePane'
 import { readShare, useAlone, useBeside, useSplit } from '@/features/beside/store'
 import { cn } from '@/lib/cn'
+import { useKeyboardInset } from '@/lib/useKeyboardInset'
 import { framed } from '@/lib/frame'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { DOCKED, useLayout } from '@/lib/layout'
+import { useMediaQuery } from '@/lib/useMediaQuery'
 import { CommandPalette } from './CommandPalette'
 import type { PaletteCommand, PaletteSearchProps } from './CommandPalette'
 import { overlaySheetClasses, phoneSheetClasses, veilClasses } from './DockedPanel'
 import { ShellContext } from './ShellContext'
 import type { PanelMode, ShellContextValue } from './ShellContext'
 import { SidebarEdge } from './SidebarEdge'
+import { useSidebarShortcut } from './sidebarPreference'
 import { useSidebarPeek } from './useSidebarPeek'
 import { ModalLayer } from '@/components/ui/layer'
-
-// Below the phone width the sidebar is a glass sheet; docked panels sit beside
-// the sheet from 80rem and float over it as a sheet below that.
-const PANEL_DOCKED = '(min-width: 80rem)'
 
 interface AppShellProps {
   /** Usually a <Sidebar />. */
   sidebar: ReactNode
+  /** Usually a <SidebarRail />, where the sidebar has no room. Without it the sidebar stays. */
+  rail?: ReactNode
   /** Usually a <TopBar />. */
   topBar: ReactNode
   /** Usually a <BottomBar />, under the page on phones. */
@@ -57,6 +58,7 @@ interface AppShellProps {
  */
 export function AppShell({
   sidebar,
+  rail,
   topBar,
   bottomBar,
   children,
@@ -71,13 +73,15 @@ export function AppShell({
   userId,
 }: AppShellProps) {
   const { t } = useTranslation()
-  const phone = useMediaQuery(PHONE)
+  const layout = useLayout()
+  const phone = layout === 'phone'
+  useKeyboardInset()
   const split = useSplit()
   const beside = useBeside()
   const alone = useAlone()
   const [share, setShare] = useState(readShare)
   // Half a window has no room for a column of its own: panels open over it.
-  const panelDocked = useMediaQuery(PANEL_DOCKED) && !split && !alone && !framed
+  const panelDocked = useMediaQuery(DOCKED) && !split && !alone && !framed
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [dockedPanelOpen, setDockedPanelOpen] = useState(defaultPanelOpen)
   const [overlayPanelOpen, setOverlayPanelOpen] = useState(false)
@@ -90,10 +94,17 @@ export function AppShell({
   const [docked, setDocked] = useState(0)
 
   const sidebarDocked = !phone && !framed
+  const railShown = layout === 'narrow' && sidebarDocked && Boolean(rail)
+  const hasDrawer = !framed && (phone || railShown)
+  // Closed for good where the sidebar has its room again.
+  if (drawerOpen && !hasDrawer) setDrawerOpen(false)
   const hasBottomBar = phone && !framed && Boolean(bottomBar)
-  const canCollapseSidebar = sidebarDocked && onSidebarCollapsedChange !== undefined
+  const canCollapseSidebar =
+    layout === 'full' && sidebarDocked && onSidebarCollapsedChange !== undefined
   const collapsed = canCollapseSidebar && sidebarCollapsed
   const { peeking, panelRef, reveal } = useSidebarPeek(collapsed)
+  const toggleDrawer = useCallback(() => setDrawerOpen((open) => !open), [])
+  useSidebarShortcut(railShown, toggleDrawer)
   const panelMode: PanelMode = panelDocked ? 'docked' : phone ? 'sheet' : 'overlay'
   const panelOpen = panelDocked ? dockedPanelOpen : overlayPanelOpen
   const setPanelOpen = panelDocked ? setDockedPanelOpen : setOverlayPanelOpen
@@ -135,7 +146,7 @@ export function AppShell({
 
   const context = useMemo<ShellContextValue>(
     () => ({
-      sidebarIsDrawer: !sidebarDocked && !framed,
+      sidebarIsDrawer: hasDrawer,
       sidebarOpen: drawerOpen,
       setSidebarOpen: setDrawerOpen,
       hasBottomBar,
@@ -157,7 +168,7 @@ export function AppShell({
       claimRowDock,
     }),
     [
-      sidebarDocked,
+      hasDrawer,
       drawerOpen,
       hasBottomBar,
       canCollapseSidebar,
@@ -195,16 +206,22 @@ export function AppShell({
             : undefined
         }
         className={cn(
-          'canvas-ambient grid h-dvh grid-cols-1 overflow-hidden',
-          !sidebarDocked && 'grid-rows-[minmax(0,1fr)_auto] pt-[env(safe-area-inset-top)]',
-          sidebarDocked && 'gap-(--shell-gap) p-(--shell-gap)',
+          'canvas-ambient grid h-[calc(100dvh-var(--keyboard))] grid-cols-1 overflow-hidden',
+          !sidebarDocked && 'grid-rows-[minmax(0,1fr)_auto] pt-(--safe-top)',
           sidebarDocked &&
+            'gap-(--shell-gap) px-(--shell-gap) pt-[max(var(--shell-gap),var(--safe-top))] pb-[max(var(--shell-gap),var(--safe-bottom))]',
+          canCollapseSidebar &&
             !rowDocked &&
             !split &&
             'transition-[grid-template-columns] duration-(--duration-slow) ease-out',
           sidebarDocked && 'grid-cols-[var(--app-sidebar)_minmax(0,1fr)]',
+          layout === 'narrow' && '[--sidebar-width:216px]',
           sidebarDocked &&
-            (collapsed ? '[--app-sidebar:0px]' : '[--app-sidebar:var(--sidebar-width)]'),
+            (collapsed
+              ? '[--app-sidebar:0px]'
+              : railShown
+                ? '[--app-sidebar:var(--rail-width)]'
+                : '[--app-sidebar:var(--sidebar-width)]'),
           sidebarDocked &&
             hasDock &&
             !rowDocked &&
@@ -216,7 +233,14 @@ export function AppShell({
               : 'grid-cols-[var(--app-sidebar)_minmax(0,1fr)_auto]'),
         )}
       >
-        {sidebarDocked ? (
+        {railShown ? (
+          <aside
+            aria-label={t('shell.sidebar')}
+            className="-order-2 flex min-h-0 min-w-0 flex-col glass-chrome rounded-lg"
+          >
+            {rail}
+          </aside>
+        ) : sidebarDocked ? (
           // The column stays in the grid, empty while collapsed; the sidebar itself
           // slides off to the left, and back in as a floating layer when peeking.
           <div className="-order-2 min-h-0 min-w-0">
@@ -238,7 +262,8 @@ export function AppShell({
             </aside>
             {collapsed && !peeking ? <SidebarEdge onReach={reveal} /> : null}
           </div>
-        ) : (
+        ) : null}
+        {hasDrawer ? (
           <DialogPrimitive.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
             <DialogPrimitive.Portal>
               <DialogPrimitive.Overlay className={veilClasses} />
@@ -246,7 +271,7 @@ export function AppShell({
                 aria-describedby={undefined}
                 data-undo-scope={SIDEBAR_UNDO_SCOPE}
                 className={cn(
-                  'glass fixed inset-y-(--shell-gap) left-(--shell-gap) z-(--z-modal) flex w-76 max-w-[calc(100vw-3.5rem)] flex-col rounded-xl outline-none',
+                  'glass fixed top-(--sheet-top) bottom-(--sheet-bottom) left-(--sheet-left) z-(--z-modal) flex w-76 max-w-[calc(100vw-3.5rem)] flex-col rounded-xl outline-none',
                   'data-[state=open]:anim-sheet-left data-[state=closed]:anim-sheet-left-out',
                 )}
               >
@@ -257,7 +282,7 @@ export function AppShell({
               </DialogPrimitive.Content>
             </DialogPrimitive.Portal>
           </DialogPrimitive.Root>
-        )}
+        ) : null}
 
         <div
           ref={setSheet}

@@ -42,7 +42,7 @@ import { paths } from '@/lib/paths'
 import { useTheme } from '@/lib/theme'
 import type { ThemePreference } from '@/lib/theme'
 import { useToast } from '@/lib/toast'
-import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { usePhone } from '@/lib/layout'
 import { useClearStatus, useMyStatus, usePauseNotifications, useSetAway } from './api'
 import { menuState } from './menuState'
 import { PauseDialog } from './PauseDialog'
@@ -80,7 +80,6 @@ function useAccountMenu(props: UserMenuProps) {
   const setAway = useSetAway()
   const clearStatus = useClearStatus()
   const pause = usePauseNotifications()
-  const [dialog, setDialog] = useState<'status' | 'pause' | null>(null)
   const failed = (title: string) => (error: unknown) =>
     notify({ tone: 'error', title, description: errorMessage(error) })
   const pausedText = state.pausedUntil
@@ -92,8 +91,7 @@ function useAccountMenu(props: UserMenuProps) {
     state,
     loading: shown.isPending && Boolean(me),
     pausedText,
-    dialog,
-    setDialog,
+    setDialog: setOpened,
     toggleAway: () =>
       setAway.mutate(state.presence === 'active', {
         onSuccess: (next) => notify({ title: next.away ? t('menu.nowAway') : t('menu.nowActive') }),
@@ -133,69 +131,78 @@ type AccountMenu = ReturnType<typeof useAccountMenu>
 /*
  * On a phone the sheet lives in the shell, beside the drawer that holds the account row: the
  * drawer closes as the sheet opens, as for the other phone menus, and closing the sheet
- * returns to the page.
+ * returns to the page. The dialogs live there too, so they stay as the layout changes.
  */
-let phoneSheetOpen = false
-const phoneSheetListeners = new Set<() => void>()
+type Opened = 'sheet' | 'status' | 'pause' | null
+let opened: Opened = null
+const openedListeners = new Set<() => void>()
 
-function setPhoneSheetOpen(open: boolean) {
-  phoneSheetOpen = open
-  for (const listener of phoneSheetListeners) listener()
+function setOpened(next: Opened) {
+  opened = next
+  for (const listener of openedListeners) listener()
 }
 
-function subscribePhoneSheet(listener: () => void) {
-  phoneSheetListeners.add(listener)
+function subscribeOpened(listener: () => void) {
+  openedListeners.add(listener)
   return () => {
-    phoneSheetListeners.delete(listener)
+    openedListeners.delete(listener)
   }
 }
 
-const usePhoneSheetOpen = () => useSyncExternalStore(subscribePhoneSheet, () => phoneSheetOpen)
+const useOpened = () => useSyncExternalStore(subscribeOpened, () => opened)
 
 /** The account row at the bottom of the sidebar and the menu it opens, as in a chat app. */
-export function UserMenu(props: UserMenuProps) {
+export function UserMenu({ compact, ...props }: UserMenuProps & { compact?: boolean }) {
   const menu = useAccountMenu(props)
-  const phone = useMediaQuery(PHONE)
+  const phone = usePhone()
   const { setSidebarOpen } = useShell()
-  const sheetOpen = usePhoneSheetOpen()
+  const sheetOpen = useOpened() === 'sheet'
   const [open, setOpen] = useState(false)
 
   return (
-    <div className="flex shrink-0 items-center border-t border-glass-divider p-2 text-sm">
+    <div
+      className={cn(
+        'flex shrink-0 items-center text-sm',
+        !compact && 'border-t border-glass-divider p-2',
+      )}
+    >
       {phone ? (
         <AccountRow
           menu={menu}
           expanded={sheetOpen}
           onClick={() => {
             setSidebarOpen(false)
-            setPhoneSheetOpen(true)
+            setOpened('sheet')
           }}
         />
       ) : (
         <DropdownMenu open={open} onOpenChange={setOpen}>
           <DropdownMenuTrigger asChild>
-            <AccountRow menu={menu} expanded={open} />
+            <AccountRow menu={menu} expanded={open} compact={compact} />
           </DropdownMenuTrigger>
           <AccountDropdown menu={menu} />
         </DropdownMenu>
       )}
-      {menu.dialog === 'status' ? <StatusDialog onClose={() => menu.setDialog(null)} /> : null}
-      {menu.dialog === 'pause' ? <PauseDialog onClose={() => menu.setDialog(null)} /> : null}
     </div>
   )
 }
 
-/** The phone's account sheet and the dialogs it opens, mounted by the shell outside the drawer. */
+/** The phone's account sheet and the dialogs of the menu, mounted by the shell outside the drawer. */
 export function UserMenuSheet(props: UserMenuProps) {
   const menu = useAccountMenu(props)
-  const phone = useMediaQuery(PHONE)
-  const open = usePhoneSheetOpen()
-  if (!phone) return null
+  const phone = usePhone()
+  const open = useOpened()
   return (
     <>
-      <AccountSheet menu={menu} open={open} onOpenChange={setPhoneSheetOpen} />
-      {menu.dialog === 'status' ? <StatusDialog onClose={() => menu.setDialog(null)} /> : null}
-      {menu.dialog === 'pause' ? <PauseDialog onClose={() => menu.setDialog(null)} /> : null}
+      {phone ? (
+        <AccountSheet
+          menu={menu}
+          open={open === 'sheet'}
+          onOpenChange={(next) => setOpened(next ? 'sheet' : null)}
+        />
+      ) : null}
+      {open === 'status' ? <StatusDialog onClose={() => setOpened(null)} /> : null}
+      {open === 'pause' ? <PauseDialog onClose={() => setOpened(null)} /> : null}
     </>
   )
 }
@@ -231,10 +238,12 @@ function OwnAvatar({
 function AccountRow({
   menu,
   expanded,
+  compact,
   ...props
 }: {
   menu: AccountMenu
   expanded: boolean
+  compact?: boolean
   onClick?: () => void
 }) {
   const { t } = useTranslation('account')
@@ -257,19 +266,24 @@ function AccountRow({
       {...props}
       className={cn(
         'flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm px-1.5 text-left',
+        compact ? 'size-10 justify-center pointer-coarse:size-11' : 'pointer-coarse:h-11',
         'transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover active:bg-glass-active',
         'focus-visible:shadow-focus focus-visible:outline-none data-[state=open]:bg-glass-active',
       )}
     >
       <OwnAvatar menu={menu} />
-      <span className="min-w-0 flex-1 leading-tight">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <b className="min-w-0 truncate font-semibold">{user.name}</b>
-          {state.status ? <StatusEmoji status={state.status} /> : null}
-        </span>
-        <span className="block truncate text-xs text-fg-subtle">{user.role}</span>
-      </span>
-      <ChevronDown aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
+      {compact ? null : (
+        <>
+          <span className="min-w-0 flex-1 leading-tight">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <b className="min-w-0 truncate font-semibold">{user.name}</b>
+              {state.status ? <StatusEmoji status={state.status} /> : null}
+            </span>
+            <span className="block truncate text-xs text-fg-subtle">{user.role}</span>
+          </span>
+          <ChevronDown aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
+        </>
+      )}
     </button>
   )
 }
