@@ -100,6 +100,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'conversation.read_only': 'conversationReadOnly',
   'conversation.participants_changed': 'conversationParticipantsChanged',
   'conversation.write_target_changed': 'conversationWriteTargetChanged',
+  'app.sign_in_again': 'appSignInAgain',
+  'app.disabled': 'appDisabled',
+  'app.browser_required': 'appBrowserRequired',
   'auth.invalid_credentials': 'invalidCredentials',
   'auth.throttled': 'throttled',
   'auth.account_deactivated': 'deactivated',
@@ -229,6 +232,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
 }
 
 type ErrorKey =
+  | 'appSignInAgain'
+  | 'appDisabled'
+  | 'appBrowserRequired'
   | 'accessRequestClosed'
   | 'accessRequestBlocked'
   | 'accessRequestNoEnd'

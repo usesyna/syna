@@ -180,6 +180,9 @@
   },
   "errors": {
     "network": "Al momento Syna non è raggiungibile. Controlla la connessione e riprova.",
+    "appSignInAgain": "Qui l'accesso all'app è finito. Accedi di nuovo.",
+    "appDisabled": "Per ora questo server non permette l'app.",
+    "appBrowserRequired": "Questo si fa nel browser, non nell'app.",
     "sessionEnded": "La sessione è scaduta. Accedi di nuovo per continuare.",
     "forbidden": "Non hai i permessi per farlo. Se ti servono, chiedi a un amministratore dello spazio di lavoro.",
     "notFound": "Questo elemento non esiste più, oppure non hai accesso.",

@@ -1,12 +1,24 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { lazy, Suspense } from 'react'
 import { RouterProvider } from 'react-router/dom'
+import { inApp } from '@/lib/server'
 import { Providers } from './providers'
 import { router } from './router'
+
+const AppGate = lazy(async () => ({ default: (await import('@/features/app/AppGate')).AppGate }))
 
 export function App({ queryClient }: { queryClient: QueryClient }) {
   return (
     <Providers queryClient={queryClient}>
-      <RouterProvider router={router} />
+      {inApp ? (
+        <Suspense>
+          <AppGate>
+            <RouterProvider router={router} />
+          </AppGate>
+        </Suspense>
+      ) : (
+        <RouterProvider router={router} />
+      )}
     </Providers>
   )
 }

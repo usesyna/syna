@@ -1,0 +1,73 @@
+{
+  "authorize": {
+    "documentTitle": "Sign in to the app",
+    "title": "Sign in to the app on this device?",
+    "lead": "The Syna app on {{name}} will open with your account.",
+    "account": "Account",
+    "device": "Device",
+    "warning": "Continue only if you just tapped Sign in inside the app. If someone sent you here, close this page.",
+    "allow": "Continue in the app",
+    "deny": "Not now",
+    "other": "Use another account",
+    "stays": "You can end it at any time from Settings, Security.",
+    "doneTitle": "You can go back to the app",
+    "doneBody": "If it does not open by itself, use the button below.",
+    "open": "Open the app",
+    "goneTitle": "This request cannot be used",
+    "goneBody": "Start again from the app, with Sign in.",
+    "offTitle": "The app is turned off here",
+    "offBody": "Whoever runs this Syna does not allow the app for now. In the browser everything works as before.",
+    "home": "Go to Syna"
+  },
+  "platform": {
+    "ios": "iPhone",
+    "ipados": "iPad",
+    "macos": "Mac",
+    "android": "Android"
+  },
+  "servers": {
+    "documentTitle": "Your Syna",
+    "first": "Where is your Syna?",
+    "title": "Your Syna",
+    "firstLead": "Type the address you open it with in the browser.",
+    "lead": "Choose where to go in.",
+    "address": "Address",
+    "placeholder": "syna.example.com",
+    "help": "Your browser opens to sign you in, the way you always do.",
+    "continue": "Sign in",
+    "add": "Add another Syna",
+    "cancel": "Cancel",
+    "options": "Options of {{server}}",
+    "remove": "Sign out and remove",
+    "removeTitle": "Remove {{server}} from this device?",
+    "removeBody": "You sign out here and what this device kept of it is deleted. Nothing changes on the server.",
+    "removeConfirm": "Remove",
+    "list": "Servers on this device"
+  },
+  "blocked": {
+    "signedOutTitle": "Sign in again",
+    "signedOutBody": "The access of this device to {{server}} has ended.",
+    "signIn": "Sign in",
+    "oldTitle": "This Syna must be updated",
+    "oldBody": "{{server}} runs a version older than the app. Ask whoever runs it to update it. In the browser it works as before.",
+    "newTitle": "Update the app",
+    "newBody": "{{server}} runs a version this app does not know yet. Update the app, then come back here.",
+    "offTitle": "The app is turned off here",
+    "offBody": "Whoever runs {{server}} does not allow the app for now. If it is turned on again, you go in without signing in again.",
+    "unreachableTitle": "{{server}} does not answer",
+    "unreachableBody": "Check your connection. If it works, the server may be off.",
+    "retry": "Try again",
+    "browser": "Open in the browser",
+    "others": "Your Syna"
+  },
+  "errors": {
+    "file": "The file did not open. Try again.",
+    "address": "Type an address such as syna.example.com.",
+    "notSyna": "There is no Syna at this address. Check that it is the one you open in the browser.",
+    "unreachable": "This address does not answer. Check that it is right and that you are connected.",
+    "failed": "Signing in did not work. Try again."
+  },
+  "menu": {
+    "servers": "Change Syna"
+  }
+}

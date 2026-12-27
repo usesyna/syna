@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { appWindow } from '@/lib/frame'
+import { appServer, servers } from '@/lib/server'
 import { dropIdleDocuments } from './documentCache'
 import { queryKeys } from './hooks'
 import { api, unwrap } from './client'
@@ -12,6 +13,8 @@ import { api, unwrap } from './client'
 export function useSignOut() {
   return useMutation({
     mutationFn: async (to: string) => {
+      // The app forgets the server, then shows the ones that are left.
+      if (appServer) return servers().remove({ id: appServer.id })
       await unwrap(api.POST('/api/v1/auth/logout'))
       appWindow().location.replace(to)
     },

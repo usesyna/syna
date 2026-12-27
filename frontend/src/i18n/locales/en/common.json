@@ -180,6 +180,9 @@
   },
   "errors": {
     "network": "Syna can't be reached right now. Check your connection, then try again.",
+    "appSignInAgain": "You are signed out of the app here. Sign in again.",
+    "appDisabled": "This server does not allow the app for now.",
+    "appBrowserRequired": "This is done in the browser, not in the app.",
     "sessionEnded": "Your session has ended. Sign in again to continue.",
     "forbidden": "You don't have permission to do this. Ask a workspace admin if you need it.",
     "notFound": "This no longer exists, or you don't have access to it.",

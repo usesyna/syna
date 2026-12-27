@@ -3,6 +3,7 @@ import {
   BellOff,
   ChevronDown,
   LogOut,
+  Server,
   Settings,
   SlidersHorizontal,
   Smile,
@@ -36,6 +37,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { PresenceDot } from '@/features/conversations/presence/PresenceDot'
 import { useShell } from '@/features/shell/ShellContext'
 import { cn } from '@/lib/cn'
+import { inApp, servers } from '@/lib/server'
 import { paths } from '@/lib/paths'
 import { useTheme } from '@/lib/theme'
 import type { ThemePreference } from '@/lib/theme'
@@ -122,6 +124,9 @@ function useAccountMenu(props: UserMenuProps) {
     openNotificationSettings: () => void navigate(paths.notificationSettings),
   }
 }
+
+/** In the native app: back to the list of servers. */
+const changeServer = () => void servers().activate({})
 
 type AccountMenu = ReturnType<typeof useAccountMenu>
 
@@ -305,6 +310,7 @@ function EmojiIcon({ emoji }: { emoji: string }) {
 function AccountDropdown({ menu }: { menu: AccountMenu }) {
   const { t } = useTranslation('account')
   const { t: tCommon } = useTranslation()
+  const { t: tApp } = useTranslation('app')
   const { theme, setTheme } = useTheme()
   const line = useStatusLine()
   const { state } = menu
@@ -405,6 +411,11 @@ function AccountDropdown({ menu }: { menu: AccountMenu }) {
           {tCommon('shell.settings')}
         </DropdownMenuItem>
       ) : null}
+      {inApp ? (
+        <DropdownMenuItem icon={<Server aria-hidden />} onSelect={changeServer}>
+          {tApp('menu.servers')}
+        </DropdownMenuItem>
+      ) : null}
       {menu.onSignOut ? (
         <>
           <DropdownMenuSeparator />
@@ -430,6 +441,7 @@ function AccountSheet({
 }) {
   const { t } = useTranslation('account')
   const { t: tCommon } = useTranslation()
+  const { t: tApp } = useTranslation('app')
   const { theme, setTheme } = useTheme()
   const line = useStatusLine()
   const [section, setSection] = useState<'pause' | 'theme' | null>(null)
@@ -526,6 +538,11 @@ function AccountSheet({
       {menu.onOpenSettings ? (
         <PhoneSheetItem icon={<Settings aria-hidden />} onClick={then(menu.onOpenSettings)}>
           {tCommon('shell.settings')}
+        </PhoneSheetItem>
+      ) : null}
+      {inApp ? (
+        <PhoneSheetItem icon={<Server aria-hidden />} onClick={then(changeServer)}>
+          {tApp('menu.servers')}
         </PhoneSheetItem>
       ) : null}
       {menu.onSignOut ? (
