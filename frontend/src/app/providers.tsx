@@ -7,7 +7,7 @@ import { clearSessionData } from '@/api/session'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { UploadsProvider } from '@/features/files/UploadsProvider'
 import { applyFontPair } from '@/lib/fontPair'
-import { onBack } from '@/lib/offline'
+import { isAway, onBack } from '@/lib/offline'
 import { applyPalette } from '@/lib/palette'
 import { inApp } from '@/lib/server'
 import { ThemeProvider } from '@/lib/theme'
@@ -19,7 +19,10 @@ export function createQueryClient(): QueryClient {
       queries: {
         // Client errors will not fix themselves: only retry the server and the network.
         retry: (failureCount, error) =>
-          failureCount < 2 && !(isApiError(error) && error.status >= 400 && error.status < 500),
+          // In the app without its server another try finds the same.
+          !isAway() &&
+          failureCount < 2 &&
+          !(isApiError(error) && error.status >= 400 && error.status < 500),
         refetchOnWindowFocus: false,
         refetchIntervalInBackground: false,
         // In the app what was kept answers when there is no network.

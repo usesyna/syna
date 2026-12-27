@@ -95,6 +95,9 @@ const READ = [
   `workspaces/${ID}/(projects|sidebar|favourites|levels|members|groups|mention-groups|emoji)`,
   `workspaces/${ID}/(conversations|channels|threads|databases)`,
   'me/(home|sidebar|sidebar/contents|projects|tasks|tasks/counts|tasks/feed)',
+  // Home needs them: one's own captures, and what one chose for the briefing.
+  'capture/inbox',
+  'notifications/settings',
   `projects/${ID}`,
   `projects/${ID}/(home|pages|private-pages)`,
   `pages/${ID}`,
