@@ -68,8 +68,8 @@ final class Widgets {
         }
         let task = Task { () -> UIBackgroundFetchResult in
             // The person may be leaving the app.
-            let background = UIApplication.shared.beginBackgroundTask()
-            defer { UIApplication.shared.endBackgroundTask(background) }
+            let background = Background()
+            defer { background.end() }
             var results: [UIBackgroundFetchResult] = [], pause = pause
             repeat {
                 again = false
@@ -89,6 +89,23 @@ final class Widgets {
         }
         refreshing = task
         return await task.value
+    }
+
+    /// Answers in time, whatever the servers do. What is late goes on for as long as the system
+    /// lets it: stopped halfway, a new token could be lost.
+    func refresh(after pause: Duration, within limit: Duration) async -> UIBackgroundFetchResult {
+        await withCheckedContinuation { answer in
+            var waiting: CheckedContinuation<UIBackgroundFetchResult, Never>? = answer
+            let say = { (result: UIBackgroundFetchResult) in
+                waiting?.resume(returning: result)
+                waiting = nil
+            }
+            Task { say(await refresh(after: pause)) }
+            Task {
+                try? await Task.sleep(for: limit)
+                say(.failed)
+            }
+        }
     }
 
     /// The servers of the "My things today" widgets the person has.

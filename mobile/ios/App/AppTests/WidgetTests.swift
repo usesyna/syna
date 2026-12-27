@@ -225,6 +225,34 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(asked.value.count, 2)
     }
 
+    func testANotificationIsAnsweredInTimeWithWhatHappened() async throws {
+        let state = Box(200)
+        let stub = await Stub { request in
+            guard request.path.contains("/me/tasks/feed") else { return .json([:]) }
+            if state.value == 0 {
+                var late = Self.feed()
+                late.after = .seconds(3)
+                return late
+            }
+            return state.value == 200 ? Self.feed() : .json([:], status: state.value)
+        }
+        let server = try await signIn(stub)
+        let good = await widgets.refresh(after: .zero, within: .seconds(5))
+        XCTAssertEqual(good, .newData)
+        state.value = 500
+        let bad = await widgets.refresh(after: .zero, within: .seconds(5))
+        XCTAssertEqual(bad, .failed)
+        state.value = 0
+        widgets.store.forget(server.id)
+        let start = ContinuousClock.now
+        let late = await widgets.refresh(after: .zero, within: .milliseconds(300))
+        XCTAssertEqual(late, .failed)
+        XCTAssertLessThan(.now - start, .seconds(2))
+        // What was under way is not thrown away.
+        await widgets.refresh()
+        XCTAssertNotNil(widgets.store.rows(of: server.id))
+    }
+
     /// Only the camera of the capture, and only while it can take a photo: whatever has the focus.
     func testOnlyTheCameraOfTheCaptureIsPressed() async throws {
         let page = WKWebView()

@@ -54,6 +54,20 @@ enum Http {
     }
 }
 
+/// Time to finish after the person leaves the app. Given back also when there is no more: the
+/// system would end the app.
+@MainActor
+final class Background {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init() { id = UIApplication.shared.beginBackgroundTask { MainActor.assumeIsolated { self.end() } } }
+
+    func end() {
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+
 /// The tokens of this device on one server: the short one in memory, the long one in the
 /// keychain. Only one refresh runs at a time: a token used twice would sign the device out.
 actor DeviceSession {
@@ -106,8 +120,8 @@ actor DeviceSession {
     private func refresh() async throws -> String {
         guard let old = Keychain.read(account) else { throw SignedOut() }
         // The answer must not be lost because the person left the app in the meantime.
-        let background = await UIApplication.shared.beginBackgroundTask()
-        defer { Task { await UIApplication.shared.endBackgroundTask(background) } }
+        let background = await Background()
+        defer { Task { await background.end() } }
         do {
             let data = try await Http.call(
                 server.appending(path: "api/v1/auth/app/refresh"), body: ["refresh_token": old])

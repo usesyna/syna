@@ -31,7 +31,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any],
         fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void
     ) {
-        Task { done(await Widgets.shared.refresh(after: Widgets.pause)) }
+        // The system gives thirty seconds.
+        Task { done(await Widgets.shared.refresh(after: Widgets.pause, within: .seconds(20))) }
     }
 
     func application(
