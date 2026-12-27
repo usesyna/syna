@@ -10,7 +10,7 @@ import type { Message } from '@/features/conversations/api'
 import { postGlobalMessage } from '@/features/conversations/global/api'
 import { framed } from '@/lib/frame'
 import { newAttempt } from '@/lib/attempt'
-import { isAway, mayKeep } from '@/lib/offline'
+import { isAway, mayKeep, roundNow } from '@/lib/offline'
 import { discard, handOver, phone } from '@/lib/server'
 import type { KeptItem, WaitingItem } from '@/lib/server'
 
@@ -173,7 +173,9 @@ function deliver(id: string, body: string, to: Written & { kind: 'message' }): P
 }
 
 async function send(maxBytes: number, arrived?: Arrived): Promise<number> {
-  const items = await look(maxBytes)
+  await look(maxBytes)
+  await closeOld()
+  const items = shared.state.items ?? []
   let sent = 0
   for (const item of items) {
     if (shared.state.refused[item.id] || unwanted.has(item.id)) continue
@@ -227,20 +229,43 @@ async function send(maxBytes: number, arrived?: Arrived): Promise<number> {
 }
 
 /** Asks whether the page may still be read: without it only what is the person's own stays. */
-async function confirmWhole(item: WaitingItem, written: Written & { kind: 'page' }) {
+async function confirmWhole(item: WaitingItem, written: Written & { kind: 'page' }): Promise<void> {
   const { page_id, whole } = written
   if (whole === undefined || shared.live.has(item.id)) return
-  if (daysOf(item) <= WHOLE_DAYS) {
-    if (shared.state.readable.includes(page_id)) return
-    try {
-      await unwrap(api.GET('/api/v1/pages/{page_id}', { params: { path: { page_id } } }))
-      // What was kept answers too, and says nothing of today.
-      if (!isAway()) set({ readable: [...shared.state.readable, page_id] })
-      return
-    } catch (error) {
-      if (![403, 404, 410].some((status) => isApiError(error, status))) return
-    }
+  if (shared.state.readable.includes(page_id)) return
+  const round = roundNow()
+  try {
+    await unwrap(api.GET('/api/v1/pages/{page_id}', { params: { path: { page_id } } }))
+    // What was kept answers too, and says nothing of today.
+    if (isAway()) return
+    // What may be read changed meanwhile.
+    if (round !== roundNow()) return await confirmWhole(item, written)
+    set({ readable: [...shared.state.readable, page_id] })
+  } catch (error) {
+    if ([403, 404, 410].some((status) => isApiError(error, status))) await onlyOwn(item, page_id)
   }
+}
+
+const isOld = (item: WaitingItem) => daysOf(item) > WHOLE_DAYS
+
+/** What the page had around a typed text, while it may be shown. */
+export function wholeOf(item: WaitingItem, { readable }: State): string | undefined {
+  const written = writtenOf(item)
+  if (written?.kind !== 'page' || isOld(item)) return undefined
+  return readable.includes(written.page_id) ? written.whole : undefined
+}
+
+/** Deletes what the pages had around what was typed once its days are over, server or not. */
+export async function closeOld(): Promise<void> {
+  for (const item of shared.state.items ?? []) {
+    const written = writtenOf(item)
+    if (written?.kind !== 'page' || written.whole === undefined) continue
+    if (isOld(item) && !shared.live.has(item.id)) await onlyOwn(item, written.page_id)
+  }
+}
+
+/** Of a text written in a page, keeps what is surely of this person alone. */
+async function onlyOwn(item: WaitingItem, page_id: string): Promise<void> {
   if (item.text) {
     const own = { id: newAttempt(), text: item.text, at: new Date(item.at).getTime() }
     await store(own, { kind: 'page', page_id })

@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/client'
 import type { WaitingItem } from '@/lib/server'
 import {
+  closeOld,
   doubtReadable,
   forgetWaiting,
   keepText,
@@ -12,6 +13,7 @@ import {
   sendCapture,
   sendMessage,
   sendWaiting,
+  wholeOf,
   useWaiting,
 } from './waiting'
 import type { Written } from './waiting'
@@ -185,7 +187,7 @@ function remembers(...first: WaitingItem[]) {
   let items = first
   phone.waiting.mockImplementation(() => Promise.resolve({ items }))
   phone.keep.mockImplementation((kept: WaitingItem) => {
-    items = [...items, { ...kept, at: new Date().toISOString(), files: [] }]
+    items = [...items, { ...kept, at: kept.at ?? new Date().toISOString(), files: [] }]
     return Promise.resolve()
   })
   phone.forget.mockImplementation(({ id }: { id: string }) => {
@@ -322,4 +324,23 @@ it('shows the paragraph around what was typed only while its page may be read', 
   await act(async () => void (await keepText('p1', { whole: 'Secret' }, false)))
   await act(async () => void (await sendWaiting(1)))
   expect(result.current.items).toHaveLength(1)
+})
+
+it('closes what surrounds a typed text when its days end, also without the server', async () => {
+  const day = 86_400_000
+  const more = JSON.stringify({ kind: 'page', page_id: 'p9', whole: 'Secret of others, mine' })
+  const at = Date.now() - 6 * day
+  remembers({ ...item('old'), at, text: 'mine', more })
+  const { result } = renderHook(() => useWaiting())
+  const old = () => result.current.items![0]!
+  get.mockResolvedValue({})
+  await act(async () => void (await sendWaiting(1)))
+  expect(wholeOf(old(), result.current)).toBe('Secret of others, mine')
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * day)
+  expect(wholeOf(old(), result.current)).toBeUndefined()
+  get.mockClear()
+  await act(closeOld)
+  expect(get).not.toHaveBeenCalled()
+  expect(old()).toMatchObject({ text: 'mine', at, more: '{"kind":"page","page_id":"p9"}' })
+  clock.mockRestore()
 })

@@ -13,7 +13,7 @@ import { isAway, mayShow, onForget, roundNow } from '@/lib/offline'
 import { phone, servers } from '@/lib/server'
 import { useToast } from '@/lib/toast'
 import { serverName } from './model'
-import { doubtReadable, onWritten, refusals, sendWaiting } from './waiting'
+import { closeOld, doubtReadable, onWritten, refusals, sendWaiting } from './waiting'
 
 // How often the server is asked again what its administrator allows, while the app is open.
 const SETTING_MS = 5 * 60_000
@@ -74,8 +74,8 @@ function useSharedThings() {
       if (!isAway()) look()
     }
     const stops = [onForget(doubt), onWritten(look)]
-    // A server that was only busy.
-    const timer = setInterval(() => !isAway() && look(), 60_000)
+    // A server that was only busy. Without one, only the days go on.
+    const timer = setInterval(() => (isAway() ? void closeOld().catch(() => {}) : look()), 60_000)
     // No answer that is asked for anyway says whether the app may keep what it reads.
     const setting = setInterval(() => {
       if (document.visibilityState === 'visible')

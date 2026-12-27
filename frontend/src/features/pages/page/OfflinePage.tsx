@@ -7,7 +7,7 @@ import { lazyWithRecovery } from '@/components/LazyLoad'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import { CopyText } from '@/features/app/WaitingMessages'
-import { forgetWaiting, isLive, useWaiting, writtenOf } from '@/features/app/waiting'
+import { forgetWaiting, isLive, useWaiting, wholeOf, writtenOf } from '@/features/app/waiting'
 import { mayKeep } from '@/lib/offline'
 import { inApp } from '@/lib/server'
 import { pageKeys } from '../api'
@@ -78,18 +78,18 @@ export function SavedDocument({
 /** What was being written here when the connection fell and the app was closed. */
 export function KeptTyping({ pageId }: { pageId: string }) {
   const { t } = useTranslation('app')
-  const { items, readable } = useWaiting()
-  const here = items?.filter((item) => {
+  const waiting = useWaiting()
+  const here = waiting.items?.filter((item) => {
     const written = writtenOf(item)
     // While the page that wrote it is open, it is still in the editor.
     return written?.kind === 'page' && written.page_id === pageId && !isLive(item.id)
   })
   return here?.map((item) => {
     const written = writtenOf(item)
-    const whole = written?.kind === 'page' ? written.whole : undefined
     // Around it there may be words of others, which only the server can say may still be read.
-    const closed = whole !== undefined && !readable.includes(pageId)
-    const text = (closed ? undefined : whole) ?? item.text ?? ''
+    const whole = wholeOf(item, waiting)
+    const closed = whole === undefined && written?.kind === 'page' && written.whole !== undefined
+    const text = whole ?? item.text ?? ''
     return (
       <section
         key={item.id}
