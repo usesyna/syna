@@ -64,7 +64,10 @@ def scene(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
 
 @pytest.fixture
 async def company(scene: None, api: Api, world: World, db: AsyncSession) -> LeakWorld:
-    return await build(api, world, db)
+    company = await build(api, world, db)
+    # Every waiting job, so that the memory holds what was written, however long it takes.
+    await run_due()
+    return company
 
 
 async def _in_the_app(company: LeakWorld) -> LeakWorld:

@@ -12,8 +12,10 @@ from syna.messaging import presence
 from syna.permissions import Principal
 from syna.workspaces import people
 
+from .ask_support import install_models
+from .automation_support import run_due
 from .conftest import Actor, Api, World
-from .database_support import create_database
+from .database_support import add_property, create_database, create_row
 from .messaging import create_channel, open_direct
 from .search_support import run_jobs
 from .test_ends import add, update_member
@@ -55,6 +57,75 @@ async def test_a_database_kept_for_some_names_only_who_they_know(
     await update_member(world, world.viewer, status="suspended")
     assert (await external.client.get(where)).json()["restricted_to"] == [str(external.id)]
     assert sorted((await world.owner.client.get(where)).json()["restricted_to"]) == both
+
+
+async def test_the_memory_of_a_row_names_who_its_reader_knows(
+    world: World, api: Api, external: Actor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat = install_models(monkeypatch)
+    gone = await api.join(world.owner, world.acme, "quintilia@example.com", clearance_rank=10)
+    assert (await add(world, gone, world.secret)).status_code == 201
+    database = await create_database(world.owner, world.secret, "Tasks", level_rank=0)
+    who = await add_property(world.owner, database, "Who", "person")
+    both = [str(world.editor.id), str(gone.id)]
+    await create_row(world.owner, database, "Paint the fence", values={who["id"]: both})
+    await create_row(world.owner, database, "Paint the door", values={who["id"]: both[:1]})
+    assert (await update_member(world, gone, all_projects=False, projects=[])).is_success
+    await run_due()
+    name = (await world.editor.client.get("/auth/me")).json()["user"]["name"]
+    listed = (await world.owner.client.get("/memory/items", params={"kind": "page"})).json()
+    mirrors = {entry["title"]: entry["id"] for entry in listed["items"]}
+    item = f"/memory/items/{mirrors['Paint the fence']}"
+    ask_it = {"question": "Who paints the fence?", "workspace_id": world.acme}
+
+    async def found(reader: Actor, query: str) -> list[str]:
+        answer = await reader.client.get("/search", params={"q": query})
+        assert answer.status_code == 200, answer.text
+        return sorted(hit["title"] for hit in answer.json()["hits"])
+
+    async def told(reader: Actor) -> list[str]:
+        """What each place that gives the text of the row says of it."""
+        texts = [(await reader.client.get(item)).text]
+        texts.append((await reader.client.get("/memory/items", params={"q": "fence"})).text)
+        texts.append((await reader.client.get("/search", params={"q": "fence"})).text)
+        chat.requests.clear()
+        answered = await reader.client.post("/ask", json=ask_it)
+        texts.append(answered.text + str(chat.requests))
+        _, made = await api.token(reader, name="tools")
+        async with connect(made["token"]) as client:
+            texts.append((await ok(client, "search", query="fence")).dump())
+            texts.append(
+                (await ok(client, "get_memory_item", id=mirrors["Paint the fence"])).dump()
+            )
+        assert not [text[:900] for text in texts if "fence" not in text]
+        return texts
+
+    # Colleagues find and read everybody.
+    assert await found(world.owner, "Quintilia") == ["Paint the fence"]
+    assert not [text for text in await told(world.owner) if "Quintilia" not in text]
+    # Who is outside reads the same row with the people they know, and finds it by its words.
+    texts = await told(external)
+    assert not [text for text in texts if "quintilia" in text.lower()]
+    assert name in texts[0]
+    assert await found(external, "Quintilia") == []
+    assert await found(external, "fence Quintilia") == []
+    assert await found(external, "fence") == ["Paint the fence"]
+    assert await found(external, name) == ["Paint the door", "Paint the fence"]
+    # Nor does a rule of theirs tell it by what it would match.
+    draft = {
+        "project_id": world.secret,
+        "trigger": {"type": "memory_item"},
+        "action": {"type": "classify", "labels": ["x"]},
+    }
+    for word, count in (("Quintilia", 0), ("fence", 1)):
+        answer = await external.client.post(
+            f"/workspaces/{world.acme}/automation-rules/matches",
+            json=draft | {"conditions": {"text_contains": word}},
+        )
+        assert answer.status_code == 200, answer.text
+        assert len(answer.json()["items"]) == count
+    # What was read for them is not what is kept.
+    assert "Quintilia" in (await world.owner.client.get(item)).text
 
 
 async def members(actor: Actor, workspace_id: str) -> set[str]:

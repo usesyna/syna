@@ -76,7 +76,7 @@ IDS = {
     "agent_id": "agent",
     "run_id": "agent_run",
     "item_id": "private_mirror row_mirror deal_mirror hub_mirror private_fact row_fact deal_fact "
-    "fact note meeting imported_item secret_item event secret_file open_file",
+    "named_mirror fact note meeting imported_item secret_item event secret_file open_file",
     "export_id": "export_owner export_admin",
     "import_id": "import",
     "revision_id": "hub_first private_first row_first deal_first",
@@ -305,7 +305,7 @@ POSTS: dict[str, list[dict]] = {
     ],
     "/workspaces/{workspace_id}/automation-rules/matches": [DRAFT],
     "/workspaces/{workspace_id}/automation-rules/dry-run": [
-        DRAFT | {"item_id": "@private_mirror row_mirror deal_mirror hub_mirror"}
+        DRAFT | {"item_id": "@private_mirror row_mirror deal_mirror hub_mirror named_mirror"}
     ],
     "/connections/{connection_id}/routing-rules/preview": [{"conditions": {"labels": ["ops"]}}],
     "/ask": [
@@ -351,9 +351,9 @@ TOOLS: dict[str, list[dict]] = {
     "get_memory_item": [
         {
             "id": "@private_mirror row_mirror deal_mirror private_fact row_fact deal_fact fact "
-            "note meeting secret_item secret_pull"
+            "note meeting secret_item secret_pull named_mirror"
         },
-        {"ids": ["@private_mirror", "@row_mirror", "@hub_mirror"]},
+        {"ids": ["@private_mirror", "@row_mirror", "@hub_mirror", "@named_mirror"]},
     ],
     "list_pages": [{}, {"project_id": "@general"}, {"parent_id": "@hub private row deal deals"}],
     "list_my_pages": [{}],

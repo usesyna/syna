@@ -222,6 +222,12 @@ async def change_group(base: World, group: dict, **fields) -> dict:
     return await send(base.owner, "PUT", url, {**body, "confirm": said["confirm"]})
 
 
+async def mirror_of(page_id: str) -> str:
+    async with SessionLocal() as session:
+        mirrors = select(MemoryItem.id).where(MemoryItem.kind == MemoryKind.PAGE)
+        return str(await session.scalar(mirrors.where(MemoryItem.external_id == page_id)))
+
+
 async def go_elsewhere(world: LeakWorld) -> None:
     """Somebody works in General, everywhere a name is left, and is then moved to Beta with
     a colleague who was always there."""
@@ -243,6 +249,7 @@ async def go_elsewhere(world: LeakWorld) -> None:
     task = await row_of(
         moved, at["tasks"], "Hand over", values={at["tasks_person"]: [str(moved.id)]}
     )
+    at["named_mirror"] = await mirror_of(task)
     await send(moved, "POST", f"/pages/{task}/visits")
     channel = {"id": at["channel"]}
     await send(moved, "POST", f"/conversations/{at['channel']}/join")
