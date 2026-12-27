@@ -2,6 +2,7 @@ import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-quer
 import type { MutationFilters } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { keepText, unreached } from '@/features/app/waiting'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -721,6 +722,11 @@ export function useDatabaseActions(database: Database) {
         if (result.created.length) void invalidatePages(queryClient)
         return result
       } catch (error) {
+        // In the app the words stay on the phone, to be read again in their row.
+        if (unreached(error) && !body.undo_tokens)
+          for (const { row_id, value } of body.cells)
+            if (row_id && typeof value === 'string')
+              void keepText(row_id, value, false).catch(() => {})
         if (
           isCurrent() &&
           (isApiError(error, 404) || isApiError(error, 409)) &&

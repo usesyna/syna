@@ -17,7 +17,6 @@ import type {
   QueryState,
 } from '@tanstack/react-query'
 import { useMemo } from 'react'
-import { keepText, unreached } from '@/features/app/waiting'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { guardHistoryAccount } from '@/lib/historyOwner'
@@ -1150,12 +1149,6 @@ function applyDisplay(row: Row, patch: RowPatch): Row {
  * relation shows titles, but is written as ids); it defaults to `write`.
  * Pass a checked version for edits that should be refused if the row has changed.
  */
-/** What a person typed in a change of a row. */
-const wordsOf = ({ title, values }: RowPatch) =>
-  [title, ...Object.values(values ?? {})]
-    .filter((value) => typeof value === 'string' || typeof value === 'number')
-    .join('\n')
-
 export function writeRow(
   queryClient: QueryClient,
   databaseId: string,
@@ -1202,8 +1195,6 @@ export function writeRow(
         queryClient.removeQueries({ queryKey: databaseKeys.row(rowId) })
         throw error
       }
-      // In the app the words stay on the phone, to be read again in the row.
-      if (unreached(error)) void keepText(rowId, wordsOf(write), false).catch(() => {})
       // Put the server's state back.
       void fetchRow(rowId).then(
         (fresh) => {

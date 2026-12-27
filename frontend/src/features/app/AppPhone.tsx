@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { queryKeys } from '@/api/hooks'
 import { router } from '@/app/router'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { refreshInboxes } from '@/features/capture/api'
@@ -57,7 +58,13 @@ function useSharedThings() {
       )
     }
     look()
-    document.addEventListener('visibilitychange', look)
+    // What its administrator allows may have changed too: whether anything is kept here.
+    const again = () => {
+      if (document.visibilityState === 'visible')
+        void queryClient.invalidateQueries({ queryKey: queryKeys.instance })
+      look()
+    }
+    document.addEventListener('visibilitychange', again)
     window.addEventListener('online', look)
     const stops = [onBack(look), onWritten(look)]
     // A server that was only busy.
@@ -65,7 +72,7 @@ function useSharedThings() {
     return () => {
       stops.forEach((stop) => stop())
       clearInterval(timer)
-      document.removeEventListener('visibilitychange', look)
+      document.removeEventListener('visibilitychange', again)
       window.removeEventListener('online', look)
     }
   }, [maxBytes, queryClient, t, toast])
