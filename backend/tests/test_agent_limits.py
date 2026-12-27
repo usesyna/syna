@@ -11,10 +11,10 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import llm
+from syna import llm, permissions
 from syna.agents import credential, runner, service, triggers, words, writing
 from syna.agents.models import Agent, AgentPersonSpending, AgentRun, AgentSpending
-from syna.agents.schemas import RunReason
+from syna.agents.schemas import AgentCreate, RunReason
 from syna.agents.service import spent_this_month
 from syna.auth.models import PersonalAccessToken, User
 from syna.db import SessionLocal
@@ -598,3 +598,22 @@ async def test_one_member_has_so_many_agents(
     )
     assert (refused.status_code, refused.json()["params"]) == (409, {"max": 1})
     await create_agent(members.owner, members, name="Of the owner", on=False)
+
+
+async def test_two_agents_made_at_once_do_not_pass_the_limit(
+    members: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service, "MAX_OF_ONE", 1)
+    editor = members.editor
+    async with SessionLocal() as session:
+        access = await permissions.require_workspace_access(
+            session, editor.principal, uuid.UUID(members.acme)
+        )
+        first = AgentCreate.model_validate(setup(members, name="First"))
+        await service.create(session, editor.principal, access, first)
+        path = f"/workspaces/{members.acme}/agents"
+        second = asyncio.create_task(editor.client.post(path, json=setup(members, name="Second")))
+        await asyncio.sleep(0.5)
+        await session.commit()
+    refused = await asyncio.wait_for(second, 10)
+    assert (refused.status_code, refused.json()["params"]) == (409, {"max": 1})

@@ -345,6 +345,9 @@ async def create(
     if payload.template is not None and payload.template not in KEYS:
         raise _refused("agent.unknown_template", "There is no such example")
     await _validated(session, principal, access, payload, "chat")
+    # One at a time in a workspace: who counts sees the agents made just before.
+    key = f"agents:{access.workspace_id}"
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
     count, mine = (
         await session.execute(
             select(func.count(), func.count().filter(Agent.sponsor_id == principal.user_id)).where(
