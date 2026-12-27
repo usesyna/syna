@@ -73,21 +73,22 @@ export const CONTRACTS = { oldest: 1, newest: 1 }
 
 /** The notifications of this device from the server in use: PushPlugin in mobile/. */
 interface PushPlugin {
-  /** `on`: this device has an address for the server, which calls it `id` once it knows it. */
+  /**
+   * `on`: this device has an address for the server, which calls it `id` once it knows it.
+   * `relay`: the only relay this app uses.
+   */
   state: () => Promise<{
     supported: boolean
     permission: 'prompt' | 'granted' | 'denied'
     on: boolean
     id: string | null
+    relay: string
   }>
-  /** Asks the person the first time. Fails with `blocked` when they said no. */
-  turnOn: (options: { relay: string; key: string }) => Promise<{
-    endpoint: string
-    keys: { p256dh: string; auth: string }
-    label: string
-    id: string | null
-  }>
-  registered: (options: { id: string }) => Promise<void>
+  /**
+   * Asks the person the first time, and registers the device with the server. Fails with
+   * `blocked` when they said no, and with `unsupported` for another relay.
+   */
+  turnOn: (options: { relay: string; key: string }) => Promise<void>
   turnOff: () => Promise<void>
   /** What is unread on this server, for the number on the icon. */
   unread: (options: { count: number }) => Promise<void>

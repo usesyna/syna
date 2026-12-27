@@ -164,13 +164,11 @@ export function useUpdateSettings({ optimistic = true } = {}) {
   })
 }
 
-export const listDevices = () => unwrap(api.GET('/api/v1/notifications/push/subscriptions'))
-
 /** The devices of the person that receive push notifications, as the server knows them. */
 export function useDevices(enabled = true) {
   return useQuery({
     queryKey: settingsKeys.devices,
-    queryFn: listDevices,
+    queryFn: () => unwrap(api.GET('/api/v1/notifications/push/subscriptions')),
     enabled,
     // The server drops a device when its session ends: look again on every visit.
     staleTime: 0,
