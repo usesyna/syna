@@ -176,6 +176,26 @@ async def test_the_log_says_it_without_saying_who(api: Api, world: World) -> Non
     assert await api.audit(world.owner, action="user.deactivate") == []
 
 
+async def test_the_log_tells_no_more_of_a_hidden_project_than_before(
+    api: Api, world: World
+) -> None:
+    url = f"/projects/{world.secret}/members"
+    body = {"user_id": str(world.viewer.id), "role": "viewer"}
+    added = await world.owner.client.post(url, json=body)
+    assert added.is_success, added.text
+
+    async def told(reader: Actor) -> dict[str, dict]:
+        events = await api.audit(reader, world.acme)
+        return {e["id"]: e["metadata"] for e in events if e["target_id"] == str(world.secret)}
+
+    before = [(reader, await told(reader)) for reader in (world.owner, world.admin)]
+    assert any(before[0][1].values())
+    await delete(world.viewer)
+    for reader, seen in before:
+        after = await told(reader)
+        assert all(after[id].items() <= details.items() for id, details in seen.items())
+
+
 async def test_the_address_can_be_invited_again_as_someone_new(api: Api, world: World) -> None:
     before = world.viewer.id
     await delete(world.viewer)

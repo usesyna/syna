@@ -300,14 +300,14 @@ async def _event_page(
             target_type=event.target_type,
             target_id=event.target_id,
             metadata=(
-                {k: v for k, v in event.details.items() if k not in _PERSONAL}
-                if event.id in about_deleted
-                else {}
+                {}
                 if (event.target_type == "project" and event.target_id not in visible_projects)
                 or (
                     event.action in ("project.merged_into", "project.moved_imported_items")
                     and (reader is None or reader.user_id != event.actor_user_id)
                 )
+                else {k: v for k, v in event.details.items() if k not in _PERSONAL}
+                if event.id in about_deleted
                 else {k: v for k, v in event.details.items() if k != "name"}
                 if event.target_type == "automation_rule"
                 else event.details
