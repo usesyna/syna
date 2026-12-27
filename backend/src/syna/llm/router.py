@@ -108,9 +108,12 @@ async def update_workspace_model(
     after AI without being an admin chooses among the ``choices`` of the slot.
     """
     permissions.ensure_browser_session(principal)
-    if not access.role.at_least(Role.ADMIN):
+    only_approved = not access.role.at_least(Role.ADMIN)
+    if only_approved:
         await settings.ensure_approved(session, access.workspace_id, slot, payload)
-    workspace = await settings.update_slot(session, access.workspace_id, slot, payload)
+    workspace = await settings.update_slot(
+        session, access.workspace_id, slot, payload, approved=only_approved
+    )
     await session.commit()
     return await settings.describe(session, workspace)
 
@@ -121,9 +124,9 @@ async def reset_workspace_model(
 ) -> list[ModelSlotOut]:
     """Go back to the instance default for a slot; the workspace key is deleted, which takes
     an admin."""
-    if not access.role.at_least(Role.ADMIN):
-        await settings.ensure_approved(session, access.workspace_id, slot, None)
-    workspace = await settings.reset_slot(session, access.workspace_id, slot)
+    workspace = await settings.reset_slot(
+        session, access.workspace_id, slot, approved=not access.role.at_least(Role.ADMIN)
+    )
     await session.commit()
     return await settings.describe(session, workspace)
 

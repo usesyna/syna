@@ -361,8 +361,17 @@ def _workspace_out(
     )
 
 
-async def get_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> Workspace:
-    workspace = await session.get(Workspace, workspace_id)
+async def get_workspace(
+    session: AsyncSession, workspace_id: uuid.UUID, *, lock: bool = False
+) -> Workspace:
+    """``lock``: to change its settings, one document that each change writes whole. They are
+    read again, and nobody else changes them until the transaction ends."""
+    workspace = await session.get(
+        Workspace,
+        workspace_id,
+        with_for_update={"key_share": True} if lock else None,
+        populate_existing=lock,
+    )
     if workspace is None:
         raise _not_found("workspace.not_found", "Workspace not found")
     return workspace

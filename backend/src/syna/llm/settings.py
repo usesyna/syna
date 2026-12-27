@@ -215,8 +215,14 @@ def _save(workspace: Workspace, models: dict[Slot, ModelOverride]) -> None:
 
 
 async def update_slot(
-    session: AsyncSession, workspace_id: uuid.UUID, slot: Slot, payload: ModelSlotUpdate
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    slot: Slot,
+    payload: ModelSlotUpdate,
+    *,
+    approved: bool = False,
 ) -> Workspace:
+    """``approved``: only to what :func:`ensure_approved` lets, as the settings are now."""
     if slot == "embedding" and payload.provider != "openai_compatible":
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -231,7 +237,9 @@ async def update_slot(
             raise ApiError(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "models.endpoint_blocked", str(exc)
             ) from None
-    workspace = await workspaces.get_workspace(session, workspace_id)
+    workspace = await workspaces.get_workspace(session, workspace_id, lock=True)
+    if approved:
+        await ensure_approved(session, workspace_id, slot, payload)
     models = dict(get_settings(workspace).models)
     previous = models.get(slot)
     override = ModelOverride(
@@ -284,9 +292,13 @@ async def update_slot(
     return workspace
 
 
-async def reset_slot(session: AsyncSession, workspace_id: uuid.UUID, slot: Slot) -> Workspace:
+async def reset_slot(
+    session: AsyncSession, workspace_id: uuid.UUID, slot: Slot, *, approved: bool = False
+) -> Workspace:
     """Back to the instance default; the stored key is deleted."""
-    workspace = await workspaces.get_workspace(session, workspace_id)
+    workspace = await workspaces.get_workspace(session, workspace_id, lock=True)
+    if approved:
+        await ensure_approved(session, workspace_id, slot, None)
     models = dict(get_settings(workspace).models)
     previous = models.pop(slot, None)
     removed = await session.execute(
