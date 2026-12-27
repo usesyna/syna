@@ -60,6 +60,7 @@ final class Waiting {
     /** The files of one capture: CAPTURE_FILES and CAPTURE_TOTAL_MB of the server. */
     static final int MOST = 10;
     private static final int TOTAL_MAX = 100 << 20;
+    private static final long LONGEST = 30 * 86_400_000L;
     private static final int NONCE = 12;
     private static final int SEAL = 16;
     private static final int USUAL_MAX = 25 << 20;
@@ -105,9 +106,22 @@ final class Waiting {
         limits.edit().remove(server).apply();
     }
 
+    /** What waited too long for a person who was signed out. */
+    static void dropOld(String server) {
+        File[] places = new File(folder, server).listFiles();
+        if (places == null) return;
+        for (File place : places) {
+            if (place.lastModified() < System.currentTimeMillis() - LONGEST) delete(place);
+        }
+    }
+
+    static boolean has(String server, String id) {
+        return home(server, id).exists();
+    }
+
     // --- Writing
 
-    /** Keeps a thing with its files, all of it or nothing. {@code said}: url, title, text, note. */
+    /** Keeps a thing with its files, all of it or nothing. {@code said}: url, title, text, note, more. */
     static void add(String id, JSONObject said, List<Source> files, String server) throws Exception {
         SecretKeySpec key = key(true);
         // Hidden until it is whole: the app may look at any moment.
