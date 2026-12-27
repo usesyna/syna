@@ -43,12 +43,13 @@ function phone() {
 
 let native: ReturnType<typeof phone>
 const look = vi.fn()
+const token = vi.fn(() => Promise.resolve({ token: 'one' }))
 
 beforeEach(async () => {
   vi.resetModules()
   native = phone()
   look.mockReset().mockRejectedValue(failure('unreachable'))
-  const Servers = { token: () => Promise.resolve({ token: 'one' }), look }
+  const Servers = { token, look }
   const Plugins = { Servers, Offline: native }
   Object.assign(window, { synaApp: { server: SERVER }, Capacitor: { Plugins } })
   window.fetch = network
@@ -139,6 +140,16 @@ it('takes a proxy that waits for the server for its absence', async () => {
   network.mockResolvedValueOnce(new Response('<html>', { status: 502 }))
   expect(await (await fetch(PAGE)).json()).toEqual({ kept: true })
   expect(isAway()).toBe(true)
+})
+
+it('erases everything when the page hears that the session ended', async () => {
+  const { signedOut } = await import('./server')
+  await fetch('/api/v1/instance')
+  await fetch(PAGE)
+  signedOut()
+  await vi.waitFor(() => expect(native.calls.at(-1)).toBe('allow false'))
+  expect(token).toHaveBeenLastCalledWith({ refused: 'one' })
+  expect(native.kept.size).toBe(0)
 })
 
 it('forgets what the server no longer gives', async () => {

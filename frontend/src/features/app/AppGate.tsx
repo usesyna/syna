@@ -8,7 +8,14 @@ import { Button } from '@/components/ui/Button'
 import { AuthLayout } from '@/features/auth/AuthLayout'
 import { framed } from '@/lib/frame'
 import { useExpired } from '@/lib/offline'
-import { appServer, nativePush, openInBrowser, servers, signInExpired } from '@/lib/server'
+import {
+  appServer,
+  nativePush,
+  openInBrowser,
+  servers,
+  signedOut,
+  signInExpired,
+} from '@/lib/server'
 import type { AppServer } from '@/lib/server'
 import { useToast } from '@/lib/toast'
 import { AppPhone } from './AppPhone'
@@ -65,7 +72,9 @@ function Admit({ server, children }: { server: AppServer; children: ReactNode })
   const out = me.data === null
   useEffect(() => {
     // Nobody is there to have something unread.
-    if (out && !framed) void nativePush().unread({ count: 0 })
+    if (!out || framed) return
+    void nativePush().unread({ count: 0 })
+    signedOut()
   }, [out])
   // The half beside follows the first one, which shows the reason.
   if (framed) return children

@@ -174,11 +174,13 @@ let expired = false
 /** Whether the device is signed out only because it was signed in for as long as it may be. */
 export const signInExpired = () => expired
 
+let lastToken: string | undefined
 /** The token of this device. None once it is signed out: the server then says so itself. */
 async function accessToken(refused?: string): Promise<string | null> {
   try {
     const { token } = await servers().token(refused ? { refused } : {})
     expired = false
+    lastToken = token
     return token
   } catch (error) {
     const code = appErrorCode(error)
@@ -186,6 +188,17 @@ async function accessToken(refused?: string): Promise<string | null> {
     if (expired || code === 'signed_out') return null
     throw error
   }
+}
+
+/**
+ * The page was told that the session ended, as through the socket: what was kept goes, and the
+ * native side, which still has a token, hears it from the server too.
+ */
+export function signedOut(): void {
+  allowKept(false)
+  // Not reached, it would still take the session for good.
+  const tell = () => void accessToken(lastToken).catch(() => setTimeout(tell, 10_000))
+  tell()
 }
 
 /** The code of an answer of the API; null for any other. */
