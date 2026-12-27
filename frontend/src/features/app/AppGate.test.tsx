@@ -1,6 +1,7 @@
 import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
+import type { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const SERVER = { id: '1', url: 'https://syna.example.com', person: 'anna@example.com' }
@@ -59,13 +60,13 @@ afterEach(() => {
     Reflect.deleteProperty(window, name)
 })
 
-async function show() {
+async function show(read = () => Promise.resolve('Secret words')) {
   await import('@/lib/server')
   const { createQueryClient, Providers } = await import('@/app/providers')
   const { AppGate } = await import('./AppGate')
   const client = createQueryClient()
   function Page() {
-    const text = useQuery({ queryKey: ['pages', 'one'], queryFn: () => 'Secret words' }).data
+    const text = useQuery({ queryKey: ['pages', 'one'], queryFn: read, retry: false }).data
     return <p>{text}</p>
   }
   render(
@@ -107,4 +108,74 @@ it('asks again every few minutes whether it may keep anything, and forgets when 
   expect(count()).toBeGreaterThan(before)
   await waitFor(() => expect(client.getQueryData(['pages', 'closed'])).toBeUndefined())
   expect(screen.getByText('Secret words')).toBeInTheDocument()
+})
+
+/** The network falls, or is back for one answer of the server. */
+async function network(on: boolean) {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(on)
+  await act(async () => {
+    if (on) await window.fetch('/api/v1/auth/me')
+    else window.dispatchEvent(new Event('offline'))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+}
+/** A page that was read and left, and is still in memory. */
+const leave = (client: QueryClient) =>
+  client.fetchQuery({ queryKey: ['pages', 'left'], queryFn: () => 'Left words' })
+const inMemory = (client: QueryClient) => client.getQueryData(['pages', 'left'])
+
+it('shows without the server what was read in this round, and after another nothing of before', async () => {
+  const { registerIdleDocument } = await import('@/api/documentCache')
+  const document_ = vi.fn()
+  const client = await show()
+  await leave(client)
+  registerIdleDocument(document_)
+  await network(false)
+  expect(inMemory(client)).toBe('Left words')
+  expect(screen.getByText('Secret words')).toBeInTheDocument()
+  expect(document_).not.toHaveBeenCalled()
+  await network(true)
+  expect(inMemory(client)).toBeUndefined()
+  expect(document_).toHaveBeenCalled()
+  // Read again, what is on screen stays when the network falls once more.
+  await network(false)
+  expect(screen.getByText('Secret words')).toBeInTheDocument()
+})
+
+it('takes from the screen what the server did not give again before it went away', async () => {
+  let gives = true
+  await show(() => (gives ? Promise.resolve('Secret words') : Promise.reject(new Error('busy'))))
+  await network(false)
+  gives = false
+  await network(true)
+  expect(screen.getByText('Secret words')).toBeInTheDocument()
+  await network(false)
+  expect(screen.queryByText('Secret words')).toBeNull()
+})
+
+it('shows nothing from memory without the server where reading offline is off', async () => {
+  answers['/api/v1/instance'] = { ...(answers['/api/v1/instance'] as object), app_offline: false }
+  let gives = true
+  const client = await show(() =>
+    gives ? Promise.resolve('Secret words') : Promise.reject(new Error('away')),
+  )
+  await leave(client)
+  gives = false
+  await network(false)
+  expect(inMemory(client)).toBeUndefined()
+  expect(screen.queryByText('Secret words')).toBeNull()
+})
+
+it('leaves what is on screen while a field is being written in', async () => {
+  answers['/api/v1/instance'] = { ...(answers['/api/v1/instance'] as object), app_offline: false }
+  let gives = true
+  await show(() => (gives ? Promise.resolve('Secret words') : Promise.reject(new Error('away'))))
+  const field = document.body.appendChild(document.createElement('input'))
+  field.focus()
+  gives = false
+  await network(false)
+  expect(screen.getByText('Secret words')).toBeInTheDocument()
+  field.blur()
+  await waitFor(() => expect(screen.queryByText('Secret words')).toBeNull())
+  field.remove()
 })

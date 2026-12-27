@@ -9,7 +9,7 @@ import { beginCapture } from '@/features/capture/events'
 import { capturePaths } from '@/features/capture/paths'
 import { applyMessage } from '@/features/conversations/events'
 import { useUploadLimit } from '@/features/files/useUploadLimit'
-import { isAway, onBack } from '@/lib/offline'
+import { isAway, mayShow, onForget, roundNow } from '@/lib/offline'
 import { phone, servers } from '@/lib/server'
 import { useToast } from '@/lib/toast'
 import { serverName } from './model'
@@ -69,11 +69,11 @@ function useSharedThings() {
     }
     document.addEventListener('visibilitychange', again)
     window.addEventListener('online', look)
-    const back = () => {
-      doubtReadable()
-      look()
+    const doubt = () => {
+      if (!isAway() || !mayShow(roundNow())) doubtReadable()
+      if (!isAway()) look()
     }
-    const stops = [onBack(back), onWritten(look)]
+    const stops = [onForget(doubt), onWritten(look)]
     // A server that was only busy.
     const timer = setInterval(() => !isAway() && look(), 60_000)
     // No answer that is asked for anyway says whether the app may keep what it reads.

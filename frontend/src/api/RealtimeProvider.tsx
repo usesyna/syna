@@ -11,6 +11,7 @@ import {
 } from 'react'
 import type { ReactNode } from 'react'
 import { doubtKept } from '@/lib/offline'
+import { inApp } from '@/lib/server'
 import { queryKeys, useMe } from './hooks'
 import type { Me } from './hooks'
 import { clearSessionData } from './session'
@@ -58,9 +59,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   )
 
   useEffect(() => {
-    const stops = ['access.changed', 'tenancy.changed'].map((type) => client.on(type, doubtKept))
+    const doubt = () => {
+      doubtKept()
+      // Only what is confirmed again may be shown when the network falls.
+      if (inApp) void queryClient.invalidateQueries()
+    }
+    const stops = ['access.changed', 'tenancy.changed'].map((type) => client.on(type, doubt))
     return () => stops.forEach((stop) => stop())
-  }, [client])
+  }, [client, queryClient])
 
   useEffect(() => {
     if (!userId) return

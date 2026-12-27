@@ -271,10 +271,11 @@ it('closes also what is on screen when the days are over, with the app open or o
 })
 
 it('empties the memory too when the server turns it off', async () => {
-  const { onDropped } = await import('./offline')
+  const { onForget } = await import('./offline')
   const dropped = vi.fn()
-  onDropped(dropped)
   await fetch('/api/v1/instance')
+  await vi.waitFor(() => expect(native.calls).toContain('allow true'))
+  onForget(dropped)
   expect(dropped).not.toHaveBeenCalled()
   network.mockResolvedValueOnce(Response.json({ app_offline: false }))
   await fetch('/api/v1/instance')

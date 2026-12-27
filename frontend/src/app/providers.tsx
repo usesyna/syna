@@ -1,21 +1,49 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { Query } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { isApiError, onTwoStepRequired, onUnauthorized } from '@/api/client'
 import { queryKeys, useInstance } from '@/api/hooks'
-import { clearSessionData } from '@/api/session'
 import { dropIdleDocuments } from '@/api/documentCache'
+import { clearSessionData } from '@/api/session'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { UploadsProvider } from '@/features/files/UploadsProvider'
 import { applyFontPair } from '@/lib/fontPair'
-import { isAway, onBack, onDropped } from '@/lib/offline'
+import { isAway, isReadOnly, mayShow, onBack, onForget, roundNow } from '@/lib/offline'
 import { applyPalette } from '@/lib/palette'
 import { inApp } from '@/lib/server'
 import { ThemeProvider } from '@/lib/theme'
 import { Toaster } from '@/lib/toast'
 
+/** In the app, takes out of memory what may not be shown without the server: lib/offline.ts. */
+function forgetReading(client: QueryClient) {
+  const cache = client.getQueryCache()
+  const rounds = new WeakMap<Query, number>()
+  cache.subscribe(({ type, query, ...event }) => {
+    const action = 'action' in event ? event.action : null
+    if (type !== 'updated' || action?.type !== 'success') return
+    // What is written over it by hand, as a change of one's own, confirms nothing of the rest.
+    if (!action.manual || (!rounds.has(query) && !isAway())) rounds.set(query, roundNow())
+  })
+  onForget(() => {
+    if (!isAway() || !mayShow(roundNow())) dropIdleDocuments()
+    const old = (query: Query) =>
+      query.state.data !== undefined &&
+      !(query.queryKey.length === 1 && ['me', 'instance'].includes(`${query.queryKey[0]}`)) &&
+      !mayShow(rounds.get(query))
+    for (const query of cache.findAll({ type: 'inactive', predicate: old })) {
+      // One that follows another shows it meanwhile: it is emptied too.
+      query.reset()
+      cache.remove(query)
+    }
+    // What is on screen is asked again while the server is there. Without it, it goes too, once
+    // the field one is writing in is left.
+    if (isReadOnly()) void client.resetQueries({ type: 'active', predicate: old })
+  })
+}
+
 export function createQueryClient(): QueryClient {
-  return new QueryClient({
+  const client = new QueryClient({
     defaultOptions: {
       queries: {
         // Client errors will not fix themselves: only retry the server and the network.
@@ -33,6 +61,8 @@ export function createQueryClient(): QueryClient {
       ...(inApp ? { mutations: { networkMode: 'always' as const } } : {}),
     },
   })
+  if (inApp) forgetReading(client)
+  return client
 }
 
 export function Providers({
@@ -56,11 +86,7 @@ export function Providers({
   // is, as a page may hold what was being typed, and goes if it may no longer be read.
   useEffect(
     () =>
-      onBack((since) => {
-        queryClient.removeQueries({
-          type: 'inactive',
-          predicate: ({ state }) => state.dataUpdatedAt >= since,
-        })
+      onBack(() => {
         void queryClient.invalidateQueries({ refetchType: 'none' })
         for (const query of queryClient.getQueryCache().findAll({ type: 'active' })) {
           const one = { queryKey: query.queryKey, exact: true }
@@ -70,16 +96,6 @@ export function Providers({
               void queryClient.resetQueries(one)
           })
         }
-      }),
-    [queryClient],
-  )
-
-  // Nothing may be kept any more, in the app: nor what nobody is looking at.
-  useEffect(
-    () =>
-      onDropped(() => {
-        dropIdleDocuments()
-        queryClient.removeQueries({ type: 'inactive' })
       }),
     [queryClient],
   )

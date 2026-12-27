@@ -147,13 +147,7 @@ export function PageScreen({ projectSlug: slug, pageId, homeOf, fallback }: Page
   const { t } = useTranslation('pages')
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id)
-  // In the app, read again from nothing after the connection fell, they leave the page where it is: it may
-  // hold what was being typed, and says itself when it may no longer be read.
-  const [known, setKnown] = useState({ of: workspace.id, projects: projects.data })
-  if (projects.data ? projects.data !== known.projects : known.of !== workspace.id)
-    setKnown({ of: workspace.id, projects: projects.data })
-  const listed = projects.data ?? (inApp ? known.projects : undefined)
-  const project = listed?.find((item) => item.slug === slug)
+  const project = projects.data?.find((item) => item.slug === slug)
   const [signedOut, setSignedOut] = useState(false)
   const page = usePage(pageId, {
     refetchInterval: ({ state: { data } }) =>
@@ -187,10 +181,11 @@ export function PageScreen({ projectSlug: slug, pageId, homeOf, fallback }: Page
         ]),
   )
 
-  if ((projects.isPending && !listed) || page.isPending) return <PageSkeleton />
-  if (!listed || (projects.isError && !inApp))
+  if (projects.isPending || page.isPending) return <PageSkeleton />
+  // In the app a server that does not answer takes nothing away that is still in memory: what may
+  // not be shown without it is not (lib/offline.ts).
+  if (projects.isError && !(inApp && projects.data))
     return <LoadError error={projects.error} onRetry={projects.refetch} />
-  // Nor does a server that does not answer take anything away there.
   if (page.isError && !(inApp && page.data && unreached(page.error))) {
     if (isApiError(page.error, 404) || isApiError(page.error, 403)) {
       if (fallback) return fallback
@@ -200,7 +195,7 @@ export function PageScreen({ projectSlug: slug, pageId, homeOf, fallback }: Page
   }
   if (fallback && (page.data.trashed_at || page.data.project_id !== project?.id)) return fallback
   // Moved to another project: follow it there.
-  const home = listed.find((item) => item.id === page.data.project_id)
+  const home = projects.data.find((item) => item.id === page.data.project_id)
   if (!home) return <NotFoundPage />
   if (home.slug !== slug) {
     return <Navigate to={pagePaths.page(workspace.slug, home.slug, page.data.id)} replace />

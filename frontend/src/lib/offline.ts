@@ -11,6 +11,11 @@ import { framed } from './frame'
  * and shows nothing it kept before until the server gives that very thing again: when the person
  * opens it, or for the last ones by itself, slowly (`confirmRecent`). Without a network one then
  * finds what was confirmed since, and nothing that is still waiting.
+ *
+ * What the page has in memory follows the same rule: without the server it may be shown only if
+ * the app may keep things, the server gave it in this round, and the days are not over
+ * (`mayShow`). The rest is forgotten (`onForget`) when a round begins, when the server goes away,
+ * when keeping is turned off and when the days end.
  */
 
 /** What the web side may ask of the native one: OfflinePlugin in mobile/. */
@@ -53,8 +58,8 @@ interface Shared {
   /** When what was given back had been kept, by its address. */
   served: Map<string, number>
   listeners: Set<() => void>
-  backs: Set<(since: number) => void>
-  drops: Set<() => void>
+  backs: Set<() => void>
+  forgets: Set<() => void>
   /** One thing after the other: nothing is kept before the challenge that precedes it. */
   work: Promise<unknown>
 }
@@ -84,7 +89,7 @@ function begin(): Shared {
     served: new Map(),
     listeners: new Set(),
     backs: new Set(),
-    drops: new Set(),
+    forgets: new Set(),
     work: Promise.resolve(),
   }
 }
@@ -139,6 +144,7 @@ export function keptAs(method: string, path: string, body: string | null): strin
 }
 
 const changed = () => shared.listeners.forEach((listener) => listener())
+const forget = () => shared.forgets.forEach((listener) => listener())
 
 function next(what: () => Promise<unknown>): Promise<unknown> {
   // What fails is only not kept: whoever asked has the answer of the server.
@@ -178,11 +184,14 @@ export function away(why: Away): void {
       setTimeout(() => {
         shared.readOnly = shared.away !== null
         changed()
+        if (shared.readOnly) forget()
       })
     field?.addEventListener('blur', close, { once: true })
   }
+  const first = !shared.away
   shared.away = why
   changed()
+  if (first) forget()
 }
 
 /** The server answered. */
@@ -191,13 +200,14 @@ export function answered(): void {
   shared.met = true
   challenge()
   void confirmRecent()
-  if (!shared.away && !shared.expired) return
+  if (!shared.away && !shared.expired) return forget()
   shared.away = null
   shared.readOnly = false
   shared.expired = false
   shared.served.clear()
   changed()
-  for (const back of shared.backs) back(shared.since)
+  forget()
+  for (const back of shared.backs) back()
 }
 
 /** What this person may read changed: what was kept waits to be confirmed again. */
@@ -205,6 +215,7 @@ export function doubtKept(): void {
   if (!plugin()) return
   challenge()
   void confirmRecent()
+  forget()
 }
 
 const DAYS_MS = 7 * 86_400_000
@@ -227,10 +238,17 @@ function expire(): void {
   shared.expired = true
   shared.served.clear()
   changed()
+  forget()
 }
 
 /** Whether what is read and written may stay on the device: never on the web. */
 export const mayKeep = () => shared.may
+
+/** The round it is now: what the server gives is of it. */
+export const roundNow = () => shared.turn
+/** Whether what the server gave in a round may be shown without it. */
+export const mayShow = (round: number | undefined) =>
+  shared.may && !shared.expired && round === shared.turn
 
 /** Says whether the server lets the app keep what it reads. */
 export function allowKept(on: boolean): void {
@@ -250,7 +268,7 @@ export function allowKept(on: boolean): void {
   if (on) return void confirmRecent()
   if (!dropped) return
   shared.served.clear()
-  for (const drop of shared.drops) drop()
+  forget()
 }
 
 /** Keeps an answer, once it is known whether it may be. */
@@ -372,18 +390,19 @@ export const useAway = (): Away | null => useSyncExternalStore(subscribe, () => 
 /** Whether databases cannot be changed for now, in the app without its server. */
 export const useReadOnly = (): boolean => useSyncExternalStore(subscribe, () => shared.readOnly)
 export const isAway = () => shared.away !== null
+export const isReadOnly = () => shared.readOnly
 export const useExpired = (): boolean => useSyncExternalStore(subscribe, () => shared.expired)
 
-/** Calls `then` when the server is back, with when it had gone. */
-export function onBack(then: (since: number) => void): () => void {
+/** Calls `then` when the server is back. */
+export function onBack(then: () => void): () => void {
   shared.backs.add(then)
   return () => shared.backs.delete(then)
 }
 
-/** Calls `then` when nothing may be kept any more: what the page has in memory goes too. */
-export function onDropped(then: () => void): () => void {
-  shared.drops.add(then)
-  return () => shared.drops.delete(then)
+/** Calls `then` when what is in memory is to go, but for what `mayShow` allows without a server. */
+export function onForget(then: () => void): () => void {
+  shared.forgets.add(then)
+  return () => shared.forgets.delete(then)
 }
 
 /**
