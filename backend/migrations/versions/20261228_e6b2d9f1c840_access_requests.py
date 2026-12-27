@@ -47,12 +47,6 @@ def upgrade() -> None:
         sa.CheckConstraint(_one_of("kind", _KINDS), name=op.f("ck_access_requests_kind")),
         sa.CheckConstraint(_one_of("status", _STATUSES), name=op.f("ck_access_requests_status")),
         sa.ForeignKeyConstraint(
-            ["workspace_id", "user_id"],
-            ["workspace_members.workspace_id", "workspace_members.user_id"],
-            name="fk_access_requests_workspace_member",
-            ondelete="CASCADE",
-        ),
-        sa.ForeignKeyConstraint(
             ["decided_by_id"],
             ["users.id"],
             name=op.f("fk_access_requests_decided_by_id_users"),
@@ -75,6 +69,15 @@ def upgrade() -> None:
         ["user_id", "kind", "target_id"],
         unique=True,
         postgresql_where=sa.text("status = 'open'"),
+    )
+    # Last, so that the memberships are held for a moment only.
+    op.create_foreign_key(
+        "fk_access_requests_workspace_member",
+        "access_requests",
+        "workspace_members",
+        ["workspace_id", "user_id"],
+        ["workspace_id", "user_id"],
+        ondelete="CASCADE",
     )
 
 
