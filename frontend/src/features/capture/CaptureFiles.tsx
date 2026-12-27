@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { iconXs } from '@/components/ui/icon'
 import { VoiceButton } from '@/features/conversations/composer/VoiceButton'
+import { voiceName } from '@/features/conversations/voiceName'
 import { FileKindIcon } from '@/features/files/FileKindIcon'
 import { kindOfName } from '@/features/files/limits'
 import { cn } from '@/lib/cn'
@@ -31,25 +32,25 @@ export function CaptureFiles({
 
 function CaptureFile({ file, onRemove }: { file: File; onRemove: () => void }) {
   const { t, i18n } = useTranslation('capture')
-  const voice = file.type.startsWith('audio/')
+  const recorded = voiceName(file.name)
   return (
     <li className="relative flex h-16 min-w-0 items-center gap-2.5 overflow-hidden rounded-md border border-border bg-subtle pr-10">
       {file.type.startsWith('image/') ? (
         <Picture file={file} />
-      ) : voice ? (
+      ) : recorded ? (
         <Mic aria-hidden className="ml-3 size-4 shrink-0 text-secondary-text" />
       ) : (
         <FileKindIcon kind={kindOfName(file.name)} className="ml-3 shrink-0 text-fg-subtle" />
       )}
       <span className="min-w-0 text-xs leading-snug">
-        <span className="block truncate font-medium text-fg">{voice ? t('voice') : file.name}</span>
+        <span className="block truncate font-medium text-fg">{recorded ?? file.name}</span>
         <span className="block truncate text-fg-subtle">
           {formatBytes(file.size, i18n.language)}
         </span>
       </span>
       <button
         type="button"
-        aria-label={t('removeFile', { name: file.name })}
+        aria-label={t('removeFile', { name: recorded ?? file.name })}
         onClick={onRemove}
         className="absolute inset-y-0 right-0 grid w-10 cursor-pointer place-items-center text-fg-subtle outline-none hover:text-fg focus-visible:shadow-focus"
       >

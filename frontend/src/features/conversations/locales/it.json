@@ -237,6 +237,8 @@
     "recording": "Registrazione in corso",
     "discard": "Scarta la registrazione",
     "finish": "Termina la registrazione",
+    "nameAt": "Vocale delle {{time}}",
+    "nameAtOne": "Vocale dell'{{time}}",
     "refused": "Il microfono non è disponibile",
     "refusedHelp": "Consentilo per questo sito nel browser, poi riprova.",
     "refusedApp": "Consenti il microfono a Syna nelle impostazioni del telefono, poi riprova.",

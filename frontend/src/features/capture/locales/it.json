@@ -112,6 +112,5 @@
     "voice": "Voce",
     "file": "File"
   },
-  "voice": "Nota vocale",
   "removeFile": "Togli {{name}}"
 }

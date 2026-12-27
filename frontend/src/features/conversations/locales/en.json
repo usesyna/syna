@@ -237,6 +237,8 @@
     "recording": "Recording",
     "discard": "Discard the recording",
     "finish": "Finish the recording",
+    "nameAt": "Voice note, {{time}}",
+    "nameAtOne": "Voice note, {{time}}",
     "refused": "The microphone is not available",
     "refusedHelp": "Allow it for this site in the browser, then try again.",
     "refusedApp": "Allow Syna to use the microphone in the settings of the phone, then try again.",

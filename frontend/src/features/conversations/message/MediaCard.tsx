@@ -43,7 +43,11 @@ export function MediaCard({ conversationId, file }: { conversationId: string; fi
   return (
     <div className="grid w-96 max-w-full gap-2 rounded-xl border border-border bg-surface p-3">
       {mediaKind(file) === 'audio' ? (
-        <VoicePlayer conversationId={conversationId} file={file} />
+        <VoicePlayer
+          url={attachmentUrl(conversationId, file.id)}
+          type={file.content_type}
+          size={file.size_bytes}
+        />
       ) : source ? (
         <video
           controls

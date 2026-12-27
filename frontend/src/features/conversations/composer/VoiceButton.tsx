@@ -40,7 +40,9 @@ export function VoiceButton({
       }),
   })
   const recording = recorder.state === 'recording'
-  useEffect(() => onRecording?.(recording), [recording, onRecording])
+  // From the moment it asks for the microphone: what is said next has to find its place.
+  const busy = recorder.state !== 'idle'
+  useEffect(() => onRecording?.(busy), [busy, onRecording])
   if (!canRecord()) return null
   if (!recording) {
     if (start) return start(() => void recorder.start(), recorder.state === 'asking')

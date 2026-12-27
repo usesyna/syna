@@ -6,6 +6,7 @@ import { FileKindIcon } from '@/features/files/FileKindIcon'
 import { kindOfName } from '@/features/files/limits'
 import { formatBytes } from '@/lib/format'
 import { cn } from '@/lib/cn'
+import { voiceName } from '../voiceName'
 import type { PendingFile } from './useAttachments'
 
 /** The files of the message being written: previews, progress, a way to remove or retry. */
@@ -38,7 +39,9 @@ export function PendingFiles({
             <FileKindIcon kind={kindOfName(file.name)} className="shrink-0 text-fg-subtle" />
           )}
           <span className="min-w-0 text-xs leading-snug">
-            <span className="block truncate font-medium text-fg">{file.name}</span>
+            <span className="block truncate font-medium text-fg">
+              {voiceName(file.name) ?? file.name}
+            </span>
             <span
               className={cn(
                 'block truncate',

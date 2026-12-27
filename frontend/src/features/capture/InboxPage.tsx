@@ -34,6 +34,8 @@ import {
 } from './api'
 import type { Capture } from './api'
 import { captureName, hostOf } from './draft'
+import { VoicePlayer } from '@/features/conversations/message/VoicePlayer'
+import { voiceName } from '@/features/conversations/voiceName'
 import { EditDialog } from './EditDialog'
 import { openQuickCapture } from './events'
 import { FileDialog } from './FileDialog'
@@ -220,20 +222,21 @@ function CaptureRow({
           <ul aria-label={t('files')} className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm">
             {capture.files.map((file) => (
               <li key={file.id} className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-                <FilePreview
-                  address={captureFileUrl(capture.id, file.id)}
-                  type={file.content_type}
-                />
-                <Paperclip aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
-                <a
-                  href={captureFileUrl(capture.id, file.id)}
-                  className="truncate rounded-xs text-fg underline-offset-2 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
-                >
-                  {file.name}
-                </a>
-                <span className="shrink-0 text-xs text-fg-subtle tabular-nums">
-                  {formatBytes(file.size_bytes, i18n.language)}
-                </span>
+                <FilePreview address={captureFileUrl(capture.id, file.id)} file={file} />
+                {voiceName(file.name) ? null : (
+                  <>
+                    <Paperclip aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
+                    <a
+                      href={captureFileUrl(capture.id, file.id)}
+                      className="truncate rounded-xs text-fg underline-offset-2 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+                    >
+                      {file.name}
+                    </a>
+                    <span className="shrink-0 text-xs text-fg-subtle tabular-nums">
+                      {formatBytes(file.size_bytes, i18n.language)}
+                    </span>
+                  </>
+                )}
               </li>
             ))}
           </ul>
@@ -262,8 +265,8 @@ function CaptureRow({
 }
 
 /** What a photo or a recording is, without opening it. */
-function FilePreview({ address, type }: { address: string; type: string }) {
-  const { t } = useTranslation('capture')
+function FilePreview({ address, file }: { address: string; file: Capture['files'][number] }) {
+  const type = file.content_type
   if (/^image\/(png|jpeg|gif|webp)$/.test(type))
     return (
       <a href={address} tabIndex={-1} aria-hidden className="w-full">
@@ -277,13 +280,9 @@ function FilePreview({ address, type }: { address: string; type: string }) {
     )
   if (type.startsWith('audio/'))
     return (
-      <audio
-        controls
-        preload="none"
-        src={address}
-        aria-label={t('voice')}
-        className="h-10 w-full"
-      />
+      <div className="w-full max-w-90">
+        <VoicePlayer url={address} type={type} size={file.size_bytes} />
+      </div>
     )
   return null
 }

@@ -9,6 +9,7 @@ import { DialogFooter } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
+import { voiceName } from '@/features/conversations/voiceName'
 import { useUploadLimit } from '@/features/files/useUploadLimit'
 import { newAttempt } from '@/lib/attempt'
 import { TOUCH, useMediaQuery } from '@/lib/useMediaQuery'
@@ -76,6 +77,10 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client }: Captur
     create.mutate(
       { ...toBody(fields), files, attempt_id: attempt, client: client ?? 'web' },
       { onSuccess: onSaved },
+    const body = toBody(fields)
+    // A recording alone is called by its time, wherever it is filed.
+    const name = files[0] && !hasContent(fields) ? voiceName(files[0].name) : null
+    if (name) body.title = name
     )
   }
 

@@ -2,8 +2,6 @@ import { CircleAlert, LoaderCircle, Pause, Play } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
-import { attachmentUrl } from '../api'
-import type { Attachment } from '../api'
 import { BARS, clock, readWave } from './waveform'
 
 // Fetched as soon as they are seen, for their wave; longer recordings wait for Play.
@@ -15,13 +13,7 @@ const FLAT = Array.from({ length: BARS }, () => 0)
 let playingNow: HTMLAudioElement | null = null
 
 /** A voice message: play, its wave to move along, how long it is and how fast it plays. */
-export function VoicePlayer({
-  conversationId,
-  file,
-}: {
-  conversationId: string
-  file: Attachment
-}) {
+export function VoicePlayer({ url, type, size }: { url: string; type: string; size: number }) {
   const { t } = useTranslation('conversations')
   const box = useRef<HTMLDivElement>(null)
   const audio = useRef<HTMLAudioElement>(null)
@@ -49,7 +41,7 @@ export function VoicePlayer({
   // and played from memory.
   const load = useCallback(() => {
     loading.current ??= (async () => {
-      const response = await fetch(attachmentUrl(conversationId, file.id))
+      const response = await fetch(url)
       if (!response.ok) throw new Error(String(response.status))
       const bytes = await response.arrayBuffer()
       const wave = await readWave(bytes)
@@ -59,7 +51,7 @@ export function VoicePlayer({
       }
       // Gone from the page in the meantime.
       if (!audio.current) return
-      source.current = URL.createObjectURL(new Blob([bytes], { type: file.content_type }))
+      source.current = URL.createObjectURL(new Blob([bytes], { type }))
       audio.current.src = source.current
       setReady(true)
     })().catch((error: unknown) => {
@@ -67,10 +59,10 @@ export function VoicePlayer({
       throw error
     })
     return loading.current
-  }, [conversationId, file.id, file.content_type])
+  }, [url, type])
 
   useEffect(() => {
-    if (file.size_bytes > FETCH_UP_TO || typeof IntersectionObserver === 'undefined') return
+    if (size > FETCH_UP_TO || typeof IntersectionObserver === 'undefined') return
     const seen = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return
       seen.disconnect()
@@ -79,7 +71,7 @@ export function VoicePlayer({
     })
     seen.observe(box.current!)
     return () => seen.disconnect()
-  }, [file.size_bytes, load])
+  }, [size, load])
 
   useEffect(() => {
     if (!playing) return
