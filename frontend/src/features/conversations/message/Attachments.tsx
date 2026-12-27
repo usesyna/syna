@@ -35,7 +35,7 @@ export function Attachments({
     (attachment) => !isInlineImage(attachment) && !mediaKind(attachment),
   )
   return (
-    <div className="mt-1.5 grid gap-1.5">
+    <div className="mt-1.5 grid grid-cols-[minmax(0,1fr)] gap-1.5">
       {images.length ? (
         <div className="flex flex-wrap gap-1.5">
           {images.map((image) => (
