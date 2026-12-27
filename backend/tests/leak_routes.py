@@ -326,6 +326,14 @@ POSTS: dict[str, list[dict]] = {
     ],
 }
 
+# What a change says before it is made, by the route that makes it.
+PREVIEWS: dict[str, list[dict]] = {
+    "/pages/{page_id}/level": [{"level_rank": 10, "dry_run": True}],
+    "/pages/{page_id}/privacy": [{"mode": "self"}, {"mode": "project"}],
+    "/whiteboards/{whiteboard_id}/level": [{"level_rank": 10, "dry_run": True}],
+    "/projects/{project_id}": [{"visibility": "private", "dry_run": True}],
+}
+
 # The arguments of the tools that read; ``@`` stands for one name, or for each of several.
 PAGES = (
     "@hub below private child row row_page level_page secret_page task trashed imported kept after "

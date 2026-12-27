@@ -178,10 +178,10 @@ async def build_people(api: Api, base: World) -> dict[str, Actor]:
         projects=[{"project_id": base.general, "role": None}],
     )
     people["leaver"] = await api.join(owner, acme, "leaver@example.com", clearance_rank=10)
-    # Two whom the external person does not know: one always worked elsewhere, one did
-    # everything somebody can do in General and went away.
-    for name in ("distant", "moved"):
-        people[name] = await api.join(owner, acme, f"zq{name}zq@example.com", clearance_rank=10)
+    # Three whom the external person does not know: one always worked elsewhere, one did
+    # everything somebody can do in General and went away, one is let in nowhere any more.
+    for name, rank in (("distant", 0), ("moved", 10), ("paused", 10)):
+        people[name] = await api.join(owner, acme, f"zq{name}zq@example.com", clearance_rank=rank)
     group = {"name": "Partners", "user_ids": [str(people["leaver"].id)]}
     group = await send(owner, "POST", f"/workspaces/{acme}/groups", group)
     opens = [{"project_id": base.general, "role": "editor"}]
@@ -225,7 +225,7 @@ async def go_elsewhere(world: LeakWorld) -> None:
     a colleague who was always there."""
     at, general, moved = world.at, world.general, world.moved
     everybody = {*world.readers, "guest", "bot"} - {"external", "nobody"}
-    for name in ("distant", "moved"):
+    for name in ("distant", "moved", "paused"):
         world.hidden.word(name, everybody)
     page = at["moved_page"] = await page_of(moved, general, "Handover", parent_id=at["hub"])
     await store(page, paragraph(t("The dossier of the handover")))
@@ -255,6 +255,16 @@ async def go_elsewhere(world: LeakWorld) -> None:
     world.hidden.word("salesgroup", everybody)
     beta = [{"project_id": at["beta"], "role": "editor"}]
     await change_group(world.base, group, projects=beta)
+    # What an external person sees of General: a list of its people with the group they come
+    # by, and a database given to somebody who is not there.
+    group = {"name": "zqstaffgroupzq", "user_ids": [str(world.limited.id)]}
+    group = await send(world.owner, "POST", f"/workspaces/{world.acme}/groups", group)
+    world.hidden.word("staffgroup", everybody)
+    await change_group(world.base, group, projects=[{"project_id": general, "role": "editor"}])
+    added = {"user_id": str(world.paused.id), "role": "viewer"}
+    await send(world.owner, "POST", f"/projects/{general}/members", added)
+    await set_member(world.base, world.paused, status="suspended")
+    await send(world.owner, "PUT", f"/pages/{at['tasks']}/grants/{world.distant.id}", {})
 
 
 async def lose_a_group(world: LeakWorld) -> None:

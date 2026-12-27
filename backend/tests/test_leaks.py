@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import limits, realtime
 from syna.ask import router as ask_router
 from syna.config import get_settings
+from syna.main import app
 from syna.mcp.server import rate_limit
 from syna.mcp.tools import TOOLS
 from syna.notifications import email
@@ -84,6 +85,12 @@ def test_every_route_and_tool_that_reads_is_asked_or_set_aside() -> None:
     assert posts - asked - writes == set(), "read in POSTS, or listed in WRITES"
     assert (asked | writes) - posts == set()
     assert not asked & writes
+    asks_first = {
+        route.path
+        for route in routes
+        if route.method in ("PUT", "PATCH") and _says_before(route.path, route.method)
+    }
+    assert asks_first == leak_routes.PREVIEWS.keys()
     named = leak_routes.NOT_WALKED.keys() | leak_routes.NEVER_OPEN.keys()
     named |= leak_routes.PATHS.keys() | leak_routes.QUERIES.keys()
     assert named - gets == set()
@@ -147,6 +154,17 @@ def chat(company: LeakWorld, monkeypatch: pytest.MonkeyPatch) -> FakeChat:
     return fake
 
 
+def _says_before(path: str, method: str) -> bool:
+    """Whether a change can be asked for only to see what it does."""
+    schemas = app.openapi()["components"]["schemas"]
+    asked = app.openapi()["paths"][f"/api/v1{path}"][method.lower()].get("requestBody")
+    if asked is None:
+        return False
+    body = next(iter(asked["content"].values()))["schema"].get("$ref", "").rpartition("/")[2]
+    fields = schemas.get(body, {}).get("properties", {})
+    return bool({"dry_run", "preview_token"} & fields.keys())
+
+
 async def test_no_post_that_reads_shows_what_its_reader_may_not_read(
     company: LeakWorld, chat: FakeChat
 ) -> None:
@@ -154,14 +172,15 @@ async def test_no_post_that_reads_shows_what_its_reader_may_not_read(
     opened, broken = set(), set()
     names = company.names | {"me": str(company.editor.id)}
     for route in api_routes():
-        bodies = leak_routes.POSTS.get(route.path, []) if route.method == "POST" else []
+        asked = leak_routes.POSTS if route.method == "POST" else leak_routes.PREVIEWS
+        bodies = asked.get(route.path, []) if route.method in ("POST", "PUT", "PATCH") else []
         for values in leak_routes.paths(company, route.path) if bodies else []:
             for body in [entry for one in bodies for entry in leak_routes.spread(names, one)]:
                 for reader in READERS:
                     fresh_limits()
                     chat.requests.clear()
                     url = route.url(values)
-                    response = await company.readers[reader].post(url, json=body)
+                    response = await company.readers[reader].request(route.method, url, json=body)
                     if response.is_success:
                         opened.add(route.path)
                     elif response.status_code in (422, 429) or response.status_code >= 500:
@@ -172,7 +191,7 @@ async def test_no_post_that_reads_shows_what_its_reader_may_not_read(
                         leaks[route.path, name].add(reader)
     assert not leaks, told(leaks)
     assert not {found for found in broken if found[0] not in leak_routes.REFUSES}
-    assert leak_routes.POSTS.keys() - opened == set()
+    assert (leak_routes.POSTS | leak_routes.PREVIEWS).keys() - opened == set()
 
 
 async def test_no_tool_shows_what_its_reader_may_not_read(
