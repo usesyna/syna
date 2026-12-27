@@ -595,11 +595,13 @@ async def test_revoked_link_cannot_read_a_new_version(world, db):
 async def test_stalled_room_delivery_releases_revocation(world, monkeypatch):
     import asyncio
 
+    from syna.auth.principal import SESSION_COOKIE
     from syna.pages import realtime
+    from syna.realtime.tickets import Caller
 
     page = await create(world.editor, world.general, "Room")
     room = await realtime.rooms._load(uuid.UUID(page["id"]))
-    token = world.owner.client.cookies[realtime.SESSION_COOKIE]
+    caller = Caller(cookie=world.owner.client.cookies[SESSION_COOKIE])
     started = asyncio.Event()
 
     class Socket:
@@ -611,7 +613,7 @@ async def test_stalled_room_delivery_releases_revocation(world, monkeypatch):
     connection.checked.set()
     connection.send(bytes([1, 0]))
     monkeypatch.setattr(realtime, "SEND_TIMEOUT_SECONDS", 0.1)
-    send = asyncio.create_task(realtime._send(connection, room, token))
+    send = asyncio.create_task(realtime._send(connection, room, caller))
     await asyncio.wait_for(started.wait(), 3)
     await asyncio.wait_for(change(world.editor, page, "author"), 3)
     await send
