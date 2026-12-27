@@ -1,0 +1,8 @@
+"locked" = "Syna è bloccata";
+"open.face" = "Sblocca con Face ID";
+"open.touch" = "Sblocca con Touch ID";
+"open.optic" = "Sblocca con Optic ID";
+"open.code" = "Sblocca con il codice";
+"reason.open" = "Per aprire Syna";
+"reason.change" = "Per cambiare il blocco di Syna";
+"noCode" = "Questo telefono non ha più un codice. Impostalo in Impostazioni, poi riapri Syna.";

@@ -1,0 +1,134 @@
+import Capacitor
+
+/// What a page may ask of the phone: what was shared to its server, the lock of the app and the
+/// link that opened it. Nothing of the other servers.
+@objc(PhonePlugin)
+public final class PhonePlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "PhonePlugin"
+    public let jsName = "Phone"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "waiting", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "read", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "forget", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "lock", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setLock", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "link", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "forgetLink", returnType: CAPPluginReturnPromise),
+    ]
+
+    let server: Server?
+    var store = Waiting.shared
+
+    init(server: Server?) {
+        self.server = server
+        super.init()
+    }
+
+    override public func load() {
+        Task { @MainActor [weak self] in
+            Links.shared.onChange = { [weak self] in self?.notifyListeners("link", data: [:]) }
+        }
+    }
+
+    // MARK: - Shared to Syna
+
+    /// `maxBytes`: the largest file the server takes, for the next things shared to it.
+    @objc func waiting(_ call: CAPPluginCall) {
+        answer(call) {
+            guard let server = self.server else { return ["items": []] }
+            if let max = call.getInt("maxBytes") {
+                self.store.set(places: self.store.places.map {
+                    var place = $0
+                    if place.id == server.id { place.maxBytes = max }
+                    return place
+                })
+            }
+            return ["items": self.store.items(of: server.id).map { item in
+                var said: [String: Any] = [
+                    "id": item.id.uuidString.lowercased(),
+                    "at": item.at.ISO8601Format(),
+                    "files": item.files.map { ["name": $0.name, "type": $0.type, "size": $0.size] },
+                ]
+                for (name, value) in [("url", item.url), ("title", item.title), ("text", item.text), ("note", item.note)] {
+                    if let value { said[name] = value }
+                }
+                return said
+            }]
+        }
+    }
+
+    /// A file crosses in pieces: one large message could end the process of the page.
+    @objc func read(_ call: CAPPluginCall) {
+        answer(call) {
+            let (server, id) = try self.item(call)
+            let store = self.store, file = call.getInt("file") ?? 0, piece = call.getInt("piece") ?? 0
+            let data = try await Task.detached { try store.read(id, of: server, file: file, piece: piece) }.value
+            return ["data": data.base64EncodedString()]
+        }
+    }
+
+    @objc func forget(_ call: CAPPluginCall) {
+        answer(call) {
+            let (server, id) = try self.item(call)
+            try self.store.forget(id, of: server)
+            return [:]
+        }
+    }
+
+    private func item(_ call: CAPPluginCall) throws -> (server: UUID, id: UUID) {
+        guard let server, let id = call.getString("id").flatMap(UUID.init) else { throw Waiting.Unreadable() }
+        return (server.id, id)
+    }
+
+    // MARK: - The lock
+
+    @objc func lock(_ call: CAPPluginCall) {
+        answer(call) { self.lockNow }
+    }
+
+    /// `after`: seconds, or nothing to turn it off.
+    @objc func setLock(_ call: CAPPluginCall) {
+        answer(call) {
+            try await Lock.shared.set(call.getInt("after"))
+            return self.lockNow
+        }
+    }
+
+    @MainActor
+    private var lockNow: [String: Any] {
+        ["after": Lock.shared.after as Any? ?? NSNull(), "kind": Lock.kind, "choices": Lock.choices]
+    }
+
+    // MARK: - Links
+
+    @objc func link(_ call: CAPPluginCall) {
+        answer(call) {
+            switch Links.shared.take(for: self.server) {
+            case .none: return [:]
+            case .path(let path): return ["path": path]
+            case .unknown(let origin): return ["unknown": origin]
+            }
+        }
+    }
+
+    @objc func forgetLink(_ call: CAPPluginCall) {
+        answer(call) {
+            Links.shared.forget()
+            return [:]
+        }
+    }
+
+    private func answer(_ call: CAPPluginCall, _ work: @escaping @MainActor () async throws -> [String: Any]) {
+        Task { @MainActor in
+            do {
+                call.resolve(try await work())
+            } catch is Lock.Cancelled {
+                call.reject("Cancelled", "cancelled")
+            } catch is Lock.NoCode {
+                call.reject("No passcode on this phone", "no_code")
+            } catch {
+                call.reject(error.localizedDescription, "failed")
+            }
+        }
+    }
+}

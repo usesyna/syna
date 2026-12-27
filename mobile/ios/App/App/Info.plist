@@ -20,8 +20,30 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>com.usesyna.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>syna</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- Said in the language of the phone by InfoPlist.strings. -->
+	<key>NSCameraUsageDescription</key>
+	<string>To take a photo or a video and put it in a message, a page or your captures.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>To open Syna, when you have chosen to lock it.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>To record a voice message or a voice note, only while you are recording.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>To save to your photos a picture you found in Syna.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

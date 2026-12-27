@@ -1,0 +1,13 @@
+"title" = "To your captures";
+"cancel" = "Cancel";
+"save" = "Save";
+"note" = "Add a note";
+"server" = "Server";
+"later" = "It is sent the next time you open Syna.";
+"laterThere" = "It is sent the next time you open %@ in Syna.";
+"saved" = "Saved";
+"noServer" = "Open Syna and sign in to a server first.";
+"nothing" = "There is nothing here that Syna can keep.";
+"tooLarge" = "%1$@ is larger than the %2$lld MB this server takes.";
+"failed" = "This could not be saved on the phone. Try again.";
+"files" = "%lld files";

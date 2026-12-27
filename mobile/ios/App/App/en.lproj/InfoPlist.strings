@@ -1,0 +1,4 @@
+"NSCameraUsageDescription" = "To take a photo or a video and put it in a message, a page or your captures.";
+"NSMicrophoneUsageDescription" = "To record a voice message or a voice note, only while you are recording.";
+"NSPhotoLibraryAddUsageDescription" = "To save to your photos a picture you found in Syna.";
+"NSFaceIDUsageDescription" = "To open Syna, when you have chosen to lock it.";

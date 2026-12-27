@@ -1,0 +1,8 @@
+"locked" = "Syna is locked";
+"open.face" = "Unlock with Face ID";
+"open.touch" = "Unlock with Touch ID";
+"open.optic" = "Unlock with Optic ID";
+"open.code" = "Unlock with the passcode";
+"reason.open" = "To open Syna";
+"reason.change" = "To change the lock of Syna";
+"noCode" = "This phone no longer has a passcode. Set one in Settings, then open Syna again.";

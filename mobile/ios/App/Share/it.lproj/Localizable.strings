@@ -1,0 +1,13 @@
+"title" = "Nelle tue catture";
+"cancel" = "Annulla";
+"save" = "Salva";
+"note" = "Aggiungi una nota";
+"server" = "Server";
+"later" = "Parte la prossima volta che apri Syna.";
+"laterThere" = "Parte la prossima volta che apri %@ in Syna.";
+"saved" = "Salvato";
+"noServer" = "Prima apri Syna e accedi a un server.";
+"nothing" = "Qui non c'è niente che Syna possa tenere.";
+"tooLarge" = "%1$@ supera i %2$lld MB che questo server accetta.";
+"failed" = "Non è stato possibile salvarlo sul telefono. Riprova.";
+"files" = "%lld file";

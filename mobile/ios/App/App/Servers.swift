@@ -26,12 +26,16 @@ final class Servers: ObservableObject {
         self.defaults = defaults
         let saved = defaults.data(forKey: "servers")
         // The keychain outlives the app: installed again, it starts from nothing.
-        if saved == nil { Keychain.deleteAll() }
+        if saved == nil {
+            Keychain.deleteAll()
+            Waiting.deleteKey()
+        }
         let all = saved.flatMap { try? JSONDecoder().decode([Server].self, from: $0) } ?? []
         self.all = all
         active = defaults.string(forKey: "active").flatMap { id in
             all.first { $0.id.uuidString == id }
         }
+        tellExtension()
     }
 
     func session(of server: Server) -> DeviceSession {
@@ -99,5 +103,16 @@ final class Servers: ObservableObject {
     private func save() {
         defaults.set(try? JSONEncoder().encode(all), forKey: "servers")
         defaults.set(active?.id.uuidString, forKey: "active")
+        tellExtension()
+    }
+
+    /// The servers a thing can be shared to, by name. What waits for the others goes.
+    private func tellExtension() {
+        let first = all.filter { $0.id == active?.id }, others = all.filter { $0.id != active?.id }
+        Waiting.shared.set(places: (first + others).map {
+            let port = $0.url.port.map { ":\($0)" } ?? ""
+            return .init(id: $0.id, host: ($0.url.host() ?? "") + port, person: $0.person)
+        })
+        Waiting.shared.keepOnly(all.map(\.id))
     }
 }
