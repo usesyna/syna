@@ -26,7 +26,11 @@ export function VoiceButton({
   const recorder = useRecorder({
     onDone: (file, interrupted) => {
       onRecorded(file)
-      if (interrupted) notify({ title: t('voice.stopped'), description: t('voice.stoppedHelp') })
+      // Said when they are back, or nobody would read it.
+      if (interrupted)
+        whenVisible(() =>
+          notify({ title: t('voice.stopped'), description: t('voice.stoppedHelp') }),
+        )
     },
     onError: () =>
       notify({
@@ -69,4 +73,9 @@ export function VoiceButton({
       />
     </span>
   )
+}
+
+function whenVisible(then: () => void) {
+  if (document.visibilityState !== 'hidden') return then()
+  document.addEventListener('visibilitychange', () => whenVisible(then), { once: true })
 }

@@ -4,6 +4,9 @@ import { inApp } from '@/lib/server'
 /** A recording stops by itself here: a voice message, not a meeting. */
 export const MAX_SECONDS = 10 * 60
 
+/** Enough for a voice: a phone would take four times as much. */
+const BITS = 64_000
+
 const TYPES = [
   { mime: 'audio/webm;codecs=opus', extension: 'webm' },
   { mime: 'audio/mp4', extension: 'm4a' },
@@ -51,7 +54,7 @@ export function useRecorder({
       const release = () => stream.getTracks().forEach((track) => track.stop())
       if (mine !== attempt.current) return release()
       const type = TYPES.find((entry) => MediaRecorder.isTypeSupported(entry.mime))
-      const next = new MediaRecorder(stream, type ? { mimeType: type.mime } : undefined)
+      const next = new MediaRecorder(stream, { mimeType: type?.mime, audioBitsPerSecond: BITS })
       const parts: Blob[] = []
       next.ondataavailable = ({ data }) => void (data.size && parts.push(data))
       next.onstop = () => {
