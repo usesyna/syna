@@ -68,7 +68,8 @@ class LocalStorage:
             async for chunk in chunks:
                 await asyncio.to_thread(handle.write, chunk)
             await asyncio.to_thread(handle.close)
-            await asyncio.to_thread(os.replace, partial, path)
+            # Not in a thread: whoever is cancelled here would not know the blob is there.
+            os.replace(partial, path)
         except BaseException:
             handle.close()
             partial.unlink(missing_ok=True)
