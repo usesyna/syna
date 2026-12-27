@@ -421,7 +421,7 @@ test('a viewer reads and replies but cannot anchor; someone without access sees 
   const marieContext = await signedIn(browser, marie)
   const outsider = await marieContext.newPage()
   await outsider.goto(pageUrl)
-  await expect(outsider.getByRole('heading', { name: /isn.t available|can.t open/i })).toBeVisible()
+  await expect(outsider.getByRole('heading', { name: /you cannot open it/ })).toBeVisible()
   const threads = await marieContext.request.get(
     `/api/v1/comment-threads?target_type=page&target_id=${pageId}`,
   )
@@ -542,9 +542,7 @@ test('share a page with its preview, read it without signing in, then stop shari
     .click()
   await expect(page.getByText('Sharing stopped', { exact: true })).toBeVisible()
   await visitor.goto(new URL(url).pathname)
-  await expect(
-    visitor.getByRole('heading', { name: 'It does not exist, or you cannot open it' }),
-  ).toBeVisible()
+  await expect(visitor.getByRole('heading', { name: "This page isn't available" })).toBeVisible()
   await anonymous.close()
 })
 
@@ -622,9 +620,7 @@ test('a link whose publisher can no longer publish is taken over by someone who 
   const anonymous = await browser.newContext()
   const visitor = await anonymous.newPage()
   await visitor.goto(new URL(link.url).pathname)
-  await expect(
-    visitor.getByRole('heading', { name: 'It does not exist, or you cannot open it' }),
-  ).toBeVisible()
+  await expect(visitor.getByRole('heading', { name: "This page isn't available" })).toBeVisible()
 
   // Ada sees who confirmed it and why it is off, and takes it over after the preview.
   await page.goto(`${pageUrl.replace(pageId, subpageId)}`)
@@ -688,9 +684,7 @@ test('an expired link shows the same friendly page', async ({ browser }) => {
   await expect(visitor.getByRole('heading', { level: 1, name: 'Rollback plan' })).toBeVisible()
   await visitor.waitForTimeout(2_500)
   await visitor.reload()
-  await expect(
-    visitor.getByRole('heading', { name: 'It does not exist, or you cannot open it' }),
-  ).toBeVisible()
-  await expect(visitor).toHaveTitle('It does not exist, or you cannot open it')
+  await expect(visitor.getByRole('heading', { name: "This page isn't available" })).toBeVisible()
+  await expect(visitor).toHaveTitle("This page isn't available")
   await anonymous.close()
 })
